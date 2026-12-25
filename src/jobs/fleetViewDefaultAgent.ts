@@ -201,7 +201,7 @@ export async function prewarmSpareSession(
       const spawned = await spawnBgSession(
         ['--agent', FLEET_VIEW_DEFAULT_AGENT.name],
         sessionId,
-        'fleet',
+        'spare',
         spareCwd,
       )
       if (!spawned.ok) {
@@ -226,9 +226,9 @@ export async function prewarmSpareSession(
 }
 
 /**
- * Turn the spare into the job for `prompt` by replying to it. Without a spare,
- * or when that fails, the spare's job is deleted and the prompt is dispatched
- * to a new session.
+ * Turn the spare into the job for `prompt` by replying to it, then write the
+ * job record over the one on disk. Without a spare, or when the reply fails,
+ * the spare's job is deleted and the prompt is dispatched to a new session.
  */
 export async function claimSpareSession(
   prompt: string,
@@ -275,11 +275,6 @@ export async function claimSpareSession(
     prompt,
   )
   try {
-    await writeJobState(getJobDir(spare.jobId), state)
-  } catch (error) {
-    return dispatchCold('state-write', errorMessage(error))
-  }
-  try {
     const failure = await replyToJob(spare.jobId, prompt, undefined, state)
     if (failure) {
       return dispatchCold(
@@ -290,6 +285,11 @@ export async function claimSpareSession(
   } catch (error) {
     return dispatchCold('reply-throw', errorMessage(error))
   }
+  // Merged after the reply, with what the worker has written by then
+  const jobDir = getJobDir(spare.jobId)
+  invalidateJobState(jobDir)
+  const current = (await readJobState(jobDir)) ?? state
+  await writeJobState(jobDir, { ...current, ...state }).catch(logError)
   logForDebugging('[PERF:bg-claim-end]')
   return { ok: true, jobId: spare.jobId }
 }

@@ -108,7 +108,8 @@ export async function preSeedReplBgJob(
 export async function spawnBgSession(
   argv: string[],
   sessionId?: string,
-  source: 'shell' | 'fleet' | 'repl' = 'shell',
+  /** `spare`: a session warmed ahead by the agents view. */
+  source: 'shell' | 'fleet' | 'repl' | 'spare' = 'shell',
   cwd?: string,
   extra?: BgSpawnExtra,
   /** Lets the worker take up the Remote Control session of its job again. */
@@ -129,7 +130,7 @@ export async function spawnBgSession(
     })
   } catch (error) {
     // Job records of fleet view sessions are the caller's to remove
-    if (source !== 'fleet') {
+    if (source !== 'fleet' && source !== 'spare') {
       await rm(jobDir, { recursive: true, force: true }).catch(() => {})
     }
     return {
@@ -141,7 +142,7 @@ export async function spawnBgSession(
 
 async function assembleAndDispatch(
   argv: string[],
-  source: 'shell' | 'fleet' | 'repl',
+  source: 'shell' | 'fleet' | 'repl' | 'spare',
   cwd: string | undefined,
   extra: BgSpawnExtra | undefined,
   reattachEnv: Record<string, string> | undefined,
@@ -202,7 +203,7 @@ async function assembleAndDispatch(
   const idle = !agentName && seedIntent === '' && !extra?.detail
   let seeded = false
   let seedWrite: Promise<void> | undefined
-  if (source !== 'fleet') {
+  if (source !== 'fleet' && source !== 'spare') {
     const state = freshDir ? null : await readJobState(jobDir)
     if (state === null) {
       seedWrite = writeJobState(

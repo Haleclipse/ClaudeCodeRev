@@ -7,6 +7,10 @@ import { unlinkSync } from 'fs'
 import { mkdir, readdir, unlink } from 'fs/promises'
 import { connect, type Socket } from 'net'
 import { join } from 'path'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { isInBundledMode } from '../utils/bundledMode.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
@@ -102,7 +106,7 @@ export async function runBgSpare(argv: string[]): Promise<void> {
 
 /**
  * Start a spare: a PTY host running `--bg-spare`, its sockets named by a fresh
- * id. Null on Windows and without Bun.
+ * id. Null on Windows.
  */
 export async function spawnSpare(options: {
   log: (message: string) => void
@@ -110,7 +114,6 @@ export async function spawnSpare(options: {
   onExit: () => void
 }): Promise<SpareHost | null> {
   if (getPlatform() === 'windows') return null
-  if (typeof Bun === 'undefined') return null
   const id = randomBytes(4).toString('hex'),
     ptySock = getDaemonSparePtySockPath(id),
     claimSock = getDaemonSpareClaimSockPath(id)
@@ -139,6 +142,7 @@ export async function spawnSpare(options: {
         env: buildSpareEnv(),
         stdio: ['ignore', 'ignore', 'ignore'],
         detached: true,
+        windowsHide: true,
       },
     )
   host.unref()
@@ -202,6 +206,17 @@ export function claimSpare(
     spare.claimSock,
     buildClaim(dispatch, getAuthSnapshot),
   ).catch(error => {
+    logEvent('tengu_bg_sendclaim_failed', {
+      short:
+        dispatch.short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      errno: getErrnoCode(
+        error,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      error: errorMessage(error).slice(
+        0,
+        100,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
     logForDebugging(`[bg-spare] send-claim failed: ${errorMessage(error)}`, {
       level: 'warn',
     })

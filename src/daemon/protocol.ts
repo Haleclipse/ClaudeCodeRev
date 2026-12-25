@@ -49,7 +49,7 @@ export const dispatchSchema = lazySchema(() =>
     nonce: z.string().regex(SHORT_ID_RE).optional(),
     sessionId: z.string(),
     createdAt: z.number(),
-    source: z.enum(['shell', 'slash', 'fleet', 'respawn']),
+    source: z.enum(['shell', 'slash', 'fleet', 'spare', 'respawn']),
     cwd: z.string(),
     launch: z.discriminatedUnion('mode', [
       z.object({
