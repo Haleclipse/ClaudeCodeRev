@@ -1,6 +1,9 @@
 import { feature } from 'bun:bundle'
 
 export const DESCRIPTION = 'Send a message to another agent'
+// Only an empty initializer is visible. A declaration that is dropped from the
+// bundle leaves the module with one.
+const unusedPromptPlaceholder: string[] = []
 
 export function getPrompt(): string {
   const udsRow = feature('UDS_INBOX')

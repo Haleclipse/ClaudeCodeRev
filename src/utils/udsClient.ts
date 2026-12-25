@@ -67,9 +67,10 @@ function parseSessionStatus(status: unknown): SessionStatus | undefined {
 export function sendToUdsSocket(
   socketPath: string,
   text: string,
+  fromName?: string,
 ): Promise<void> {
   const from = undefined
-  const fromAttribute = ''
+  const fromAttribute = buildCrossSessionAttrs(from, fromName)
   const content = `<${CROSS_SESSION_MESSAGE_TAG}${fromAttribute}>\n${text}\n</${CROSS_SESSION_MESSAGE_TAG}>`
   logForDebugging(`[uds-client] Sending ${text.length} chars to ${socketPath}`)
   return writeToUdsSocket(socketPath, {
@@ -88,6 +89,22 @@ export function sendControlToUdsSocket(
     `[uds-client] Sending control:${control.action} to ${socketPath}`,
   )
   return writeToUdsSocket(socketPath, { type: 'control', ...control })
+}
+
+/**
+ * The `from` and `from-name` attributes of a cross-session message tag, each
+ * omitted when empty. Quotes, line breaks and angle brackets are removed from
+ * the name.
+ */
+export function buildCrossSessionAttrs(
+  from: string | undefined,
+  fromName: string | undefined,
+): string {
+  const attrs: string[] = []
+  if (from) attrs.push(`from="${from}"`)
+  const name = fromName?.replace(/["\n\r<>]/g, '').trim()
+  if (name) attrs.push(`from-name="${name}"`)
+  return attrs.length > 0 ? ` ${attrs.join(' ')}` : ''
 }
 
 /** Write one JSON line to the socket and close the writing side. */

@@ -1168,6 +1168,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .boolean()
         .optional()
         .describe('Start Remote Control bridge automatically each session'),
+      isolatePeerMachines: z
+        .boolean()
+        .optional()
+        .describe(
+          'Require explicit approval before SendMessage can reach a peer session on another machine via Remote Control',
+        ),
       daemonColdStart: z
         .enum(['transient', 'ask'])
         .optional()
