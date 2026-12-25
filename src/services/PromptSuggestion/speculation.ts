@@ -81,6 +81,7 @@ const SAFE_READ_ONLY_TOOLS = new Set([
   'TaskGet',
   'TaskList',
 ])
+export const SPECULATION_STALE_MS = 30000
 
 function safeRemoveOverlay(overlayPath: string): void {
   rm(
@@ -904,7 +905,10 @@ export async function acceptSpeculation(
   return { messages, boundary, timeSavedMs }
 }
 
-export function abortSpeculation(setAppState: SetAppState): void {
+export function abortSpeculation(
+  setAppState: SetAppState,
+  reason = 'user_typed',
+): void {
   setAppState(prev => {
     if (prev.speculation.status !== 'active') return prev
 
@@ -918,7 +922,7 @@ export function abortSpeculation(setAppState: SetAppState): void {
       isPipelined,
     } = prev.speculation
 
-    logForDebugging(`[Speculation] Aborting ${id}`)
+    logForDebugging(`[Speculation] Aborting ${id} (${reason})`)
 
     logSpeculation(
       id,
@@ -927,7 +931,7 @@ export function abortSpeculation(setAppState: SetAppState): void {
       suggestionLength,
       messagesRef.current,
       boundary,
-      { abort_reason: 'user_typed', is_pipelined: isPipelined },
+      { abort_reason: reason, is_pipelined: isPipelined },
     )
 
     abort()
