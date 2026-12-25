@@ -1724,6 +1724,8 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     })
     return false
   }
+  // The refresh token this call sends; on invalid_grant only this one is cleared
+  let sentRefreshToken: string | null = null
   try {
     // Check one more time after acquiring lock
     getClaudeAIOAuthTokens.cache?.clear?.()
@@ -1732,6 +1734,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     if (!lockedTokens?.refreshToken) {
       return false
     }
+    sentRefreshToken = lockedTokens.refreshToken
     if (lockedTokens.accessToken !== baseAccessToken) {
       logEvent('tengu_oauth_token_refresh_race_resolved', {})
       return true
@@ -1769,8 +1772,8 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
       return true
     }
 
-    if (isInvalidGrantError(error) && currentTokens?.refreshToken) {
-      clearInvalidatedRefreshToken(currentTokens.refreshToken)
+    if (isInvalidGrantError(error) && sentRefreshToken) {
+      clearInvalidatedRefreshToken(sentRefreshToken)
     }
 
     return false
