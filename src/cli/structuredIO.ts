@@ -3,7 +3,7 @@ import type {
   ElicitResult,
   JSONRPCMessage,
 } from '@modelcontextprotocol/sdk/types.js'
-import { randomUUID } from 'crypto'
+import { randomUUID, type UUID } from 'crypto'
 import type { AssistantMessage } from 'src//types/message.js'
 import type {
   HookInput,
@@ -229,7 +229,7 @@ export type BashCommandInputMessage = {
   type: 'bash_command'
   command: string
   cwd?: string
-  uuid?: string
+  uuid?: UUID
   session_id?: string
 }
 
