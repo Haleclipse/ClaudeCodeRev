@@ -1276,9 +1276,10 @@ async function* queryModel(
       return discoveredToolNames.has(tool.name)
     })
   } else {
-    filteredTools = tools.filter(
-      t => !toolMatchesName(t, TOOL_SEARCH_TOOL_NAME),
-    )
+    filteredTools = tools.filter(t => {
+      if (toolMatchesName(t, TOOL_SEARCH_TOOL_NAME)) return false
+      return true
+    })
   }
 
   // Add tool search beta header if enabled - required for defer_loading to be accepted
