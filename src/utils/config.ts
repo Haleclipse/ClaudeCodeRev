@@ -1821,6 +1821,48 @@ export function saveCurrentProjectConfig(
   }
 }
 
+/**
+ * Removes a project's entry from the global config. Writes nothing when there
+ * is no entry for the key.
+ */
+export function deleteProjectConfig(projectKey: string): void {
+  let written: GlobalConfig | null = null
+  try {
+    const didWrite = saveConfigWithLock(
+      getGlobalClaudeFile(),
+      createDefaultGlobalConfig,
+      current => {
+        if (!current.projects?.[projectKey]) return current
+        const { [projectKey]: _removed, ...projects } = current.projects
+        written = removeOpus1mMergeNoticeSeenCount({ ...current, projects })
+        return written
+      },
+    )
+    if (didWrite && written) {
+      writeThroughGlobalConfigCache(written)
+    }
+  } catch (error) {
+    logForDebugging(`Failed to save config with lock: ${error}`, {
+      level: 'error',
+    })
+
+    const config = getConfig(getGlobalClaudeFile(), createDefaultGlobalConfig)
+    if (wouldLoseAuthState(config)) {
+      logForDebugging(
+        'deleteProjectConfig fallback: re-read config is missing auth that cache has; refusing to write. See GH #3117.',
+        { level: 'error' },
+      )
+      logEvent('tengu_config_auth_loss_prevented', {})
+      return
+    }
+    if (!config.projects?.[projectKey]) return
+    const { [projectKey]: _removed, ...projects } = config.projects
+    written = removeOpus1mMergeNoticeSeenCount({ ...config, projects })
+    saveConfig(getGlobalClaudeFile(), written, DEFAULT_GLOBAL_CONFIG)
+    writeThroughGlobalConfigCache(written)
+  }
+}
+
 export function isAutoUpdaterDisabled(): boolean {
   return getAutoUpdaterDisabledReason() !== null
 }
