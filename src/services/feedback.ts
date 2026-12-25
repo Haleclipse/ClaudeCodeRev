@@ -9,6 +9,7 @@ import { getLastAPIRequest } from '../bootstrap/state.js'
 import type { Message } from '../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../utils/auth.js'
 import { buildChunkedContentPayload } from '../utils/chunkedJsonPayload.js'
+import { flushDebugLogs, getDebugLogPath } from '../utils/debug.js'
 import { env } from '../utils/env.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { tailFile } from '../utils/fsOperations.js'
@@ -39,6 +40,7 @@ const ISSUES_URL = 'https://github.com/anthropics/claude-code/issues'
 const FEEDBACK_ARRAY_FIELDS = new Set(['transcript'])
 const FEEDBACK_RECORD_FIELDS = new Set(['subagentTranscripts'])
 const RAW_TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024
+const DEBUG_LOG_TAIL_BYTES = 2 * 1024 * 1024
 const MAX_FEEDBACK_PAYLOAD_BYTES = 8 * 1024 * 1024
 
 /** Where the feedback flow was initiated */
@@ -65,6 +67,7 @@ type FeedbackData = {
   transcript: Message[]
   subagentTranscripts?: { [agentId: string]: Message[] }
   rawTranscriptJsonl?: string
+  debugLog?: string
 }
 
 // Why /feedback can't be used in this session, or null when it can.
@@ -115,6 +118,28 @@ export function getSanitizedErrorLogs(): Array<{
   })
 }
 
+// The tail of this session's debug log, redacted; null without a log file
+async function loadDebugLogTail(): Promise<string | null> {
+  const path = getDebugLogPath()
+  if (!path) return null
+  try {
+    await flushDebugLogs()
+    const { content, bytesRead, bytesTotal } = await tailFile(
+      path,
+      DEBUG_LOG_TAIL_BYTES,
+    )
+    let log = content
+    if (bytesRead < bytesTotal) {
+      // Truncated: drop the partial first line
+      log = log.slice(log.indexOf('\n') + 1)
+      log = `[debug log truncated to last ${bytesRead} of ${bytesTotal} bytes]\n${log}`
+    }
+    return redact(log)
+  } catch {
+    return null
+  }
+}
+
 async function loadRawTranscriptJsonl(): Promise<string | null> {
   try {
     const { content, bytesRead, bytesTotal } = await tailFile(
@@ -147,11 +172,13 @@ async function buildFeedbackData({
   const lastAssistantMessage = getLastAssistantMessage(messages)
   const lastAssistantMessageId = lastAssistantMessage?.requestId ?? null
 
-  const [diskTranscripts, rawTranscriptJsonl, isGit] = await Promise.all([
-    loadAllSubagentTranscriptsFromDisk(),
-    loadRawTranscriptJsonl(),
-    getIsGit(),
-  ])
+  const [diskTranscripts, rawTranscriptJsonl, debugLog, isGit] =
+    await Promise.all([
+      loadAllSubagentTranscriptsFromDisk(),
+      loadRawTranscriptJsonl(),
+      loadDebugLogTail(),
+      getIsGit(),
+    ])
   const teammateTranscripts =
     extractTeammateTranscriptsFromTasks(backgroundTasks)
   const subagentTranscripts = { ...diskTranscripts, ...teammateTranscripts }
@@ -173,6 +200,7 @@ async function buildFeedbackData({
       subagentTranscripts,
     }),
     ...(rawTranscriptJsonl && { rawTranscriptJsonl }),
+    ...(debugLog && { debugLog }),
   }
 }
 
@@ -366,8 +394,8 @@ export type FeedbackReportResult = {
 }
 
 /**
- * Assemble and upload a feedback report, retrying once without the bulky
- * transcript fields when it is too large, and record the outcome.
+ * Assemble and upload a feedback report, retrying with fewer fields when it is
+ * too large (up to two retries), and record the outcome.
  */
 export async function submitFeedbackReport({
   messages,
@@ -391,19 +419,38 @@ export async function submitFeedbackReport({
   const lastAssistantMessageId = reportData.latestAssistantMessageId
   const initialResult = await submitFeedback(reportData, signal)
   let result = initialResult
+  // How far the report was stripped to fit: 0 not at all, 1 without the
+  // structured transcript fields, 2 without the raw transcript and debug log
+  // too
+  let stripLevel = 0
   if (!result.success && result.payloadTooLarge) {
-    // Retry once without the bulky transcript fields
+    // Retry without the structured transcript fields, keeping the raw JSONL
+    // and the debug log; if that is still too large, send the basic fields only
     const {
       transcript,
       subagentTranscripts,
       lastApiRequest,
       rawTranscriptJsonl,
+      debugLog,
       ...strippedReport
     } = reportData
+    stripLevel = 1
     result = await submitFeedback(
-      { ...strippedReport, transcript: [] },
+      {
+        ...strippedReport,
+        transcript: [],
+        ...(rawTranscriptJsonl && { rawTranscriptJsonl }),
+        ...(debugLog && { debugLog }),
+      },
       signal,
     )
+    if (!result.success && result.payloadTooLarge) {
+      stripLevel = 2
+      result = await submitFeedback(
+        { ...strippedReport, transcript: [] },
+        signal,
+      )
+    }
   }
 
   if (result.success) {
@@ -413,6 +460,9 @@ export async function submitFeedbackReport({
       // The first attempt was too large and the stripped retry succeeded
       retried_after_too_large: String(
         !initialResult.success && initialResult.payloadTooLarge === true,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      strip_level: String(
+        stripLevel,
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       feedback_id:
         result.feedbackId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
