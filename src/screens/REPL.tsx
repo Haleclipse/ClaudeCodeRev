@@ -276,7 +276,6 @@ import {
 } from '../utils/permissions/filesystem.js'
 import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js'
 import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js'
-import { createRerunAliasTable } from '../tools/BashTool/rerunAliases.js'
 import {
   getGlobalConfig,
   saveCurrentProjectConfig,
@@ -2982,7 +2981,6 @@ export function REPL({
   // Session-level relevant-memory selector conversation (cached manifest +
   // prior selections). Reset in clearConversation and on compaction.
   const memorySelectorRef = useRef(createMemorySelector())
-  const bashRerunAliasesRef = useRef(createRerunAliasTable())
   const isolationLatchRef = useRef(
     createIsolationLatch(null, saveIsolationLatch),
   )
@@ -3750,7 +3748,6 @@ export function REPL({
         discoveredSkillNames: discoveredSkillNamesRef.current,
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
         memorySelector: memorySelectorRef.current,
-        bashRerunAliases: bashRerunAliasesRef.current,
         isolationLatch: isolationLatchRef.current,
         addResponseLength,
         resetResponseLength,
@@ -4634,7 +4631,6 @@ export function REPL({
         setHaikuTitle(undefined)
         bashTools.current.clear()
         bashToolsProcessedIdx.current = 0
-        bashRerunAliasesRef.current = createRerunAliasTable()
 
         // Restore the plan slug for the new session so getPlan() finds the file
         if (oldPlanSlug) {
