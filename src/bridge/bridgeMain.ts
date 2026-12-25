@@ -2774,6 +2774,13 @@ export async function runBridgeHeadless(
   const { initSinks } = await import('../utils/sinks.js')
   initSinks()
 
+  const { getSettingsWithErrors } = await import('../utils/settings/settings.js')
+  if (getSettingsWithErrors().settings.disableRemoteControl === true) {
+    throw new BridgeHeadlessPermanentError(
+      "Remote Control is disabled by your organization's policy (managed setting `disableRemoteControl`).",
+    )
+  }
+
   if (!checkHasTrustDialogAccepted()) {
     throw new BridgeHeadlessPermanentError(
       `Workspace not trusted: ${dir}. Run \`claude\` in that directory first to accept the trust dialog.`,
