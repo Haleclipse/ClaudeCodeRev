@@ -280,7 +280,7 @@ export async function update() {
       }
     }
     try {
-      const result = await installLatestNative(channel, true)
+      const result = await installLatestNative(channel, false)
 
       // Handle lock contention gracefully
       if (result.lockFailed) {
