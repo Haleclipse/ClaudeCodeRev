@@ -50,7 +50,11 @@ import {
   logPermissionDecision,
   type PermissionDecisionArgs,
 } from './permissionLogging.js'
-import { needsInputSignal } from './permissionQueueSignal.js'
+import {
+  needsInputSignal,
+  type PendingAction,
+  type PendingQuestion,
+} from './permissionQueueSignal.js'
 
 type PermissionApprovalSource =
   | { type: 'hook'; permanent: boolean }
@@ -396,23 +400,47 @@ type PermissionContext = ReturnType<typeof createPermissionContext>
  * This is the bridge between React's `setToolUseConfirmQueue` and the
  * generic queue interface used by PermissionContext.
  */
-function getPendingActionLabel(item: ToolUseConfirm): string {
+function getPendingActionLabel(item: ToolUseConfirm): PendingAction {
   const input = item.input as Record<string, unknown> | undefined
   if (item.tool.name === ASK_USER_QUESTION_TOOL_NAME) {
-    const first = Array.isArray(input?.questions)
-      ? (input.questions[0] as Record<string, unknown> | undefined)
-      : undefined
-    const question =
-      typeof first?.question === 'string'
-        ? first.question
-        : typeof first?.header === 'string'
-          ? first.header
-          : ''
-    return question
-      ? `answer: ${truncateActionDetail(question)}`
-      : 'answer question'
+    const asked: unknown[] = Array.isArray(input?.questions)
+        ? input.questions
+        : [],
+      questions: PendingQuestion[] = []
+    let first = ''
+    for (const entry of asked) {
+      const asking = entry as Record<string, unknown> | undefined
+      if (typeof asking?.question !== 'string') continue
+      first ||= asking.question
+      const options = Array.isArray(asking.options)
+        ? asking.options.flatMap(value => {
+            const option = value as Record<string, unknown> | undefined
+            return typeof option?.label === 'string'
+              ? [
+                  {
+                    label: option.label,
+                    description:
+                      typeof option.description === 'string'
+                        ? option.description
+                        : '',
+                  },
+                ]
+              : []
+          })
+        : []
+      if (options.length > 0)
+        questions.push({ question: asking.question, options })
+    }
+    const labels = questions[0]?.options.map(option => option.label).join(' · ')
+    return {
+      text: first
+        ? `answer: ${truncateActionDetail(first)}${labels ? ` (${labels})` : ''}`
+        : 'answer question',
+      questions: questions.length > 0 ? questions : undefined,
+    }
   }
-  if (item.tool.name === EXIT_PLAN_MODE_TOOL_NAME) return 'approve plan'
+  if (item.tool.name === EXIT_PLAN_MODE_TOOL_NAME)
+    return { text: 'approve plan' }
   const userFacingName = item.tool.userFacingName(item.input).trim()
   const detail =
     typeof input?.command === 'string'
@@ -423,9 +451,12 @@ function getPendingActionLabel(item: ToolUseConfirm): string {
           ? input.url
           : ''
   const name = userFacingName || item.tool.name
-  return detail && !name.includes(detail)
-    ? `approve ${name}: ${truncateActionDetail(detail)}`
-    : `approve ${name}`
+  return {
+    text:
+      detail && !name.includes(detail)
+        ? `approve ${name}: ${truncateActionDetail(detail)}`
+        : `approve ${name}`,
+  }
 }
 
 /** Collapse runs of whitespace and cap the text at 120 characters. */

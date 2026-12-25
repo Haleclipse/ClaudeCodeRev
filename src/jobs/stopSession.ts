@@ -38,6 +38,7 @@ export async function stopBackgroundSession(
         detail: 'stopped from session',
         tempo: 'idle',
         needs: undefined,
+        block: undefined,
         inFlight: undefined,
         updatedAt: now,
         firstTerminalAt: state.firstTerminalAt ?? now,

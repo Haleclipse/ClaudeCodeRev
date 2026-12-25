@@ -6,7 +6,10 @@ import type { UUID } from 'crypto'
 import { appendFile, mkdir, open } from 'fs/promises'
 import { join } from 'path'
 import { getSessionId } from '../bootstrap/state.js'
-import { needsInputSignal } from '../hooks/toolPermission/permissionQueueSignal.js'
+import {
+  needsInputSignal,
+  type PendingAction,
+} from '../hooks/toolPermission/permissionQueueSignal.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -289,6 +292,7 @@ async function setJobActive(jobId: string, prompt?: string): Promise<void> {
       tempo: 'active',
       inFlight: getInflightWork(),
       needs: undefined,
+      block: undefined,
       output: null,
       updatedAt: now,
     },
@@ -312,14 +316,15 @@ async function setJobActive(jobId: string, prompt?: string): Promise<void> {
 }
 
 /**
- * Mark the job blocked on `needs` (a pending approval or question), or active
- * again when `needs` is null.
+ * Mark the job blocked on a pending approval or question (its text becomes
+ * `needs`, its questions `block`), or active again when `action` is null.
  */
 export async function setPermissionBlock(
   jobId: string,
-  needs: string | null,
+  action: PendingAction | null,
 ): Promise<void> {
   const dir = getJobDir(jobId),
+    needs = action?.text ?? null,
     record = await readJobState(dir)
   if (!record) return
   if (needs) {
@@ -340,6 +345,7 @@ export async function setPermissionBlock(
       tempo,
       inFlight: getInflightWork(),
       needs: needs ?? undefined,
+      block: action?.questions ? { questions: action.questions } : undefined,
       updatedAt: new Date().toISOString(),
     },
     { tempo, needs: needs ?? '' },
@@ -369,19 +375,23 @@ export async function setWorktreeOwnership(
 
 /**
  * Follow permission prompts and worktree changes into the job state. Subscribes
- * once; writes only in a background session.
+ * once; writes only in a background session. A permission write waits for the
+ * classification in flight.
  */
 export function ensurePermissionBridge(state: ClassifierJobState): void {
   if (state.permissionBridgeSubscribed) return
   state.permissionBridgeSubscribed = true
-  needsInputSignal.subscribe(needs => {
+  needsInputSignal.subscribe(action => {
     if (!isBgSession()) return
     const jobId = getJobShortId()
-    state.bridgeWriteChain = state.bridgeWriteChain.then(() =>
-      setPermissionBlock(jobId, needs).catch(error => {
-        if (!isENOENT(error)) logError(error)
-      }),
-    )
+    state.bridgeWriteChain = state.bridgeWriteChain
+      .then(() => state.inFlight ?? undefined)
+      .catch(() => {})
+      .then(() =>
+        setPermissionBlock(jobId, action).catch(error => {
+          if (!isENOENT(error)) logError(error)
+        }),
+      )
   })
   worktreeStateSignal.subscribe(worktreeSession => {
     if (!isBgSession()) return
@@ -450,6 +460,7 @@ export async function markApiFailure(
           tempo,
           inFlight: getInflightWork(),
           needs: recordNeeds,
+          block: undefined,
           updatedAt: now,
           firstTerminalAt:
             failure.state === 'failed' && !record.firstTerminalAt
@@ -773,6 +784,11 @@ async function classifySession(
       tempo,
       inFlight: getInflightWork(),
       needs,
+      // Questions written while this classification ran are kept
+      block:
+        isTerminalJobState(result.state) || !blockedMeanwhile
+          ? undefined
+          : latest?.block,
       output:
         Object.keys(state.accumulatedOutputs).length > 0
           ? state.accumulatedOutputs

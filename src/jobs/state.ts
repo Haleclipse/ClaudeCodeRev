@@ -1,18 +1,19 @@
-import { type FSWatcher, watch } from 'fs'
-import { mkdir, readdir, readFile, writeFile } from 'fs/promises'
+import { watch } from 'fs'
+import { mkdir, readdir, readFile, stat, writeFile } from 'fs/promises'
 import { basename, dirname, join } from 'path'
 import { z } from 'zod/v4'
 import { getSessionId } from '../bootstrap/state.js'
+import type { BgWorkerRecord } from '../daemon/bgWorker.js'
+import { logEvent } from '../services/analytics/index.js'
 import { atomicWriteFile } from '../utils/atomicWrite.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
-import { isENOENT } from '../utils/errors.js'
+import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import { logError } from '../utils/log.js'
 // Keep this import before slowOperations: import order is module init order
-import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
+import { redact } from '../services/teamMemorySync/secretScanner.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
-import { textBefore } from '../utils/stringUtils.js'
 
 /**
  * Persisted session state record. `needs_you` is folded into `tempo`
@@ -33,6 +34,19 @@ export const sessionStateRecordSchema = lazySchema(() =>
         .optional(),
       needs_you: z.boolean().optional(),
       needs: z.string().optional(),
+      // The questions a blocked job is asking, with their choices
+      block: z
+        .object({
+          questions: z.array(
+            z.object({
+              question: z.string(),
+              options: z.array(
+                z.object({ label: z.string(), description: z.string() }),
+              ),
+            }),
+          ),
+        })
+        .optional(),
       output: z.record(z.string(), z.string()).nullable().default(null),
       children: z
         .array(
@@ -164,39 +178,11 @@ export function bridgeReattachEnv(
   return env
 }
 
-// Records of the direct subdirectories of the jobs directory, including the
-// ones that could not be read; a watcher on that directory drops entries
-const stateCache = new Map<string, JobState | null>()
-let jobsWatcher: FSWatcher | null = null
-let watchedJobsDir: string | null = null
-let cacheDisabled = false
-
-/** (Re)start the watcher when the jobs directory is not the watched one. */
-function watchJobsDir(): void {
-  const jobsDir = getJobsDir()
-  if (watchedJobsDir === jobsDir) return
-  try {
-    jobsWatcher?.close()
-  } catch {}
-  jobsWatcher = null
-  stateCache.clear()
-  cacheDisabled = false
-  watchedJobsDir = jobsDir
-  try {
-    jobsWatcher = watch(jobsDir, { recursive: true }, (_event, filename) => {
-      if (!filename) return
-      const name = textBefore(textBefore(filename, '\\'), '/')
-      stateCache.delete(join(jobsDir, name))
-    })
-    jobsWatcher.on('error', () => {
-      cacheDisabled = true
-      stateCache.clear()
-    })
-    jobsWatcher.unref?.()
-  } catch {
-    cacheDisabled = true
-  }
-}
+// Records by job directory, with the modification times they were read at
+const stateCache = new Map<
+  string,
+  { mtimeKey: string; state: JobState | null }
+>()
 
 /** Forget the cached record of a job directory. */
 export function invalidateJobState(dir: string): void {
@@ -207,37 +193,60 @@ export function invalidateJobState(dir: string): void {
  * Read the state record from the job directory `dir`. A numeric `order` or
  * `stateOrder` file next to `state.json` overrides `sortOrder` or
  * `stateSortOrder`. Returns null if `state.json` cannot be read or does not
- * parse. The result of a job under the jobs directory is cached.
+ * parse. The result is cached until one of the three files changes.
  */
 export async function readJobState(dir: string) {
-  watchJobsDir()
-  const cacheable = !cacheDisabled && dirname(dir) === watchedJobsDir
-  if (cacheable && stateCache.has(dir)) return stateCache.get(dir) ?? null
+  const statePath = join(dir, STATE_FILE_NAME),
+    orderPath = join(dir, 'order'),
+    stateOrderPath = join(dir, 'stateOrder')
+  let mtimeKey: string
+  try {
+    const [stateTime, orderTime, stateOrderTime] = await Promise.all([
+      stat(statePath).then(stats => stats.mtimeMs),
+      stat(orderPath).then(
+        stats => stats.mtimeMs,
+        () => 0,
+      ),
+      stat(stateOrderPath).then(
+        stats => stats.mtimeMs,
+        () => 0,
+      ),
+    ])
+    mtimeKey = `${stateTime}:${orderTime}:${stateOrderTime}`
+  } catch (error) {
+    if (!isENOENT(error)) {
+      logForDebugging(
+        `[jobs] skipping ${basename(dir)}: state.json stat failed — ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'warn' },
+      )
+    }
+    stateCache.delete(dir)
+    return null
+  }
+  const cached = stateCache.get(dir)
+  if (cached?.mtimeKey === mtimeKey) return cached.state
   try {
     const [raw, order, stateOrder] = await Promise.all([
-      readFile(join(dir, STATE_FILE_NAME), 'utf-8'),
-      readFile(join(dir, 'order'), 'utf-8').catch(() => null),
-      readFile(join(dir, 'stateOrder'), 'utf-8').catch(() => null),
-    ])
-    const parsed = sessionStateRecordSchema().safeParse(jsonParse(raw))
+        readFile(statePath, 'utf-8'),
+        readFile(orderPath, 'utf-8').catch(() => null),
+        readFile(stateOrderPath, 'utf-8').catch(() => null),
+      ]),
+      parsed = sessionStateRecordSchema().safeParse(jsonParse(raw))
     if (!parsed.success) {
       logForDebugging(
         `[jobs] skipping ${basename(dir)}: state.json schema validation failed — ${parsed.error.message}`,
         { level: 'warn' },
       )
-      if (cacheable) stateCache.set(dir, null)
+      stateCache.set(dir, { mtimeKey, state: null })
       return null
     }
-    const sortOrder = order !== null ? Number(order) : undefined
-    const stateSortOrder =
-      stateOrder !== null ? Number(stateOrder) : undefined
+    const sortOrder = order !== null ? Number(order) : undefined,
+      stateSortOrder = stateOrder !== null ? Number(stateOrder) : undefined
     let record = parsed.data
     if (Number.isFinite(sortOrder)) record = { ...record, sortOrder }
     if (Number.isFinite(stateSortOrder)) record = { ...record, stateSortOrder }
-    if (cacheable) {
-      if (stateCache.size > 1000) stateCache.clear()
-      stateCache.set(dir, record)
-    }
+    if (stateCache.size > 1000) stateCache.clear()
+    stateCache.set(dir, { mtimeKey, state: record })
     return record
   } catch (error) {
     if (!isENOENT(error)) {
@@ -246,7 +255,7 @@ export async function readJobState(dir: string) {
         { level: 'warn' },
       )
     }
-    if (cacheable) stateCache.set(dir, null)
+    stateCache.delete(dir)
     return null
   }
 }
@@ -482,6 +491,7 @@ export function toFailedJob(record: JobState): JobState {
     state: 'failed',
     tempo: 'idle',
     needs: undefined,
+    block: undefined,
     inFlight: undefined,
     detail: record.detail.replace(/; respawning$/, ''),
   }
@@ -508,9 +518,7 @@ export function createJobRecord(opts: {
   return {
     state: 'working',
     detail:
-      opts.detail !== undefined
-        ? redactSecrets(opts.detail)
-        : 'starting…',
+      opts.detail !== undefined ? redact(opts.detail) : 'starting…',
     tempo: opts.tempo ?? 'active',
     output: null,
     children: null,
@@ -534,6 +542,49 @@ export function createJobRecord(opts: {
     originCwd: opts.originCwd,
     backend: 'daemon',
   }
+}
+
+/**
+ * Write a state.json for each running daemon job that has no record in `jobs`
+ * (spares and jobs on their way out excepted) and add it to the list. An
+ * existing file is left as it is.
+ */
+export function adoptRosterOrphans(
+  jobs: { id: string; state: JobState }[],
+  records: (BgWorkerRecord & { source?: string; dying?: boolean })[],
+): { id: string; state: JobState }[] {
+  if (records.length === 0) return jobs
+  const known = new Set(jobs.map(job => job.id)),
+    orphans = records.filter(
+      record =>
+        !known.has(record.short) && record.source !== 'spare' && !record.dying,
+    )
+  if (orphans.length === 0) return jobs
+  const adopted = orphans.map(orphan => {
+    const state = createJobRecord({
+        template: { name: orphan.agent ?? 'bg', description: '' },
+        routine: orphan.routine,
+        intent: orphan.intent,
+        name: orphan.name,
+        detail: orphan.detail,
+        sessionId: orphan.sessionId,
+        cwd: orphan.cwd,
+        worktreePath: orphan.worktreePath,
+      }),
+      dir = getJobDir(orphan.short)
+    void mkdir(dir, { recursive: true })
+      .then(() =>
+        writeFile(join(dir, 'state.json'), JSON.stringify(state), {
+          flag: 'wx',
+        }),
+      )
+      .then(() => logEvent('tengu_bg_roster_orphan_adopted', {}))
+      .catch(error => {
+        if (getErrnoCode(error) !== 'EEXIST') logError(error)
+      })
+    return { id: orphan.short, state }
+  })
+  return [...jobs, ...adopted]
 }
 
 export function jobOutcome(

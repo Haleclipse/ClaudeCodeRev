@@ -103,6 +103,7 @@ async function unblockJobAfterMcpApproval(): Promise<void> {
         state: 'working',
         tempo: 'idle',
         needs: undefined,
+        block: undefined,
         detail: record.intent ?? '',
         updatedAt: new Date().toISOString(),
       })
