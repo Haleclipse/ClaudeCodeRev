@@ -3,9 +3,15 @@
  *
  * Queries OSC 11 once on start (skipped once a query has gone unanswered),
  * then again each time the terminal reports a dark/light switch (DEC private
- * mode 2031, see ink/terminal-theme.ts).
+ * mode 2031, see ink/terminal-theme.ts). Under the daemon
+ * (CLAUDE_BG_BACKEND=daemon) there is no query on start; the terminal is
+ * queried each time it gains focus instead.
  */
 
+import {
+  getTerminalFocusState,
+  subscribeTerminalFocus,
+} from '../ink/terminal-focus-state.js'
 import { oscColor, type TerminalQuerier } from '../ink/terminal-querier.js'
 import { subscribeTerminalThemeChange } from '../ink/terminal-theme.js'
 import { OSC, wrapForMultiplexer } from '../ink/termio/osc.js'
@@ -102,10 +108,17 @@ export function watchSystemTheme(
     }
   }
 
-  if (initialProbeAnswered !== false) void check()
+  const daemonHosted = process.env.CLAUDE_BG_BACKEND === 'daemon'
+  if (initialProbeAnswered !== false && !daemonHosted) void check()
   const unsubscribe = subscribeTerminalThemeChange(() => void check())
+  const unsubscribeFocus = daemonHosted
+    ? subscribeTerminalFocus(() => {
+        if (getTerminalFocusState() === 'focused') void check()
+      })
+    : undefined
   return () => {
     disposed = true
     unsubscribe()
+    unsubscribeFocus?.()
   }
 }

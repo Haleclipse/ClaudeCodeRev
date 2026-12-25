@@ -128,8 +128,9 @@ export function _resetTmuxControlModeProbeForTesting(): void {
 
 /**
  * Whether the fullscreen renderer is enabled. CLAUDE_CODE_NO_FLICKER decides
- * first (0 opts out, 1 opts in), then tmux -CC (off), then the `tui` setting;
- * when that is unset, the tengu_pewter_brook gate (default off, cached).
+ * first (0 opts out, 1 opts in), then tmux -CC (off), then a background
+ * session (on), then the `tui` setting; when that is unset, the
+ * tengu_pewter_brook gate (default off, cached).
  */
 export function isFullscreenEnvEnabled(
   state: FullscreenState = defaultState,
@@ -149,6 +150,7 @@ export function isFullscreenEnvEnabled(
     }
     return false
   }
+  if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return true
   switch (getInitialSettings().tui) {
     case 'fullscreen':
       return true
@@ -185,6 +187,7 @@ export function getFullscreenEntryPath(
   | 'env_off'
   | 'env_on'
   | 'tmux_cc_auto_off'
+  | 'bg_forced_on'
   | 'settings_on'
   | 'settings_off'
   | 'gb_on'
@@ -192,6 +195,7 @@ export function getFullscreenEntryPath(
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_NO_FLICKER)) return 'env_off'
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return 'env_on'
   if (isTmuxControlMode(state)) return 'tmux_cc_auto_off'
+  if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return 'bg_forced_on'
   switch (getInitialSettings().tui) {
     case 'fullscreen':
       return 'settings_on'

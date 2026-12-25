@@ -1,5 +1,5 @@
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
-import { getTerminalFocused } from '../../ink/terminal-focus-state.js'
+import { getTerminalFocusState } from '../../ink/terminal-focus-state.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type { Message } from '../../types/message.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
@@ -188,7 +188,17 @@ export async function executePromptSuggestion(
 ): Promise<void> {
   if (context.querySource !== 'repl_main_thread') return
   // Nobody is looking: a detached bg session, or the terminal lost focus
-  if (isBgSession() || !getTerminalFocused()) return
+  const focus = getTerminalFocusState(),
+    bg = isBgSession()
+  if (bg ? focus !== 'focused' : focus === 'blurred') {
+    logSuggestionSuppressed(
+      bg ? 'bg_unattached' : 'unfocused',
+      undefined,
+      undefined,
+      'cli',
+    )
+    return
+  }
 
   currentAbortController = new AbortController()
   const abortController = currentAbortController
