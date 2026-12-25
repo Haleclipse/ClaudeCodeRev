@@ -6,15 +6,11 @@
  *   2. Replace MACRO.* constants
  *   3. Bundle src/entrypoints/cli.tsx → dist/cli.js
  *
- * Two output forms:
- *   native (default)  Bun CommonJS, the form embedded in the official native
- *                     binaries (the only one released from 2.1.113 on)
- *   --node            single-file ESM with a node shebang, the form of the npm
- *                     package up to 2.1.112
+ * The output is Bun CommonJS, the form embedded in the official native binaries
+ * (the only one released from 2.1.113 on).
  *
  * Usage:
  *   bun run scripts/build.ts            # production (external features off)
- *   bun run scripts/build.ts --node     # npm form
  *   bun run scripts/build.ts --dev      # development (all features on)
  *   bun run scripts/build.ts --sourcemap # with sourcemap
  */
@@ -29,7 +25,6 @@ import { createRequire } from 'module'
 const args = process.argv.slice(2)
 const isDev = args.includes('--dev')
 const withSourcemap = args.includes('--sourcemap')
-const isNodeForm = args.includes('--node')
 
 const ROOT = join(dirname(import.meta.dir), '')
 const DIST = join(ROOT, 'dist')
@@ -105,7 +100,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   TEAM_ONBOARDING: true, // official 2.1.94: on (the team-onboarding module is in the bundle — /team-onboarding command, discovery step; 2.1.90–2.1.92 off: the gate leaves `= null`); flag name invented
 
   // === Platform-specific (detected at build time) ===
-  IS_LIBC_GLIBC: (isNodeForm ? process.platform : TARGET_PLATFORM) === 'linux',
+  IS_LIBC_GLIBC: TARGET_PLATFORM === 'linux',
   IS_LIBC_MUSL: false,
 
   // === Internal/experimental (OFF in production, ON in --dev) ===
@@ -184,7 +179,7 @@ const ENV_DEFINES: Record<string, string> = {
   'process.env.CLAUDE_CODE_PROFILE_QUERY': 'undefined',
 }
 
-// Constants of the native form only, read off the official 2.1.112 native binary:
+// Constants of the native form, read off the official 2.1.112 native binary:
 // platform and Bun-version reads are folded to the target, the markdown config loader takes the
 // native file search, and each native addon is required by a static path that the
 // bundler can embed (the env vars are the hook left for this in vendor/*-src and
@@ -362,7 +357,7 @@ const devMissingExportsPlugin: import('bun').BunPlugin = {
 // For MACRO.*, we use `define` directly.
 const define: Record<string, string> = {
   ...ENV_DEFINES,
-  ...(isNodeForm ? {} : NATIVE_DEFINES),
+  ...NATIVE_DEFINES,
   MACRO: JSON.stringify(MACRO),
 }
 
@@ -372,7 +367,7 @@ async function main() {
   console.log(`Building Claude Code v${VERSION}`)
   console.log(`  Bun: ${Bun.version}${Bun.version === EXPECTED_BUN ? '' : ` (expected ${EXPECTED_BUN} — output will differ from the official build)`}`)
   console.log(`  Mode: ${isDev ? 'development' : 'production'}`)
-  console.log(`  Form: ${isNodeForm ? 'node (ESM)' : `native (Bun CJS, ${TARGET_PLATFORM}-${TARGET_ARCH})`}`)
+  console.log(`  Form: native (Bun CJS, ${TARGET_PLATFORM}-${TARGET_ARCH})`)
   console.log(`  Sourcemap: ${withSourcemap}`)
   console.log(`  Features ON: ${ENABLED_FEATURES.length}/${Object.keys(FEATURE_FLAGS).length}`)
 
@@ -382,12 +377,12 @@ async function main() {
     // before everything else.
     entrypoints: [
       join(ROOT, 'src/entrypoints/cli.tsx'),
-      ...(isNodeForm ? [] : NATIVE_ADDONS.map(name => join(ROOT, `${name}.node`))),
+      ...NATIVE_ADDONS.map(name => join(ROOT, `${name}.node`)),
     ],
     outdir: DIST,
     naming: '[name].[ext]',
-    target: isNodeForm ? 'node' : 'bun',
-    format: isNodeForm ? 'esm' : 'cjs',
+    target: 'bun',
+    format: 'cjs',
     minify: !isDev,
     sourcemap: withSourcemap ? 'external' : 'none',
     define,
@@ -395,20 +390,20 @@ async function main() {
     // React Compiler pass (dev builds only).
     plugins: [
       ...(isDev ? [devMissingExportsPlugin] : []),
-      ...(isNodeForm ? [] : [nativeAddonPlugin]),
+      nativeAddonPlugin,
       reactCompilerPlugin,
     ],
     // .md must load as raw text: Bun's default renders Markdown to HTML, while the
     // official bundle embeds the skill docs verbatim ("# Claude API — Java", not "<h1>").
     loader: { '.md': 'text', '.txt': 'text' },
-    // Shebang + marker as a banner so Bun accounts for it in the sourcemap.
-    banner: `${isNodeForm ? '#!/usr/bin/env node\n' : ''}// Claude Code v${VERSION} (rebuild)`,
+    // Marker as a banner so Bun accounts for it in the sourcemap.
+    banner: `// Claude Code v${VERSION} (rebuild)`,
     // `features` is not in older bun-types; it is honored by Bun >= 1.3.
     ...({ features: ENABLED_FEATURES } as Record<string, unknown>),
     // Externalize Node builtins (they're loaded via createRequire at runtime)
     external: [
       'bun:ffi',  // guarded by typeof Bun at runtime
-      ...(isNodeForm ? [] : ['yaml']), // Bun.YAML is used instead; the call stays as require("yaml")
+      'yaml', // Bun.YAML is used instead; the call stays as require("yaml")
     ],
   })
 
@@ -420,9 +415,9 @@ async function main() {
     process.exit(1)
   }
 
-  // No post-processing of cli.js: feature() is folded natively and the shebang
-  // comes from `banner`. Rewriting the output after the build would shift every
-  // line without updating the external sourcemap.
+  // No post-processing of cli.js: feature() is folded natively and the marker
+  // line comes from `banner`. Rewriting the output after the build would shift
+  // every line without updating the external sourcemap.
   const outFile = join(DIST, 'cli.js')
 
   // Copy sdk-tools.d.ts if it exists

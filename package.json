@@ -21,7 +21,6 @@
     "gen-stubs:clean": "bun run scripts/gen-stubs.ts --clean",
     "prebuild": "bun run gen-stubs",
     "build": "bun run scripts/build.ts",
-    "build:node": "bun run scripts/build.ts --node",
     "build:dev": "bun run scripts/build.ts --dev",
     "build:sourcemap": "bun run scripts/build.ts --sourcemap",
     "typecheck": "bun run tsc --noEmit",
