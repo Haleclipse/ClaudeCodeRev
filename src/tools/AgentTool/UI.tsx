@@ -501,12 +501,12 @@ export function renderToolUseTag(
     description: string
     prompt: string
     subagent_type: string
-    model?: ModelAlias
+    model?: ModelAlias | 'inherit'
   }>,
 ): React.ReactNode {
   const tags: React.ReactNode[] = []
 
-  if (input.model) {
+  if (input.model && input.model !== 'inherit') {
     const mainModel = getMainLoopModel()
     const agentModel = parseUserSpecifiedModel(input.model)
     if (agentModel !== mainModel) {

@@ -39,11 +39,22 @@ export function getDefaultSubagentModel(): string {
 export function getAgentModel(
   agentModel: string | undefined,
   parentModel: string,
-  toolSpecifiedModel?: ModelAlias,
+  toolSpecifiedModel?: ModelAlias | 'inherit',
   permissionMode?: PermissionMode,
 ): string {
-  if (process.env.CLAUDE_CODE_SUBAGENT_MODEL) {
-    return parseUserSpecifiedModel(process.env.CLAUDE_CODE_SUBAGENT_MODEL)
+  // The parent's runtime model, which 'inherit' resolves to wherever it is
+  // given (env var, caller or agent definition)
+  const resolveParentModel = () =>
+    getRuntimeMainLoopModel({
+      permissionMode: permissionMode ?? 'default',
+      mainLoopModel: parentModel,
+      exceeds200kTokens: false,
+    })
+
+  const envModel = process.env.CLAUDE_CODE_SUBAGENT_MODEL
+  if (envModel) {
+    if (envModel === 'inherit') return resolveParentModel()
+    return parseUserSpecifiedModel(envModel)
   }
 
   // Extract Bedrock region prefix from parent model to inherit for subagents.
@@ -73,6 +84,7 @@ export function getAgentModel(
 
   // Prioritize tool-specified model if provided
   if (toolSpecifiedModel) {
+    if (toolSpecifiedModel === 'inherit') return resolveParentModel()
     if (aliasMatchesParentTier(toolSpecifiedModel, parentModel)) {
       return parentModel
     }
@@ -82,15 +94,9 @@ export function getAgentModel(
 
   const agentModelWithExp = agentModel ?? getDefaultSubagentModel()
 
-  if (agentModelWithExp === 'inherit') {
-    // Apply runtime model resolution for inherit to get the effective model
-    // This ensures agents using 'inherit' get opusplan→Opus resolution in plan mode
-    return getRuntimeMainLoopModel({
-      permissionMode: permissionMode ?? 'default',
-      mainLoopModel: parentModel,
-      exceeds200kTokens: false,
-    })
-  }
+  // Runtime model resolution gives agents using 'inherit' opusplan→Opus
+  // resolution in plan mode
+  if (agentModelWithExp === 'inherit') return resolveParentModel()
 
   if (aliasMatchesParentTier(agentModelWithExp, parentModel)) {
     return parentModel
