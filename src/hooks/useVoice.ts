@@ -36,6 +36,16 @@ import { sleep } from '../utils/sleep.js'
 type VoiceModule = typeof import('../services/voice.js')
 let voiceModule: VoiceModule | null = null
 
+// Circuit breaker. An early failure is a session that could not record, or a
+// stream error before any transcript. Once EARLY_FAILURE_LIMIT of them fall
+// within the window, no new session starts until a transcript arrives or the
+// count drops as old failures leave the window.
+const EARLY_FAILURE_WINDOW_MS = 10_000
+const EARLY_FAILURE_LIMIT = 3
+const earlyFailureTimes: number[] = []
+// Set once the open breaker has been reported
+let circuitBreakerReported = false
+
 type VoiceState = 'idle' | 'recording' | 'processing'
 
 type UseVoiceOptions = {
@@ -83,6 +93,15 @@ const TAP_MAX_DURATION_MS = 120_000
 
 // Number of bars shown in the recording waveform visualizer.
 const AUDIO_LEVEL_BARS = 16
+
+function recordEarlyFailure(): void {
+  earlyFailureTimes.push(Date.now())
+}
+
+function resetEarlyFailures(): void {
+  earlyFailureTimes.length = 0
+  circuitBreakerReported = false
+}
 
 // Compute RMS amplitude from a 16-bit signed PCM buffer and return a
 // normalized 0-1 value. A sqrt curve spreads quieter levels across more
@@ -521,6 +540,9 @@ export function useVoice({
   }
 
   function armTapStopTimer(): void {
+    if (tapStopTimerRef.current) {
+      clearTimeout(tapStopTimerRef.current)
+    }
     tapStopTimerRef.current = setTimeout(
       (tapStopTimerRef, stateRef, tapActiveRef, finishRecording) => {
         tapStopTimerRef.current = null
@@ -606,6 +628,32 @@ export function useVoice({
       return
     }
 
+    const now = Date.now()
+    while (
+      earlyFailureTimes.length > 0 &&
+      now - earlyFailureTimes[0]! > EARLY_FAILURE_WINDOW_MS
+    ) {
+      earlyFailureTimes.shift()
+    }
+    if (earlyFailureTimes.length < EARLY_FAILURE_LIMIT) {
+      circuitBreakerReported = false
+    }
+    if (earlyFailureTimes.length >= EARLY_FAILURE_LIMIT) {
+      if (!circuitBreakerReported) {
+        circuitBreakerReported = true
+        logError(
+          new Error(
+            `[voice] circuit breaker: ${String(earlyFailureTimes.length)} early failures in ${String(EARLY_FAILURE_WINDOW_MS)}ms — suppressing new sessions until one succeeds`,
+          ),
+        )
+        logEvent('tengu_voice_circuit_breaker_tripped', {})
+        onErrorRef.current(
+          'Voice input is failing repeatedly and has been paused. Check your microphone and try again in a moment.',
+        )
+      }
+      return
+    }
+
     // Transition to 'recording' synchronously, BEFORE any await. Callers
     // read state synchronously right after `void startRecordingSession()`:
     // - useVoiceIntegration.tsx space-hold guard reads voiceState from the
@@ -634,6 +682,7 @@ export function useVoice({
       onErrorRef.current(
         availability.reason ?? 'Audio recording is not available.',
       )
+      recordEarlyFailure()
       cleanup()
       updateState('idle')
       return
@@ -703,6 +752,7 @@ export function useVoice({
       onErrorRef.current(
         'Failed to start audio capture. Check that your microphone is accessible.',
       )
+      recordEarlyFailure()
       cleanup()
       updateState('idle')
       setVoiceState(prev => ({
@@ -751,6 +801,7 @@ export function useVoice({
           onTranscript: (text: string, isFinal: boolean) => {
             if (isStale()) return
             sawTranscript = true
+            resetEarlyFailures()
             logForDebugging(
               `[voice] onTranscript: isFinal=${String(isFinal)} text="${text}"`,
             )
@@ -866,6 +917,7 @@ export function useVoice({
             // Surfacing — bump gen so this conn's trailing close-error
             // (ws fires error then close 1006) is swallowed above.
             attemptGenRef.current++
+            if (!sawTranscript) recordEarlyFailure()
             logError(new Error(`[voice] voice_stream error: ${error}`))
             onErrorRef.current(`Voice stream error: ${error}`)
             // Clear the audio buffer on error to avoid memory leaks
@@ -1044,6 +1096,9 @@ export function useVoice({
         void startRecordingSession()
         // Fallback: if no auto-repeat arrives within REPEAT_FALLBACK_MS,
         // arm the release timer anyway (the user likely tapped and released).
+        if (repeatFallbackTimerRef.current) {
+          clearTimeout(repeatFallbackTimerRef.current)
+        }
         repeatFallbackTimerRef.current = setTimeout(
           (
             repeatFallbackTimerRef,
