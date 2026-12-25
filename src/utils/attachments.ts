@@ -2139,6 +2139,9 @@ async function processMcpResourceAttachments(
   ) as Attachment[]
 }
 
+// Diff characters the changed-file reminders of one turn may carry in total
+const CHANGED_FILES_SNIPPET_BUDGET = 16384
+
 export async function getChangedFiles(
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
@@ -2244,7 +2247,15 @@ export async function getChangedFiles(
       }
     }),
   )
-  return results.filter(result => result != null) as Attachment[]
+  const attachments = results.filter(result => result != null) as Attachment[]
+  // Files past the budget keep their reminder, without the diff
+  let snippetChars = 0
+  for (const attachment of attachments) {
+    if (attachment.type !== 'edited_text_file') continue
+    if (snippetChars >= CHANGED_FILES_SNIPPET_BUDGET) attachment.snippet = ''
+    else snippetChars += attachment.snippet.length
+  }
+  return attachments
 }
 
 /**
