@@ -70,13 +70,6 @@ type UpstreamProxyState = {
 
 let state: UpstreamProxyState = { enabled: false }
 
-// Gateway path prefixes on the CCR base URL, tried in order. The one that
-// serves the CA certificate also carries the relay's WebSocket.
-const GATEWAY_PATH_PREFIXES = [
-  '/v1/code/egress/gateway',
-  '/v1/code/upstreamproxy',
-]
-
 /**
  * Initialize the egress gateway. Called once from init.ts. Safe to call when the
  * feature is off or the token file is absent — returns {enabled: false}.
@@ -289,6 +282,13 @@ function setNonDumpable(): void {
     )
   }
 }
+
+// Gateway path prefixes on the CCR base URL, tried in order. The one that
+// serves the CA certificate also carries the relay's WebSocket.
+const GATEWAY_PATH_PREFIXES = [
+  '/v1/code/egress/gateway',
+  '/v1/code/upstreamproxy',
+]
 
 async function downloadCaBundle(
   baseUrl: string,
