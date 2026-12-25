@@ -1,28 +1,43 @@
 import { useEffect, useRef, useState } from 'react'
 import { getLastInteractionTime } from '../bootstrap/state.js'
-import { fetchPrStatus, type PrStatus } from '../utils/ghPrStatus.js'
+import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
+import {
+  fetchBranchPrStatus,
+  isPrStatusRestEnabled,
+  type PrStatus,
+} from '../utils/ghPrStatus.js'
 
 const POLL_INTERVAL_MS = 60_000
 const SLOW_GH_THRESHOLD_MS = 4_000
 const IDLE_STOP_MS = 60 * 60_000 // stop polling after 60 min idle
+/** Least time since the last fetch for regained focus to fetch again. */
+const FOCUS_REFRESH_MIN_MS = 10_000
 
 export type PrStatusState = {
   pr: PrStatus | null
+  /** The REST API has no token for the remote's host. */
+  needsAuth: boolean
   lastUpdated: number
 }
 
 const INITIAL_STATE: PrStatusState = {
   pr: null,
+  needsAuth: false,
   lastUpdated: 0,
 }
 
+/** Least interval while the terminal is unfocused. */
+const BLURRED_MIN_INTERVAL_MS = 300_000
+
 /**
- * Polls PR review status every 60s while the session is active.
- * When no interaction is detected for 60 minutes, the loop stops — no
- * timers remain. React re-runs the effect when isLoading changes
+ * Polls PR review status while the session is active: every 60s with
+ * `gh pr view`; with the REST API, less often the longer the user is idle, the
+ * longer no PR has been found, and while unfocused, and again at once when
+ * focus returns. When no interaction is detected for 60 minutes, the loop
+ * stops — no timers remain. React re-runs the effect when isLoading changes
  * (turn starts/ends), restarting the loop. Effect setup schedules
  * the next poll relative to the last fetch time so turn boundaries
- * don't spawn `gh` more than once per interval. Disables permanently
+ * don't fetch more than once per interval. Disables permanently
  * if a fetch exceeds 4s.
  *
  * Pass `enabled: false` to skip polling entirely (hook still must be
@@ -30,9 +45,26 @@ const INITIAL_STATE: PrStatusState = {
  */
 export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
   const [prStatus, setPrStatus] = useState<PrStatusState>(INITIAL_STATE)
+  // Bumped to restart the loop when focus returns
+  const [refreshNonce, setRefreshNonce] = useState(0)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const disabledRef = useRef(false)
   const lastFetchRef = useRef(0)
+  // Fetches in a row that found no PR
+  const emptyStreakRef = useRef(0)
+  const isFocused = useTerminalFocus()
+  const focusedRef = useRef(isFocused)
+  focusedRef.current = isFocused
+
+  useEffect(() => {
+    if (!isPrStatusRestEnabled()) return
+    if (!isFocused || disabledRef.current) return
+    if (lastFetchRef.current === 0) return
+    if (Date.now() - lastFetchRef.current < FOCUS_REFRESH_MIN_MS) return
+    emptyStreakRef.current = 0
+    lastFetchRef.current = 0
+    setRefreshNonce(n => n + 1)
+  }, [isFocused])
 
   useEffect(() => {
     if (!enabled) return
@@ -41,6 +73,17 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
     let cancelled = false
     let lastSeenInteractionTime = -1
     let lastActivityTimestamp = Date.now()
+
+    // The fixed interval, unless the REST API is polled; restarting the loop
+    // does not count the empty fetches
+    function nextDelay(restarting: boolean): number {
+      if (!isPrStatusRestEnabled()) return POLL_INTERVAL_MS
+      return restPollDelay(
+        focusedRef.current,
+        Date.now() - getLastInteractionTime(),
+        restarting ? 0 : emptyStreakRef.current,
+      )
+    }
 
     async function poll() {
       if (cancelled) return
@@ -54,18 +97,22 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
       }
 
       const start = Date.now()
-      const result = await fetchPrStatus()
+      const result = await fetchBranchPrStatus()
       if (cancelled) return
       lastFetchRef.current = start
+      const needsAuth = result === 'needs-auth',
+        pr = needsAuth ? null : result
+      emptyStreakRef.current = pr === null ? emptyStreakRef.current + 1 : 0
 
       setPrStatus(prev => {
         if (
-          prev.pr?.number === result?.number &&
-          prev.pr?.reviewState === result?.reviewState
+          prev.pr?.number === pr?.number &&
+          prev.pr?.reviewState === pr?.reviewState &&
+          prev.needsAuth === needsAuth
         ) {
           return prev
         }
-        return { pr: result, lastUpdated: Date.now() }
+        return { pr, needsAuth, lastUpdated: Date.now() }
       })
 
       if (Date.now() - start > SLOW_GH_THRESHOLD_MS) {
@@ -74,15 +121,16 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
       }
 
       if (!cancelled) {
-        timeoutRef.current = setTimeout(poll, POLL_INTERVAL_MS)
+        timeoutRef.current = setTimeout(poll, nextDelay(false))
       }
     }
 
-    const elapsed = Date.now() - lastFetchRef.current
-    if (elapsed >= POLL_INTERVAL_MS) {
+    const delay = nextDelay(true),
+      elapsed = Date.now() - lastFetchRef.current
+    if (elapsed >= delay) {
       void poll()
     } else {
-      timeoutRef.current = setTimeout(poll, POLL_INTERVAL_MS - elapsed)
+      timeoutRef.current = setTimeout(poll, delay - elapsed)
     }
 
     return () => {
@@ -92,7 +140,35 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
         timeoutRef.current = null
       }
     }
-  }, [isLoading, enabled])
+  }, [isLoading, enabled, refreshNonce])
 
   return prStatus
+}
+
+/**
+ * The REST polling interval: the largest of one by idle time (90s to 30min),
+ * one by empty fetches in a row (90s to 30min) and, unfocused, 5min.
+ */
+function restPollDelay(
+  focused: boolean,
+  idleMs: number,
+  emptyStreak: number,
+): number {
+  const byIdle =
+      idleMs < 30_000
+        ? 90_000
+        : idleMs < 300_000
+          ? 180_000
+          : idleMs < 1_800_000
+            ? 600_000
+            : 1_800_000,
+    byStreak =
+      emptyStreak <= 0
+        ? 90_000
+        : emptyStreak === 1
+          ? 300_000
+          : emptyStreak === 2
+            ? 900_000
+            : 1_800_000
+  return Math.max(byIdle, byStreak, focused ? 0 : BLURRED_MIN_INTERVAL_MS)
 }

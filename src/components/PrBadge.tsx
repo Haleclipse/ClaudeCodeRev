@@ -3,6 +3,7 @@ import { useSettings } from '../hooks/useSettings.js'
 import { Link, Text } from '../ink.js'
 import {
   applyPrUrlTemplate,
+  isPrStatusRestEnabled,
   type PrReviewState,
 } from '../utils/ghPrStatus.js'
 
@@ -21,6 +22,9 @@ export function PrBadge({
 }: Props): React.ReactNode {
   const url = applyPrUrlTemplate(rawUrl, useSettings()?.prUrlTemplate)
   const statusColor = getPrStatusColor(reviewState)
+  const statusIcon = isPrStatusRestEnabled()
+    ? getPrReviewIcon(reviewState)
+    : null
   const label = (
     <Text color={statusColor} dimColor={!statusColor && !bold} bold={bold}>
       #{number}
@@ -39,8 +43,23 @@ export function PrBadge({
           #{number}
         </Text>
       </Link>
+      {statusIcon ? <Text> {statusIcon}</Text> : null}
     </Text>
   )
+}
+
+/** The review state as a symbol, so that it does not rest on color alone. */
+function getPrReviewIcon(state?: PrReviewState): string | null {
+  switch (state) {
+    case 'approved':
+      return '✅'
+    case 'changes_requested':
+      return '❌'
+    case 'pending':
+      return '⏳'
+    default:
+      return null
+  }
 }
 
 function getPrStatusColor(

@@ -1,12 +1,25 @@
 import { readFile } from 'fs/promises'
 import { join } from 'path'
+import { z } from 'zod'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { atomicWriteFile } from './atomicWrite.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
-import { getBranch, getDefaultBranch, getIsGit } from './git.js'
+import {
+  getBranch,
+  getDefaultBranch,
+  getIsGit,
+  getRemoteUrl,
+  normalizeGitRemoteUrl,
+} from './git.js'
+import { clearGithubToken, getGithubToken } from './githubToken.js'
+import { lazySchema } from './lazySchema.js'
 import { memoizeWithTTLAsync } from './memoize.js'
+import { isEssentialTrafficOnly } from './privacyLevel.js'
+import { getProxyFetchOptions } from './proxy.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
+import { getClaudeCodeUserAgent } from './userAgent.js'
 
 export type PrReviewState =
   | 'approved'
@@ -77,11 +90,13 @@ export function deriveReviewState(
 }
 
 /**
- * Fetch PR status for the current branch using `gh pr view`.
- * Returns null on any failure (gh not installed, no PR, not in git repo, etc).
- * Also returns null if the PR's head branch is the default branch (e.g., main/master).
+ * PR status for the current branch, from the REST API or `gh pr view` (see
+ * isPrStatusRestEnabled). Null outside a git repo, on the default branch or
+ * without an open PR; 'needs-auth' when the REST API has no token to use.
  */
-export async function fetchPrStatus(): Promise<PrStatus | null> {
+export async function fetchBranchPrStatus(): Promise<
+  PrStatus | 'needs-auth' | null
+> {
   const isGit = await getIsGit()
   if (!isGit) return null
 
@@ -92,7 +107,21 @@ export async function fetchPrStatus(): Promise<PrStatus | null> {
     getDefaultBranch(),
   ])
   if (branch === defaultBranch) return null
+  if (isPrStatusRestEnabled()) return fetchPrStatusViaRest(branch)
+  return fetchPrStatus(defaultBranch)
+}
 
+/** Whether PR status comes from the GitHub REST API rather than `gh pr view`. */
+export function isPrStatusRestEnabled(): boolean {
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_harbor_prism', false)
+}
+
+/**
+ * Fetch PR status for the current branch using `gh pr view`.
+ * Returns null on any failure (gh not installed, no PR, etc).
+ * Also returns null if the PR's head branch is the default branch (e.g., main/master).
+ */
+async function fetchPrStatus(defaultBranch: string): Promise<PrStatus | null> {
   const { stdout, code } = await execFileNoThrow(
     'gh',
     [
@@ -143,6 +172,271 @@ export async function fetchPrStatus(): Promise<PrStatus | null> {
   }
 }
 
+type Repo = { owner: string; repo: string }
+type HostedRepo = Repo & { host: string }
+
+/** A PR's reviewDecision is fetched again after this long, if unchanged. */
+const REVIEW_REFRESH_MS = 300_000
+const GITHUB_API_VERSION = '2022-11-28'
+
+/** The last REST answer, for the branch it was about. */
+let restCache: {
+  branch: string
+  etag: string | null
+  pr: { number: number; url: string; isDraft: boolean } | null
+  reviewDecision: string
+  lastReviewFetchAt: number
+} | null = null
+
+const pullListSchema = lazySchema(() =>
+  z.array(
+    z.object({
+      number: z.number(),
+      html_url: z.string(),
+      draft: z.boolean(),
+    }),
+  ),
+)
+
+const reviewDecisionSchema = lazySchema(() =>
+  z.object({
+    data: z.object({
+      repository: z
+        .object({
+          pullRequest: z
+            .object({ reviewDecision: z.string().nullable() })
+            .nullable(),
+        })
+        .nullable(),
+    }),
+  }),
+)
+
+/**
+ * The open PR for `branch` in the base repository, over the REST API with the
+ * list's ETag. Null when there is none, on any failure, while rate-limited or
+ * with non-essential traffic off; 'needs-auth' when there is no token for
+ * github.com or the `GH_HOST` host.
+ */
+async function fetchPrStatusViaRest(
+  branch: string,
+): Promise<PrStatus | 'needs-auth' | null> {
+  if (isEssentialTrafficOnly() || isPrStatusRateLimited()) return null
+  if (branch === 'main' || branch === 'master') return null
+  const origin = await getOriginRepo()
+  if (!origin) return null
+  const token = await getGithubToken(origin.host)
+  if (!token) {
+    if (origin.host !== 'github.com' && process.env.GH_HOST !== origin.host) {
+      return null
+    }
+    clearGithubToken(origin.host)
+    return 'needs-auth'
+  }
+  const base = await resolveBaseRepo(origin, token)
+  if (restCache?.branch !== branch) {
+    restCache = {
+      branch,
+      etag: null,
+      pr: null,
+      reviewDecision: '',
+      lastReviewFetchAt: 0,
+    }
+  }
+  const apiBase =
+    origin.host === 'github.com'
+      ? 'https://api.github.com'
+      : `https://${origin.host}/api/v3`
+  const url = `${apiBase}/repos/${base.owner}/${base.repo}/pulls?head=${encodeURIComponent(origin.owner)}:${encodeURIComponent(branch)}&state=open&per_page=1`
+  let listChanged = false
+  try {
+    const response = await fetch(url, {
+      ...getProxyFetchOptions({ url }),
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': GITHUB_API_VERSION,
+        'User-Agent': getClaudeCodeUserAgent(),
+        ...(restCache.etag && { 'If-None-Match': restCache.etag }),
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+    })
+    if (response.status === 304) {
+      // The cached PR still holds
+    } else if (response.ok) {
+      restCache.etag = response.headers.get('etag')
+      listChanged = true
+      const parsed = pullListSchema().safeParse(await response.json()),
+        first = parsed.success ? parsed.data[0] : undefined
+      restCache.pr = first
+        ? { number: first.number, url: first.html_url, isDraft: first.draft }
+        : null
+    } else {
+      if (response.status === 401) clearGithubToken(origin.host)
+      else if (response.status === 403 || response.status === 429) {
+        noteRateLimit(response)
+      }
+      logForDebugging(
+        `[ghPrStatus] REST list ${response.status} on ${origin.host}`,
+        { level: 'debug' },
+      )
+      return null
+    }
+  } catch {
+    return null
+  }
+  if (!restCache.pr) return null
+  if (
+    listChanged ||
+    Date.now() - restCache.lastReviewFetchAt >= REVIEW_REFRESH_MS
+  ) {
+    restCache.reviewDecision = await fetchReviewDecision(
+      { host: origin.host, owner: base.owner, repo: base.repo },
+      token,
+      restCache.pr.number,
+    )
+    restCache.lastReviewFetchAt = Date.now()
+  }
+  return {
+    number: restCache.pr.number,
+    url: restCache.pr.url,
+    reviewState: deriveReviewState(
+      restCache.pr.isDraft,
+      restCache.reviewDecision,
+    ),
+  }
+}
+
+/** The PR's reviewDecision over GraphQL; '' on any failure. */
+async function fetchReviewDecision(
+  repo: HostedRepo,
+  token: string,
+  number: number,
+): Promise<string> {
+  const url =
+      repo.host === 'github.com'
+        ? 'https://api.github.com/graphql'
+        : `https://${repo.host}/api/graphql`,
+    body = jsonStringify({
+      query:
+        'query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewDecision}}}',
+      variables: { o: repo.owner, r: repo.repo, n: number },
+    })
+  try {
+    const response = await fetch(url, {
+      ...getProxyFetchOptions({ url }),
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'User-Agent': getClaudeCodeUserAgent(),
+      },
+      body,
+      redirect: 'error',
+      signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+    })
+    if (!response.ok) return ''
+    const parsed = reviewDecisionSchema().safeParse(await response.json())
+    return parsed.success
+      ? (parsed.data.data.repository?.pullRequest?.reviewDecision ?? '')
+      : ''
+  } catch {
+    return ''
+  }
+}
+
+async function getOriginRepo(): Promise<HostedRepo | null> {
+  const url = await getRemoteUrl()
+  return url ? parseRemoteRepo(url) : null
+}
+
+/** Host, owner and repo of a remote URL; null for an IP address host. */
+function parseRemoteRepo(url: string): HostedRepo | null {
+  const normalized = normalizeGitRemoteUrl(url)
+  if (!normalized) return null
+  const parts = normalized.split('/')
+  if (parts.length < 3) return null
+  const host = parts[0]!
+  if (/^[\d.]+$/.test(host) || /^\[?[0-9a-f:]+\]?$/i.test(host)) return null
+  return { host, owner: parts[1]!, repo: parts[2]! }
+}
+
+const parentRepoSchema = lazySchema(() =>
+  z.object({
+    parent: z
+      .object({ name: z.string(), owner: z.object({ login: z.string() }) })
+      .nullish(),
+  }),
+)
+
+/** Resolved once per process. */
+let baseRepo: Repo | undefined
+
+/**
+ * The repository PRs are opened against: the `upstream` remote on the same
+ * host, else the fork parent of origin, else origin.
+ */
+async function resolveBaseRepo(
+  origin: HostedRepo,
+  token: string,
+): Promise<Repo> {
+  if (baseRepo) return baseRepo
+  const upstreamUrl = await getUpstreamRemoteUrl(),
+    upstream = upstreamUrl ? parseRemoteRepo(upstreamUrl) : null
+  if (upstream && upstream.host === origin.host) {
+    baseRepo = { owner: upstream.owner, repo: upstream.repo }
+    return baseRepo
+  }
+  baseRepo = (await fetchParentRepo(origin, token)) ?? {
+    owner: origin.owner,
+    repo: origin.repo,
+  }
+  return baseRepo
+}
+
+async function getUpstreamRemoteUrl(): Promise<string | null> {
+  const { stdout, code } = await execFileNoThrow(
+    'git',
+    ['config', '--get', 'remote.upstream.url'],
+    { timeout: 2000, preserveOutputOnError: false },
+  )
+  return code === 0 && stdout.trim() ? stdout.trim() : null
+}
+
+/** The fork parent of `repo` over the REST API, or null. */
+async function fetchParentRepo(
+  repo: HostedRepo,
+  token: string,
+): Promise<Repo | null> {
+  const apiBase =
+    repo.host === 'github.com'
+      ? 'https://api.github.com'
+      : `https://${repo.host}/api/v3`
+  const url = `${apiBase}/repos/${repo.owner}/${repo.repo}`
+  try {
+    const response = await fetch(url, {
+      ...getProxyFetchOptions({ url }),
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': GITHUB_API_VERSION,
+        'User-Agent': getClaudeCodeUserAgent(),
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+    })
+    if (!response.ok) return null
+    const parsed = parentRepoSchema().safeParse(await response.json()),
+      parent = parsed.success ? parsed.data.parent : null
+    return parent ? { owner: parent.owner.login, repo: parent.name } : null
+  } catch {
+    return null
+  }
+}
+
 export type PrChecksSummary = {
   passed: number
   failed: number
@@ -155,9 +449,6 @@ export type PrDetails = {
   state: 'MERGED' | 'CLOSED' | 'DRAFT' | 'OPEN'
   checks: PrChecksSummary
   review: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
-  /** mergeStateStatus is CLEAN, HAS_HOOKS or UNSTABLE. */
-  mergeable: boolean
-  mergeStateStatus: string
   additions: number
   deletions: number
 }
@@ -170,9 +461,9 @@ export type PrStatusTone =
   | 'warning'
 
 /**
- * How a PR should be colored: failing checks, requested changes and an
- * unmergeable branch are errors; all checks done, mergeable and no review
- * required is success; other open PRs are warnings.
+ * How a PR should be colored: failing checks and requested changes are errors;
+ * all checks done and no review required is success; other open PRs are
+ * warnings.
  */
 export function getPrStatusTone(details: PrDetails): PrStatusTone {
   switch (details.state) {
@@ -184,15 +475,12 @@ export function getPrStatusTone(details: PrDetails): PrStatusTone {
     case 'OPEN': {
       if (
         details.checks.failed > 0 ||
-        details.review === 'CHANGES_REQUESTED' ||
-        details.mergeStateStatus === 'DIRTY' ||
-        details.mergeStateStatus === 'BEHIND'
+        details.review === 'CHANGES_REQUESTED'
       ) {
         return 'error'
       }
       if (
         details.checks.pending === 0 &&
-        details.mergeable &&
         details.review !== 'REVIEW_REQUIRED'
       ) {
         return 'success'
@@ -240,8 +528,8 @@ function summarizeStatusChecks(
 }
 
 /**
- * `gh pr view <ref>` with state, check rollup, review decision and merge state,
- * cached for 30 seconds per ref. Returns null when gh exits non-zero, prints
+ * `gh pr view <ref>` with state, check rollup and review decision, cached for
+ * 30 seconds per ref. Returns null when gh exits non-zero, prints
  * nothing, or the output cannot be parsed.
  */
 export const fetchPrDetails = memoizeWithTTLAsync(
@@ -253,7 +541,7 @@ export const fetchPrDetails = memoizeWithTTLAsync(
         'view',
         ref,
         '--json',
-        'number,title,state,isDraft,statusCheckRollup,reviewDecision,mergeStateStatus,additions,deletions',
+        'number,title,state,isDraft,statusCheckRollup,reviewDecision,additions,deletions',
       ],
       { timeout: GH_TIMEOUT_MS, preserveOutputOnError: false },
     )
@@ -268,7 +556,6 @@ export const fetchPrDetails = memoizeWithTTLAsync(
         isDraft: boolean
         statusCheckRollup: StatusCheck[] | null
         reviewDecision: string
-        mergeStateStatus: string
         additions: number
         deletions: number
       }
@@ -290,11 +577,6 @@ export const fetchPrDetails = memoizeWithTTLAsync(
           data.reviewDecision === 'REVIEW_REQUIRED'
             ? data.reviewDecision
             : null,
-        mergeable:
-          data.mergeStateStatus === 'CLEAN' ||
-          data.mergeStateStatus === 'HAS_HOOKS' ||
-          data.mergeStateStatus === 'UNSTABLE',
-        mergeStateStatus: data.mergeStateStatus,
         additions: data.additions,
         deletions: data.deletions,
       }
@@ -366,7 +648,6 @@ type GraphQLPullRequest = {
   additions: number
   deletions: number
   reviewDecision: string | null
-  mergeStateStatus: string
   commits: {
     nodes: Array<{
       commit: {
@@ -462,11 +743,6 @@ function toPrDetails(pr: GraphQLPullRequest): PrDetails {
       pr.reviewDecision === 'REVIEW_REQUIRED'
         ? pr.reviewDecision
         : null,
-    mergeable:
-      pr.mergeStateStatus === 'CLEAN' ||
-      pr.mergeStateStatus === 'HAS_HOOKS' ||
-      pr.mergeStateStatus === 'UNSTABLE',
-    mergeStateStatus: pr.mergeStateStatus,
     additions: pr.additions,
     deletions: pr.deletions,
   }
@@ -490,7 +766,7 @@ function isRepositoryNode(node: unknown): node is Record<string, unknown> {
 
 const PR_FRAGMENT = `fragment pr on PullRequest {
   number title state isDraft additions deletions
-  reviewDecision mergeStateStatus
+  reviewDecision
   commits(last:1){nodes{commit{statusCheckRollup{
     state
     contexts(first:0){
@@ -523,6 +799,21 @@ function groupBy<T, K>(items: T[], keyOf: (item: T) => K): Map<K, T[]> {
 
 export function isPrStatusRateLimited(): boolean {
   return Date.now() < rateLimitedUntil
+}
+
+/**
+ * Hold off after a 403 or 429 REST answer: for `retry-after`, else until
+ * `x-ratelimit-reset`, else 60 seconds.
+ */
+function noteRateLimit(response: Response): void {
+  const retryAfter = Number(response.headers.get('retry-after')),
+    reset = Number(response.headers.get('x-ratelimit-reset'))
+  rateLimitedUntil =
+    Number.isFinite(retryAfter) && retryAfter > 0
+      ? Date.now() + retryAfter * 1000
+      : Number.isFinite(reset) && reset > 0
+        ? reset * 1000
+        : Date.now() + RATE_LIMIT_BACKOFF_MS
 }
 
 /**

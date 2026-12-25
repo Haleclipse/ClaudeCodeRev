@@ -11,6 +11,7 @@ import * as React from 'react'
 import figures from 'figures'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { VimMode, PromptInputMode } from '../../types/textInputTypes.js'
+import type { TerminalFocusState } from '../../ink/terminal-focus-state.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import { isVimModeEnabled } from './utils.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
@@ -38,6 +39,7 @@ import { LEFT_ARROW } from '../../constants/figures.js'
 import HistorySearchInput from './HistorySearchInput.js'
 import { useBgSessionPr } from '../../hooks/useBgSessionPr.js'
 import { usePrStatus } from '../../hooks/usePrStatus.js'
+import { useTerminalFocusState } from '../../ink/hooks/use-terminal-focus.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
@@ -224,9 +226,10 @@ function ModeIndicator({
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
   const expandedView = useAppState(s => s.expandedView)
   const showSpinnerTree = expandedView === 'teammates'
+  const prStatusEnabled = isPrStatusEnabled(useTerminalFocusState())
   const prStatus = usePrStatus(
     isLoading,
-    isPrStatusEnabled() && !getIsRemoteMode(),
+    prStatusEnabled && !getIsRemoteMode(),
   )
   const bgSessionPr = useBgSessionPr()
   const hasTmuxSession = useAppState(
@@ -334,7 +337,7 @@ function ModeIndicator({
   // Without a branch pull request, a background session shows the one its job
   // recorded
   const prBadge =
-    isPrStatusEnabled() && prStatus.pr ? (
+    prStatusEnabled && prStatus.pr ? (
       <PrBadge
         key="pr-status"
         number={prStatus.pr.number}
@@ -347,6 +350,10 @@ function ModeIndicator({
         number={bgSessionPr.number}
         url={bgSessionPr.url}
       />
+    ) : prStatusEnabled && prStatus.needsAuth ? (
+      <Text key="pr-status" dimColor>
+        gh auth login
+      </Text>
     ) : null
 
   // Hide the shift+tab hint when there are 2 primary items, or when a narrow
@@ -726,8 +733,8 @@ function getSpinnerHintParts(
   ]
 }
 
-function isPrStatusEnabled(): boolean {
-  // Background sessions do not show PR status
-  if (isBgSession()) return false
+function isPrStatusEnabled(focusState: TerminalFocusState): boolean {
+  // Not for a background session whose terminal focus is unknown
+  if (isBgSession() && focusState === 'unknown') return false
   return getGlobalConfig().prStatusFooterEnabled ?? true
 }

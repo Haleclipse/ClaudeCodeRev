@@ -1,5 +1,7 @@
 import { useContext } from 'react'
-import TerminalFocusContext from '../components/TerminalFocusContext.js'
+import TerminalFocusContext, {
+  type TerminalFocusState,
+} from '../components/TerminalFocusContext.js'
 
 /**
  * Hook to check if the terminal has focus.
@@ -13,4 +15,10 @@ import TerminalFocusContext from '../components/TerminalFocusContext.js'
 export function useTerminalFocus(): boolean {
   const { isTerminalFocused } = useContext(TerminalFocusContext)
   return isTerminalFocused
+}
+
+/** The terminal's focus state: 'focused', 'blurred' or, unreported, 'unknown'. */
+export function useTerminalFocusState(): TerminalFocusState {
+  const { terminalFocusState } = useContext(TerminalFocusContext)
+  return terminalFocusState
 }
