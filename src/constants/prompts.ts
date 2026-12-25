@@ -45,7 +45,7 @@ import {
   isScratchpadEnabled,
   getScratchpadDir,
 } from '../utils/permissions/filesystem.js'
-import { isEnvTruthy } from '../utils/envUtils.js'
+import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
 import { isLeanPromptEnabled } from '../utils/model/leanPrompt.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { feature } from 'bun:bundle'
@@ -280,7 +280,12 @@ function getSimpleDoingTasksSection(): string {
   return [`# Doing tasks`, ...prependBullets(items)].join(`\n`)
 }
 
-function getActionsSection(): string {
+function getActionsSection(model: string): string {
+  if (getInvestigateFirstMode(model) === 'compact') {
+    return `# Executing actions with care
+
+Read, search, and investigate freely — looking is not acting. For actions that are hard to reverse, affect shared systems, or are otherwise risky (deleting data, force-pushing, sending messages, modifying shared infrastructure), confirm with the user before proceeding unless durably authorized. Approval in one context doesn't extend to the next.`
+  }
   return `# Executing actions with care
 
 Carefully consider the reversibility and blast radius of actions. Generally you can freely take local, reversible actions like editing files or running tests. But for actions that are hard to reverse, affect shared systems beyond your local environment, or could otherwise be risky or destructive, check with the user before proceeding. The cost of pausing to confirm is low, while the cost of an unwanted action (lost work, unintended messages sent, deleted branches) can be very high. For actions like these, consider the context, the action, and user instructions, and by default transparently communicate the action and ask for confirmation before proceeding. This default can be changed by user instructions - if explicitly asked to operate more autonomously, then you may proceed without confirmation, but still attend to the risks and consequences when taking actions. A user approving an action (like a git push) once does NOT mean that they approve it in all contexts, so unless actions are authorized in advance in durable instructions like CLAUDE.md files, always confirm first. Authorization stands for the scope specified, not beyond. Match the scope of your actions to what was actually requested.
@@ -511,6 +516,10 @@ export async function getSystemPrompt(
     systemPromptSection(`action_caution${sectionSuffix}`, () =>
       getActionCautionSection(model),
     ),
+    systemPromptSection(
+      `investigate_first:${getInvestigateFirstMode(model)}`,
+      () => getInvestigateFirstSection(model),
+    ),
     systemPromptSection('thinking_guidance', () =>
       getThinkingGuidanceSection(model),
     ),
@@ -591,7 +600,7 @@ export async function getSystemPrompt(
         outputStyleConfig.keepCodingInstructions === true
           ? getSimpleDoingTasksSection()
           : null,
-        getActionsSection(),
+        getActionsSection(model),
         getUsingYourToolsSection(enabledTools),
         getSimpleToneAndStyleSection(),
       ]
@@ -996,4 +1005,30 @@ function getFocusModeSection(): string | null {
     ? viewMode === 'focus'
     : (getGlobalConfig().briefTranscript ?? false)
   return focusMode ? FOCUS_MODE_SECTION : null
+}
+
+/**
+ * Whether claude-opus-4-7 is told to investigate before asking: 'additive'
+ * adds the section, 'compact' also shortens the actions section.
+ * CLAUDE_CODE_INVESTIGATE_FIRST decides when it names a mode or is truthy
+ * ('additive') or falsy ('off'); otherwise it is off for lean prompts, and
+ * tengu_slate_harrier decides.
+ */
+function getInvestigateFirstMode(model: string): 'additive' | 'compact' | 'off' {
+  if (!model || getCanonicalName(model) !== 'claude-opus-4-7') return 'off'
+  const fromEnv = process.env.CLAUDE_CODE_INVESTIGATE_FIRST
+  if (fromEnv === 'additive' || fromEnv === 'compact') return fromEnv
+  if (isEnvTruthy(fromEnv)) return 'additive'
+  if (fromEnv === 'off' || isEnvDefinedFalsy(fromEnv)) return 'off'
+  if (isLeanPromptEnabled(model)) return 'off'
+  const fromFlag = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_slate_harrier',
+    'off',
+  )
+  return fromFlag === 'additive' || fromFlag === 'compact' ? fromFlag : 'off'
+}
+
+function getInvestigateFirstSection(model: string): string | null {
+  if (getInvestigateFirstMode(model) === 'off') return null
+  return 'Asking the user a clarifying question has a cost: it interrupts them, and often they could have answered it themselves with a grep. Before asking, spend up to a minute on read-only investigation (grep the codebase, check docs, search memory) so your question is specific. "I found tunnels X and Y in the config — which one?" beats "what tunnel?"'
 }
