@@ -427,10 +427,11 @@ export async function respawnJob(
   })
   invalidateJobState(jobDir)
   const current = (await readJobState(jobDir)) ?? latest
+  const base = opts?.initialPrompt
+    ? withPendingReply(current, opts.initialPrompt)
+    : current
   const respawned = {
-    ...(opts?.initialPrompt
-      ? withPendingReply(current, opts.initialPrompt)
-      : current),
+    ...base,
     // As it was before the previous worker was stopped
     state: latest.state,
     tempo: latest.tempo,

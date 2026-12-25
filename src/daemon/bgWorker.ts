@@ -922,9 +922,9 @@ export class BgWorker {
    */
   async reply(text: string): Promise<boolean> {
     this.lastInputAt = Date.now()
+    const state = await readJobState(getJobDir(this.dispatch.short))
     if (
-      ((await readJobState(getJobDir(this.dispatch.short)))?.tempo ??
-        this.record.tempo) === 'blocked' &&
+      (state?.tempo ?? this.record.tempo) === 'blocked' &&
       this.rv?.send({ type: 'reply', text })
     ) {
       return true
