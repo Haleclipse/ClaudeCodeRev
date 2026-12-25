@@ -10,17 +10,14 @@
  */
 
 import { basename, join } from 'path'
+import { atomicWriteFileSync } from '../atomicWrite.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvDefinedFalsy } from '../envUtils.js'
 import { isENOENT, toError } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { getProcessCommand } from '../genericProcessUtils.js'
 import { logError } from '../log.js'
-import {
-  jsonParse,
-  jsonStringify,
-  writeFileSync_DEPRECATED,
-} from '../slowOperations.js'
+import { jsonParse, jsonStringify } from '../slowOperations.js'
 
 /**
  * Check if PID-based version locking is enabled.
@@ -196,24 +193,7 @@ function writeLockFile(
   lockFilePath: string,
   content: VersionLockContent,
 ): void {
-  const fs = getFsImplementation()
-  const tempPath = `${lockFilePath}.tmp.${process.pid}.${Date.now()}`
-
-  try {
-    writeFileSync_DEPRECATED(tempPath, jsonStringify(content, null, 2), {
-      encoding: 'utf8',
-      flush: true,
-    })
-    fs.renameSync(tempPath, lockFilePath)
-  } catch (error) {
-    // Clean up temp file on failure (best-effort)
-    try {
-      fs.unlinkSync(tempPath)
-    } catch {
-      // Ignore cleanup errors (ENOENT expected if write failed before file creation)
-    }
-    throw error
-  }
+  atomicWriteFileSync(lockFilePath, jsonStringify(content, null, 2))
 }
 
 /**

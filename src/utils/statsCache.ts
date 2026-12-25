@@ -1,8 +1,7 @@
 import { feature } from 'bun:bundle'
-import { randomBytes } from 'crypto'
-import { open } from 'fs/promises'
 import { join } from 'path'
 import type { ModelUsage } from '../entrypoints/agentSdkTypes.js'
+import { atomicWriteFile } from './atomicWrite.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { errorMessage } from './errors.js'
@@ -214,39 +213,21 @@ export async function loadStatsCache(): Promise<PersistedStatsCache> {
 export async function saveStatsCache(
   cache: PersistedStatsCache,
 ): Promise<void> {
-  const fs = getFsImplementation()
   const cachePath = getStatsCachePath()
-  const tempPath = `${cachePath}.${randomBytes(8).toString('hex')}.tmp`
 
   try {
     // Ensure the directory exists (fs.mkdir is recursive and tolerates
     // EEXIST; anything else is a real failure for the write below)
     const configDir = getClaudeConfigHomeDir()
-    await fs.mkdir(configDir)
+    await getFsImplementation().mkdir(configDir)
 
-    // Write to temp file with fsync for atomic write safety
     const content = jsonStringify(cache, null, 2)
-    const handle = await open(tempPath, 'w', 0o600)
-    try {
-      await handle.writeFile(content, { encoding: 'utf-8' })
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-
-    // Atomic rename
-    await fs.rename(tempPath, cachePath)
+    await atomicWriteFile(cachePath, content, 0o600)
     logForDebugging(
       `Stats cache saved successfully (lastComputedDate: ${cache.lastComputedDate})`,
     )
   } catch (error) {
     logError(error)
-    // Clean up temp file
-    try {
-      await fs.unlink(tempPath)
-    } catch {
-      // Ignore cleanup errors
-    }
   }
 }
 
