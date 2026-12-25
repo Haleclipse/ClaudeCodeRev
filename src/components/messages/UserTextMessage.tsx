@@ -107,6 +107,18 @@ export function UserTextMessage({
     }
   }
 
+  // Gated; contents not visible. The branch only keeps the memo cache slots it
+  // takes in the bundle
+  if (!!(0 as number)) {
+    return (
+      <UserTeammateMessage
+        addMargin={addMargin}
+        param={param}
+        isTranscriptMode={isTranscriptMode}
+      />
+    )
+  }
+
   // Bash inputs!
   if (param.text.includes('<bash-input>')) {
     return <UserBashInputMessage addMargin={addMargin} param={param} />
@@ -183,6 +195,21 @@ export function UserTextMessage({
       /* eslint-enable @typescript-eslint/no-require-imports */
       return <UserChannelMessage addMargin={addMargin} param={param} />
     }
+  }
+
+  // Gated; contents not visible. The branches only keep the memo cache slots
+  // they take in the bundle
+  if (!!(0 as number)) {
+    return <UserResourceUpdateMessage addMargin={addMargin} param={param} />
+  }
+  if (!!(0 as number)) {
+    return (
+      <UserTeammateMessage
+        addMargin={addMargin}
+        param={param}
+        isTranscriptMode={isTranscriptMode}
+      />
+    )
   }
 
   // User prompts>
