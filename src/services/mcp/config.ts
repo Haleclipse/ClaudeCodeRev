@@ -198,7 +198,8 @@ export function isSessionIngressProxyUrl(url: string): boolean {
   if (!base) return false
   let parsed: URL, parsedBase: URL
   try {
-    ;(parsed = new URL(url)), (parsedBase = new URL(base))
+    parsed = new URL(url)
+    parsedBase = new URL(base)
   } catch {
     return false
   }
