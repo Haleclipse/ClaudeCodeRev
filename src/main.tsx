@@ -5996,10 +5996,11 @@ async function run(): Promise<CommanderCommand> {
     })
 
   // claude project purge
-  program
+  const projectCmd = program
     .command('project')
     .description('Manage Claude Code project state')
     .configureHelp(createSortedHelpConfig())
+  projectCmd
     .command('purge [path]')
     .description(
       'Delete all Claude Code state for a project (transcripts, tasks, file history, config entry)',
