@@ -255,8 +255,7 @@ export function AssistantToolUseMessage({
             tool.renderToolUseTag(input.data)}
         </Box>
         {!isResolved &&
-          !isQueued &&
-          (isClassifierChecking ? (
+          (isClassifierChecking && !isQueued ? (
             <MessageResponse height={1}>
               <Text dimColor>
                 {isAutoClassifier
@@ -268,6 +267,8 @@ export function AssistantToolUseMessage({
             <MessageResponse height={1}>
               <Text dimColor>Waiting for permission…</Text>
             </MessageResponse>
+          ) : isQueued ? (
+            renderToolUseQueuedMessage(tool)
           ) : (
             renderToolUseProgressMessage(
               tool,
@@ -283,7 +284,6 @@ export function AssistantToolUseMessage({
               terminalSize,
             )
           ))}
-        {!isResolved && isQueued && renderToolUseQueuedMessage(tool)}
       </Box>
     </Box>
   )
