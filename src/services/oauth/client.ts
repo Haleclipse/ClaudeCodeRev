@@ -627,6 +627,24 @@ export function storeOAuthAccountInfo({
   })
 }
 
+// Whether a token request was rejected with invalid_grant: the grant (here the
+// refresh token) is no longer valid
+export function isInvalidGrantError(error: unknown): boolean {
+  if (!axios.isAxiosError(error) || !error.response) return false
+  const status = error.response.status
+  if (status !== 400 && status !== 401) return false
+  const data = error.response.data
+  if (!data || typeof data !== 'object') return false
+  const field = data.error
+  const value =
+    typeof field === 'string'
+      ? field
+      : field && typeof field === 'object'
+        ? field.type
+        : undefined
+  return value === 'invalid_grant'
+}
+
 // Only error types shaped like short lowercase identifiers are reported; others
 // are recorded as unparseable
 const OAUTH_ERROR_TYPE_PATTERN = /^[a-z][a-z_]{0,39}$/

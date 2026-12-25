@@ -22,6 +22,7 @@ import {
   shouldUseMockSubscription,
 } from '../services/mockRateLimits.js'
 import {
+  isInvalidGrantError,
   isOAuthTokenExpired,
   refreshOAuthToken,
   shouldUseClaudeAIAuth,
@@ -1381,6 +1382,25 @@ export const getClaudeAIOAuthTokens = memoize((): OAuthTokens | null => {
   }
 })
 
+// Blank the stored refresh token after the server rejected it with
+// invalid_grant, unless the stored one has changed since
+function clearInvalidatedRefreshToken(refreshToken: string): void {
+  try {
+    const secureStorage = getSecureStorage()
+    // Read the entry fresh: the whole of it is written back
+    clearKeychainCache()
+    const storageData = secureStorage.read() || {}
+    const oauthData = storageData.claudeAiOauth
+    if (!oauthData || oauthData.refreshToken !== refreshToken) return
+    storageData.claudeAiOauth = { ...oauthData, refreshToken: '' }
+    secureStorage.update(storageData)
+    getClaudeAIOAuthTokens.cache?.clear?.()
+    logEvent('tengu_oauth_refresh_token_cleared_invalid_grant', {})
+  } catch (error) {
+    logError(error)
+  }
+}
+
 /**
  * Clears all OAuth token caches. Call this on 401 errors to ensure
  * the next token read comes from secure storage, not stale in-memory caches.
@@ -1710,6 +1730,10 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     if (currentTokens && currentTokens.accessToken !== baseAccessToken) {
       logEvent('tengu_oauth_token_refresh_race_recovered', {})
       return true
+    }
+
+    if (isInvalidGrantError(error) && currentTokens?.refreshToken) {
+      clearInvalidatedRefreshToken(currentTokens.refreshToken)
     }
 
     return false

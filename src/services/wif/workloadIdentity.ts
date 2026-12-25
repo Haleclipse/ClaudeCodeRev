@@ -14,6 +14,7 @@ import {
   type CredentialResult,
   type CredentialsConfig,
   WorkloadIdentityError,
+  writeCredentialsFileAtomic,
 } from './sdkCredentials/types.js'
 import {
   clearWIFPrecedenceSourceCache,
@@ -91,7 +92,7 @@ export function getWIFCredentials(): Promise<CredentialResult | null> {
       })
       if (config.authentication.type === 'user_oauth' && credentialsPath) {
         credentials.provider = withCredentialsLock(
-          credentials.provider,
+          withInvalidGrantCleanup(credentials.provider, credentialsPath),
           credentialsPath,
         )
       }
@@ -125,6 +126,54 @@ export function getWIFTokenCache(): Promise<TokenCache | null> {
     )
   })
   return wifTokenCachePromise
+}
+
+// When the token endpoint rejects the refresh token of a user_oauth profile
+// with invalid_grant, remove it from the credentials file, unless the file
+// holds a different one by then. The original error is rethrown either way.
+function withInvalidGrantCleanup(
+  provider: CredentialResult['provider'],
+  credentialsPath: string,
+): CredentialResult['provider'] {
+  const readCredentials = async () => {
+    try {
+      const fs = await import('fs')
+      return JSON.parse(await fs.promises.readFile(credentialsPath, 'utf-8'))
+    } catch {
+      return null
+    }
+  }
+  return async options => {
+    const previous = await readCredentials()
+    const refreshToken = previous?.refresh_token
+    try {
+      return await provider(options)
+    } catch (error) {
+      if (
+        error instanceof WorkloadIdentityError &&
+        (error.statusCode === 400 || error.statusCode === 401) &&
+        typeof error.body === 'string' &&
+        error.body.includes('"invalid_grant"') &&
+        typeof refreshToken === 'string' &&
+        refreshToken
+      ) {
+        try {
+          const current = await readCredentials()
+          if (current && current.refresh_token === refreshToken) {
+            const { logEvent } = await import('../analytics/index.js')
+            await writeCredentialsFileAtomic(credentialsPath, {
+              ...current,
+              refresh_token: undefined,
+            })
+            logEvent('tengu_wif_user_oauth_refresh_token_cleared', {})
+          }
+        } catch (cleanupError) {
+          logError(cleanupError)
+        }
+      }
+      throw error
+    }
+  }
 }
 
 export function resetWIFSingletonsForTesting(): void {
