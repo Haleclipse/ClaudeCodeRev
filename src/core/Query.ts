@@ -31,6 +31,7 @@ export type QueryInitConfig = {
   agents?: Record<string, AgentDefinition>
   title?: string
   skills?: string[] | 'all'
+  webSearchIsolationExemptMcpServers?: string[]
   promptSuggestions?: boolean
   agentProgressSummaries?: boolean
   forwardSubagentText?: boolean
@@ -499,6 +500,8 @@ export class Query implements AsyncIterator<any, void> {
       skills: Array.isArray(this.initConfig?.skills)
         ? this.initConfig.skills
         : undefined,
+      webSearchIsolationExemptMcpServers:
+        this.initConfig?.webSearchIsolationExemptMcpServers,
       promptSuggestions: this.initConfig?.promptSuggestions,
       agentProgressSummaries: this.initConfig?.agentProgressSummaries,
       forwardSubagentText: this.initConfig?.forwardSubagentText,

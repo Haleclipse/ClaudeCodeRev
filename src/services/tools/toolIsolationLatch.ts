@@ -15,7 +15,11 @@ import { isPolicyEnforced } from '../policyLimits/index.js'
  */
 export type IsolationLatchKind = 'web' | 'connectors'
 
-export type IsolationLatch = { current: IsolationLatchKind | null }
+export type IsolationLatch = {
+  current: IsolationLatchKind | null
+  /** MCP servers exempt from the latch; the built-in list when unset */
+  exemptServers?: Set<string>
+}
 
 export type IsolationDecision =
   | {
@@ -63,9 +67,22 @@ function isToolIsolationEnabled(): boolean {
   )
 }
 
+/** Exempt additional MCP servers on top of the current list. */
+export function addIsolationExemptServers(
+  latch: IsolationLatch,
+  serverNames: string[],
+): void {
+  if (serverNames.length === 0) return
+  latch.exemptServers = new Set([
+    ...(latch.exemptServers ?? ISOLATION_EXEMPT_MCP_SERVERS),
+    ...serverNames.map(normalizeNameForMCP),
+  ])
+}
+
 function classifyToolForIsolation(
   toolName: string,
   serverName: string | undefined,
+  exemptServers: Set<string>,
 ): IsolationLatchKind | null {
   if (toolName === WEB_SEARCH_TOOL_NAME || toolName === WEB_FETCH_TOOL_NAME) {
     return 'web'
@@ -76,17 +93,21 @@ function classifyToolForIsolation(
   ) {
     return 'connectors'
   }
-  if (
-    serverName &&
-    !ISOLATION_EXEMPT_MCP_SERVERS.has(normalizeNameForMCP(serverName))
-  ) {
+  if (serverName && !exemptServers.has(normalizeNameForMCP(serverName))) {
     return 'connectors'
   }
   return null
 }
 
-function classifyTool(tool: Tool): IsolationLatchKind | null {
-  return classifyToolForIsolation(tool.name, getMcpServerNameForTool(tool))
+function classifyTool(
+  tool: Tool,
+  exemptServers = ISOLATION_EXEMPT_MCP_SERVERS,
+): IsolationLatchKind | null {
+  return classifyToolForIsolation(
+    tool.name,
+    getMcpServerNameForTool(tool),
+    exemptServers,
+  )
 }
 
 /**
@@ -97,6 +118,7 @@ function classifyTool(tool: Tool): IsolationLatchKind | null {
 export function restoreIsolationLatch(
   messages: Message[],
   tools: Tools,
+  exemptServers = ISOLATION_EXEMPT_MCP_SERVERS,
 ): IsolationLatchKind | null {
   if (!getFeatureValue_CACHED_MAY_BE_STALE(ISOLATION_FLAG, false)) return null
   const toolsByName = new Map(tools.map(t => [t.name, t]))
@@ -108,12 +130,13 @@ export function restoreIsolationLatch(
       if (block.type !== 'tool_use') continue
       const tool = toolsByName.get(block.name)
       const kind = tool
-        ? classifyTool(tool)
+        ? classifyTool(tool, exemptServers)
         : classifyToolForIsolation(
             block.name,
             block.name.startsWith('mcp__')
               ? block.name.split('__')[1]
               : undefined,
+            exemptServers,
           )
       if (kind !== null) return kind
     }
@@ -139,7 +162,7 @@ export function checkToolIsolationLatch(
   if (!latch || !isToolIsolationEnabled()) {
     return NO_ISOLATION_DECISION
   }
-  const kind = classifyTool(tool)
+  const kind = classifyTool(tool, latch.exemptServers)
   if (!kind) {
     return NO_ISOLATION_DECISION
   }

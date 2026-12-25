@@ -441,6 +441,7 @@ import { drainSdkEvents } from '../utils/sdkEventQueue.js'
 import { initializeGrowthBook } from '../services/analytics/growthbook.js'
 import { errorMessage, toError } from '../utils/errors.js'
 import {
+  addIsolationExemptServers,
   createIsolationLatch,
   restoreIsolationLatch,
 } from '../services/tools/toolIsolationLatch.js'
@@ -3504,6 +3505,12 @@ function runHeadlessStreaming(
                 name: serverName,
               }
             }
+          }
+          if (message.request.webSearchIsolationExemptMcpServers) {
+            addIsolationExemptServers(
+              isolationLatch,
+              message.request.webSearchIsolationExemptMcpServers,
+            )
           }
 
           await handleInitializeRequest(

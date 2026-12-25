@@ -508,6 +508,7 @@ function buildQuery(
     agents,
     title: rest.title,
     skills,
+    webSearchIsolationExemptMcpServers: rest.webSearchIsolationExemptMcpServers,
     promptSuggestions: rest.promptSuggestions,
     agentProgressSummaries: rest.agentProgressSummaries,
     forwardSubagentText,

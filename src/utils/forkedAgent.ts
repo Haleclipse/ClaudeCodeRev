@@ -601,6 +601,7 @@ export async function runForkedAgent({
     // Forks start on the parent's side but latch on their own
     isolationLatch: overrides?.isolationLatch ?? {
       current: toolUseContext.isolationLatch?.current ?? null,
+      exemptServers: toolUseContext.isolationLatch?.exemptServers,
     },
   })
 
