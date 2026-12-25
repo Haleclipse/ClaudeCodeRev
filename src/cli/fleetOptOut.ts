@@ -22,6 +22,7 @@ export function isBackgroundAgentsDisabled(): boolean {
     isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_AGENTS_FLEET) ||
     getSessionSettingsCache()?.settings.disableBackgroundAgents === true ||
     isThirdPartyProvider() ||
-    isEssentialTrafficOnly()
+    isEssentialTrafficOnly() ||
+    false
   )
 }

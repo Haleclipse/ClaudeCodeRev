@@ -195,9 +195,10 @@ export function resolveAgentTools(
   }
 
   // Filter available tools based on disallowed list
-  const allowedAvailableTools = filteredAvailableTools.filter(
-    tool => !disallowedToolSet.has(tool.name),
-  )
+  const allowedAvailableTools = filteredAvailableTools.filter(tool => {
+    if (disallowedToolSet.has(tool.name)) return false
+    return true
+  })
 
   // If tools is undefined or ['*'], allow all tools (after filtering disallowed)
   const hasWildcard =
