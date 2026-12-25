@@ -15,7 +15,10 @@ import {
 import { logForDebugging } from './debug.js'
 import { errorMessage } from './errors.js'
 import { formatFileSize } from './format.js'
-import { detectImageFormatFromBuffer } from './imageFormat.js'
+import {
+  detectImageFormatFromBuffer,
+  getImageDimensionsFromBuffer,
+} from './imageFormat.js'
 import { logError } from './log.js'
 
 
@@ -411,16 +414,13 @@ export async function maybeResizeAndDownsampleImageBuffer(
     const base64Size = Math.ceil((originalSize * 4) / 3)
 
     // Size-under-5MB does not imply dimensions-under-cap. Don't return the
-    // raw buffer if the PNG header says it's oversized — fall through to
-    // ImageResizeError instead. PNG sig is 8 bytes, IHDR dims at 16-24.
+    // raw buffer if its header says it's oversized — fall through to
+    // ImageResizeError instead.
+    const dimensions = getImageDimensionsFromBuffer(imageBuffer)
     const overDim =
-      imageBuffer.length >= 24 &&
-      imageBuffer[0] === 0x89 &&
-      imageBuffer[1] === 0x50 &&
-      imageBuffer[2] === 0x4e &&
-      imageBuffer[3] === 0x47 &&
-      (imageBuffer.readUInt32BE(16) > limits.maxWidth ||
-        imageBuffer.readUInt32BE(20) > limits.maxHeight)
+      dimensions !== undefined &&
+      (dimensions.width > limits.maxWidth ||
+        dimensions.height > limits.maxHeight)
 
     // If original image's base64 encoding is within API limit, allow it through uncompressed
     if (base64Size <= limits.maxBase64Size && !overDim) {

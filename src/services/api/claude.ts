@@ -257,6 +257,7 @@ import {
   isAfkModeBetaRejected,
   isCacheDiagnosisBetaRejected,
   isValidAPIMessage,
+  parseImageDimensionError,
   type RefusalStopDetails,
 } from './errors.js'
 import {
@@ -1155,6 +1156,38 @@ export function stripExcessMediaItems(
           message: { ...msg.message, content: stripped },
         }
   }) as (UserMessage | AssistantMessage)[]
+}
+
+/**
+ * Replaces one image of a user message with a placeholder, for retrying a
+ * request the API rejected over that image's dimensions. Returns `messages`
+ * unchanged when the position doesn't hold an image.
+ */
+function removeOversizedImage(
+  messages: (UserMessage | AssistantMessage)[],
+  position: { messageIdx: number; contentIdx: number },
+): (UserMessage | AssistantMessage)[] {
+  const message = messages[position.messageIdx]
+  if (message?.type !== 'user' || !Array.isArray(message.message.content)) {
+    return messages
+  }
+  const block = message.message.content[position.contentIdx]
+  if (block?.type !== 'image') return messages
+  const stripped = {
+    ...message,
+    message: {
+      ...message.message,
+      content: message.message.content.map((c, i) =>
+        i === position.contentIdx
+          ? {
+              type: 'text' as const,
+              text: '[Image removed: dimensions exceeded the 2000px limit for requests with many images]',
+            }
+          : c,
+      ),
+    },
+  }
+  return messages.map((m, i) => (i === position.messageIdx ? stripped : m))
 }
 
 async function* queryModel(
@@ -2091,6 +2124,25 @@ async function* queryModel(
                 '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             })
             return 'retry:advisor-strip'
+          }
+          {
+            const imageError = parseImageDimensionError(error)
+            if (imageError) {
+              const stripped = removeOversizedImage(messagesForAPI, imageError)
+              if (stripped !== messagesForAPI) {
+                messagesForAPI = stripped
+                consumedCacheEdits = null
+                logForDebugging(
+                  `Removed oversized image at messages.${imageError.messageIdx}.content.${imageError.contentIdx} (exceeded 2000px many-image limit); retrying.`,
+                  { level: 'warn' },
+                )
+                logEvent('tengu_image_dimension_strip_retry', {
+                  message_idx: imageError.messageIdx,
+                  content_idx: imageError.contentIdx,
+                })
+                return `retry:image-dimension:${imageError.messageIdx}.${imageError.contentIdx}`
+              }
+            }
           }
           if (
             cacheDiagnosisHeaderLatched &&
