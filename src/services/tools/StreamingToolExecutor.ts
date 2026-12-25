@@ -465,15 +465,18 @@ export class StreamingToolExecutor {
     while (this.hasUnfinishedTools()) {
       await this.processQueue()
 
+      let yielded = false
       for (const result of this.getCompletedResults()) {
+        yielded = true
         yield result
       }
 
-      // If we still have executing tools but nothing completed, wait for any to complete
-      // OR for progress to become available
+      // If we still have executing tools but nothing was yielded, wait for any to
+      // complete OR for progress to become available. A completed tool can't be
+      // yielded while an earlier non-concurrent one is still executing.
       if (
         this.hasExecutingTools() &&
-        !this.hasCompletedResults() &&
+        !yielded &&
         !this.hasPendingProgress()
       ) {
         const executingPromises = this.tools
@@ -494,13 +497,6 @@ export class StreamingToolExecutor {
     for (const result of this.getCompletedResults()) {
       yield result
     }
-  }
-
-  /**
-   * Check if there are any completed results ready to yield
-   */
-  private hasCompletedResults(): boolean {
-    return this.tools.some(t => t.status === 'completed')
   }
 
   /**
