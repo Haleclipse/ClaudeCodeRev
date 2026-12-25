@@ -1,5 +1,6 @@
 import type { BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
+import { createPatch } from 'diff'
 import { readFileSync } from 'fs'
 import { mkdir, writeFile } from 'fs/promises'
 import { join } from 'path'
@@ -33,6 +34,15 @@ function isClaudeDesktopEntrypoint(): boolean {
 export function isPromptCacheBreakDetectionEnabled(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)) return true
   return isClaudeDesktopEntrypoint()
+}
+
+function getCacheBreakDiffPath(): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  let suffix = ''
+  for (let i = 0; i < 4; i++) {
+    suffix += chars[Math.floor(Math.random() * chars.length)]
+  }
+  return join(getClaudeTempDir(), `cache-break-${suffix}.diff`)
 }
 
 type PreviousState = {
@@ -995,4 +1005,25 @@ export function resetPromptCacheBreakDetection(): void {
   previousStateBySource.clear()
   persistedStateLoaded = false
   persistCacheBreakState()
+}
+
+async function writeCacheBreakDiff(
+  prevContent: string,
+  newContent: string,
+): Promise<string | undefined> {
+  try {
+    const diffPath = getCacheBreakDiffPath()
+    await mkdir(getClaudeTempDir(), { recursive: true, mode: 0o700 })
+    const patch = createPatch(
+      'prompt-state',
+      prevContent,
+      newContent,
+      'before',
+      'after',
+    )
+    await writeFile(diffPath, patch)
+    return diffPath
+  } catch {
+    return undefined
+  }
 }
