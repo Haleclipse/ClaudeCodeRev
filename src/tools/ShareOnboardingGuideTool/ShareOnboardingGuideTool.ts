@@ -40,34 +40,6 @@ export type Output = z.infer<OutputSchema>
 const GUIDE_FILE_NAME = 'ONBOARDING.md'
 const MAX_GUIDE_BYTES = 64 * 1024
 
-/** The organization's most recently updated guide, if it has one. */
-async function findLatestGuide() {
-  const guides = await listOnboardingGuides()
-  if (guides.length === 0) return
-  return guides.reduce((a, b) => (a.updated_at > b.updated_at ? a : b))
-}
-
-function sharedResult(
-  status: 'created' | 'updated',
-  shareUrl: string,
-  shortCode: string,
-) {
-  return {
-    data: {
-      status,
-      share_url: shareUrl,
-      short_code: shortCode,
-      message: `Share link ${status}: ${shareUrl}
-
-Close with: "Here's your onboarding guide: ${shareUrl}" followed by the send-to-teammates line.`,
-    },
-  }
-}
-
-function unavailableResult(message: string) {
-  return { data: { status: 'unavailable' as const, message } }
-}
-
 export const ShareOnboardingGuideTool = buildTool({
   name: SHARE_ONBOARDING_GUIDE_TOOL_NAME,
   searchHint: 'upload ONBOARDING.md and get a team share link',
@@ -155,3 +127,31 @@ export const ShareOnboardingGuideTool = buildTool({
     }
   },
 } satisfies ToolDef<InputSchema, Output>)
+
+/** The organization's most recently updated guide, if it has one. */
+async function findLatestGuide() {
+  const guides = await listOnboardingGuides()
+  if (guides.length === 0) return
+  return guides.reduce((a, b) => (a.updated_at > b.updated_at ? a : b))
+}
+
+function sharedResult(
+  status: 'created' | 'updated',
+  shareUrl: string,
+  shortCode: string,
+) {
+  return {
+    data: {
+      status,
+      share_url: shareUrl,
+      short_code: shortCode,
+      message: `Share link ${status}: ${shareUrl}
+
+Close with: "Here's your onboarding guide: ${shareUrl}" followed by the send-to-teammates line.`,
+    },
+  }
+}
+
+function unavailableResult(message: string) {
+  return { data: { status: 'unavailable' as const, message } }
+}
