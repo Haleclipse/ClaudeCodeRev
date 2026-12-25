@@ -61,6 +61,7 @@ import {
 import { assertScrubSandboxAvailable } from '../utils/subprocessEnv.js'
 import { isBetaTracingEnabled } from '../utils/telemetry/betaSessionTracing.js'
 import { getTelemetryAttributes } from '../utils/telemetryAttributes.js'
+import { setWindowsConsoleUtf8 } from '../utils/windowsConsole.js'
 import { setShellIfWindows } from '../utils/windowsPaths.js'
 
 // initialize1PEventLogging is dynamically imported to defer OpenTelemetry sdk-logs/resources
@@ -203,6 +204,7 @@ export const init = memoize(async (): Promise<void> => {
       }
     }
 
+    setWindowsConsoleUtf8()
     // Set up git-bash if relevant
     setShellIfWindows()
 
