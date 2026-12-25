@@ -685,8 +685,8 @@ const DEFAULT_AWS_STS_TTL = 60 * 60 * 1000
 const AWS_AUTH_REFRESH_COOLDOWN_MS = 30_000
 let lastAwsAuthRefreshAt: number | null = null
 let pendingAwsAuthRefresh: Promise<boolean> | null = null
-// Bumped by resetAwsAuthRefreshCooldown: a run that was in progress then does
-// not restart the cooldown when it ends
+// Bumped by resetAwsAuthRefreshCooldown: a run does not restart the cooldown
+// when it ends if a reset happened after the call that started it began
 let awsAuthRefreshGeneration = 0
 
 /**

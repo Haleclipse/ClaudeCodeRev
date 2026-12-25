@@ -3602,7 +3602,7 @@ async function callMCPTool({
   onProgress,
   hasResultSizeAnnotation = false,
   imageLimits,
-  // Passed down for task-augmented calls; not read here
+  // Forwarded by callMCPToolWithUrlElicitationRetry; not read here
   toolExecution,
   taskRegistry,
   toolUseId,

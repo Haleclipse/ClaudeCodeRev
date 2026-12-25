@@ -1756,7 +1756,7 @@ function JobRow({
   const href = result ? toLink(result) : null
   const resultText = href ? undefined : result
   const lastEvent = outcome !== 'success' ? logTail || undefined : undefined
-  // While the session is active its latest event says more than its detail
+  // While the session is active, show its latest event, falling back to its detail
   const summary =
     isOrigin && isFocused
       ? `${figures.arrowRight} to return`

@@ -6291,7 +6291,7 @@ export async function loadInitialMessages(
         )
       }
 
-      // A running background agent still writes this transcript
+      // Refuse to resume a session running as a background agent, unless forking
       if (!options.forkSession) {
         const liveSession = await findLiveNonInteractiveSession(
           parsedSessionId.sessionId,

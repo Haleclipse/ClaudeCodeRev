@@ -2802,7 +2802,7 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
           }
         }
         // Fused form: `-vNAME` in one arg. Only short-option flags fuse
-        // (getopt), so check -v/-a/-R. `[[` uses test_operator nodes only.
+        // (getopt), so check -v/-a. `[[` uses test_operator nodes only.
         for (const flag of dangerFlags) {
           if (
             flag.length === 2 &&

@@ -44,7 +44,8 @@ export const BEDROCK_EXTRA_PARAMS_HEADERS = new Set([
 ])
 
 /**
- * Betas sent with token counting requests, for every provider.
+ * Betas kept on token counting requests (countMessagesTokensWithAPI outside
+ * Bedrock, and countTokensViaHaikuFallback).
  * Vertex countTokens rejects other betas with 400 errors.
  */
 export const VERTEX_COUNT_TOKENS_ALLOWED_BETAS = new Set([
