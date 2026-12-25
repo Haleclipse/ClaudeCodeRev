@@ -105,6 +105,11 @@ export function stateForApiError(
   switch (error) {
     case 'authentication_failed':
       return { state: 'blocked', needs: 'login required — run /login' }
+    case 'oauth_org_not_allowed':
+      return {
+        state: 'blocked',
+        needs: 'org disabled OAuth — use API key or ask admin',
+      }
     case 'billing_error':
       return { state: 'blocked', needs: 'usage limit reached — check plan' }
     case 'rate_limit':
