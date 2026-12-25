@@ -14,7 +14,7 @@ const effort = {
   load: () => import('./effort.js'),
 } satisfies Command
 
-// Text-only variant, run for -p and Remote Control input.
+// Text-only variant for Remote Control input.
 export const effortNonInteractive = {
   type: 'local',
   name: 'effort',

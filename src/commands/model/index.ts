@@ -2,7 +2,7 @@ import type { Command } from '../../commands.js'
 import { shouldInferenceConfigCommandBeImmediate } from '../../utils/immediateCommand.js'
 import { getMainLoopModel, renderModelName } from '../../utils/model/model.js'
 
-// Text-only variant, run for -p and Remote Control input.
+// Text-only variant for Remote Control input.
 export const modelNonInteractive = {
   type: 'local',
   name: 'model',

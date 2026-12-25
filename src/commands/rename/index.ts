@@ -11,7 +11,7 @@ const rename = {
   load: () => import('./rename.js'),
 } satisfies Command
 
-// Text-only variant, run for -p and Remote Control input.
+// Text-only variant for Remote Control input.
 export const renameNonInteractive = {
   type: 'local',
   name: 'rename',

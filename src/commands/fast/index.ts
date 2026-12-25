@@ -24,7 +24,7 @@ const fast = {
   load: () => import('./fast.js'),
 } satisfies Command
 
-// Text-only variant, run for -p and Remote Control input.
+// Text-only variant for Remote Control input.
 export const fastNonInteractive = {
   type: 'local',
   name: 'fast',
