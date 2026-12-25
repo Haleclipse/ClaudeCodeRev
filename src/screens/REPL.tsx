@@ -85,6 +85,7 @@ import {
   removeSessionCronTasks,
   getCaps,
   setCaps,
+  isReplBridgeActive,
 } from '../bootstrap/state.js'
 import { asSessionId, asAgentId } from '../types/ids.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -5363,9 +5364,11 @@ export function REPL({
   onSubmitRef.current = onSubmit
   // Auto-open the rate-limit options at most once per session.
   const rateLimitOptionsOpenedRef = useRef(false)
-  // Returns whether this call opened the options (false once already opened).
+  // Returns whether this call opened the options (false once already opened,
+  // and while Remote Control is active).
   const handleOpenRateLimitOptions = useCallback((): boolean => {
     if (rateLimitOptionsOpenedRef.current) return false
+    if (isReplBridgeActive()) return false
     rateLimitOptionsOpenedRef.current = true
     void onSubmitRef.current('/rate-limit-options', {
       setCursorOffset: () => {},
