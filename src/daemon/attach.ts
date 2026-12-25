@@ -264,11 +264,8 @@ export async function attachToSession(
     if (!ack.ok) return finish('error', `${ack.code}: ${ack.error}`)
     attached = true
     ackMs = Date.now() - startedAt
-    const ackModes = (
-      (ack.op === 'attach' ? ack.decModes : undefined) ?? []
-    )
-      .map(decset)
-      .join('')
+    const decModes = (ack.op === 'attach' ? ack.decModes : undefined) ?? []
+    const ackModes = decModes.map(decset).join('')
     decModeTracker.feed(ackModes)
     stdout.write(
       enterAltScreenSequence() + ackModes + '\n  \x1B[2mAttaching…\x1B[0m\n',
