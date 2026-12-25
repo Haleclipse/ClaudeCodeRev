@@ -3602,8 +3602,11 @@ function SwarmBannerRule({
 }: SwarmBannerRuleProps): React.ReactNode {
   const tagWidth = fastModeTag ? stringWidth(fastModeTag) + 2 : 0
   const badgeWidth = banner.text ? stringWidth(banner.text) + 2 : 0
-  const closing = tagWidth || badgeWidth ? '──' : ''
-  const fillWidth = Math.max(0, columns - tagWidth - badgeWidth - closing.length)
+  const trailing = tagWidth || badgeWidth ? '──' : ''
+  const fillWidth = Math.max(
+    0,
+    columns - tagWidth - badgeWidth - trailing.length,
+  )
   return (
     <Text color={banner.bgColor}>
       {'─'.repeat(fillWidth)}
@@ -3613,7 +3616,7 @@ function SwarmBannerRule({
           {banner.text}
         </Badge>
       ) : null}
-      {closing}
+      {trailing}
     </Text>
   )
 }
