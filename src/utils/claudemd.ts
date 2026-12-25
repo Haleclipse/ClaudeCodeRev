@@ -394,6 +394,18 @@ function parseMemoryFileContent(
   }
 }
 
+/** The auto memory entrypoint built from content handed in, not read from disk. */
+function autoMemEntrypointFromContent(rawContent: string): MemoryFileInfo {
+  const { content } = truncateEntrypointContent(rawContent)
+  return {
+    path: getAutoMemEntrypoint(),
+    type: 'AutoMem',
+    content,
+    contentDiffersFromDisk: true,
+    rawContent,
+  }
+}
+
 function handleMemoryFileReadError(error: unknown, filePath: string): void {
   const code = getErrnoCode(error)
   // ENOENT = file doesn't exist, EISDIR = is a directory — both expected
@@ -988,12 +1000,19 @@ export const getMemoryFiles = memoize(
 
     // Memdir entrypoint (memory.md) - only if feature is on and file exists
     if (isAutoMemoryEnabled()) {
-      // Any non-empty value, "0" included, leaves the entrypoint out
-      if (!process.env.CLAUDE_COWORK_MEMORY_SKIP_DEFAULT_ENTRYPOINT) {
-        const { info: memdirEntry } = await safelyReadMemoryFileAsync(
-          getAutoMemEntrypoint(),
-          'AutoMem',
-        )
+      // CLAUDE_COWORK_MEMORY_INDEX_CONTENT supplies the entrypoint content
+      // directly; set but empty, the entrypoint is left out
+      const indexContent = process.env.CLAUDE_COWORK_MEMORY_INDEX_CONTENT
+      if (indexContent !== '') {
+        const memdirEntry =
+          indexContent !== undefined
+            ? autoMemEntrypointFromContent(indexContent)
+            : (
+                await safelyReadMemoryFileAsync(
+                  getAutoMemEntrypoint(),
+                  'AutoMem',
+                )
+              ).info
         if (memdirEntry) {
           const normalizedPath = normalizePathForComparison(memdirEntry.path)
           if (!processedPaths.has(normalizedPath)) {
