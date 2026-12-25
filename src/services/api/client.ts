@@ -182,13 +182,14 @@ export async function getAnthropicClient({
     const defaultHeaderParts = splitAuthorizationHeader(ARGS.defaultHeaders)
     // ANTHROPIC_BEDROCK_SERVICE_TIER is sent as is, overriding the same header
     // from ANTHROPIC_CUSTOM_HEADERS
-    const bedrockHeaders = process.env.ANTHROPIC_BEDROCK_SERVICE_TIER
-      ? {
-          ...defaultHeaderParts.rest,
-          'X-Amzn-Bedrock-Service-Tier':
-            process.env.ANTHROPIC_BEDROCK_SERVICE_TIER,
-        }
-      : defaultHeaderParts.rest
+    const bedrockHeaders = {
+      ...defaultHeaderParts.rest,
+      Authorization: null,
+      ...(process.env.ANTHROPIC_BEDROCK_SERVICE_TIER && {
+        'X-Amzn-Bedrock-Service-Tier':
+          process.env.ANTHROPIC_BEDROCK_SERVICE_TIER,
+      }),
+    }
     // Bearer (Bedrock API key) auth: AWS_BEARER_TOKEN_BEDROCK, or — when AWS
     // auth is skipped — the Authorization already in the default headers
     // (ANTHROPIC_CUSTOM_HEADERS, ANTHROPIC_AUTH_TOKEN or apiKeyHelper)
@@ -275,7 +276,7 @@ export async function getAnthropicClient({
     const bearer = skipAuth ? defaultHeaderParts.value : undefined
     const awsArgs: ConstructorParameters<typeof AnthropicAws>[0] = {
       ...ARGS,
-      defaultHeaders: defaultHeaderParts.rest,
+      defaultHeaders: { ...defaultHeaderParts.rest, Authorization: null },
       ...(skipAuth &&
         !bearer && {
           skipAuth: true,
@@ -317,7 +318,7 @@ export async function getAnthropicClient({
         : null
     return new AnthropicBedrockMantle({
       ...ARGS,
-      defaultHeaders: defaultHeaderParts.rest,
+      defaultHeaders: { ...defaultHeaderParts.rest, Authorization: null },
       awsRegion: getAWSRegionForModel(model),
       ...(skipAuth && !bearer && { skipAuth: true }),
       ...(bearer && {
@@ -417,12 +418,17 @@ export async function getAnthropicClient({
     if (tokenCache !== null) {
       const credentials = await getWIFCredentials()
       const { rest } = splitAuthorizationHeader(defaultHeaders)
+      const token = await tokenCache.getToken()
       return new Anthropic({
         apiKey: null,
-        authToken: await tokenCache.getToken(),
+        authToken: token,
         baseURL: process.env.ANTHROPIC_BASE_URL || credentials?.baseURL,
         ...ARGS,
-        defaultHeaders: { ...rest, ...credentials?.extraHeaders },
+        defaultHeaders: {
+          ...rest,
+          Authorization: `Bearer ${token}`,
+          ...credentials?.extraHeaders,
+        },
         ...(isDebugToStdErr() && { logger: createStderrLogger() }),
       })
     }
