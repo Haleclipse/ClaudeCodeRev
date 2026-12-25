@@ -173,6 +173,35 @@ function recordToolEvent(
   }
 }
 
+/**
+ * Images returned by completed inner calls, at most MAX_RESULT_IMAGES of them.
+ */
+function collectImageResults(
+  events: Map<string, ReplToolEvent>,
+): NonNullable<Output['images']> {
+  const images: NonNullable<Output['images']> = []
+  for (const event of events.values()) {
+    if (event.phase !== 'complete') continue
+    const value = event.result as
+      | { type?: unknown; file?: { base64?: unknown; type?: unknown } }
+      | null
+      | undefined
+    if (
+      value != null &&
+      typeof value === 'object' &&
+      value.type === 'image' &&
+      value.file != null &&
+      typeof value.file === 'object' &&
+      typeof value.file.base64 === 'string' &&
+      value.file.base64.length > 0 &&
+      typeof value.file.type === 'string'
+    ) {
+      images.push({ base64: value.file.base64, mediaType: value.file.type })
+    }
+  }
+  return images.slice(0, MAX_RESULT_IMAGES)
+}
+
 /** maxResultSizeChars: default 1e5, or N * 1000 for a `trim<N>k` variant. */
 function getMaxResultSizeChars(): number {
   const match = getReplVariant()?.match(/trim(\d+)k/)
@@ -288,6 +317,17 @@ const outputSchema = lazySchema(() =>
       .describe(
         'File-mutating inner tool calls — consumed by verificationInterceptor',
       ),
+    images: z
+      .array(
+        z.object({
+          base64: z.string(),
+          mediaType: z.string(),
+        }),
+      )
+      .optional()
+      .describe(
+        'Images returned by inner Read calls — surfaced as image content blocks',
+      ),
   }),
 )
 type OutputSchema = ReturnType<typeof outputSchema>
@@ -296,6 +336,7 @@ export type Output = z.infer<OutputSchema>
 const DEFAULT_TIMEOUT_MS = 30000
 const MAX_TIMEOUT_MS = 600000
 const RESULT_KEYS = new Set(['stdout', 'stderr', 'error', 'result'])
+const MAX_RESULT_IMAGES = 8
 
 function assertCode(code: string): void {
   return
@@ -489,6 +530,7 @@ export const REPLTool = buildTool({
         name => !registeredBefore.has(name),
       )
       const innerToolCalls = getInnerToolCalls()
+      const images = collectImageResults(events)
       const output: Output = {
         code,
         result,
@@ -496,6 +538,7 @@ export const REPLTool = buildTool({
         stderr: replConsole.getStderr(),
         ...(newRegistered.length > 0 && { registeredTools: newRegistered }),
         ...(innerToolCalls && { innerToolCalls }),
+        ...(images.length > 0 && { images }),
       }
       const newTools =
         newRegistered.length > 0 ? createRegisteredTools(registeredTools) : undefined
@@ -587,6 +630,34 @@ export const REPLTool = buildTool({
         parts.push(`Registered tools: ${output.registeredTools.join(', ')}`)
       }
       content = parts.join('\n\n') || ''
+    }
+    // Only a successful run collects images, so no is_error here
+    if (output.images?.length) {
+      const limit = getMaxResultSizeChars()
+      const text =
+        content.length > limit
+          ? content.slice(0, limit) +
+            `\n[… ${content.length - limit} more chars truncated — image-bearing REPL results are capped at ${limit} chars of text]`
+          : content || '(no text output)'
+      return {
+        tool_use_id: toolUseID,
+        type: 'tool_result',
+        content: [
+          { type: 'text', text },
+          ...output.images.map(image => ({
+            type: 'image' as const,
+            source: {
+              type: 'base64' as const,
+              media_type: image.mediaType as
+                | 'image/jpeg'
+                | 'image/png'
+                | 'image/gif'
+                | 'image/webp',
+              data: image.base64,
+            },
+          })),
+        ],
+      }
     }
     return {
       tool_use_id: toolUseID,

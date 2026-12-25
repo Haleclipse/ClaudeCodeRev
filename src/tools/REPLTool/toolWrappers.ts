@@ -278,6 +278,31 @@ function createToolWrapper(
           result,
         },
       })
+      // The script gets a placeholder for image data; the REPL result shows the
+      // image itself, collected from the progress events
+      const returned = result as
+        | { type?: unknown; file?: { base64?: unknown; type?: unknown } }
+        | null
+        | undefined
+      if (
+        returned != null &&
+        typeof returned === 'object' &&
+        returned.type === 'image' &&
+        returned.file != null &&
+        typeof returned.file === 'object' &&
+        typeof returned.file.base64 === 'string' &&
+        returned.file.base64.length > 0 &&
+        typeof returned.file.type === 'string'
+      ) {
+        const size = returned.file.base64.length
+        return {
+          ...returned,
+          file: {
+            ...returned.file,
+            base64: `[${size} base64 chars — rendered as image in REPL result]`,
+          },
+        }
+      }
       return result
     } catch (error) {
       const errorMessage = formatError(error)
