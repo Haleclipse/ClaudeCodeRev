@@ -178,10 +178,9 @@ export async function toolToAPISchema(
       false,
     )
     // Use tool's JSON schema directly if provided, otherwise convert Zod schema
+    const hasJSONSchema = 'inputJSONSchema' in tool && tool.inputJSONSchema
     let input_schema = (
-      'inputJSONSchema' in tool && tool.inputJSONSchema
-        ? tool.inputJSONSchema
-        : zodToJsonSchema(tool.inputSchema)
+      hasJSONSchema ? tool.inputJSONSchema : zodToJsonSchema(tool.inputSchema)
     ) as Anthropic.Tool.InputSchema
 
     // Filter out swarm-related fields when swarms are not enabled
@@ -571,10 +570,10 @@ export async function logContextMetrics(
   // Estimate tool tokens locally for analytics (avoids N API calls per session)
   // Use inputJSONSchema (plain JSON Schema) when available, otherwise convert Zod schema
   for (const tool of mcpTools) {
-    const schema =
-      'inputJSONSchema' in tool && tool.inputJSONSchema
-        ? tool.inputJSONSchema
-        : zodToJsonSchema(tool.inputSchema)
+    const hasJSONSchema = 'inputJSONSchema' in tool && tool.inputJSONSchema
+    const schema = hasJSONSchema
+      ? tool.inputJSONSchema
+      : zodToJsonSchema(tool.inputSchema)
     mcpToolsTokens += roughTokenCountEstimation(jsonStringify(schema))
   }
   for (const tool of nonMcpTools) {
