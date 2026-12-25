@@ -52,7 +52,7 @@ import {
   isFirstPartyAnthropicBaseUrl,
 } from '../../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
-import { scanForSecrets } from './secretScanner.js'
+import { scan } from './secretScanner.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
@@ -695,7 +695,7 @@ async function readLocalTeamMemory(maxEntries: number | null): Promise<{
               // PSR M22174: scan for secrets BEFORE adding to the upload
               // payload. If a secret is detected, skip this file entirely
               // so it never leaves the machine.
-              const secretMatches = scanForSecrets(content)
+              const secretMatches = scan(content)
               if (secretMatches.length > 0) {
                 // Report only the first match per file — one secret is
                 // enough to skip the file and we don't want to log more
