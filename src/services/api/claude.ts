@@ -172,7 +172,7 @@ import {
   shouldUseGlobalCacheScope,
 } from 'src/utils/betas.js'
 import { getMaxThinkingTokensForModel } from 'src/utils/context.js'
-import { logForDebugging } from 'src/utils/debug.js'
+import { getMinDebugLogLevel, logForDebugging } from 'src/utils/debug.js'
 import { logForDiagnosticsNoPII } from 'src/utils/diagLogs.js'
 import { type EffortValue, modelSupportsEffort } from 'src/utils/effort.js'
 import {
@@ -879,6 +879,22 @@ function getNonstreamingFallbackTimeoutMs(): number {
   return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) ? 120_000 : 300_000
 }
 
+// At the verbose debug log level, log the parameters of a request
+function logAPIRequestDetail(params: BetaMessageStreamParams): void {
+  if (getMinDebugLogLevel() !== 'verbose') return
+  logForDebugging(
+    `[API REQUEST DETAIL] ${jsonStringify({
+      model: params.model,
+      thinking: params.thinking,
+      output_config: params.output_config,
+      temperature: params.temperature,
+      betas: params.betas ?? [],
+      anthropic_beta: (params as { anthropic_beta?: string[] }).anthropic_beta,
+    })}`,
+    { level: 'verbose' },
+  )
+}
+
 /**
  * Helper generator for non-streaming API requests.
  * Encapsulates the common pattern of creating a withRetry generator,
@@ -930,6 +946,7 @@ export async function* executeNonStreamingRequest(
         retryParams,
         MAX_NON_STREAMING_TOKENS,
       )
+      logAPIRequestDetail(adjustedParams)
       captureRequest(adjustedParams)
 
       try {
@@ -1964,6 +1981,7 @@ async function* queryModel(
         queryCheckpoint('query_client_creation_end')
 
         const params = paramsFromContext(context)
+        logAPIRequestDetail(params)
         captureAPIRequest(params, options.querySource) // Capture for bug reports
         logRawApiRequestBody({ ...params, stream: true }, options.querySource)
 

@@ -28,7 +28,11 @@ import {
   getSessionId,
 } from '../../bootstrap/state.js'
 import { getOauthConfig } from '../../constants/oauth.js'
-import { isDebugToStdErr, logForDebugging } from '../../utils/debug.js'
+import {
+  getMinDebugLogLevel,
+  isDebugToStdErr,
+  logForDebugging,
+} from '../../utils/debug.js'
 import { logForDiagnosticsNoPII } from '../../utils/diagLogs.js'
 import {
   getAWSRegion,
@@ -37,6 +41,8 @@ import {
   isEnvDefinedFalsy,
   isEnvTruthy,
 } from '../../utils/envUtils.js'
+import { jsonStringify } from '../../utils/slowOperations.js'
+import { textBefore } from '../../utils/stringUtils.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import {
@@ -697,6 +703,12 @@ function buildFetch(
       logForDebugging(
         `[API REQUEST] ${new URL(url).pathname}${id ? ` ${CLIENT_REQUEST_ID_HEADER}=${id}` : ''} source=${source ?? 'unknown'}`,
       )
+      if (getMinDebugLogLevel() === 'verbose') {
+        logForDebugging(
+          `[API REQUEST AUTH] ${jsonStringify(summarizeRequestAuth(headers))}`,
+          { level: 'verbose' },
+        )
+      }
     } catch {
       // never let logging crash the fetch
     }
@@ -724,4 +736,23 @@ function buildFetch(
     }
     return response
   }
+}
+
+// What a request authenticates with, for the verbose debug log: only the
+// Authorization scheme, plus the anthropic-beta and x-anthropic-* headers
+function summarizeRequestAuth(headers: Headers): {
+  auth: string
+  headers: Record<string, string>
+} {
+  const authorization = headers.get('authorization')
+  const auth = authorization
+    ? `${authorization.includes(' ') ? textBefore(authorization, ' ') : '<opaque>'} ***`
+    : 'none'
+  const anthropicHeaders: Record<string, string> = {}
+  headers.forEach((value, name) => {
+    if (name === 'anthropic-beta' || name.startsWith('x-anthropic-')) {
+      anthropicHeaders[name] = value
+    }
+  })
+  return { auth, headers: anthropicHeaders }
 }
