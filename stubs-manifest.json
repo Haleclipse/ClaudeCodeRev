@@ -434,7 +434,7 @@
       ],
       "env": [],
       "sites": [
-        "src/components/messages/UserTextMessage.tsx:182"
+        "src/components/messages/UserTextMessage.tsx:194"
       ]
     },
     {
@@ -449,7 +449,7 @@
       ],
       "env": [],
       "sites": [
-        "src/components/messages/UserTextMessage.tsx:171"
+        "src/components/messages/UserTextMessage.tsx:183"
       ]
     },
     {
@@ -464,7 +464,7 @@
       ],
       "env": [],
       "sites": [
-        "src/components/messages/UserTextMessage.tsx:158"
+        "src/components/messages/UserTextMessage.tsx:170"
       ]
     },
     {
@@ -2497,8 +2497,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/components/messages/UserTextMessage.tsx:171 (dynamic)",
-        "src/components/messages/UserTextMessage.tsx:171 (require)"
+        "src/components/messages/UserTextMessage.tsx:183 (dynamic)",
+        "src/components/messages/UserTextMessage.tsx:183 (require)"
       ]
     },
     {
