@@ -15,6 +15,9 @@ export type AwsAuthStatus = {
   error?: string
 }
 
+// How long the output of a failed refresh stays on screen
+const FAILURE_DISMISS_MS = 15_000
+
 export class AwsAuthStatusManager {
   private static instance: AwsAuthStatusManager | null = null
   private status: AwsAuthStatus = {
@@ -22,6 +25,7 @@ export class AwsAuthStatusManager {
     output: [],
   }
   private changed = createSignal<[status: AwsAuthStatus]>()
+  private dismissTimer: ReturnType<typeof setTimeout> | null = null
 
   static getInstance(): AwsAuthStatusManager {
     if (!AwsAuthStatusManager.instance) {
@@ -38,6 +42,7 @@ export class AwsAuthStatusManager {
   }
 
   startAuthentication(): void {
+    this.clearDismissTimer()
     this.status = {
       isAuthenticating: true,
       output: [],
@@ -56,6 +61,7 @@ export class AwsAuthStatusManager {
   }
 
   endAuthentication(success: boolean): void {
+    this.clearDismissTimer()
     if (success) {
       // Clear the status completely on success
       this.status = {
@@ -63,17 +69,37 @@ export class AwsAuthStatusManager {
         output: [],
       }
     } else {
-      // Keep the output visible on failure
+      // Keep the output visible on failure, then dismiss it
       this.status.isAuthenticating = false
+      this.dismissTimer = setTimeout(() => this.dismiss(), FAILURE_DISMISS_MS)
+      this.dismissTimer.unref?.()
+    }
+    this.changed.emit(this.getStatus())
+  }
+
+  /** Clear the status and tell the subscribers. */
+  dismiss(): void {
+    this.clearDismissTimer()
+    this.status = {
+      isAuthenticating: false,
+      output: [],
     }
     this.changed.emit(this.getStatus())
   }
 
   subscribe = this.changed.subscribe
 
+  private clearDismissTimer(): void {
+    if (this.dismissTimer !== null) {
+      clearTimeout(this.dismissTimer)
+      this.dismissTimer = null
+    }
+  }
+
   // Clean up for testing
   static reset(): void {
     if (AwsAuthStatusManager.instance) {
+      AwsAuthStatusManager.instance.clearDismissTimer()
       AwsAuthStatusManager.instance.changed.clear()
       AwsAuthStatusManager.instance = null
     }
