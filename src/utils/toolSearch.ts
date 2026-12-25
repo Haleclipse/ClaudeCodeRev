@@ -668,14 +668,16 @@ export function getDeferredToolsDelta(
     attachmentTypesSeen.add(msg.attachment.type)
     if (msg.attachment.type !== 'deferred_tools_delta') continue
     dtdCount++
-    const readdedHere = new Set(msg.attachment.readdedNames ?? [])
+    const readdedHere = new Set(
+      (msg.attachment.readdedNames ?? []) as string[],
+    )
     for (const n of msg.attachment.addedNames) {
       announced.add(n)
       if (!readdedHere.has(n)) listed.add(n)
     }
     for (const n of msg.attachment.removedNames) announced.delete(n)
     if (msg.attachment.pendingMcpServers !== undefined) {
-      lastPendingServers = msg.attachment.pendingMcpServers
+      lastPendingServers = msg.attachment.pendingMcpServers as string[]
     }
   }
 
