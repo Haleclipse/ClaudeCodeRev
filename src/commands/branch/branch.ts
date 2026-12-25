@@ -8,6 +8,7 @@ import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
+import type { Message } from '../../types/message.js'
 import type {
   ContentReplacementEntry,
   Entry,
@@ -59,11 +60,13 @@ export function deriveFirstPrompt(
 }
 
 /**
- * Creates a fork of the current conversation by copying from the transcript file.
- * Preserves all original metadata (timestamps, gitBranch, etc.) while updating
- * sessionId and adding forkedFrom traceability.
+ * Creates a fork of the current conversation: the messages of `messages`, in
+ * that order, as the transcript file records them. Preserves all original
+ * metadata (timestamps, gitBranch, etc.) while updating sessionId and adding
+ * forkedFrom traceability.
  */
 export async function createFork(
+  messages: Message[],
   customTitle?: string,
   extraMessages?: SerializedMessage[],
 ): Promise<{
@@ -96,8 +99,7 @@ export async function createFork(
     throw error
   }
 
-  // The transcript is copied line by line, so its size is not limited by what
-  // fits in memory
+  // The transcript is read line by line, keeping only the chain's entries
   const output = createWriteStream(forkSessionPath, {
     encoding: 'utf8',
     mode: 0o600,
@@ -108,9 +110,8 @@ export async function createFork(
   })
 
   const lines = createInterface({ input, crlfDelay: Infinity })
-  let parentUuid: UUID | null = null
-  let lastEntry: TranscriptMessage | null = null
-  const serializedMessages: SerializedMessage[] = []
+  const chainUuids = new Set(messages.map(m => m.uuid))
+  const entriesByUuid = new Map<UUID, TranscriptMessage>()
   const contentReplacementRecords: ContentReplacementEntry['replacements'] = []
   // Remove the partially written fork file
   const discardFork = async (): Promise<void> => {
@@ -127,7 +128,6 @@ export async function createFork(
     }
   }
 
-  // Build forked entries with new sessionId and preserved metadata
   try {
     for await (const line of lines) {
       if (line.length === 0) continue
@@ -153,9 +153,33 @@ export async function createFork(
         continue
       }
 
-      // Only main conversation messages are copied (no sidechains or
-      // non-message entries)
-      if (!isTranscriptMessage(entry) || entry.isSidechain) continue
+      // Only main conversation messages on the chain are copied (no sidechains
+      // or non-message entries)
+      if (
+        !isTranscriptMessage(entry) ||
+        entry.isSidechain ||
+        !chainUuids.has(entry.uuid)
+      )
+        continue
+      entriesByUuid.set(entry.uuid, entry)
+    }
+  } catch (error) {
+    await discardFork()
+    throw error
+  } finally {
+    lines.close()
+    input.destroy()
+  }
+
+  // Build forked entries with new sessionId and preserved metadata, rechaining
+  // parentUuid along the chain
+  let parentUuid: UUID | null = null
+  let lastEntry: TranscriptMessage | null = null
+  const serializedMessages: SerializedMessage[] = []
+  try {
+    for (const message of messages) {
+      const entry = entriesByUuid.get(message.uuid)
+      if (!entry) continue
 
       // Create forked transcript entry preserving all original metadata
       const forkedEntry: TranscriptEntry = {
@@ -185,9 +209,6 @@ export async function createFork(
   } catch (error) {
     await discardFork()
     throw error
-  } finally {
-    lines.close()
-    input.destroy()
   }
 
   if (lastEntry === null) {
@@ -322,7 +343,11 @@ export async function branchAndResume(
       forkPath,
       serializedMessages,
       contentReplacementRecords,
-    } = await createFork(options.customTitle, options.extraMessages)
+    } = await createFork(
+      context.messages,
+      options.customTitle,
+      options.extraMessages,
+    )
 
     // Build LogOption for resume
     const now = new Date()
