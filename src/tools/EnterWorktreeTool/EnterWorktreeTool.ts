@@ -1,5 +1,6 @@
 import { z } from 'zod/v4'
 import { getSessionId, setOriginalCwd } from '../../bootstrap/state.js'
+import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { clearSystemPromptSections } from '../../constants/systemPromptSections.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { Tool } from '../../Tool.js'
@@ -126,9 +127,13 @@ export const EnterWorktreeTool: Tool<InputSchema, Output> = buildTool({
         setCwd(mainRepoRoot)
       }
 
+      // The new branch starts at the local HEAD, so commits that have not
+      // been pushed are part of it
       worktreeSession = await createWorktreeForSession(
         getSessionId(),
         input.name ?? getPlanSlug(),
+        undefined,
+        { fromHead: true },
       )
     }
 
@@ -141,6 +146,8 @@ export const EnterWorktreeTool: Tool<InputSchema, Output> = buildTool({
     // Clear memoized caches that depend on CWD
     clearMemoryFileCaches()
     getPlansDirectory.cache.clear?.()
+    // Remote Control reports the branch of the directory the session is in
+    getReplBridgeHandle()?.refreshGitBranch?.()
 
     logEvent(
       input.path ? 'tengu_worktree_entered_existing' : 'tengu_worktree_created',
