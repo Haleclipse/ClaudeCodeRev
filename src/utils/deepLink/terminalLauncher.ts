@@ -503,6 +503,8 @@ async function spawnDetached(
         child = spawn(command, args, {
           detached: true,
           stdio: 'ignore',
+          // The terminal window has to show
+          windowsHide: false,
           cwd,
           windowsVerbatimArguments: opts.windowsVerbatimArguments,
         })

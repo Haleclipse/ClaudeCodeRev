@@ -587,6 +587,7 @@ const testRipgrepOnFirstUse = memoize(async (): Promise<void> => {
         cwd: getCwd(),
         stderr: 'ignore',
         stdout: 'pipe',
+        windowsHide: true,
       })
 
       // Bun's ReadableStream has .text() at runtime, but TS types don't reflect it
