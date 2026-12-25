@@ -26,7 +26,6 @@ import { GLOB_TOOL_NAME } from '../GlobTool/prompt.js'
 import { GREP_TOOL_NAME } from '../GrepTool/prompt.js'
 import { isMonitorToolEnabled } from '../MonitorTool/prompt.js'
 import { TodoWriteTool } from '../TodoWriteTool/TodoWriteTool.js'
-import { isRerunAliasEnabled } from './rerunAliases.js'
 import { BASH_TOOL_NAME } from './toolName.js'
 
 export function getDefaultTimeoutMs(): number {
@@ -306,9 +305,6 @@ ${attributionLines}`
 // The lean Bash description (lean-prompt models)
 function getLeanPrompt(): string {
   const backgroundNote = getBackgroundUsageNote()
-  const rerunNote = isRerunAliasEnabled()
-    ? "- To rerun a prior command exactly, emit {rerun:'bN'} from the result footer instead of retyping it."
-    : null
   const gitInstructions = getLeanGitInstructions()
   const sandboxSection = getSimpleSandboxSection()
 
@@ -318,7 +314,6 @@ function getLeanPrompt(): string {
     "- Working directory persists between calls; shell state (env vars, functions) does not. The shell is initialized from the user's profile.",
     `- \`timeout\` is in milliseconds: default ${getDefaultTimeoutMs()}, max ${getMaxTimeoutMs()}.`,
     ...(backgroundNote ? [`- ${backgroundNote}`] : []),
-    ...(rerunNote ? [rerunNote] : []),
     ...(sandboxSection ? [sandboxSection] : []),
     ...(gitInstructions ? ['', gitInstructions] : []),
   ].join('\n')
@@ -387,12 +382,8 @@ export function getSimplePrompt(model?: string): string {
         ]),
   ]
   const backgroundNote = getBackgroundUsageNote()
-  const rerunNote = isRerunAliasEnabled()
-    ? "To rerun a prior command exactly, emit {rerun:'bN'} from the result footer instead of retyping the command."
-    : null
 
   const instructionItems: Array<string | string[]> = [
-    ...(rerunNote !== null ? [rerunNote] : []),
     'If your command will create new directories or files, first use this tool to run `ls` to verify the parent directory exists and is the correct location.',
     'Always quote file paths that contain spaces with double quotes in your command (e.g., cd "path with spaces/file.txt")',
     'Try to maintain your current working directory throughout the session by using absolute paths and avoiding usage of `cd`. You may use `cd` if the User explicitly requests it. In particular, never prepend `cd <current-directory>` to a `git` command — `git` already operates on the current working tree, and the compound triggers a permission prompt.',

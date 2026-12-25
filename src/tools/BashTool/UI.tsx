@@ -80,9 +80,9 @@ export function renderToolUseMessage(
   input: Partial<BashToolInput>,
   { verbose, theme: _theme }: { verbose: boolean; theme: ThemeName },
 ): React.ReactNode {
-  const { command, rerun } = input
+  const { command } = input
   if (!command) {
-    return rerun ? `rerun ${rerun}` : null
+    return null
   }
 
   // Render sed in-place edits like file edits (show file path only)
