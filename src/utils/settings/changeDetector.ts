@@ -398,7 +398,7 @@ async function getWatchTargets(): Promise<{
 }> {
   // Map from directory to all potential settings files in that directory
   const dirToSettingsFiles = new Map<string, Set<string>>()
-  const dirsWithExistingFiles = new Set<string>()
+  const existingDirs = new Set<string>()
 
   for (const source of SETTING_SOURCES) {
     // Skip flagSettings - they're provided via CLI and won't change during the session.
@@ -421,21 +421,23 @@ async function getWatchTargets(): Promise<{
     }
     dirToSettingsFiles.get(dir)!.add(path)
 
-    // Check if file exists - only watch directories that have at least one existing file
-    try {
-      const stats = await stat(path)
-      if (stats.isFile()) {
-        dirsWithExistingFiles.add(dir)
+    // Only watch directories that exist, with or without settings files in them
+    if (!existingDirs.has(dir)) {
+      try {
+        const stats = await stat(dir)
+        if (stats.isDirectory()) {
+          existingDirs.add(dir)
+        }
+      } catch {
+        // Directory doesn't exist, that's fine
       }
-    } catch {
-      // File doesn't exist, that's fine
     }
   }
 
   // For watched directories, include ALL potential settings file paths
   // This ensures files created after init are also detected
   const settingsFiles = new Set<string>()
-  for (const dir of dirsWithExistingFiles) {
+  for (const dir of existingDirs) {
     const filesInDir = dirToSettingsFiles.get(dir)
     if (filesInDir) {
       for (const file of filesInDir) {
@@ -453,14 +455,14 @@ async function getWatchTargets(): Promise<{
   try {
     const stats = await stat(managedDropIn)
     if (stats.isDirectory()) {
-      dirsWithExistingFiles.add(managedDropIn)
+      existingDirs.add(managedDropIn)
       dropInDir = managedDropIn
     }
   } catch {
     // Drop-in directory doesn't exist, that's fine
   }
 
-  return { dirs: [...dirsWithExistingFiles], settingsFiles, dropInDir }
+  return { dirs: [...existingDirs], settingsFiles, dropInDir }
 }
 
 function settingSourceToConfigChangeSource(
