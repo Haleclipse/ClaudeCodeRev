@@ -3676,6 +3676,7 @@ export function REPL({
         getAutoCompactWindow: () => store.getState().autoCompactWindow,
         getFastMode: () => store.getState().fastMode,
         getCacheBreakerPhrase: () => store.getState().cacheBreakerPhrase,
+        getMcp: () => store.getState().mcp,
         setToolPermissionContext: update =>
           setAppState(prev => {
             const next =
@@ -3694,6 +3695,7 @@ export function REPL({
           })
         },
         setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
+        getReplContexts: () => store.getState().replContexts,
         setReplContext: createReplContextSetter(setAppState),
         taskRegistry,
         sessionHooksRegistry: createSessionHooksRegistry(setAppState),
