@@ -83,6 +83,7 @@ import { getVersionSuffix } from 'src/utils/versionSuffix.js'
 import type { Stream } from 'src/utils/stream.js'
 import { EMPTY_USAGE } from 'src/services/api/logging.js'
 import {
+  findLiveNonInteractiveSession,
   loadConversationForResume,
   removeInterruptedMessage,
   type TurnInterruptionState,
@@ -6058,6 +6059,8 @@ export async function loadInitialMessages(
     try {
       logEvent('tengu_continue_print', {})
 
+      const { clearSessionCaches } = await import('../commands/clear/caches.js')
+      clearSessionCaches()
       const result = await loadConversationForResume(
         undefined /* sessionId */,
         undefined /* file path */,
@@ -6161,6 +6164,8 @@ export async function loadInitialMessages(
         throw new Error('No session ID provided for teleport')
       }
 
+      const { clearSessionCaches } = await import('../commands/clear/caches.js')
+      clearSessionCaches()
       const {
         checkOutTeleportedSessionBranch,
         processMessagesForTeleportResume,
@@ -6248,6 +6253,9 @@ export async function loadInitialMessages(
         return { messages: [] }
       }
 
+      const { clearSessionCaches } = await import('../commands/clear/caches.js')
+      clearSessionCaches()
+
       // Hydrate local transcript from remote before loading
       if (isEnvTruthy(process.env.CLAUDE_CODE_USE_CCR_V2)) {
         // Await restore alongside hydration so SSE catchup lands on
@@ -6281,6 +6289,20 @@ export async function loadInitialMessages(
           parsedSessionId.sessionId,
           parsedSessionId.ingressUrl,
         )
+      }
+
+      // A running background agent still writes this transcript
+      if (!options.forkSession) {
+        const liveSession = await findLiveNonInteractiveSession(
+          parsedSessionId.sessionId,
+        )
+        if (liveSession) {
+          process.stderr.write(
+            `Error: Session ${parsedSessionId.sessionId} is currently running as a background agent (${liveSession.kind}). Use \`claude agents\` to find and attach to it, or add --fork-session to branch off a copy.\n`,
+          )
+          gracefulShutdownSync(1)
+          return { messages: [] }
+        }
       }
 
       // Load the conversation with the specified session ID
