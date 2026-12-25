@@ -47,6 +47,11 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
+import {
+  hasExpiredUnrefreshableToken,
+  hasMcpDiscoveryButNoToken,
+  readMcpOAuthTokens,
+} from './authStorage.js'
 import { fetchClaudeAIMcpConfigsIfEligible } from './claudeai.js'
 import { expandEnvVarsInString } from './envExpansion.js'
 import {
@@ -386,7 +391,9 @@ export function areSuppressedConnectorsEqual(
  * `mcp__claude_ai_Slack__*` both hitting mcp.slack.com, ~600 chars/turn wasted).
  *
  * Only enabled manual servers count as dedup targets — a disabled manual server
- * mustn't suppress its connector twin, or neither runs.
+ * mustn't suppress its connector twin, or neither runs. Nor does an sse / http
+ * one that needs authentication: it has OAuth metadata but no token, or an
+ * expired token it cannot refresh.
  */
 export function dedupClaudeAiMcpServers(
   claudeAiServers: Record<string, ScopedMcpServerConfig>,
@@ -395,9 +402,16 @@ export function dedupClaudeAiMcpServers(
   servers: Record<string, ScopedMcpServerConfig>
   suppressed: SuppressedClaudeAiConnector[]
 } {
+  const mcpOAuth = readMcpOAuthTokens() ?? {}
   const manualSigs = new Map<string, { name: string; scope: ConfigScope }>()
   for (const [name, config] of Object.entries(manualServers)) {
     if (isMcpServerDisabled(name)) continue
+    if (
+      (config.type === 'sse' || config.type === 'http') &&
+      (hasMcpDiscoveryButNoToken(name, config, mcpOAuth) ||
+        hasExpiredUnrefreshableToken(name, config, mcpOAuth))
+    )
+      continue
     const sig = getMcpServerSignature(config)
     if (sig && !manualSigs.has(sig)) {
       manualSigs.set(sig, { name, scope: config.scope })
