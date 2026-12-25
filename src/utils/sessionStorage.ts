@@ -1373,6 +1373,11 @@ class Project {
       // Get slug if one exists for this session (used for plan files, etc.)
       const sessionId = getSessionId()
       const slug = getPlanSlugCache().get(sessionId)
+      // Messages already on disk, to check a tool_result's parent against
+      const persisted =
+        isSidechain || this.shouldSkipPersistence()
+          ? null
+          : await getSessionMessages(sessionId as UUID)
 
       for (const message of messages) {
         const isCompactBoundary = isCompactBoundaryMessage(message)
@@ -1385,7 +1390,12 @@ class Project {
           'sourceToolAssistantUUID' in message &&
           message.sourceToolAssistantUUID
         ) {
-          effectiveParentUuid = message.sourceToolAssistantUUID
+          const sourceUuid = message.sourceToolAssistantUUID
+          if (persisted === null || persisted.has(sourceUuid)) {
+            effectiveParentUuid = sourceUuid
+          } else {
+            logEvent('tengu_phantom_parent_write', {})
+          }
         }
         if (effectiveParentUuid === message.uuid) {
           logEvent('tengu_chain_self_reference_write', {})
@@ -1758,6 +1768,13 @@ export async function recordTranscript(
   const messageSet = await getSessionMessages(sessionId)
   const newMessages: typeof cleanedMessages = []
   let startingParentUuid: UUID | undefined = startingParentUuidHint
+  if (
+    startingParentUuid &&
+    !isTranscriptPersistenceDisabled() &&
+    !messageSet.has(startingParentUuid)
+  ) {
+    logEvent('tengu_phantom_parent_hint', {})
+  }
   let seenNewMessage = false
   for (const m of cleanedMessages) {
     if (messageSet.has(m.uuid as UUID)) {
@@ -4290,13 +4307,24 @@ function scanTranscriptChunks(
       }
       kept = new Set()
       const seen = new Set<number>()
+      // A parent that no indexed line has; the chain cannot be followed past it
+      let phantomParent = false
       const keepChain = (from: number | undefined): void => {
         let slot = from
         while (slot !== undefined && !seen.has(slot)) {
           seen.add(slot)
           kept!.add(offsets[slot]!)
           const parent: string | null | undefined = parents[slot]
-          slot = parent != null ? uuidToSlot.get(parent) : undefined
+          if (parent == null) {
+            slot = undefined
+            break
+          }
+          const parentSlot = uuidToSlot.get(parent)
+          if (parentSlot === undefined) {
+            phantomParent = true
+            break
+          }
+          slot = parentSlot
         }
       }
       // Besides the last main chain, keep the chain of the recorded leaf
@@ -4305,6 +4333,14 @@ function scanTranscriptChunks(
         ? uuidToSlot.get(lastPromptLeafUuid)
         : undefined
       keepChain(lastPromptSlot)
+      // Parse every line rather than a chain known to be incomplete
+      if (phantomParent) {
+        logEvent('tengu_transcript_phantom_parent', {
+          total_offsets: offsets.length,
+          walked_slots: kept.size,
+        })
+        kept = null
+      }
     }
     const wanted = kept ?? new Set(offsets)
     for (const offset of metaOffsets) wanted.add(offset)
