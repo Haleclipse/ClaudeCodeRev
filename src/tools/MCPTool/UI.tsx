@@ -213,11 +213,14 @@ function MCPContentBlock({
     item.text !== undefined
       ? String(item.text)
       : ''
-  return feature('MCP_RICH_OUTPUT') ? (
-    <MCPTextOutput content={textContent} verbose={verbose} />
-  ) : (
-    <OutputLine content={textContent} verbose={verbose} />
-  )
+  // Two returns, not a ternary: the gated branch keeps memo cache slots of its
+  // own in the bundle. Its key is inferred; the contents are not visible
+  if (feature('MCP_RICH_OUTPUT')) {
+    return (
+      <MCPTextOutput key={item.type} content={textContent} verbose={verbose} />
+    )
+  }
+  return <OutputLine content={textContent} verbose={verbose} />
 }
 
 /**
