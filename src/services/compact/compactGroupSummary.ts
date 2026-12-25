@@ -178,7 +178,7 @@ async function summarizeMessages(
   const replStateCleared =
     isReplModeEnabled() &&
     hasReplContext(
-      cacheSafeParams.toolUseContext.getAppState().replContexts,
+      cacheSafeParams.toolUseContext.getReplContexts(),
       cacheSafeParams.toolUseContext.agentId,
     )
   return {

@@ -39,7 +39,7 @@ export async function spawnFork(
     log: (() => {
       const contextId = toolUseContext.agentId ?? REPL_MAIN_CONTEXT_ID
       const replayLog =
-        toolUseContext.getAppState().replContexts[contextId]?.replayLog
+        toolUseContext.getReplContexts()[contextId]?.replayLog
       if (replayLog) return [...replayLog]
       if (toolUseContext.replHydration?.kind === 'resume') {
         return extractReplBlocks(toolUseContext.messages)

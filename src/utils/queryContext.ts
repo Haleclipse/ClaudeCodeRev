@@ -204,6 +204,7 @@ export async function buildSideQuestionFallbackParams({
     getAutoCompactWindow: () => getAppState().autoCompactWindow,
     getFastMode: () => getAppState().fastMode,
     getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
+    getMcp: () => getAppState().mcp,
     setToolPermissionContext: update =>
       setAppState(prev => {
         const next =
@@ -217,6 +218,7 @@ export async function buildSideQuestionFallbackParams({
     taskRegistry: createTaskRegistry(getAppState, setAppState),
     sessionHooksRegistry: createSessionHooksRegistry(setAppState),
     setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
+    getReplContexts: () => getAppState().replContexts,
     setReplContext: createReplContextSetter(setAppState),
     setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
     abortSpeculation: () => abortSpeculation(setAppState),

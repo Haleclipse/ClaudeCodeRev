@@ -55,12 +55,11 @@ import {
   toolMatchesName,
 } from './Tool.js'
 import type { AgentDefinition } from './tools/AgentTool/loadAgentsDir.js'
-import { createRerunAliasTable } from './tools/BashTool/rerunAliases.js'
 import { SYNTHETIC_OUTPUT_TOOL_NAME } from './tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import type { Message, MessageOrigin } from './types/message.js'
 import {
   getPluginErrorMessage,
-  isPluginDependencyError,
+  isInitPluginError,
 } from './types/plugin.js'
 import type { OrphanedPermission } from './types/textInputTypes.js'
 import type { InboundAttachment } from './bridge/inboundAttachments.js'
@@ -177,6 +176,7 @@ export type QueryEngineConfig = {
   cwd: string
   tools: Tools
   refreshTools?: () => Tools
+  refreshMcpClients?: () => MCPServerConnection[]
   commands: Command[]
   mcpClients: MCPServerConnection[]
   agents: AgentDefinition[]
@@ -269,7 +269,6 @@ export class QueryEngine {
   private tmuxSocket: TmuxSocket | undefined
   private isolationLatch: IsolationLatch
   private memorySelector = createMemorySelector()
-  private bashRerunAliases = createRerunAliasTable()
 
   constructor(config: QueryEngineConfig) {
     this.config = config
@@ -300,6 +299,7 @@ export class QueryEngine {
       commands,
       tools,
       refreshTools,
+      refreshMcpClients,
       mcpClients,
       verbose = false,
       thinkingConfig,
@@ -469,6 +469,7 @@ export class QueryEngine {
         debug: false, // we use stdout, so don't want to clobber it
         tools,
         refreshTools,
+        refreshMcpClients,
         verbose,
         mainLoopModel: initialMainLoopModel,
         thinkingConfig: initialThinkingConfig,
@@ -497,6 +498,7 @@ export class QueryEngine {
       getAutoCompactWindow: () => getAppState().autoCompactWindow,
       getFastMode: () => getAppState().fastMode,
       getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
+      getMcp: () => getAppState().mcp,
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =
@@ -510,6 +512,7 @@ export class QueryEngine {
       taskRegistry: createTaskRegistry(getAppState, setAppState),
       sessionHooksRegistry: createSessionHooksRegistry(setAppState),
       setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
+      getReplContexts: () => getAppState().replContexts,
       setReplContext: createReplContextSetter(setAppState),
       setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
       abortSpeculation: () => abortSpeculation(setAppState),
@@ -525,7 +528,6 @@ export class QueryEngine {
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
-      bashRerunAliases: this.bashRerunAliases,
       isolationLatch: this.isolationLatch,
       setInProgressToolUseIDs: () => {},
       addResponseLength: () => {},
@@ -789,6 +791,7 @@ export class QueryEngine {
         debug: false,
         tools,
         refreshTools,
+        refreshMcpClients,
         verbose,
         mainLoopModel,
         thinkingConfig: initialThinkingConfig,
@@ -818,6 +821,7 @@ export class QueryEngine {
       getAutoCompactWindow: () => getAppState().autoCompactWindow,
       getFastMode: () => getAppState().fastMode,
       getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
+      getMcp: () => getAppState().mcp,
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =
@@ -831,6 +835,7 @@ export class QueryEngine {
       taskRegistry: createTaskRegistry(getAppState, setAppState),
       sessionHooksRegistry: createSessionHooksRegistry(setAppState),
       setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
+      getReplContexts: () => getAppState().replContexts,
       setReplContext: createReplContextSetter(setAppState),
       setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
       abortSpeculation: () => abortSpeculation(setAppState),
@@ -846,7 +851,6 @@ export class QueryEngine {
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
-      bashRerunAliases: this.bashRerunAliases,
       isolationLatch: this.isolationLatch,
       setInProgressToolUseIDs: () => {},
       addResponseLength: () => {},
@@ -879,7 +883,7 @@ export class QueryEngine {
       agents,
       skills,
       plugins: enabledPlugins,
-      pluginErrors: pluginLoadErrors.filter(isPluginDependencyError).map(e => ({
+      pluginErrors: pluginLoadErrors.filter(isInitPluginError).map(e => ({
         plugin: e.source,
         type: e.type,
         message: getPluginErrorMessage(e),
@@ -1693,6 +1697,7 @@ export async function* ask({
   cwd,
   tools,
   refreshTools,
+  refreshMcpClients,
   mcpClients,
   verbose = false,
   thinkingConfig,
@@ -1741,6 +1746,7 @@ export async function* ask({
   cwd: string
   tools: Tools
   refreshTools?: () => Tools
+  refreshMcpClients?: () => MCPServerConnection[]
   verbose?: boolean
   mcpClients: MCPServerConnection[]
   thinkingConfig?: ThinkingConfig
@@ -1781,6 +1787,7 @@ export async function* ask({
     cwd,
     tools,
     refreshTools,
+    refreshMcpClients,
     commands,
     mcpClients,
     agents,

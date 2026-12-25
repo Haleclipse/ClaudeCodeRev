@@ -64,8 +64,6 @@ import type { MemorySelector } from './memdir/memorySelector.js'
 import type { DenialTrackingState } from './utils/permissions/denialTracking.js'
 import type { SystemPrompt } from './utils/systemPromptType.js'
 import type { ContentReplacementState } from './utils/toolResultStorage.js'
-import type { RerunAliasTable } from './tools/BashTool/rerunAliases.js'
-import type { ToolResultDedupState } from './services/tools/dedupToolResults.js'
 import type { IsolationLatch } from './services/tools/toolIsolationLatch.js'
 import type { ApiConnectionStatus } from './services/api/connectionStatus.js'
 
@@ -226,6 +224,8 @@ export type ToolUseContext = {
     connection?: ApiConnectionStatus
     /** Optional callback to get the latest tools (e.g., after MCP servers connect mid-query) */
     refreshTools?: () => Tools
+    /** Optional callback to get the latest MCP clients mid-query */
+    refreshMcpClients?: () => MCPServerConnection[]
     /** Set from the SDK `initialize` request: synchronous subagents also report their text and thinking blocks as progress */
     forwardSubagentText?: boolean
     /** Skill invoked in this turn (Skill tool or slash command) */
@@ -242,6 +242,7 @@ export type ToolUseContext = {
   getAutoCompactWindow: () => AppState['autoCompactWindow']
   getFastMode: () => AppState['fastMode']
   getCacheBreakerPhrase: () => AppState['cacheBreakerPhrase']
+  getMcp: () => AppState['mcp']
   /** Update only toolPermissionContext; accepts a value or an updater. No-op for async subagents. */
   setToolPermissionContext: (
     update:
@@ -253,6 +254,7 @@ export type ToolUseContext = {
   setClassifierApprovals: (
     f: (prev: ClassifierApprovalsState) => ClassifierApprovalsState,
   ) => void
+  getReplContexts: () => AppState['replContexts']
   setReplContext: (agentId: string, ctx: ReplContext | undefined) => void
   setWebBrowserSlice: (f: (prev: WebBrowserSlice) => WebBrowserSlice) => void
   abortSpeculation?: () => void
@@ -363,10 +365,6 @@ export type ToolUseContext = {
   globLimits?: {
     maxResults?: number
   }
-  /** Session aliases for Bash rerun ({rerun: 'bN'}) */
-  bashRerunAliases?: RerunAliasTable
-  /** Per-session state for deduplicating identical tool results */
-  resultDedupState?: ToolResultDedupState
   /** Which side of web search / connector isolation this session is on */
   isolationLatch?: IsolationLatch
   toolDecisions?: Map<

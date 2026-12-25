@@ -2779,7 +2779,7 @@ async function getSkillListingAttachments(
   const cwd = getProjectRoot()
   const localCommands = await getSkillToolCommands(cwd)
   const mcpSkills = getMcpSkillCommands(
-    toolUseContext.getAppState().mcp.commands,
+    toolUseContext.getMcp().commands,
   )
   let allCommands =
     mcpSkills.length > 0

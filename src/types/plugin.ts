@@ -336,6 +336,18 @@ export function isPluginDependencyError(error: PluginError): boolean {
 }
 
 /**
+ * Plugin errors reported in the system/init message: dependency errors, plus
+ * load failures of session-only plugins (--plugin-dir).
+ */
+export function isInitPluginError(error: PluginError): boolean {
+  return (
+    isPluginDependencyError(error) ||
+    error.source.endsWith('@inline') ||
+    error.source.startsWith('inline[')
+  )
+}
+
+/**
  * Helper function to get a display message from any PluginError
  * Useful for logging and simple error displays
  */

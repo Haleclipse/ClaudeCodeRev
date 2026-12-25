@@ -763,7 +763,7 @@ export async function compactConversation(
     const transcriptPath = getTranscriptPath()
     const replStateCleared =
       isReplModeEnabled() &&
-      hasReplContext(context.getAppState().replContexts, context.agentId)
+      hasReplContext(context.getReplContexts(), context.agentId)
     const summaryMessages: UserMessage[] = [
       createUserMessage({
         content: getCompactUserSummaryMessage(
@@ -1218,7 +1218,7 @@ export async function partialCompactConversation(
     const transcriptPath = getTranscriptPath()
     const replStateCleared =
       isReplModeEnabled() &&
-      hasReplContext(context.getAppState().replContexts, context.agentId)
+      hasReplContext(context.getReplContexts(), context.agentId)
     const summaryMessages: UserMessage[] = [
       createUserMessage({
         content: getCompactUserSummaryMessage(

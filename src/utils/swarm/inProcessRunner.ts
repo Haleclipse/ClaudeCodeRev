@@ -1090,7 +1090,7 @@ export async function runInProcessTeammate(
         tokenCount >
         getAutoCompactThresholdForModel(
           toolUseContext.options.mainLoopModel,
-          toolUseContext.getAppState().autoCompactWindow,
+          toolUseContext.getAutoCompactWindow(),
         )
       ) {
         logForDebugging(

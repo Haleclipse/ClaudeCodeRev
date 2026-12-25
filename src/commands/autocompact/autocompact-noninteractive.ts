@@ -123,7 +123,7 @@ export const call: LocalCommandCall = async (args, context) => {
       type: 'text',
       value: describeAutoCompactWindow(
         context.options.mainLoopModel,
-        context.getAppState().autoCompactWindow,
+        context.getAutoCompactWindow(),
       ),
     }
   }

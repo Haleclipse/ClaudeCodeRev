@@ -335,7 +335,7 @@ function handleInteractivePermission(
     const channelRequestId = shortRequestId(ctx.toolUseID)
     const allowedChannels = getAllowedChannels()
     const channelClients = filterPermissionRelayClients(
-      ctx.toolUseContext.getAppState().mcp.clients,
+      ctx.toolUseContext.getMcp().clients,
       name => findChannelEntry(name, allowedChannels) !== undefined,
     )
 
