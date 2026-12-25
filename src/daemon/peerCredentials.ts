@@ -19,7 +19,6 @@ type Getpeereid = (fd: number, uid: Uint32Array, gid: Uint32Array) => number
 export function getPeerUid(socket: Socket): number | null {
   const platform = getPlatform()
   if (platform === 'windows') return null
-  if (typeof Bun === 'undefined') return null
   const handle = (socket as unknown as { _handle?: { fd?: unknown } })._handle
   const fd = typeof handle?.fd === 'number' ? handle.fd : -1
   if (fd < 0) return null
@@ -35,23 +34,23 @@ export function getPeerUid(socket: Socket): number | null {
 }
 
 /**
- * Whether the peer may use the control socket. Allowed while the uid of this
- * process or of the peer cannot be told.
+ * Why the peer may not use the control socket, or null when it may. Allowed
+ * while the uid of this process or of the peer cannot be told.
  */
 export function isPeerAllowed(
   socket: Socket,
   lookupPeerUid: (socket: Socket) => number | null = getPeerUid,
-): boolean {
+): string | null {
   const uid = process.getuid?.()
-  if (uid == null) return true
+  if (uid == null) return null
   const peerUid = lookupPeerUid(socket)
-  if (peerUid == null) return true
-  if (peerUid === uid) return true
-  logForDebugging(
-    `[daemon] rejecting control connection: peer uid ${peerUid} != ${uid}`,
-    { level: 'error' },
-  )
-  return false
+  if (peerUid == null) return null
+  if (peerUid === uid) return null
+  const reason = `permission denied: connecting uid ${peerUid} != daemon uid ${uid} (retry without sudo, or as the daemon owner)`
+  logForDebugging(`[daemon] rejecting control connection: ${reason}`, {
+    level: 'error',
+  })
+  return reason
 }
 
 /** SO_PEERCRED fills `struct ucred { pid, uid, gid }`. */

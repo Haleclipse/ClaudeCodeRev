@@ -42,9 +42,10 @@ export type ControlServer = {
 }
 
 /**
- * Listen on the control socket. A connection of another user is dropped, and
- * one that sends no request line within 30s is closed. Before adoption is done
- * only ping, nudge, yield, lease, leases and shutdown are served; the other
+ * Listen on the control socket. A connection of another user is answered with
+ * EPEERUID, a request line over 1MB with ETOOLARGE, and a connection that
+ * sends no request line within 30s is closed. Before adoption is done only
+ * ping, nudge, yield, lease, leases and shutdown are served; the other
  * requests get ESTARTING.
  */
 export async function startControlServer(
@@ -85,21 +86,36 @@ export async function startControlServer(
     return clients
   }
   const server = createServer(socket => {
-    if (!isPeerAllowed(socket)) {
-      logEvent('tengu_daemon_peer_uid_reject', {})
-      socket.destroy()
-      return
-    }
-    connections.add(socket)
-    socket.once('close', () => connections.delete(socket))
     socket.on('error', () => socket.destroy())
     socket.setTimeout(30000, () => socket.destroy())
+    connections.add(socket)
+    socket.once('close', () => connections.delete(socket))
+    const rejection = isPeerAllowed(socket)
+    if (rejection) {
+      logEvent('tengu_daemon_peer_uid_reject', {})
+      // Answered once the request starts to arrive; the request is not read
+      socket.once('data', () =>
+        replyAndClose(socket, {
+          ok: false,
+          code: 'EPEERUID',
+          error: rejection,
+        }),
+      )
+      return
+    }
     let pending = Buffer.alloc(0)
     const onData = (chunk: Buffer) => {
       pending = Buffer.concat([pending, chunk])
       const newline = pending.indexOf(10)
       if (newline < 0) {
-        if (pending.length > MAX_BUFFERED_BYTES) socket.destroy()
+        if (pending.length > MAX_BUFFERED_BYTES) {
+          socket.off('data', onData)
+          replyAndClose(socket, {
+            ok: false,
+            code: 'ETOOLARGE',
+            error: `request exceeds ${MAX_BUFFERED_BYTES >> 20}MB — shorten the prompt or send in parts`,
+          })
+        }
         return
       }
       socket.off('data', onData)
