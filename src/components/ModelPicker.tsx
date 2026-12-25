@@ -61,6 +61,8 @@ export type Props = {
    * Used by the assistant installer wizard where the model choice is
    * project-scoped (written to the assistant's .claude/settings.json via
    * install.ts) and should not leak to the user's global ~/.claude/settings.
+   * /model passes it too: it saves a toggled effort itself, once the switch is
+   * confirmed.
    */
   skipSettingsWrite?: boolean
 }
