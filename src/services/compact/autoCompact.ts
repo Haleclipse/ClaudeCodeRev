@@ -455,11 +455,7 @@ export async function autoCompactIfNeeded(
       hintText,
     )
 
-    runPostCompactCleanup(
-      querySource,
-      toolUseContext.setAppState,
-      toolUseContext.resultDedupState,
-    )
+    runPostCompactCleanup(querySource, toolUseContext.setAppState)
 
     return {
       wasCompacted: true,

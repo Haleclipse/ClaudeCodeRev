@@ -18,7 +18,6 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import type { ToolResultDedupState } from '../../services/tools/dedupToolResults.js'
 import type { IsolationLatch } from '../../services/tools/toolIsolationLatch.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import { isInProcessTeammateTask } from '../../tasks/InProcessTeammateTask/types.js'
@@ -66,7 +65,6 @@ export async function clearConversation({
   getAppState,
   setAppState,
   setConversationId,
-  resultDedupState,
   isolationLatch,
 }: {
   setMessages: (updater: (prev: Message[]) => Message[]) => void
@@ -79,7 +77,6 @@ export async function clearConversation({
   getAppState?: () => AppState
   setAppState?: (f: (prev: AppState) => AppState) => void
   setConversationId?: (id: UUID) => void
-  resultDedupState?: ToolResultDedupState
   isolationLatch?: IsolationLatch
 }): Promise<void> {
   // Execute SessionEnd hooks before clearing (bounded by
@@ -143,10 +140,6 @@ export async function clearConversation({
   loadedNestedMemoryPaths?.clear()
   sessionEnvVars?.clear()
   resetMemorySelector(memorySelector)
-  if (resultDedupState) {
-    resultDedupState.seen.clear()
-    resultDedupState.counter = 0
-  }
   // The isolation latch survives /clear while preserved background agents do
   if (isolationLatch && preservedAgentIds.size === 0) {
     isolationLatch.current = null

@@ -13,7 +13,6 @@ import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import type { WheelEvent } from '../../ink/events/wheel-event.js'
 import { Box, Text, wrapText } from '../../ink.js'
 import type { MemorySelector } from '../../memdir/memorySelector.js'
-import type { ToolResultDedupState } from '../../services/tools/dedupToolResults.js'
 import type { IsolationLatch } from '../../services/tools/toolIsolationLatch.js'
 import { useSetAppState } from '../../state/appStoreContext.js'
 import type { AppState } from '../../state/AppStateStore.js'
@@ -50,7 +49,6 @@ type Props = {
   sessionEnvVars?: Map<string, string>
   getAppState: () => AppState
   setConversationId: (id: UUID) => void
-  resultDedupState?: ToolResultDedupState
   isolationLatch?: IsolationLatch
 }
 
@@ -69,7 +67,6 @@ export function UltraplanChoiceDialog({
   sessionEnvVars,
   getAppState,
   setConversationId,
-  resultDedupState,
   isolationLatch,
 }: Props): React.ReactNode {
   useRegisterOverlay('ultraplan-choice')
@@ -108,7 +105,6 @@ export function UltraplanChoiceDialog({
           getAppState,
           setAppState,
           setConversationId,
-          resultDedupState,
           isolationLatch,
         })
         if (hadTranscript) {
