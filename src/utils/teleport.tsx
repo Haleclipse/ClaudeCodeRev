@@ -1,3 +1,4 @@
+import { isSafeRefName } from 'src/utils/primitives/index.js'
 import axios from 'axios'
 import chalk from 'chalk'
 import { randomUUID } from 'crypto'
@@ -424,6 +425,12 @@ export async function checkOutTeleportedSessionBranch(
     logForDebugging(`Current branch before teleport: '${currentBranch}'`)
 
     if (branch) {
+      if (!isSafeRefName(branch)) {
+        throw new TeleportOperationError(
+          `Invalid branch name from remote session: ${branch}`,
+          chalk.red('Invalid branch name from remote session\n'),
+        )
+      }
       logForDebugging(`Switching to branch '${branch}'...`)
       await fetchFromOrigin(branch)
       await checkoutBranch(branch)
