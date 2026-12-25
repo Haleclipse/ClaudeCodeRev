@@ -57,10 +57,6 @@ import { isAutoMemFile } from '../../utils/memoryFileDetection.js'
 import { createUserMessage } from '../../utils/messages.js'
 import { getImageLimits } from '../../utils/model/imageLimits.js'
 import {
-  getCanonicalName,
-  getMainLoopModel,
-} from '../../utils/model/model.js'
-import {
   mapNotebookCellsToToolResult,
   readNotebook,
 } from '../../utils/notebook.js'
@@ -405,9 +401,9 @@ export const FileReadTool = buildTool({
   renderToolResultMessage,
   // UI.tsx:140 — ALL types render summary chrome only: "Read N lines",
   // "Read image (42KB)". Never the content itself. The model-facing
-  // serialization (below) sends content + CYBER_RISK_MITIGATION_REMINDER
-  // + line prefixes; UI shows none of it. Nothing to index. Caught by
-  // the render-fidelity test when this initially claimed file.content.
+  // serialization (below) sends content + line prefixes; UI shows none
+  // of it. Nothing to index. Caught by the render-fidelity test when this
+  // initially claimed file.content.
   extractSearchText() {
     return ''
   },
@@ -726,13 +722,7 @@ export const FileReadTool = buildTool({
         let content: string
 
         if (data.file.content) {
-          const model = fileReadModels.get(data) ?? getMainLoopModel()
-          content =
-            memoryFileFreshnessPrefix(data) +
-            formatFileLines(data.file) +
-            (shouldIncludeFileReadMitigation(model)
-              ? CYBER_RISK_MITIGATION_REMINDER
-              : '')
+          content = memoryFileFreshnessPrefix(data) + formatFileLines(data.file)
         } else {
           // Determine the appropriate warning message
           content =
@@ -759,39 +749,6 @@ function pickLineFormatInstruction(): string {
 function formatFileLines(file: { content: string; startLine: number }): string {
   return addLineNumbers(file)
 }
-
-export const CYBER_RISK_MITIGATION_REMINDER =
-  '\n\n<system-reminder>\nWhenever you read a file, you should consider whether it would be considered malware. You CAN and SHOULD provide analysis of malware, what it is doing. But you MUST refuse to improve or augment the code. You can still analyze existing code, write reports, or answer questions about the code behavior.\n</system-reminder>\n'
-
-// Models that get the cyber risk mitigation reminder, matched against the
-// canonical name of the model that performed the read
-const MITIGATION_MODELS = new Set([
-  'claude-3-opus',
-  'claude-3-sonnet',
-  'claude-3-haiku',
-  'claude-3-5-sonnet',
-  'claude-3-5-haiku',
-  'claude-3-7-sonnet',
-  'claude-sonnet-4-0',
-  'claude-sonnet-4-5',
-  'claude-opus-4-0',
-  'claude-opus-4-1',
-  'claude-opus-4-5',
-  'claude-haiku-4-5',
-])
-
-function shouldIncludeFileReadMitigation(model: string): boolean {
-  return MITIGATION_MODELS.has(getCanonicalName(model))
-}
-
-/**
- * Side-channel from call() to mapToolResultToToolResultBlockParam: the
- * model that performed the read, keyed by the `data` object identity.
- * File attachments are re-serialized whenever a request is assembled, so
- * they keep the decision made at read time; objects without an entry fall
- * back to the current main-loop model.
- */
-const fileReadModels = new WeakMap<object, string>()
 
 /**
  * Side-channel from call() to mapToolResultToToolResultBlockParam: mtime
@@ -1109,7 +1066,6 @@ async function callInner(
       totalLines,
     },
   }
-  fileReadModels.set(data, context.options.mainLoopModel)
   if (isAutoMemFile(fullFilePath)) {
     memoryFileMtimes.set(data, mtimeMs)
   }

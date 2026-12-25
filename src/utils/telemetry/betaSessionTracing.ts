@@ -209,7 +209,7 @@ function formatMessagesForContext(messages: UserMessage[]): FormattedMessages {
             typeof block.content === 'string'
               ? block.content
               : jsonStringify(block.content)
-          // Tool results can also contain system reminders (e.g., malware warning)
+          // Tool results can also contain system reminders
           const reminderContent = extractSystemReminderContent(resultContent)
           if (reminderContent) {
             systemReminders.push(reminderContent)
