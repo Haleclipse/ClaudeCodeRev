@@ -2836,7 +2836,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/services/api/claude.ts:1342 (dynamic)",
+        "src/services/api/claude.ts:1343 (dynamic)",
         "src/services/compact/microCompact.ts:101 (dynamic)",
         "src/services/compact/microCompact.ts:112 (dynamic)",
         "src/services/compact/microCompact.ts:125 (dynamic)",
