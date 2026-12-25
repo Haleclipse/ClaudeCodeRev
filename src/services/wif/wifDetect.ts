@@ -15,14 +15,15 @@ export type WIFSource = 'profile-explicit' | 'env-quad' | 'profile-implicit'
  * The WIF source that applies, computed once per process: the profile named by
  * ANTHROPIC_PROFILE (without falling back to env vars), else both federation
  * env vars, else the active profile. A profile qualifies when its
- * authentication.type is oidc_federation or user_oauth.
+ * authentication.type is oidc_federation or user_oauth; a user_oauth profile
+ * also needs a readable credentials file.
  */
 export const getWIFPrecedenceSource = memoize((): WIFSource | null => {
   const configDir = getConfigRoot()
   const envProfile = process.env.ANTHROPIC_PROFILE?.trim()
   if (envProfile) {
     if (configDir === null) return null
-    const type = readAuthType(join(configDir, 'configs', `${envProfile}.json`))
+    const type = readAuthType(configDir, envProfile)
     return type === 'oidc_federation' || type === 'user_oauth'
       ? 'profile-explicit'
       : null
@@ -31,9 +32,7 @@ export const getWIFPrecedenceSource = memoize((): WIFSource | null => {
     return 'env-quad'
   }
   if (configDir !== null) {
-    const type = readAuthType(
-      join(configDir, 'configs', `${getProfileName(configDir)}.json`),
-    )
+    const type = readAuthType(configDir, getProfileName(configDir))
     if (type === 'oidc_federation' || type === 'user_oauth') {
       return 'profile-implicit'
     }
@@ -59,7 +58,7 @@ export function getWIFAuthType(): 'oidc_federation' | 'user_oauth' | null {
     source === 'profile-explicit'
       ? (process.env.ANTHROPIC_PROFILE?.trim() ?? 'default')
       : getProfileName(configDir)
-  const type = readAuthType(join(configDir, 'configs', `${profile}.json`))
+  const type = readAuthType(configDir, profile)
   return type === 'oidc_federation' || type === 'user_oauth' ? type : null
 }
 
@@ -91,8 +90,10 @@ function getProfileName(configDir: string): string {
   )
 }
 
-function readAuthType(configPath: string): string | null {
-  const content = readFileIfAccessible(configPath)
+function readAuthType(configDir: string, profile: string): string | null {
+  const content = readFileIfAccessible(
+    join(configDir, 'configs', `${profile}.json`),
+  )
   if (content === null) return null
   let config
   try {
@@ -100,7 +101,14 @@ function readAuthType(configPath: string): string | null {
   } catch {
     return null
   }
-  return config?.authentication?.type ?? null
+  const type = config?.authentication?.type ?? null
+  if (type === 'user_oauth') {
+    const credentialsPath =
+      config?.authentication?.credentials_path ??
+      join(configDir, 'credentials', `${profile}.json`)
+    if (readFileIfAccessible(credentialsPath) === null) return null
+  }
+  return type
 }
 
 function getConfigRoot(): string | null {

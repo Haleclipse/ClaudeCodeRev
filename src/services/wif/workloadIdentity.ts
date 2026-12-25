@@ -83,6 +83,7 @@ export function getWIFCredentials(): Promise<CredentialResult | null> {
               forAnthropicAPI: true,
               url: String(url),
             }),
+            signal: AbortSignal.timeout(10000),
           }),
         userAgent: getUserAgent(),
         onSafetyWarning: message =>
