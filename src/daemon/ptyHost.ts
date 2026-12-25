@@ -45,12 +45,6 @@ export async function runPtyHost(argv: string[]): Promise<void> {
   const rows = Number(argv[2]) || 50
   const file = argv[separator + 1]!
   const args = argv.slice(separator + 2)
-  if (typeof Bun === 'undefined') {
-    return failPtyHost(
-      sock,
-      'Bun.Terminal unavailable (running under Node?)',
-    )
-  }
   if (getPlatform() !== 'windows') {
     try {
       setPriority(0, Math.min(getPriority(0) + 5, 19))
@@ -94,6 +88,7 @@ export async function runPtyHost(argv: string[]): Promise<void> {
       cwd: process.cwd(),
       env: { ...process.env, TERM: 'xterm-256color' },
       terminal,
+      windowsHide: true,
       detached: false,
     })
   } catch (error) {
@@ -125,11 +120,23 @@ export async function runPtyHost(argv: string[]): Promise<void> {
         }
         return
       }
-      case 'kill':
+      case 'kill': {
+        const signal = message.sig === 'SIGKILL' ? 'SIGKILL' : 'SIGTERM'
         try {
-          child.kill(message.sig === 'SIGKILL' ? 'SIGKILL' : 'SIGTERM')
+          child.kill(signal)
         } catch {}
+        // A child still running 5s after SIGTERM is killed
+        if (signal === 'SIGTERM') {
+          setTimeout(() => {
+            if (!exited) {
+              try {
+                child.kill('SIGKILL')
+              } catch {}
+            }
+          }, 5000).unref()
+        }
         return
+      }
       default:
         return
     }
@@ -151,7 +158,10 @@ export async function runPtyHost(argv: string[]): Promise<void> {
     send(client, encodeControlFrame({ t: 'live' }))
     clients.add(client)
     if (exited) {
-      send(client, encodeControlFrame({ t: 'exit', code: exitCode }))
+      send(
+        client,
+        encodeControlFrame({ t: 'exit', code: exitCode, signal: exitSignal }),
+      )
       client.end()
       return
     }
@@ -185,10 +195,13 @@ export async function runPtyHost(argv: string[]): Promise<void> {
 
   let exitCode = 0
   exitCode = await child.exited
+  const exitSignal = child.signalCode ?? undefined
   exited = true
   terminal.close()
   recorder?.close()
-  broadcast(encodeControlFrame({ t: 'exit', code: exitCode }))
+  broadcast(
+    encodeControlFrame({ t: 'exit', code: exitCode, signal: exitSignal }),
+  )
   for (const client of clients) client.end()
   await Promise.race([
     new Promise<void>(resolve => server.close(() => resolve())),

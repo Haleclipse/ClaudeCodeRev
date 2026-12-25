@@ -11,19 +11,28 @@ export function createDecModeTracker() {
   const modes = new Set<number>()
   let pending = ''
   return {
-    /** Read a chunk of output. */
-    feed(chunk: string): void {
+    /**
+     * Read a chunk of output, calling `onEnable` for each mode it turns on.
+     * Returns whether the set of modes changed.
+     */
+    feed(chunk: string, onEnable?: (mode: number) => void): boolean {
       const data = pending ? pending + chunk : chunk
       DEC_MODE_SEQUENCE.lastIndex = 0
       let match: RegExpExecArray | null
-      let consumed = 0
+      let consumed = 0,
+        changed = false
       while ((match = DEC_MODE_SEQUENCE.exec(data)) !== null) {
         const set = match[2] === 'h'
         for (const param of match[1]!.split(';')) {
           const mode = Number(param)
-          if (TRACKED_MODES.has(mode)) {
-            if (set) modes.add(mode)
-            else modes.delete(mode)
+          if (TRACKED_MODES.has(mode) && modes.has(mode) !== set) {
+            if (set) {
+              modes.add(mode)
+              onEnable?.(mode)
+            } else {
+              modes.delete(mode)
+            }
+            changed = true
           }
         }
         consumed = match.index + match[0].length
@@ -36,6 +45,13 @@ export function createDecModeTracker() {
         escapeAt >= 0 && /^\x1b(\[(\?[\d;]*)?)?$/.test(tail.slice(escapeAt))
           ? tail.slice(escapeAt)
           : ''
+      return changed
+    },
+    /** Take modes recorded earlier as on. */
+    seed(recorded: number[]): void {
+      for (const mode of recorded) {
+        if (TRACKED_MODES.has(mode)) modes.add(mode)
+      }
     },
     /** The followed modes that are on. */
     snapshot(): number[] {

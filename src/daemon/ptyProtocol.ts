@@ -13,7 +13,7 @@ export const MAX_FRAME_PAYLOAD_BYTES = 1048576
 export type PtyControlMessage =
   | { t: 'hello'; replPid: number; version: string }
   | { t: 'live' }
-  | { t: 'exit'; code: number }
+  | { t: 'exit'; code: number; signal?: string }
   | { t: 'resize'; cols: number; rows: number }
   | { t: 'kill'; sig: 'SIGTERM' | 'SIGKILL' }
 

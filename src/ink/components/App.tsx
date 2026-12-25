@@ -34,6 +34,7 @@ import {
 } from '../terminal.js'
 import {
   getTerminalFocused,
+  getTerminalFocusState,
   setTerminalFocused,
 } from '../terminal-focus-state.js'
 import { decrqm, TerminalQuerier, xtversion } from '../terminal-querier.js'
@@ -341,9 +342,13 @@ export default class App extends PureComponent<Props, State> {
         // Deferred to next tick so it fires AFTER the current synchronous
         // init sequence completes — avoids interleaving with alt-screen/mouse
         // tracking enable writes that may happen in the same render cycle.
-        setImmediate(() => {
-          if (this.querier) void probeTerminalCapabilities(this.querier)
-        })
+        // Under the daemon backend it waits for terminal focus instead
+        // (handleTerminalFocus).
+        if (process.env.CLAUDE_BG_BACKEND !== 'daemon') {
+          setImmediate(() => {
+            if (this.querier) void probeTerminalCapabilities(this.querier)
+          })
+        }
       }
 
       this.rawModeEnabledCount++
@@ -492,9 +497,19 @@ export default class App extends PureComponent<Props, State> {
   }
 
   handleTerminalFocus = (isFocused: boolean): void => {
+    const previous = getTerminalFocusState()
     // setTerminalFocused notifies subscribers: TerminalFocusProvider (context)
     // and Clock (interval speed) — no App setState needed.
     setTerminalFocused(isFocused)
+    // Under the daemon backend the terminal is probed on gaining focus
+    if (
+      isFocused &&
+      previous !== 'focused' &&
+      process.env.CLAUDE_BG_BACKEND === 'daemon' &&
+      this.querier
+    ) {
+      void probeTerminalCapabilities(this.querier)
+    }
   }
 
   handleSuspend = (): void => {

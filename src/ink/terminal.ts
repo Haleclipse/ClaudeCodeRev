@@ -162,17 +162,17 @@ export function isSynchronizedOutputSupported(): boolean {
 // fails when claude runs remotely inside a VS Code integrated terminal.
 // XTVERSION (CSI > 0 q → DCS > | name ST) goes through the pty — the query
 // reaches the *client* terminal and the reply comes back through stdin.
-// App.tsx fires the query when raw mode enables; setXtversionName() is called
-// from the response handler. Readers should treat undefined as "not yet known"
-// and fall back to env-var detection.
+// App.tsx fires the query when raw mode enables (under the daemon backend, when
+// the terminal gains focus); setXtversionName() is called from the response
+// handler. Readers should treat undefined as "not yet known" and fall back to
+// env-var detection.
 
 let xtversionName: string | undefined
 
-/** Record the XTVERSION response. Called once from App.tsx when the reply
- *  arrives on stdin. No-op if already set (defend against re-probe); passing
- *  undefined resets it. */
+/** Record the XTVERSION response. Called from App.tsx when the reply arrives
+ *  on stdin; a later reply replaces the recorded name. */
 export function setXtversionName(name: string | undefined): void {
-  if (name === undefined || xtversionName === undefined) xtversionName = name
+  xtversionName = name
 }
 
 /** The terminal name from the XTVERSION reply; undefined until one arrives. */
@@ -255,9 +255,10 @@ export function hasCursorUpViewportYankBug(): boolean {
 export const SYNC_OUTPUT_SUPPORTED = isSynchronizedOutputSupported()
 
 /** True if the DECSTBM scroll-region optimization may be used: it needs
- *  synchronized output, and is off inside zellij (ZELLIJ set) and in
- *  xterm.js-based terminals. */
+ *  synchronized output, and is off under the daemon backend, inside zellij
+ *  (ZELLIJ set) and in xterm.js-based terminals. */
 export function isDecstbmSupported(): boolean {
+  if (process.env.CLAUDE_BG_BACKEND === 'daemon') return false
   return (
     isSynchronizedOutputSupported() &&
     process.env.ZELLIJ == null &&

@@ -3,10 +3,17 @@
 import { readFile, unlink } from 'fs/promises'
 import { Socket } from 'net'
 import { StringDecoder } from 'string_decoder'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
+import { getErrnoCode } from '../utils/errors.js'
 import {
   getProcessStartTime,
   getProcessStartTokenSync,
+  isSameProcessStartSync,
+  sigtermWithEscalation,
 } from '../utils/genericProcessUtils.js'
 import { getPlatform } from '../utils/platform.js'
 import { createSignal } from '../utils/signal.js'
@@ -39,16 +46,23 @@ export type PtyHandle = {
   kill(signal?: string): void
   dispose(): void
   onData(listener: (data: string) => void): { dispose(): void }
-  onExit(listener: (event: { exitCode: number }) => void): { dispose(): void }
+  onExit(
+    listener: (event: { exitCode: number; signal?: string }) => void,
+  ): { dispose(): void }
 }
 
+/**
+ * `procStart` is given for a host adopted from the roster; `short` names the
+ * session in events.
+ */
 export function connectPtyHost(
   sock: string,
   pid: number,
   procStart?: string,
+  short?: string,
 ): PtyHandle {
   const data = createSignal<[string]>()
-  const exit = createSignal<[{ exitCode: number }]>()
+  const exit = createSignal<[{ exitCode: number; signal?: string }]>()
   let resumeListener: (() => void) | undefined
   const decoder = new StringDecoder('utf8')
   let socket: Socket | undefined
@@ -64,6 +78,8 @@ export function connectPtyHost(
   let replVersion: string | undefined
   let greeted = false
   let replaying = false
+  // The last connect error was a missing socket file
+  let socketMissing = false
   let startTime = procStart
   if (startTime === undefined) {
     void getProcessStartTime(pid).then(value => {
@@ -120,7 +136,7 @@ export function connectPtyHost(
     }
   }
 
-  function emitExit(exitCode: number): void {
+  function emitExit(exitCode: number, signal?: string): void {
     if (exited) return
     exited = true
     disposed = true
@@ -133,26 +149,33 @@ export function connectPtyHost(
     socket = undefined
     const rest = decoder.end()
     if (rest) data.emit(rest)
-    exit.emit({ exitCode })
+    exit.emit({ exitCode, signal })
   }
 
-  function hostDied(): void {
+  // `via`: how the loss was found
+  function hostDied(via: 'close' | 'connect' | 'hung'): void {
     readFile(getPtyErrorPath(sock), 'utf8')
-      .then(message =>
+      .then(message => {
         logForDebugging(`[bg-pty] host crash: ${message.trim()}`, {
           level: 'warn',
+        })
+        return true
+      })
+      .catch(() => false)
+      .then(hadBreadcrumb =>
+        logEvent('tengu_bg_ptyhost_crash', {
+          hadBreadcrumb,
+          hadHello: greeted,
+          via: via as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          short:
+            short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         }),
       )
-      .catch(() => {})
-    try {
-      process.kill(-pid, 'SIGTERM')
-    } catch {
-      if (replPid) {
-        try {
-          process.kill(replPid, 'SIGTERM')
-        } catch {}
-      }
-    }
+    // A hung host still has a live pid: check it is the same process
+    sigtermWithEscalation(
+      replPid ? [-pid, replPid] : [-pid],
+      via !== 'hung' ? undefined : startTime,
+    )
     emitExit(-1)
   }
 
@@ -174,7 +197,7 @@ export function connectPtyHost(
         resumeListener?.()
       }
     } else if (frame.ctrl.t === 'exit') {
-      emitExit(frame.ctrl.code)
+      emitExit(frame.ctrl.code, frame.ctrl.signal)
     }
   }
 
@@ -182,7 +205,10 @@ export function connectPtyHost(
     if (disposed) return
     const client = new Socket()
     let connected = false
-    client.on('error', () => scheduleReconnect())
+    client.on('error', error => {
+      socketMissing = getErrnoCode(error) === 'ENOENT'
+      scheduleReconnect()
+    })
     client.once('close', () => {
       if (socket === client) {
         socket = undefined
@@ -200,7 +226,7 @@ export function connectPtyHost(
           scheduleReconnect()
           return
         } catch {}
-        hostDied()
+        hostDied('close')
         return
       }
       scheduleReconnect()
@@ -230,12 +256,21 @@ export function connectPtyHost(
     try {
       process.kill(pid, 0)
     } catch {
-      hostDied()
+      hostDied('connect')
       return
     }
     if (droppedCountdown > 0 && --droppedCountdown === 0) {
-      hostDied()
+      hostDied('hung')
       return
+    }
+    // An adopted host whose socket file is gone cannot be reached again
+    if (procStart !== undefined && socketMissing && attempts >= 3) {
+      logForDebugging(
+        `[bg-pty] ${sock}: ENOENT on adopt — sock file externally deleted; respawning`,
+        { level: 'warn' },
+      )
+      logEvent('tengu_bg_adopt_sock_unlinked', {})
+      attempts = MAX_CONNECT_ATTEMPTS
     }
     if (attempts >= MAX_CONNECT_ATTEMPTS) {
       logForDebugging(
@@ -297,6 +332,10 @@ export function connectPtyHost(
         if (killTimer) clearTimeout(killTimer)
         killTimer = setTimeout(
           (hostPid: number, fail: (exitCode: number) => void) => {
+            if (!isSameProcessStartSync(hostPid, startTime)) {
+              fail(-1)
+              return
+            }
             try {
               process.kill(hostPid, 'SIGKILL')
             } catch {
@@ -324,6 +363,10 @@ export function connectPtyHost(
         if (killTimer) clearTimeout(killTimer)
         killTimer = setTimeout(
           (hostPid: number, fail: (exitCode: number) => void) => {
+            if (!isSameProcessStartSync(hostPid, startTime)) {
+              fail(-1)
+              return
+            }
             try {
               process.kill(-hostPid, 'SIGKILL')
             } catch {

@@ -88,6 +88,8 @@ export type PtySpawnOptions = {
   cwd: string
   env: Record<string, string | undefined>
   ptySock: string
+  /** Names the session in the host client's events. */
+  short: string
 }
 
 export type PtySpawner = (
@@ -125,9 +127,8 @@ export type RetireResult =
         | 'grace'
     }
 
-/** A spawner that runs commands under a PTY host process; none without Bun. */
-export function createPtySpawner(): PtySpawner | undefined {
-  if (typeof Bun === 'undefined') return
+/** A spawner that runs commands under a PTY host process. */
+export function createPtySpawner(): PtySpawner {
   return (file, args, options) => {
     // The host runs this version, not the one the launcher points at
     const { cmd, prefixArgs } = getRelaunchCommand({ pinToCurrentBinary: true })
@@ -148,10 +149,16 @@ export function createPtySpawner(): PtySpawner | undefined {
         env: options.env,
         stdio: ['ignore', 'ignore', 'ignore'],
         detached: true,
+        windowsHide: true,
       },
     )
     host.unref()
-    return connectPtyHost(options.ptySock, host.pid)
+    return connectPtyHost(
+      options.ptySock,
+      host.pid,
+      undefined,
+      options.short,
+    )
   }
 }
 
@@ -892,6 +899,7 @@ export class BgWorker {
         cwd: dispatch.cwd,
         env,
         ptySock: this.ptySockPath ?? getDaemonPtySockPath(dispatch.short),
+        short: dispatch.short,
       })
     } catch (error) {
       // ENOENT with the working directory gone: the job ends as crashed instead
