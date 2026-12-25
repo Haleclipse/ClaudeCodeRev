@@ -44,12 +44,14 @@ import {
 } from './mdm/settings.js'
 import {
   getCachedParsedFile,
+  getCachedPolicyTierSettings,
   getCachedSettingsForSource,
   getPluginSettingsBase,
   getSessionSettingsCache,
   isPluginSettingsBaseSet,
   resetSettingsCache,
   setCachedParsedFile,
+  setCachedPolicyTierSettings,
   setCachedSettingsForSource,
   setSessionSettingsCache,
 } from './settingsCache.js'
@@ -436,38 +438,45 @@ export function getSettingsForSource(
   return result
 }
 
+/**
+ * Settings of every managed tier that has content, highest priority first
+ * (remote > HKLM/plist > file > parent). HKCU is not included.
+ */
+export function getAllPolicyTierSettings(): SettingsJson[] {
+  const cached = getCachedPolicyTierSettings()
+  if (cached !== undefined) return cached
+  const tiers = collectPolicyTierSettings()
+  setCachedPolicyTierSettings(tiers)
+  return tiers
+}
+
+function collectPolicyTierSettings(): SettingsJson[] {
+  const tiers: SettingsJson[] = []
+  const remoteSettings = getValidatedRemoteManagedSettings()
+  if (remoteSettings) tiers.push(remoteSettings)
+
+  const mdmResult = getMdmSettings()
+  if (Object.keys(mdmResult.settings).length > 0) tiers.push(mdmResult.settings)
+
+  const { settings: fileSettings } = loadManagedFileSettings()
+  if (fileSettings) tiers.push(fileSettings)
+
+  const { settings: parentSettings } = parseParentManagedSettings()
+  if (parentSettings) tiers.push(parentSettings)
+  return tiers
+}
+
 function getSettingsForSourceUncached(
   source: SettingSource,
 ): SettingsJson | null {
   // For policySettings: first source wins
   // (remote > HKLM/plist > file > parent > HKCU)
   if (source === 'policySettings') {
-    const remoteSettings = getValidatedRemoteManagedSettings()
-    if (remoteSettings) {
-      return remoteSettings
-    }
-
-    const mdmResult = getMdmSettings()
-    if (Object.keys(mdmResult.settings).length > 0) {
-      return mdmResult.settings
-    }
-
-    const { settings: fileSettings } = loadManagedFileSettings()
-    if (fileSettings) {
-      return fileSettings
-    }
-
-    const { settings: parentSettings } = parseParentManagedSettings()
-    if (parentSettings) {
-      return parentSettings
-    }
-
     const hkcu = getHkcuSettings()
-    if (Object.keys(hkcu.settings).length > 0) {
-      return hkcu.settings
-    }
-
-    return null
+    return (
+      getAllPolicyTierSettings()[0] ??
+      (Object.keys(hkcu.settings).length > 0 ? hkcu.settings : null)
+    )
   }
 
   const settingsFilePath = getSettingsFilePathForSource(source)

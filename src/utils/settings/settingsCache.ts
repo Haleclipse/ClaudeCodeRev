@@ -34,6 +34,20 @@ export function setCachedSettingsForSource(
 }
 
 /**
+ * Cache for getAllPolicyTierSettings, invalidated by resetSettingsCache().
+ * undefined = cache miss.
+ */
+let policyTierSettingsCache: SettingsJson[] | undefined
+
+export function getCachedPolicyTierSettings(): SettingsJson[] | undefined {
+  return policyTierSettingsCache
+}
+
+export function setCachedPolicyTierSettings(value: SettingsJson[]): void {
+  policyTierSettingsCache = value
+}
+
+/**
  * Path-keyed cache for parseSettingsFile. Both getSettingsForSource and
  * loadSettingsFromDisk call parseSettingsFile on the same paths during
  * startup — this dedupes the disk read + zod parse.
@@ -56,6 +70,7 @@ export function resetSettingsCache(): void {
   sessionSettingsCache = null
   perSourceCache.clear()
   parseFileCache.clear()
+  policyTierSettingsCache = undefined
 }
 
 /**
