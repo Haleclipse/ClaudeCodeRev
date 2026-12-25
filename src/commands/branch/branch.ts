@@ -111,7 +111,7 @@ export async function createFork(
 
   const lines = createInterface({ input, crlfDelay: Infinity })
   const chainUuids = new Set<string>(messages.map(m => m.uuid))
-  const entriesByUuid = new Map<UUID, TranscriptMessage>()
+  const entriesByUuid = new Map<string, TranscriptMessage>()
   const contentReplacementRecords: ContentReplacementEntry['replacements'] = []
   // Remove the partially written fork file
   const discardFork = async (): Promise<void> => {
@@ -178,7 +178,7 @@ export async function createFork(
   const serializedMessages: SerializedMessage[] = []
   try {
     for (const message of messages) {
-      const entry = entriesByUuid.get(message.uuid as UUID)
+      const entry = entriesByUuid.get(message.uuid)
       if (!entry) continue
 
       // Create forked transcript entry preserving all original metadata
