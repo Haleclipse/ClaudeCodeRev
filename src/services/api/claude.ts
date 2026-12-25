@@ -124,30 +124,27 @@ import {
   APIUserAbortError,
 } from '@anthropic-ai/sdk/error'
 import {
-  getAfkModeHeaderLatched,
-  getCacheDiagnosisHeaderLatched,
-  getCacheEditingHeaderLatched,
-  getFastModeHeaderLatched,
   getPromptCache1hAllowlist,
   getSessionId,
+  getStickyBetas,
   getThinkingTypeOverride,
-  setAfkModeHeaderLatched,
-  setCacheDiagnosisHeaderLatched,
-  setCacheEditingHeaderLatched,
-  setFastModeHeaderLatched,
   setLastMainRequestId,
   setPromptCache1hAllowlist,
   setThinkingTypeOverride,
 } from 'src/bootstrap/state.js'
 import {
   AFK_MODE_BETA_HEADER,
+  afkModeBeta,
+  type BetaHeader,
   CACHE_DIAGNOSIS_BETA_HEADER,
+  cacheDiagnosisBeta,
   CONTEXT_1M_BETA_HEADER,
   CONTEXT_MANAGEMENT_BETA_HEADER,
   EFFORT_BETA_HEADER,
   FAST_MODE_BETA_HEADER,
   PROMPT_CACHING_SCOPE_BETA_HEADER,
   REDACT_THINKING_BETA_HEADER,
+  speedBeta,
   STRUCTURED_OUTPUTS_BETA_HEADER,
   TASK_BUDGETS_BETA_HEADER,
 } from 'src/constants/betas.js'
@@ -186,6 +183,11 @@ import { headlessProfilerCheckpoint } from 'src/utils/headlessProfiler.js'
 import { getMessageAttribution } from 'src/utils/messageAttribution.js'
 import { calculateUSDCost } from 'src/utils/modelCost.js'
 import { endQueryProfile, queryCheckpoint } from 'src/utils/queryProfiler.js'
+import {
+  isStickyBetaActive,
+  markStickyBetaSent,
+  rejectStickyBeta,
+} from 'src/utils/stickyBetas.js'
 import {
   modelSupportsAdaptiveThinking,
   modelSupportsThinking,
@@ -1298,7 +1300,7 @@ async function* queryModel(
   // The beta header is also captured here to avoid a top-level import of the
   // ant-only CACHE_EDITING_BETA_HEADER constant.
   let cachedMCEnabled = false
-  let cacheEditingBetaHeader = ''
+  let cacheEditingBetaHeader: BetaHeader | null = null
   if (feature('CACHED_MICROCOMPACT')) {
     const {
       isCachedMicrocompactEnabled,
@@ -1512,50 +1514,52 @@ async function* queryModel(
   // Latches are cleared on /clear and /compact via clearBetaHeaderLatches().
   // Per-call gates (isAgenticQuery, querySource===repl_main_thread) stay
   // per-call so non-agentic queries keep their own stable header set.
+  // A header the server rejects stays off without re-checking its gate.
 
-  let afkHeaderLatched = getAfkModeHeaderLatched() === true
+  const stickyBetas = getStickyBetas()
+  let afkHeaderLatched = false
   if (feature('TRANSCRIPT_CLASSIFIER')) {
     if (
-      !afkHeaderLatched &&
+      afkModeBeta &&
       isAgenticQuery &&
       shouldIncludeFirstPartyOnlyBetas() &&
       (autoModeStateModule?.isAutoModeActive() ?? false)
     ) {
-      afkHeaderLatched = true
-      setAfkModeHeaderLatched(true)
+      markStickyBetaSent(stickyBetas, afkModeBeta)
     }
+    afkHeaderLatched = afkModeBeta
+      ? isStickyBetaActive(stickyBetas, afkModeBeta)
+      : false
   }
 
-  let fastModeHeaderLatched = getFastModeHeaderLatched() === true
-  if (!fastModeHeaderLatched && isFastMode) {
-    fastModeHeaderLatched = true
-    setFastModeHeaderLatched(true)
+  if (isFastMode) {
+    markStickyBetaSent(stickyBetas, speedBeta)
   }
+  const fastModeHeaderLatched = isStickyBetaActive(stickyBetas, speedBeta)
 
-  let cacheEditingHeaderLatched = getCacheEditingHeaderLatched() === true
+  let cacheEditingHeaderLatched = false
   if (feature('CACHED_MICROCOMPACT')) {
     if (
-      !cacheEditingHeaderLatched &&
+      cacheEditingBetaHeader &&
       cachedMCEnabled &&
       getAPIProvider() === 'firstParty' &&
       options.querySource === 'repl_main_thread'
     ) {
-      cacheEditingHeaderLatched = true
-      setCacheEditingHeaderLatched(true)
+      markStickyBetaSent(stickyBetas, cacheEditingBetaHeader)
     }
+    cacheEditingHeaderLatched = cacheEditingBetaHeader
+      ? isStickyBetaActive(stickyBetas, cacheEditingBetaHeader)
+      : false
   }
 
-  // Unlike the latches above, false is sticky too: a server rejection turns
-  // it off without re-checking the gate
   let cacheDiagnosisHeaderLatched = false
-  {
-    const latched = getCacheDiagnosisHeaderLatched()
-    cacheDiagnosisHeaderLatched = latched === true
-    if (latched === null && isCacheDiagnosisEnabled()) {
-      cacheDiagnosisHeaderLatched = true
-      setCacheDiagnosisHeaderLatched(true)
-    }
+  if (isCacheDiagnosisEnabled()) {
+    markStickyBetaSent(stickyBetas, cacheDiagnosisBeta)
   }
+  cacheDiagnosisHeaderLatched = isStickyBetaActive(
+    stickyBetas,
+    cacheDiagnosisBeta,
+  )
 
   const contextHint = (
     require('../compact/contextHint.js') as typeof import('../compact/contextHint.js')
@@ -1825,12 +1829,13 @@ async function* queryModel(
       getAPIProvider() === 'firstParty' &&
       options.querySource === 'repl_main_thread'
     if (
+      cacheEditingBetaHeader &&
       cacheEditingHeaderLatched &&
       getAPIProvider() === 'firstParty' &&
       options.querySource === 'repl_main_thread' &&
-      !betasParams.includes(cacheEditingBetaHeader)
+      !betasParams.includes(cacheEditingBetaHeader.header)
     ) {
-      betasParams.push(cacheEditingBetaHeader)
+      betasParams.push(cacheEditingBetaHeader.header)
       logForDebugging(
         'Cache editing beta header enabled for cached microcompact',
       )
@@ -2065,7 +2070,9 @@ async function* queryModel(
         onError: async error => {
           if (afkHeaderLatched && isAfkModeBetaRejected(error)) {
             afkHeaderLatched = false
-            setAfkModeHeaderLatched(false)
+            if (afkModeBeta) {
+              rejectStickyBeta(stickyBetas, afkModeBeta)
+            }
             autoModeStateModule?.setAutoModeActive(false)
             autoModeStateModule?.setAutoModeCircuitBroken(true)
             logForDebugging(
@@ -2090,7 +2097,7 @@ async function* queryModel(
             isCacheDiagnosisBetaRejected(error)
           ) {
             cacheDiagnosisHeaderLatched = false
-            setCacheDiagnosisHeaderLatched(false)
+            rejectStickyBeta(stickyBetas, cacheDiagnosisBeta)
             logForDebugging(
               '[cache-diagnosis] server rejected beta — dropping header latch',
               { level: 'warn' },

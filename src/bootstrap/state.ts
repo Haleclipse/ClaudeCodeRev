@@ -27,6 +27,7 @@ import type {
   PluginHookMatcher,
 } from 'src/utils/settings/types.js'
 import { createSignal } from 'src/utils/signal.js'
+import { createStickyBetas, type StickyBetas } from 'src/utils/stickyBetas.js'
 
 // Union type for registered hooks - can be SDK callbacks or native plugin hooks
 type RegisteredHookMatcher = HookCallbackMatcher | PluginHookMatcher
@@ -250,21 +251,16 @@ type State = {
   sessionProjectDir: string | null
   // Cached prompt cache 1h TTL allowlist from GrowthBook (session-stable)
   promptCache1hAllowlist: string[] | null
-  // Sticky-on latch for AFK_MODE_BETA_HEADER. Once auto mode is first
-  // activated, keep sending the header for the rest of the session so
-  // Shift+Tab toggles don't bust the ~50-70K token prompt cache.
-  afkModeHeaderLatched: boolean | null
-  // Sticky-on latch for FAST_MODE_BETA_HEADER. Once fast mode is first
-  // enabled, keep sending the header so cooldown enter/exit doesn't
-  // double-bust the prompt cache. The `speed` body param stays dynamic.
-  fastModeHeaderLatched: boolean | null
-  // Sticky-on latch for the cache-editing beta header. Once cached
-  // microcompact is first enabled, keep sending the header so mid-session
-  // GrowthBook/settings toggles don't bust the prompt cache.
-  cacheEditingHeaderLatched: boolean | null
-  // Sticky-on latch for the cache-diagnosis beta header: true once the gate
-  // passes, false after the server rejects the header.
-  cacheDiagnosisHeaderLatched: boolean | null
+  // Sticky-on latches for dynamic beta headers. A header once sent keeps being
+  // sent for the rest of the session, so mid-session toggles don't bust the
+  // ~50-70K token prompt cache:
+  // - afk_mode: first auto mode activation (Shift+Tab toggles)
+  // - speed: first fast mode use (cooldown enter/exit); the `speed` body param
+  //   stays dynamic
+  // - cache editing: first cached microcompact (GrowthBook/settings toggles)
+  // - cache_diagnosis: once the gate passes
+  // A header the server rejects moves to `rejected` and stays off.
+  stickyBetas: StickyBetas
   // thinking.type to send for a model string whose other type the API rejected
   thinkingTypeOverrides: Map<string, 'enabled' | 'adaptive'>
   // Model behind a Bedrock application inference profile, keyed by the profile
@@ -451,11 +447,8 @@ function getInitialState(): State {
     sessionProjectDir: null,
     // Prompt cache 1h allowlist (null = not yet fetched from GrowthBook)
     promptCache1hAllowlist: null,
-    // Beta header latches (null = not yet triggered)
-    afkModeHeaderLatched: null,
-    fastModeHeaderLatched: null,
-    cacheEditingHeaderLatched: null,
-    cacheDiagnosisHeaderLatched: null,
+    // Beta header latches (nothing sent or rejected yet)
+    stickyBetas: createStickyBetas(),
     thinkingTypeOverrides: new Map(),
     inferenceProfileBackingModels: new Map(),
     // Current prompt ID
@@ -1902,38 +1895,6 @@ export function setPromptCache1hAllowlist(allowlist: string[] | null): void {
   STATE.promptCache1hAllowlist = allowlist
 }
 
-export function getAfkModeHeaderLatched(): boolean | null {
-  return STATE.afkModeHeaderLatched
-}
-
-export function setAfkModeHeaderLatched(v: boolean): void {
-  STATE.afkModeHeaderLatched = v
-}
-
-export function getFastModeHeaderLatched(): boolean | null {
-  return STATE.fastModeHeaderLatched
-}
-
-export function setFastModeHeaderLatched(v: boolean): void {
-  STATE.fastModeHeaderLatched = v
-}
-
-export function getCacheEditingHeaderLatched(): boolean | null {
-  return STATE.cacheEditingHeaderLatched
-}
-
-export function setCacheEditingHeaderLatched(v: boolean): void {
-  STATE.cacheEditingHeaderLatched = v
-}
-
-export function getCacheDiagnosisHeaderLatched(): boolean | null {
-  return STATE.cacheDiagnosisHeaderLatched
-}
-
-export function setCacheDiagnosisHeaderLatched(v: boolean): void {
-  STATE.cacheDiagnosisHeaderLatched = v
-}
-
 export function getThinkingTypeOverride(
   model: string,
 ): 'enabled' | 'adaptive' | undefined {
@@ -1960,15 +1921,16 @@ export function setInferenceProfileBackingModel(
   STATE.inferenceProfileBackingModels.set(profileArn, model)
 }
 
+export function getStickyBetas(): StickyBetas {
+  return STATE.stickyBetas
+}
+
 /**
- * Reset beta header latches to null. Called on /clear and /compact so a
- * fresh conversation gets fresh header evaluation.
+ * Reset beta header latches. Called on /clear and /compact so a fresh
+ * conversation gets fresh header evaluation.
  */
 export function clearBetaHeaderLatches(): void {
-  STATE.afkModeHeaderLatched = null
-  STATE.fastModeHeaderLatched = null
-  STATE.cacheEditingHeaderLatched = null
-  STATE.cacheDiagnosisHeaderLatched = null
+  STATE.stickyBetas = createStickyBetas()
 }
 
 export function getPromptId(): string | null {
