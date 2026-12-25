@@ -11,6 +11,7 @@ import React, {
   useState,
 } from 'react'
 import type { CommandResultDisplay } from '../commands.js'
+import { useModalOrTerminalSize } from '../context/modalContext.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { applyColor } from '../ink/colorize.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
@@ -92,18 +93,23 @@ function createAllTimeStatsPromise(): Promise<StatsResult> {
 export function Stats({ onClose }: Props): React.ReactNode {
   // Always load all-time stats first (for heatmap)
   const allTimePromise = useMemo(() => createAllTimeStatsPromise(), [])
+  const { rows } = useModalOrTerminalSize(useTerminalSize())
+  // The panel is at least this tall, whether or not the stats have loaded
+  const minHeight = Math.max(8, Math.min(rows - 4, 30))
 
   return (
-    <Suspense
-      fallback={
-        <Box marginTop={1}>
-          <Spinner />
-          <Text> Loading your Claude Code stats…</Text>
-        </Box>
-      }
-    >
-      <StatsContent allTimePromise={allTimePromise} onClose={onClose} />
-    </Suspense>
+    <Box flexDirection="column" minHeight={minHeight}>
+      <Suspense
+        fallback={
+          <Box marginTop={1}>
+            <Spinner />
+            <Text> Loading your Claude Code stats…</Text>
+          </Box>
+        }
+      >
+        <StatsContent allTimePromise={allTimePromise} onClose={onClose} />
+      </Suspense>
+    </Box>
   )
 }
 
