@@ -24,6 +24,7 @@ import {
 import { SKILL_TOOL_NAME } from '../../tools/SkillTool/constants.js'
 import { TASK_LIST_TOOL_NAME } from '../../tools/TaskListTool/constants.js'
 import { TASK_STOP_TOOL_NAME } from '../../tools/TaskStopTool/prompt.js'
+import { isBgSession } from '../../utils/concurrentSessions.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 // Side-effect import; no visible usage.
 import '../../utils/hooks/sessionHooks.js'
@@ -87,12 +88,14 @@ const INTERVAL_TO_CRON_TABLE = `| Interval pattern      | Cron expression     | 
 **If the interval doesn't cleanly divide its unit** (e.g. \`7m\` → \`*/7 * * * *\` gives uneven gaps at :56→:00; \`90m\` → 1.5h which cron can't express), pick the nearest clean interval and tell the user what you rounded to before scheduling.`
 
 /**
- * Cloud-schedule offer for long or daily loops. Empty unless remote
- * sessions are available and no channels are allowed.
+ * Cloud-schedule offer for long or daily loops. Empty in background
+ * sessions, and unless remote sessions are available and no channels are
+ * allowed.
  */
 function buildCloudOfferSection(): string {
   if (
     !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
+    !isBgSession() &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
     isPolicyAllowed('allow_remote_sessions') &&
     !(getAllowedChannels().length > 0)
@@ -125,6 +128,7 @@ function buildSessionOnlyNote(): string {
     '`_Runs until you close this session · For durable cloud-based loops, use /schedule_`'
   if (
     !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
+    !isBgSession() &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
     isPolicyAllowed('allow_remote_sessions')
   ) {
