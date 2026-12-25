@@ -8,10 +8,14 @@ import { sendControlRequest } from '../daemon/link.js'
 import { ensureDaemon } from '../daemon/onDemand.js'
 import { getDaemonDispatchDir } from '../daemon/paths.js'
 import { DAEMON_PROTOCOL_VERSION, type Dispatch } from '../daemon/protocol.js'
-import { logEvent } from '../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { atomicWriteFile } from '../utils/atomicWrite.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, isENOENT } from '../utils/errors.js'
+import { getPlatform } from '../utils/platform.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 
@@ -21,6 +25,8 @@ export type DispatchFailureReason =
   | 'dispatch-write'
   | 'enoconn'
   | 'stale-short'
+  /** A session with this id is already running. */
+  | 'short-alive'
 
 export type DispatchResult =
   | { ok: true; pid: number; messagingSock: string | undefined }
@@ -37,6 +43,8 @@ let dispatchedBefore = false
 
 export async function dispatchBgSession(
   dispatch: Dispatch,
+  /** Set when starting over after the daemon went away. */
+  retried = false,
 ): Promise<DispatchResult> {
   // After a successful dispatch the daemon is assumed to be running
   const viaSocket = dispatchedBefore
@@ -48,17 +56,21 @@ export async function dispatchBgSession(
         ? await ensureDaemonOrOfferInstall()
         : await ensureDaemon({ forceTransient: true })
     if (!daemon.ok) {
-      recordDispatchFallback('daemon-unreachable')
+      recordDispatchFallback(
+        'daemon-unreachable',
+        daemon.reason,
+        dispatch.source,
+      )
       return { ok: false, reason: 'daemon-unreachable', detail: daemon.reason }
     }
   }
   const dispatchDir = getDaemonDispatchDir()
   const dispatchFile = join(dispatchDir, `${dispatch.short}.json`)
-  let nonce = ''
   let reason: DispatchFailureReason = 'ack-timeout'
   let detail = 'no ack'
+  // One nonce for every attempt, so a retry is answered by the same worker
+  const nonce = randomBytes(4).toString('hex')
   for (let attempt = 0; attempt < 2; attempt++) {
-    nonce = randomBytes(4).toString('hex')
     if (viaSocket) {
       const response = await sendControlRequest(
         {
@@ -71,6 +83,15 @@ export async function dispatchBgSession(
       )
       if (response.ok && response.op === 'dispatch') {
         return recordDispatch(dispatch, response.pid, response.messagingSock)
+      }
+      if ('code' in response && response.code === 'EALIVE') {
+        recordDispatchFallback('short-alive', response.error, dispatch.source)
+        return {
+          ok: false,
+          reason: 'short-alive',
+          detail: response.error,
+          nonce,
+        }
       }
       if ('code' in response && response.code === 'ESTALE') {
         reason = 'stale-short'
@@ -110,7 +131,7 @@ export async function dispatchBgSession(
       { timeoutMs: 6000 },
     )
     // The supervisor may still be adopting its workers
-    for (let i = 0; !ack.ok && ack.code === 'ESTARTING' && i < 10; i++) {
+    for (let i = 0; !ack.ok && ack.code === 'ESTARTING' && i < 40; i++) {
       await sleep(200)
       ack = await sendControlRequest(
         {
@@ -127,25 +148,28 @@ export async function dispatchBgSession(
       return recordDispatch(dispatch, ack.pid, ack.messagingSock)
     }
     await unlink(dispatchFile).catch(() => {})
-    reason =
-      'code' in ack && ack.code === 'ESTALE'
-        ? 'stale-short'
-        : 'code' in ack &&
-            (ack.code === 'ENOCONN' || ack.code === 'ESTARTING')
-          ? 'enoconn'
-          : 'ack-timeout'
+    const code = 'code' in ack ? ack.code : undefined
+    if (code === 'EALIVE') reason = 'short-alive'
+    else if (code === 'ESTALE') reason = 'stale-short'
+    else if (code === 'ENOCONN' || code === 'ESTARTING') reason = 'enoconn'
+    else reason = 'ack-timeout'
     detail = 'error' in ack ? ack.error : 'no ack'
-    if (reason !== 'stale-short' || attempt === 1) break
+    if (
+      attempt === 1 ||
+      (reason !== 'stale-short' && reason !== 'ack-timeout')
+    ) {
+      break
+    }
     logForDebugging(
-      `bg: stale handle for ${dispatch.short}, retrying dispatch once`,
+      `bg: ${reason} for ${dispatch.short}, retrying dispatch once`,
     )
   }
-  // The daemon answered before and is gone now: start over, ensuring it first
-  if (viaSocket && reason === 'enoconn') {
+  // The daemon is gone: start over once, ensuring it first
+  if (!retried && reason === 'enoconn') {
     dispatchedBefore = false
-    return dispatchBgSession(dispatch)
+    return dispatchBgSession(dispatch, true)
   }
-  recordDispatchFallback(reason)
+  recordDispatchFallback(reason, detail, dispatch.source)
   logForDebugging(`bg: daemon dispatch fallback (${reason}): ${detail}`, {
     level: 'warn',
   })
@@ -163,18 +187,43 @@ function recordDispatch(
     source_shell: dispatch.source === 'shell',
     source_slash: dispatch.source === 'slash',
     source_fleet: dispatch.source === 'fleet',
+    source_spare: dispatch.source === 'spare',
+    source_respawn: dispatch.source === 'respawn',
     has_worktree: dispatch.worktree !== undefined,
     has_agent: dispatch.agent !== undefined,
   })
   return { ok: true, pid, messagingSock }
 }
 
-function recordDispatchFallback(reason: DispatchFailureReason): void {
+function recordDispatchFallback(
+  reason: DispatchFailureReason,
+  detail: string,
+  source: Dispatch['source'],
+): void {
+  const platform = getPlatform(),
+    // Only the error codes of the message are kept, not those inside a path
+    codes = [...detail.matchAll(/\bE[A-Z]{2,14}\b/g)]
+      .filter(match => !'/\\'.includes(detail[match.index! - 1] ?? '.'))
+      .map(match => match[0]),
+    summary =
+      codes.length > 0
+        ? codes.join(',')
+        : /[\\/]/.test(detail)
+          ? '<path-bearing>'
+          : detail.slice(0, 80)
   logEvent('tengu_bg_dispatch_fallback', {
     reason_unreachable: reason === 'daemon-unreachable',
     reason_ack_timeout: reason === 'ack-timeout',
     reason_write: reason === 'dispatch-write',
     reason_enoconn: reason === 'enoconn',
     reason_stale_short: reason === 'stale-short',
+    reason_short_alive: reason === 'short-alive',
+    platform_darwin: platform === 'macos',
+    platform_linux: platform === 'linux',
+    platform_windows: platform === 'windows',
+    source_spare: source === 'spare',
+    source_respawn: source === 'respawn',
+    detail:
+      summary as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 }

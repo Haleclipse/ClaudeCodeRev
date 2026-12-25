@@ -71,7 +71,8 @@ export type BgSpawnExtra = {
 export type BgSpawnResult =
   /** `idle`: no agent, prompt or detail was given to start on. */
   | { ok: true; short: string; sessionId: string; idle: boolean }
-  | { ok: false; error: string }
+  /** `alive`: the session `short` is already running. */
+  | { ok: false; error: string; alive?: boolean; short?: string }
 
 /** Create the job record of an interactive session before backgrounding it. */
 export async function preSeedReplBgJob(
@@ -159,15 +160,7 @@ async function assembleAndDispatch(
   const intent =
     separator >= 0
       ? argv.slice(separator + 1).join(' ')
-      : argv.findLast(
-          arg =>
-            !arg.startsWith('-') &&
-            arg.length > 0 &&
-            arg !== resumeTarget &&
-            arg !== agentName &&
-            arg !== routineName &&
-            arg !== explicitName,
-        )
+      : lastPositionalArg(argv, resumeTarget)
   const targetsSession = flags.some(
     arg =>
       arg === '-c' ||
@@ -182,12 +175,20 @@ async function assembleAndDispatch(
   // Without `--` the positional arguments may hold the prompt, so a restart
   // keeps the flags only
   const respawnFlags =
-    separator >= 0 ? sessionFreeFlags : extractRespawnFlags(sessionFreeFlags)
+    separator >= 0 ? sessionFreeFlags : flagsWithoutPositional(sessionFreeFlags)
   const resumesSelf = resumeTarget !== undefined && resumeTarget === sessionId
   const forkFlag = targetsSession && !forkRequested ? ['--fork-session'] : []
   const sessionFlags = resumesSelf
     ? []
     : ['--session-id', sessionId, ...forkFlag]
+  if (
+    source === 'shell' &&
+    eagerParseCliFlag('--session-id', flags) !== undefined
+  ) {
+    process.stderr.write(
+      'warning: --bg manages the session id; ignoring --session-id (use --resume <id> to continue an existing session)\n',
+    )
+  }
   const agentDefinition = agentName
     ? (
         await getAgentDefinitionsWithOverrides(cwd ?? getCwd())
@@ -322,10 +323,22 @@ async function assembleAndDispatch(
         `bg: daemon dispatch ${result.reason} but worker is live`,
         { level: 'warn' },
       )
+      await logEventAsync('tengu_bg_dispatch_rescued', {
+        reason_ack_timeout: result.reason === 'ack-timeout',
+        reason_enoconn: result.reason === 'enoconn',
+      })
       return { ok: true, short, sessionId, idle }
     }
   }
   if (seeded) await rm(jobDir, { recursive: true, force: true }).catch(() => {})
+  if (result.reason === 'short-alive') {
+    return {
+      ok: false,
+      alive: true,
+      short,
+      error: `Session ${short} is already running — \`claude attach ${short}\` to join it`,
+    }
+  }
   if (result.reason === 'stale-short') {
     return {
       ok: false,
@@ -414,6 +427,8 @@ export function withStdinPositional(
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
     if (arg.startsWith('-')) {
+      // `--flag=value` carries its value
+      if (arg.includes('=')) continue
       const next = argv[i + 1]
       // The next argument is skipped as the value of a flag that takes one,
       // or when it does not look like a flag
@@ -435,7 +450,9 @@ export function withStdinPositional(
   return [...argv, '--', stdinText]
 }
 
-function describeDispatchFailure(reason: DispatchFailureReason): string {
+function describeDispatchFailure(
+  reason: Exclude<DispatchFailureReason, 'short-alive'>,
+): string {
   switch (reason) {
     case 'daemon-unreachable':
       return 'not running'
@@ -806,6 +823,8 @@ const RESPAWN_VALUE_FLAGS = new Set([
   '--append-system-prompt',
   '--append-system-prompt-file',
   '--fallback-model',
+  '--advisor',
+  '--channels',
   '--permission-prompt-tool',
   '--allowed-tools',
   '--allowedTools',
@@ -831,13 +850,38 @@ const RESPAWN_VALUE_FLAGS = new Set([
   '--thinking-display',
 ])
 
-// The flags of a launch without `--`: values of the flags above stay with
-// them, and an unknown flag followed by an argument is dropped with it
-function extractRespawnFlags(argv: string[]): string[] {
+// The prompt of a launch without `--`: the last positional argument that is
+// neither the value of a flag nor the resume target
+function lastPositionalArg(
+  argv: string[],
+  resumeTarget: string | undefined,
+): string | undefined {
+  let last: string | undefined
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!
+    if (arg.startsWith('-')) {
+      if (RESPAWN_VALUE_FLAGS.has(arg) && argv[i + 1] !== undefined) i++
+      continue
+    }
+    if (arg.length > 0 && arg !== resumeTarget) last = arg
+  }
+  return last
+}
+
+/**
+ * The flags of a launch without `--`: values of the flags above stay with
+ * them, `--flag=value` is kept whole, and an unknown flag followed by an
+ * argument is dropped with it.
+ */
+export function flagsWithoutPositional(argv: string[]): string[] {
   const flags: string[] = []
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
     if (!arg.startsWith('-')) continue
+    if (arg.includes('=')) {
+      flags.push(arg)
+      continue
+    }
     const next = argv[i + 1],
       nextIsArgument = next !== undefined && !next.startsWith('-')
     if (RESPAWN_VALUE_FLAGS.has(arg)) {

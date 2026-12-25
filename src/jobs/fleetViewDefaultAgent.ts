@@ -27,6 +27,7 @@ import { sleep } from '../utils/sleep.js'
 import {
   deleteJob,
   isJobAlive,
+  isJobPresent,
   JOB_NOT_RUNNING_MESSAGE,
   replyToJob,
   stopJob,
@@ -149,6 +150,8 @@ export async function dispatchFleetViewJob(
       jobCwd,
     )
   if (!spawned.ok) {
+    // A session already running under this id keeps its job
+    if (spawned.alive) return { ok: false, error: spawned.error }
     // deleteJob keeps the directory of a job it cannot confirm stopped
     await stopJob(short).catch(() => {})
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
@@ -307,6 +310,8 @@ export type RespawnResult = {
   ok: boolean
   alive?: boolean
   state?: JobState
+  /** The id the restarted session runs under. */
+  short?: string
   error?: string
 }
 
@@ -350,8 +355,9 @@ export async function respawnJob(
       error: `Session ${short} is already running`,
     }
   }
-  // The record written back starts from the state on disk, re-read when the
-  // caller passed one
+  // A state passed by the caller may be behind the one on disk, which is read
+  // again for what the restart takes from it
+  if (opts?.knownState) invalidateJobState(jobDir)
   const latest = opts?.knownState
       ? ((await readJobState(jobDir)) ?? state)
       : state,
@@ -370,10 +376,10 @@ export async function respawnJob(
   }
   const deadline = Date.now() + 3000
   while (Date.now() < deadline) {
-    if (!(await isJobAlive(short))) break
+    if (!(await isJobPresent(short))) break
     await sleep(100)
   }
-  const sessionId = state.resumeSessionId ?? state.sessionId,
+  const sessionId = latest.resumeSessionId ?? state.sessionId,
     transcriptPath = join(
       getProjectDir(await canonicalizePath(state.cwd)),
       `${sessionId}.jsonl`,
@@ -383,8 +389,8 @@ export async function respawnJob(
     await rm(transcriptPath, { force: true }).catch(() => {})
   }
   const templateArgs =
-      state.respawnFlags.length > 0
-        ? state.respawnFlags
+      latest.respawnFlags.length > 0
+        ? latest.respawnFlags
         : state.routine
           ? ['--routine', state.routine]
           : state.template !== 'bg'
@@ -403,27 +409,39 @@ export async function respawnJob(
       'fleet',
       state.cwd,
       undefined,
-      bridgeReattachEnv(state.bridgeSessionId, state.bridgeSessionSeq),
+      bridgeReattachEnv(latest.bridgeSessionId, latest.bridgeSessionSeq),
     )
   if (!spawned.ok) {
-    return { ok: false, error: spawned.error, alive: false }
+    return {
+      ok: false,
+      error: spawned.error,
+      alive: spawned.alive ?? false,
+      short: spawned.short,
+      state,
+    }
   }
   logEvent('tengu_bg_agent_action', {
     action: 'respawn' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     agent: state.template as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     wasSettled: isSettledJob(state),
   })
-  const base = opts?.initialPrompt
-    ? withPendingReply(latest, opts.initialPrompt)
-    : latest
+  invalidateJobState(jobDir)
+  const current = (await readJobState(jobDir)) ?? latest
   const respawned = {
-    ...base,
+    ...(opts?.initialPrompt
+      ? withPendingReply(current, opts.initialPrompt)
+      : current),
+    // As it was before the previous worker was stopped
+    state: latest.state,
+    tempo: latest.tempo,
+    detail: latest.detail,
     // A prompt to run puts the job back to work; a bare resume keeps where it
     // was, with nothing in flight
     ...(prompt
       ? {
           tempo: 'active' as const,
           needs: undefined,
+          block: undefined,
           output: null,
           inFlight: undefined,
         }
@@ -433,5 +451,5 @@ export async function respawnJob(
     backend: 'daemon' as const,
   }
   await writeJobState(jobDir, respawned).catch(logError)
-  return { ok: true, state: respawned }
+  return { ok: true, short: spawned.short, state: respawned }
 }

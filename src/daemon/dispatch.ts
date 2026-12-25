@@ -4,8 +4,12 @@ import chokidar from 'chokidar'
 import { once } from 'events'
 import { lstat, mkdir, readdir, readFile, rename, unlink } from 'fs/promises'
 import { basename, join } from 'path'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
-import { errorMessage, isENOENT } from '../utils/errors.js'
+import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
 import { withTimeout } from '../utils/sleep.js'
 import { jsonParse } from '../utils/slowOperations.js'
@@ -30,6 +34,12 @@ async function rejectDispatchFile(
   logForDebugging(`[bg-dispatch] rejected ${basename(path)}: ${reason}`, {
     level: 'warn',
   })
+  logEvent('tengu_bg_dispatch_rejected', {
+    reason: reason.slice(
+      0,
+      100,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
 }
 
 /** Hand one dispatch file to `onDispatch` and delete it, or reject it. */
@@ -42,7 +52,7 @@ async function processDispatchFile(
     stats = await lstat(path)
   } catch (error) {
     if (isENOENT(error)) return
-    return rejectDispatchFile(path, errorMessage(error))
+    return rejectDispatchFile(path, getErrnoCode(error) ?? 'unknown')
   }
   if (stats.isSymbolicLink()) return rejectDispatchFile(path, 'symlink')
   if (stats.size > DISPATCH_MAX_BYTES) {
@@ -53,7 +63,7 @@ async function processDispatchFile(
     content = await readFile(path, 'utf8')
   } catch (error) {
     if (isENOENT(error)) return
-    return rejectDispatchFile(path, errorMessage(error))
+    return rejectDispatchFile(path, getErrnoCode(error) ?? 'unknown')
   }
   let parsed: unknown
   try {
@@ -100,7 +110,7 @@ export async function watchDispatchDir(
     () => {},
   )
   const platform = getPlatform()
-  const usePolling = typeof Bun !== 'undefined' && platform === 'macos'
+  const usePolling = platform === 'macos'
   const watcher = chokidar.watch(getDaemonDispatchDir(), {
     ignoreInitial: true,
     depth: 0,

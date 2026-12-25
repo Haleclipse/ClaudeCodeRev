@@ -22,7 +22,7 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
-import { errorMessage, getErrnoCode, isENOENT } from '../utils/errors.js'
+import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { isSameProcessStart } from '../utils/genericProcessUtils.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { logError } from '../utils/log.js'
@@ -178,6 +178,18 @@ export async function isJobAlive(short: string): Promise<boolean> {
   )
 }
 
+/** Whether the daemon still holds a worker of the job, on its way out or not. */
+export async function isJobPresent(short: string): Promise<boolean> {
+  const response = await sendControlRequest({
+    proto: DAEMON_PROTOCOL_VERSION,
+    op: 'has',
+    short,
+  })
+  return response.ok && response.op === 'has'
+    ? (response.present ?? response.alive)
+    : false
+}
+
 async function isWorkerAlive(
   pid: number,
   procStart?: string,
@@ -209,8 +221,9 @@ export const JOB_NOT_RUNNING_MESSAGE =
 
 /**
  * Send `text` to a job: over its UDS socket for a `peer` record, otherwise
- * through the daemon, after writing the pending state unless the caller passed
- * the state it already wrote. Returns null, or the error to show.
+ * through the daemon. Once the daemon has taken it, the pending state is
+ * written unless the caller passed a state, which it then takes care of.
+ * Returns null, or the error to show.
  */
 export async function replyToJob(
   short: string,
@@ -231,17 +244,12 @@ export async function replyToJob(
   }
   const dir = getJobDir(short),
     state = writtenState ?? (await readJobState(dir))
-  let [, response] = await Promise.all([
-    writtenState || !state
-      ? Promise.resolve()
-      : writeJobState(dir, withPendingReply(state, text)),
-    sendControlRequest({
-      proto: DAEMON_PROTOCOL_VERSION,
-      op: 'reply',
-      short,
-      text,
-    }),
-  ])
+  let response = await sendControlRequest({
+    proto: DAEMON_PROTOCOL_VERSION,
+    op: 'reply',
+    short,
+    text,
+  })
   for (
     let attempt = 0;
     !response.ok && response.code === 'ESTARTING' && attempt < 10;
@@ -256,6 +264,12 @@ export async function replyToJob(
     })
   }
   if (response.ok) {
+    if (state && !writtenState) {
+      // The job may have written its state since it was read
+      invalidateJobState(dir)
+      const latest = (await readJobState(dir)) ?? state
+      void writeJobState(dir, withPendingReply(latest, text)).catch(logError)
+    }
     logEvent('tengu_bg_agent_action', {
       action: 'reply' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       agent: (state?.template ??
@@ -264,11 +278,6 @@ export async function replyToJob(
       daemon: true,
     })
     return null
-  }
-  if (state && !writtenState) {
-    await writeJobState(dir, state).catch(error => {
-      if (!isENOENT(error)) logError(error)
-    })
   }
   if (response.code === 'ENOJOB') return JOB_NOT_RUNNING_MESSAGE
   if (response.code === 'ENOCONN' || response.code === 'ETIMEOUT') {
