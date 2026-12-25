@@ -30,7 +30,7 @@ import { getMainLoopModel } from '../utils/model/model.js'
 // Keep this import before sessionStorage: import order is module init order
 import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import {
-  cacheSessionTitle,
+  cacheAiTitle,
   getMaterializedSessionFile,
   getTranscriptPath,
   saveAgentName,
@@ -512,7 +512,7 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
     },
     { name },
   )
-  cacheSessionTitle(name)
+  cacheAiTitle(name)
   updateSessionName(name).catch(() => {})
   saveAgentName(
     getSessionId() as UUID,

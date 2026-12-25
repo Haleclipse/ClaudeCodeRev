@@ -515,6 +515,7 @@ export async function loadConversationForResume(
   agentColor?: string
   agentSetting?: string
   customTitle?: string
+  aiTitle?: string
   tag?: string
   mode?: 'coordinator' | 'normal'
   permissionMode?: PermissionMode
@@ -639,6 +640,7 @@ export async function loadConversationForResume(
       agentColor: log?.agentColor,
       agentSetting: log?.agentSetting,
       customTitle: log?.customTitle,
+      aiTitle: log?.aiTitle,
       tag: log?.tag,
       mode: log?.mode,
       permissionMode: log?.permissionMode,

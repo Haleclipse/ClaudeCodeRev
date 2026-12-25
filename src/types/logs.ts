@@ -41,6 +41,7 @@ export type LogOption = {
   leafUuid?: UUID // If given, this uuid must appear in the DB
   summary?: string // Optional conversation summary
   customTitle?: string // Optional user-set custom title
+  aiTitle?: string // AI-generated session title
   tag?: string // Optional tag for the session (searchable in /resume)
   fileHistorySnapshots?: FileHistorySnapshot[] // Optional file history snapshots
   attributionSnapshots?: AttributionSnapshotMessage[] // Optional attribution snapshots
@@ -72,8 +73,6 @@ export type CustomTitleMessage = {
 /**
  * AI-generated session title. Distinct from CustomTitleMessage so that:
  * - User renames (custom-title) always win over AI titles in read preference
- * - reAppendSessionMetadata never re-appends AI titles (they're ephemeral/
- *   regeneratable; re-appending would clobber user renames on resume)
  * - VS Code's onlyIfNoCustomTitle CAS check only matches user titles,
  *   allowing AI to overwrite its own previous AI title but not user titles
  */

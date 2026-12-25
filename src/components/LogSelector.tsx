@@ -1533,6 +1533,7 @@ function buildSearchableText(log: LogOption): string {
 
   const metadata = [
     log.customTitle,
+    log.aiTitle,
     log.summary,
     log.firstPrompt,
     log.gitBranch,

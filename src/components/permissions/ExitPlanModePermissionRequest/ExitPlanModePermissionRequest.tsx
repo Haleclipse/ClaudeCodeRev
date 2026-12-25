@@ -83,7 +83,7 @@ import {
   getCurrentSessionTitle,
   getTranscriptPath,
   saveAgentName,
-  saveCustomTitle,
+  saveAiGeneratedTitle,
 } from '../../../utils/sessionStorage.js'
 import { isUltraplanEnabled } from '../../../utils/ultraplan/config.js'
 import { type OptionWithDescription, Select } from '../../CustomSelect/index.js'
@@ -169,8 +169,7 @@ export function autoNameSessionFromPlan(
     return
   }
   // On clear-context, the current session is about to be abandoned — its
-  // title (which may have been set by a PRIOR auto-name) is irrelevant.
-  // Checking it would make the feature self-defeating after first use.
+  // title is irrelevant.
   if (!isClearContext && getCurrentSessionTitle(getSessionId())) return
   void generateSessionName(
     // generateSessionName tail-slices to the last 1000 chars (correct for
@@ -186,7 +185,7 @@ export function autoNameSessionFromPlan(
       if (!name || getCurrentSessionTitle(getSessionId())) return
       const sessionId = getSessionId() as UUID
       const fullPath = getTranscriptPath()
-      await saveCustomTitle(sessionId, name, fullPath, 'auto')
+      saveAiGeneratedTitle(sessionId, name)
       await saveAgentName(sessionId, name, fullPath, 'auto')
       setAppState(prev => {
         if (prev.standaloneAgentContext?.name === name) return prev

@@ -403,6 +403,8 @@ import {
   removeTranscriptMessage,
   restoreSessionMetadata,
   getCurrentSessionTitle,
+  getCurrentSessionAiTitle,
+  saveAiGeneratedTitle,
   isEphemeralToolProgress,
   isLoggableMessage,
   saveWorktreeState,
@@ -1698,9 +1700,9 @@ export function REPL({
   )
 
   // -- Terminal title management
-  // Session title (set via /rename or restored on resume) wins over
-  // the agent name, which wins over the Haiku-extracted topic;
-  // all fall back to the product name.
+  // Session title (set via /rename or restored on resume) wins over the cached
+  // AI title, then the agent name, then the Haiku-extracted topic; all fall
+  // back to the product name.
   const terminalTitleFromRename =
     useAppState(s => s.settings.terminalTitleFromRename) !== false
   // Subscribed so a title cached after mount (cacheSessionTitle) re-renders.
@@ -1710,6 +1712,9 @@ export function REPL({
       terminalTitleFromRename
         ? getCurrentSessionTitle(getSessionId())
         : undefined,
+  )
+  const aiTitle = useSyncExternalStore(subscribeSessionTitleChanged, () =>
+    getCurrentSessionAiTitle(getSessionId()),
   )
   // Keep standaloneAgentContext.name in sync with saveAgentName.
   useEffect(() => {
@@ -1735,7 +1740,7 @@ export function REPL({
   const haikuTitleAttemptedRef = useRef((initialMessages?.length ?? 0) > 0)
   const agentTitle = mainThreadAgentDefinition?.agentType
   const terminalTitle =
-    sessionTitle ?? agentTitle ?? haikuTitle ?? 'Claude Code'
+    sessionTitle ?? aiTitle ?? agentTitle ?? haikuTitle ?? 'Claude Code'
   const isWaitingForApproval =
     toolUseConfirmQueue.length > 0 ||
     promptQueue.length > 0 ||
@@ -2543,8 +2548,6 @@ export function REPL({
     }
   }, [toolPermissionContext.mode, setMessages])
 
-  // Gated state; holds its initial value.
-  const gatedRef = useRef(false)
   // If worktree creation was slow and sparse-checkout isn't configured,
   // nudge the user toward settings.worktree.sparsePaths.
   const worktreeTipShownRef = useRef(false)
@@ -4075,6 +4078,7 @@ export function REPL({
       if (
         !titleDisabled &&
         !sessionTitle &&
+        !aiTitle &&
         !agentTitle &&
         !haikuTitleAttemptedRef.current
       ) {
@@ -4107,8 +4111,14 @@ export function REPL({
           )
           void generateSessionTitle(text, new AbortController().signal).then(
             title => {
-              if (title) setHaikuTitle(title)
-              else haikuTitleAttemptedRef.current = false
+              // The session may have changed while the title was generated
+              if (sessionId !== getSessionId()) return
+              if (title) {
+                setHaikuTitle(title)
+                saveAiGeneratedTitle(sessionId as UUID, title)
+              } else {
+                haikuTitleAttemptedRef.current = false
+              }
             },
             () => {
               haikuTitleAttemptedRef.current = false
@@ -4314,6 +4324,7 @@ export function REPL({
       mainThreadAgentDefinition,
       onQueryEvent,
       sessionTitle,
+      aiTitle,
       titleDisabled,
     ],
   )
@@ -4379,8 +4390,6 @@ export function REPL({
         return
       }
 
-      // Gated state; holds its initial value.
-      let gatedQueryCompleted = false
       try {
         // isLoading is derived from queryGuard — tryStart() above already
         // transitioned dispatching→running, so no setter call needed here.
@@ -4432,7 +4441,6 @@ export function REPL({
           clientPlatform,
           activeSkill,
         )
-        gatedQueryCompleted = true
       } finally {
         // queryGuard.end() atomically checks generation and transitions
         // running→idle. Returns false if a newer query owns the guard

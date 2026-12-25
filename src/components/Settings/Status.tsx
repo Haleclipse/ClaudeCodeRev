@@ -7,7 +7,10 @@ import { Box, Text, useTheme } from '../../ink.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import { getCwd } from '../../utils/cwd.js'
-import { getCurrentSessionTitle } from '../../utils/sessionStorage.js'
+import {
+  getCurrentSessionAiTitle,
+  getCurrentSessionTitle,
+} from '../../utils/sessionStorage.js'
 import {
   buildAccountProperties,
   buildAPIProviderProperties,
@@ -36,7 +39,10 @@ type Props = {
 function buildPrimarySection(): Property[] {
   const sessionId = getSessionId()
   const customTitle = getCurrentSessionTitle(sessionId)
-  const nameValue = customTitle ?? <Text dimColor>/rename to add a name</Text>
+  const aiTitle = getCurrentSessionAiTitle(sessionId)
+  const nameValue = customTitle ?? aiTitle ?? (
+    <Text dimColor>/rename to add a name</Text>
+  )
 
   return [
     { label: 'Version', value: `${MACRO.VERSION}${getVersionSuffix()}` },

@@ -55,7 +55,10 @@ import {
   type ModelName,
   renderModelName,
 } from '../utils/model/model.js'
-import { getCurrentSessionTitle } from '../utils/sessionStorage.js'
+import {
+  getCurrentSessionAiTitle,
+  getCurrentSessionTitle,
+} from '../utils/sessionStorage.js'
 import {
   doesMostRecentAssistantMessageExceed200k,
   getCurrentUsage,
@@ -174,7 +177,8 @@ function buildStatusLineCommandInput(
   )
 
   const sessionId = getSessionId()
-  const sessionName = getCurrentSessionTitle(sessionId)
+  const sessionName =
+    getCurrentSessionTitle(sessionId) ?? getCurrentSessionAiTitle(sessionId)
   const rawUtil = getRawUtilization()
   const rateLimits: StatusLineCommandInput['rate_limits'] = {
     ...(rawUtil.five_hour && {

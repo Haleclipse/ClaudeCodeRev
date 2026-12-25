@@ -37,6 +37,7 @@ import {
   isToolResultMessage,
 } from '../../utils/messages.js'
 import {
+  getCurrentSessionAiTitle,
   getCurrentSessionFile,
   getCurrentSessionTitle,
   isTranscriptPersistenceDisabled,
@@ -167,9 +168,12 @@ export function deriveBackgroundSeed(
     if (hasUserMessage && intent && detail !== undefined) break
   }
   if (!hasUserMessage) return null
+  const customTitle = getCurrentSessionTitle(getSessionId())
+  const aiTitle = getCurrentSessionAiTitle(getSessionId())
   return {
     intent: (intent || '(backgrounded)').slice(0, 200),
-    name: getCurrentSessionTitle(getSessionId()),
+    name: customTitle ?? aiTitle,
+    nameSource: customTitle ? 'user' : aiTitle ? 'auto' : undefined,
     detail,
   }
 }
