@@ -22,6 +22,7 @@ import {
   type Transport,
 } from '@modelcontextprotocol/sdk/shared/transport.js'
 import {
+  type CallToolResult,
   CallToolResultSchema,
   ElicitRequestSchema,
   type ElicitRequestURLParams,
@@ -39,6 +40,7 @@ import {
   McpError,
   type PromptMessage,
   type ResourceLink,
+  type ToolExecution,
 } from '@modelcontextprotocol/sdk/types.js'
 import mapValues from 'lodash-es/mapValues.js'
 import memoize from 'lodash-es/memoize.js'
@@ -135,6 +137,7 @@ import {
   runElicitationResultHooks,
 } from './elicitationHandler.js'
 import { buildMcpToolName } from './mcpStringUtils.js'
+import { isMcpTasksEnabled } from './mcpTasksEnabled.js'
 import { normalizeNameForMCP } from './normalization.js'
 import { getConnectionTimeoutMs } from './timeouts.js'
 import { getLoggingSafeMcpBaseUrl } from './utils.js'
@@ -155,6 +158,7 @@ import {
 } from '../../tools/MCPTool/slackSendOverrides.js'
 import { clearKeychainCache } from '../../utils/secureStorage/macOsKeychainHelpers.js'
 import { sleep } from '../../utils/sleep.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 import {
   ClaudeAuthProvider,
   clearTokenlessOAuthEntry,
@@ -1150,6 +1154,10 @@ export const connectToServer = memoize(
             // breaks Java MCP SDK servers (Spring AI) whose Elicitation class
             // has zero fields and fails on unknown properties.
             elicitation: {},
+            // Task-augmented elicitation, only with MCP tasks enabled
+            ...(isMcpTasksEnabled() && {
+              tasks: { requests: { elicitation: { create: {} } } },
+            }),
           },
         },
       )
@@ -2010,7 +2018,11 @@ export const fetchToolsForClient = memoizeWithLRU(
             // In skip-prefix mode, use the original name for model invocation so MCP tools
             // can override builtins by name. mcpInfo is used for permission checking.
             name: skipPrefix ? tool.name : fullyQualifiedName,
-            mcpInfo: { serverName: client.name, toolName: tool.name },
+            mcpInfo: {
+              serverName: client.name,
+              toolName: tool.name,
+              execution: tool.execution,
+            },
             isMcp: true,
             // Collapse whitespace: _meta is open to external MCP servers, and
             // a newline here would inject orphan lines into the deferred-tool
@@ -2118,6 +2130,9 @@ export const fetchToolsForClient = memoizeWithLRU(
                     imageLimits: getImageLimits(
                       context.options.mainLoopModel,
                     ),
+                    toolExecution: tool.execution,
+                    taskRegistry: context.taskRegistry,
+                    toolUseId,
                     onProgress:
                       onProgress && toolUseId
                         ? progressData => {
@@ -3345,6 +3360,9 @@ export async function callMCPToolWithUrlElicitationRetry({
   handleElicitation,
   hasResultSizeAnnotation = false,
   imageLimits,
+  toolExecution,
+  taskRegistry,
+  toolUseId,
 }: {
   client: ConnectedMCPServer
   clientConnection: MCPServerConnection
@@ -3364,6 +3382,9 @@ export async function callMCPToolWithUrlElicitationRetry({
     onProgress?: (data: MCPProgress) => void
     hasResultSizeAnnotation?: boolean
     imageLimits: ImageLimits
+    toolExecution?: ToolExecution
+    taskRegistry?: TaskRegistry
+    toolUseId?: string
   }) => Promise<MCPToolCallResult>
   /** Handler for URL elicitations when no hook handles them.
    * In print/SDK mode, delegates to structuredIO. In REPL, falls back to queue. */
@@ -3375,6 +3396,9 @@ export async function callMCPToolWithUrlElicitationRetry({
   /** Tool declares anthropic/maxResultSizeChars; passed through to processMCPResult. */
   hasResultSizeAnnotation?: boolean
   imageLimits: ImageLimits
+  toolExecution?: ToolExecution
+  taskRegistry?: TaskRegistry
+  toolUseId?: string
 }): Promise<MCPToolCallResult> {
   const MAX_URL_ELICITATION_RETRIES = 3
   for (let attempt = 0; ; attempt++) {
@@ -3388,6 +3412,9 @@ export async function callMCPToolWithUrlElicitationRetry({
         onProgress,
         hasResultSizeAnnotation,
         imageLimits,
+        toolExecution,
+        taskRegistry,
+        toolUseId,
       })
     } catch (error) {
       // The MCP SDK's Protocol creates plain McpError (not UrlElicitationRequiredError)
@@ -3537,6 +3564,33 @@ export async function callMCPToolWithUrlElicitationRetry({
   }
 }
 
+// An isError result becomes a thrown McpToolCallError
+function throwIfToolError(result: CallToolResult, serverName: string): void {
+  if (!result.isError) return
+  let errorDetails = 'Unknown error'
+  if (Array.isArray(result.content) && result.content.length > 0) {
+    // Join every text block — servers often put the summary in the first
+    // block and the actual details after it
+    const textBlocks = result.content
+      .filter(
+        block => block != null && typeof block === 'object' && 'text' in block,
+      )
+      .map(block => (block as { text: string }).text)
+    if (textBlocks.length > 0) {
+      errorDetails = textBlocks.join('\n')
+    }
+  } else if ('error' in result) {
+    // Fallback for legacy error format
+    errorDetails = String(result.error)
+  }
+  logMCPError(serverName, errorDetails)
+  throw new McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS(
+    errorDetails,
+    'MCP tool returned error',
+    result._meta ? { _meta: result._meta } : undefined,
+  )
+}
+
 async function callMCPTool({
   client: { client, name, config, transportErrorState },
   tool,
@@ -3546,6 +3600,10 @@ async function callMCPTool({
   onProgress,
   hasResultSizeAnnotation = false,
   imageLimits,
+  // Passed down for task-augmented calls; not read here
+  toolExecution,
+  taskRegistry,
+  toolUseId,
 }: {
   client: ConnectedMCPServer
   tool: string
@@ -3555,6 +3613,9 @@ async function callMCPTool({
   onProgress?: (data: MCPProgress) => void
   hasResultSizeAnnotation?: boolean
   imageLimits: ImageLimits
+  toolExecution?: ToolExecution
+  taskRegistry?: TaskRegistry
+  toolUseId?: string
 }): Promise<{
   content: MCPToolResult
   _meta?: Record<string, unknown>
@@ -3619,6 +3680,17 @@ async function callMCPTool({
       )
     })
 
+    const clearTimers = () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+      }
+      if (progressInterval !== undefined) {
+        clearInterval(progressInterval)
+        progressInterval = undefined
+      }
+      transportErrorState?.activeCallWatchdogs.delete(watchdog)
+    }
+
     const result = await Promise.race([
       client.callTool(
         {
@@ -3648,46 +3720,9 @@ async function callMCPTool({
       ),
       timeoutPromise,
       transportLostPromise,
-    ]).finally(() => {
-      if (timeoutId) {
-        clearTimeout(timeoutId)
-      }
-      if (progressInterval !== undefined) {
-        clearInterval(progressInterval)
-        progressInterval = undefined
-      }
-      transportErrorState?.activeCallWatchdogs.delete(watchdog)
-    })
+    ]).finally(clearTimers)
 
-    if ('isError' in result && result.isError) {
-      let errorDetails = 'Unknown error'
-      if (
-        'content' in result &&
-        Array.isArray(result.content) &&
-        result.content.length > 0
-      ) {
-        // Join every text block — servers often put the summary in the first
-        // block and the actual details after it
-        const textBlocks = result.content
-          .filter(
-            block =>
-              block != null && typeof block === 'object' && 'text' in block,
-          )
-          .map(block => block.text)
-        if (textBlocks.length > 0) {
-          errorDetails = textBlocks.join('\n')
-        }
-      } else if ('error' in result) {
-        // Fallback for legacy error format
-        errorDetails = String(result.error)
-      }
-      logMCPError(name, errorDetails)
-      throw new McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS(
-        errorDetails,
-        'MCP tool returned error',
-        '_meta' in result && result._meta ? { _meta: result._meta } : undefined,
-      )
-    }
+    throwIfToolError(result as CallToolResult, name)
     const elapsed = Date.now() - toolStartTime
     const duration =
       elapsed < 1000

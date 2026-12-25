@@ -11,6 +11,7 @@ export type TaskType =
   | 'in_process_teammate'
   | 'local_workflow'
   | 'monitor_mcp'
+  | 'mcp_task'
   | 'dream'
 
 export type TaskStatus =
@@ -119,6 +120,7 @@ const TASK_ID_PREFIXES: Record<string, string> = {
   in_process_teammate: 't',
   local_workflow: 'w',
   monitor_mcp: 'm',
+  mcp_task: 'k',
   dream: 'd',
 }
 

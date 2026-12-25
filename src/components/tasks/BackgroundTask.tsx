@@ -103,6 +103,22 @@ export function BackgroundTask({
           />
         </Text>
       )
+    case 'mcp_task': {
+      const shortId = task.mcpTaskId.slice(0, 8)
+      return (
+        <Text>
+          <Text dimColor>⏳ </Text>
+          {truncate(`${task.serverName}/${task.toolName}`, activityLimit, true)}
+          <Text dimColor>
+            {' '}
+            · {shortId} · {task.mcpStatus}
+          </Text>
+          {task.statusMessage ? (
+            <Text dimColor> {task.statusMessage}</Text>
+          ) : null}
+        </Text>
+      )
+    }
     case 'monitor_mcp':
       return (
         <Text>

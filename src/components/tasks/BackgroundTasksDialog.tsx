@@ -16,6 +16,8 @@ import {
   exitTeammateView,
 } from 'src/state/teammateViewHelpers.js'
 import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
+import type { McpTaskState } from 'src/services/mcp/mcpTasks.js'
+import type { SetAppState } from 'src/Task.js'
 import type { ToolUseContext } from 'src/Tool.js'
 import {
   DreamTask,
@@ -42,6 +44,7 @@ import {
 import type { DeepImmutable } from 'src/types/utils.js'
 import { intersperse } from 'src/utils/array.js'
 import { TEAM_LEAD_NAME } from 'src/utils/swarm/constants.js'
+import type { TaskRegistry } from 'src/utils/task/framework.js'
 import { stopRemoteReview, stopUltraplan } from '../../commands/ultraplan.js'
 import type { CommandResultDisplay } from '../../commands.js'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
@@ -119,6 +122,13 @@ type ListItem =
     }
   | {
       id: string
+      type: 'mcp_task'
+      label: string
+      status: string
+      task: DeepImmutable<McpTaskState>
+    }
+  | {
+      id: string
       type: 'dream'
       label: string
       status: string
@@ -159,6 +169,14 @@ const MonitorMcpDetailDialog = feature('MONITOR_MCP')
     ).MonitorMcpDetailDialog
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
+// Gated; always null.
+const killMcpTask = null as
+  | ((
+      taskId: string,
+      taskRegistry: TaskRegistry,
+      setAppState: SetAppState,
+    ) => void)
+  | null
 
 // Helper to get filtered background tasks (excludes foregrounded local_agent)
 function getSelectableBackgroundTasks(
@@ -203,7 +221,8 @@ export function BackgroundTasksDialog({
       typedTasks,
       foregroundedTaskId,
     )
-    if (allItems.length === 1) {
+    // An MCP task has no detail view
+    if (allItems.length === 1 && allItems[0]!.type !== 'mcp_task') {
       skippedListOnMount.current = true
       return { mode: 'detail', itemId: allItems[0]!.id }
     }
@@ -223,6 +242,7 @@ export function BackgroundTasksDialog({
     teammateTasks,
     workflowTasks,
     mcpMonitors,
+    mcpTasks,
     dreamTasks,
     allSelectableItems,
   } = useMemo(() => {
@@ -248,6 +268,7 @@ export function BackgroundTasksDialog({
     )
     const workflows = sorted.filter(item => item.type === 'local_workflow')
     const monitorMcp = sorted.filter(item => item.type === 'monitor_mcp')
+    const mcpTasks = sorted.filter(item => item.type === 'mcp_task')
     const dreamTasks = sorted.filter(item => item.type === 'dream')
     // In spinner-tree mode, exclude teammates from the dialog (they appear in the tree)
     const teammates = showSpinnerTree
@@ -271,16 +292,18 @@ export function BackgroundTasksDialog({
       agentTasks: agent,
       workflowTasks: workflows,
       mcpMonitors: monitorMcp,
+      mcpTasks,
       dreamTasks,
       teammateTasks: [...leaderItem, ...teammates],
       // Order MUST match JSX render order (teammates \u2192 bash \u2192 monitorMcp \u2192
-      // remote \u2192 agent \u2192 workflows \u2192 dream) so \u2193/\u2191 navigation moves the cursor
-      // visually downward.
+      // MCP tasks \u2192 remote \u2192 agent \u2192 workflows \u2192 dream) so \u2193/\u2191
+      // navigation moves the cursor visually downward.
       allSelectableItems: [
         ...leaderItem,
         ...teammates,
         ...bash,
         ...monitorMcp,
+        ...mcpTasks,
         ...remote,
         ...agent,
         ...workflows,
@@ -306,7 +329,7 @@ export function BackgroundTasksDialog({
           if (current.type === 'leader') {
             exitTeammateView(setAppState)
             onDone('Viewing leader', { display: 'system' })
-          } else {
+          } else if (current.type !== 'mcp_task') {
             setViewState({ mode: 'detail', itemId: current.id })
           }
         }
@@ -360,6 +383,12 @@ export function BackgroundTasksDialog({
         killMonitorMcp
       ) {
         killMonitorMcp(currentSelection.id, taskRegistry)
+      } else if (
+        currentSelection.type === 'mcp_task' &&
+        currentSelection.status === 'running' &&
+        killMcpTask
+      ) {
+        killMcpTask(currentSelection.id, taskRegistry, setAppState)
       } else if (
         currentSelection.type === 'dream' &&
         currentSelection.status === 'running'
@@ -675,6 +704,7 @@ export function BackgroundTasksDialog({
       currentSelection?.type === 'in_process_teammate' ||
       currentSelection?.type === 'local_workflow' ||
       currentSelection?.type === 'monitor_mcp' ||
+      currentSelection?.type === 'mcp_task' ||
       currentSelection?.type === 'dream' ||
       currentSelection?.type === 'remote_agent') &&
     currentSelection.status === 'running'
@@ -782,13 +812,40 @@ export function BackgroundTasksDialog({
               </Box>
             )}
 
-            {remoteSessions.length > 0 && (
+            {mcpTasks.length > 0 && (
               <Box
                 flexDirection="column"
                 marginTop={
                   teammateTasks.length > 0 ||
                   bashTasks.length > 0 ||
                   mcpMonitors.length > 0
+                    ? 1
+                    : 0
+                }
+              >
+                <Text dimColor>
+                  <Text bold>{'  '}MCP tasks</Text> ({mcpTasks.length})
+                </Text>
+                <Box flexDirection="column">
+                  {mcpTasks.map(item => (
+                    <Item
+                      key={item.id}
+                      item={item}
+                      isSelected={item.id === currentSelection?.id}
+                    />
+                  ))}
+                </Box>
+              </Box>
+            )}
+
+            {remoteSessions.length > 0 && (
+              <Box
+                flexDirection="column"
+                marginTop={
+                  teammateTasks.length > 0 ||
+                  bashTasks.length > 0 ||
+                  mcpMonitors.length > 0 ||
+                  mcpTasks.length > 0
                     ? 1
                     : 0
                 }
@@ -816,6 +873,7 @@ export function BackgroundTasksDialog({
                   teammateTasks.length > 0 ||
                   bashTasks.length > 0 ||
                   mcpMonitors.length > 0 ||
+                  mcpTasks.length > 0 ||
                   remoteSessions.length > 0
                     ? 1
                     : 0
@@ -843,6 +901,7 @@ export function BackgroundTasksDialog({
                   teammateTasks.length > 0 ||
                   bashTasks.length > 0 ||
                   mcpMonitors.length > 0 ||
+                  mcpTasks.length > 0 ||
                   remoteSessions.length > 0 ||
                   agentTasks.length > 0
                     ? 1
@@ -871,6 +930,7 @@ export function BackgroundTasksDialog({
                   teammateTasks.length > 0 ||
                   bashTasks.length > 0 ||
                   mcpMonitors.length > 0 ||
+                  mcpTasks.length > 0 ||
                   remoteSessions.length > 0 ||
                   agentTasks.length > 0 ||
                   workflowTasks.length > 0
@@ -942,6 +1002,14 @@ function toListItem(task: BackgroundTaskState): ListItem {
       return {
         id: task.id,
         type: 'monitor_mcp',
+        label: task.description,
+        status: task.status,
+        task,
+      }
+    case 'mcp_task':
+      return {
+        id: task.id,
+        type: 'mcp_task',
         label: task.description,
         status: task.status,
         task,

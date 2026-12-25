@@ -25,6 +25,7 @@ const TASK_TYPE_LABELS: Record<string, string> = {
   local_workflow: 'workflow',
   local_bash: 'shell',
   monitor_mcp: 'monitor',
+  mcp_task: 'MCP task',
   in_process_teammate: 'teammate',
   dream: 'dream',
   remote_agent: 'cloud session',

@@ -1,6 +1,7 @@
 // Union of all concrete task state types
 // Use this for components that need to work with any task type
 
+import type { McpTaskState } from '../services/mcp/mcpTasks.js'
 import type { DreamTaskState } from './DreamTask/DreamTask.js'
 import type { InProcessTeammateTaskState } from './InProcessTeammateTask/types.js'
 import type { LocalAgentTaskState } from './LocalAgentTask/LocalAgentTask.js'
@@ -16,6 +17,7 @@ export type TaskState =
   | InProcessTeammateTaskState
   | LocalWorkflowTaskState
   | MonitorMcpTaskState
+  | McpTaskState
   | DreamTaskState
 
 // Task types that can appear in the background tasks indicator
@@ -26,6 +28,7 @@ export type BackgroundTaskState =
   | InProcessTeammateTaskState
   | LocalWorkflowTaskState
   | MonitorMcpTaskState
+  | McpTaskState
   | DreamTaskState
 
 /**

@@ -1,8 +1,10 @@
-import type {
-  ElicitRequestFormParams,
-  ElicitRequestURLParams,
-  ElicitResult,
-  PrimitiveSchemaDefinition,
+import {
+  type ElicitRequestFormParams,
+  type ElicitRequestURLParams,
+  type ElicitResult,
+  type PrimitiveSchemaDefinition,
+  RELATED_TASK_META_KEY,
+  RelatedTaskMetadataSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import figures from 'figures'
 import React, {
@@ -154,6 +156,13 @@ function ElicitationFormDialog({
   const { serverName, signal } = event
   const request = event.params as ElicitRequestFormParams
   const { message, requestedSchema } = request
+  // Requests made for an MCP task name the task in the title
+  const relatedTask = RelatedTaskMetadataSchema.safeParse(
+    event.params._meta?.[RELATED_TASK_META_KEY],
+  )
+  const taskSuffix = relatedTask.success
+    ? ` (task ${relatedTask.data.taskId.slice(0, 8)})`
+    : ''
   const hasFields = Object.keys(requestedSchema.properties).length > 0
   const [focusedButton, setFocusedButton] = useState<
     'accept' | 'decline' | null
@@ -978,7 +987,7 @@ function ElicitationFormDialog({
 
   return (
     <Dialog
-      title={`MCP server \u201c${serverName}\u201d requests your input`}
+      title={`MCP server \u201c${serverName}\u201d requests your input${taskSuffix}`}
       subtitle={`\n${message}`}
       color="permission"
       onCancel={() => onResponse('cancel')}
