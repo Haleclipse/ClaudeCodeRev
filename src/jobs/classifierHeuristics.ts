@@ -23,7 +23,7 @@ const STATE_DESCRIPTIONS = {
   working:
     'actively progressing on the task — narrating plans, calling tools, or writing code; no pending question for the user',
   blocked:
-    'the last message ends on a direct question or explicit request for the user ("want me to…?", "which do you prefer?", "approve this?") — nothing will happen until the user replies',
+    'the last message ends on a direct question or explicit request for the user ("want me to…?", "which do you prefer?", "approve this?", "needs input: …") — nothing will happen until the user replies',
   done: 'the task the user asked for is fully delivered and there is no further work the agent plans to do — not just a progress update, not "almost done", not "let me know what you think"',
   failed:
     'the agent has given up or hit something unrecoverable — missing credential, broken build it cannot fix, wrong repo, task impossible as framed; distinct from blocked (user can unblock) and done (succeeded)',
@@ -137,12 +137,15 @@ export function stateForApiError(
 
 const FAILED_MARKER_RE =
     /(?:^|\n)\s*failed\s*[:—–-]\s*(.{3,200}?)(?=\n|$)/gi,
+  NEEDS_INPUT_MARKER_RE =
+    /(?:^|\n)\s*needs input\s*[:—–-]\s*(.{3,200}?)(?=\n|$)/gi,
   BLOCKED_MARKER_RE = /(?:^|\n)\s*blocked\s*[:—–-]\s*(.{3,200}?)(?=\n|$)/gi,
   IM_BLOCKED_MARKER_RE = /\bI'?m blocked\s*[:—–-]\s*(.{3,200}?)(?=\n|$)/gi
 
 /**
- * The last failed: / blocked: / I'm blocked: marker in `section`, which starts
- * at `offset` in `text`. Markers inside code fences are skipped.
+ * The last failed: / needs input: / blocked: / I'm blocked: marker in
+ * `section`, which starts at `offset` in `text`. Markers inside code fences
+ * are skipped.
  */
 function findLastMarker(text: string, section: string, offset: number) {
   let last:
@@ -155,6 +158,7 @@ function findLastMarker(text: string, section: string, offset: number) {
     | undefined
   for (const [state, pattern] of [
     ['failed', FAILED_MARKER_RE],
+    ['blocked', NEEDS_INPUT_MARKER_RE],
     ['blocked', BLOCKED_MARKER_RE],
     ['blocked', IM_BLOCKED_MARKER_RE],
   ] as const) {

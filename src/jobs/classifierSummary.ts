@@ -29,10 +29,11 @@ export function detectSurfaces(): Set<Surface> {
   const surfaces = new Set<Surface>()
   if (isFleetViewWatching()) surfaces.add('watched')
   if (getIsRemoteMode()) surfaces.add('ccr')
+  else if (process.env.CLAUDE_CODE_ENVIRONMENT_KIND === 'byoc')
+    surfaces.add('ccr')
   else if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
-    const entrypoint = process.env.CLAUDE_CODE_ENTRYPOINT ?? 'remote'
     if (
-      REMOTE_CCR_ENTRYPOINTS.has(entrypoint) &&
+      REMOTE_CCR_ENTRYPOINTS.has(process.env.CLAUDE_CODE_ENTRYPOINT ?? '') &&
       !process.env.BUGHUNTER_FLEET_SIZE
     )
       surfaces.add('ccr')

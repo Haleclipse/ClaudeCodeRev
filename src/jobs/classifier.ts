@@ -7,11 +7,13 @@ import { appendFile, mkdir, open } from 'fs/promises'
 import { join } from 'path'
 import { getSessionId } from '../bootstrap/state.js'
 import { needsInputSignal } from '../hooks/toolPermission/permissionQueueSignal.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
 import { getCacheControl, should1hCacheTTL } from '../services/api/claude.js'
+import { TOOL_SEARCH_TOOL_NAME } from '../tools/ToolSearchTool/prompt.js'
 import type { PersistedWorktreeSession } from '../types/logs.js'
 import type { AssistantMessage } from '../types/message.js'
 import {
@@ -26,9 +28,11 @@ import { isENOENT } from '../utils/errors.js'
 import { truncate } from '../utils/format.js'
 import { logError } from '../utils/log.js'
 import { getAssistantMessageText } from '../utils/messages.js'
+// Side-effect import; no visible usage.
+import '../utils/model/antModels.js'
 import { getMainLoopModel } from '../utils/model/model.js'
 // Keep this import before sessionStorage: import order is module init order
-import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
+import { redact } from '../services/teamMemorySync/secretScanner.js'
 import {
   cacheAiTitle,
   getMaterializedSessionFile,
@@ -131,15 +135,41 @@ export function createClassifierJobState(): ClassifierJobState {
   }
 }
 
-const IS_RESUME_LAUNCH = process.argv.some(
-  arg =>
-    arg === '-c' ||
-    arg === '--continue' ||
-    arg === '-r' ||
-    arg === '--resume' ||
-    arg.startsWith('--resume=') ||
-    arg.startsWith('-r='),
-)
+/** tengu_bg_classifier_config: model and thinking for classifying and naming. */
+function classifierConfig(): { model?: string; disableThinking?: boolean } {
+  return getFeatureValue_CACHED_MAY_BE_STALE<{
+    model?: string
+    disableThinking?: boolean
+  }>('tengu_bg_classifier_config', {})
+}
+
+/** The configured model, else the main loop's. */
+function classifierModel(): string {
+  const config = classifierConfig()
+  if (config?.model) return config.model
+  return getMainLoopModel()
+}
+
+/** The query's `thinking` value and the max_tokens headroom that goes with it. */
+function classifierThinking(
+  model: string,
+): [thinking: false | undefined, headroom: number] {
+  if (classifierConfig()?.disableThinking) return [false, 0]
+  return [undefined, THINKING_HEADROOM]
+}
+
+/** This process was launched to continue or resume a conversation. */
+function isResumeLaunch(): boolean {
+  return process.argv.some(
+    arg =>
+      arg === '-c' ||
+      arg === '--continue' ||
+      arg === '-r' ||
+      arg === '--resume' ||
+      arg.startsWith('--resume=') ||
+      arg.startsWith('-r='),
+  )
+}
 
 /** `surface_<name>: true` for each surface, added to the classifier events. */
 function surfaceFields(surfaces: Set<string>): Record<string, true> {
@@ -156,7 +186,7 @@ function logDispatchOnce(
 ): void {
   if (!isBgSession() || state.dispatchEmitted) return
   state.dispatchEmitted = true
-  if (IS_RESUME_LAUNCH) return
+  if (isResumeLaunch()) return
   logEvent('tengu_bg_agent_dispatch', {
     agent:
       agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -176,7 +206,7 @@ export function captureIntent(
 ): string {
   if (state.capturedIntent || !prompt) return state.capturedIntent
   state.capturedIntent = truncateByCodePoints(
-    redactSecrets(textAfterSystemReminders(prompt)),
+    redact(textAfterSystemReminders(prompt)),
     500,
   )
   return state.capturedIntent
@@ -188,7 +218,7 @@ export function captureLatestAsk(
 ): void {
   if (!content) return
   state.latestAsk = truncateByCodePoints(
-    redactSecrets(textAfterSystemReminders(content)),
+    redact(textAfterSystemReminders(content)),
     300,
   )
 }
@@ -211,7 +241,7 @@ export function markTurnActive(
   state.kicked = true
   state.bridgeWriteChain = state.bridgeWriteChain
     .then(() => setJobActive(jobId, prompt))
-    .catch(() => {})
+    .catch(logError)
 }
 
 /** Classify in the middle of a turn, at most every MIDTURN_INTERVAL_MS. */
@@ -226,7 +256,7 @@ export function classifyAndPushDebounced(
 ): void {
   if (!state.kicked) {
     state.kicked = true
-    setJobActive(jobId).catch(() => {})
+    setJobActive(jobId).catch(logError)
   }
   const now = Date.now()
   if (now - state.lastClassifyAt < MIDTURN_INTERVAL_MS) return
@@ -242,7 +272,7 @@ export function classifyAndPushDebounced(
     engine,
     surfaces,
     true,
-  ).catch(() => {})
+  ).catch(logError)
 }
 
 async function setJobActive(jobId: string, prompt?: string): Promise<void> {
@@ -271,14 +301,14 @@ async function setJobActive(jobId: string, prompt?: string): Promise<void> {
         at: now,
         state: record.state,
         detail: truncate(
-          redactSecrets(textAfterSystemReminders(prompt)),
+          redact(textAfterSystemReminders(prompt)),
           200,
           true,
         ),
         text: '',
       }) + '\n',
       'utf-8',
-    ).catch(() => {})
+    ).catch(logError)
 }
 
 /**
@@ -389,7 +419,7 @@ export function markTurnAborted(
         { tempo: 'idle' },
       )
     })
-    .catch(() => {})
+    .catch(logError)
 }
 
 /** Record an API error that ended a turn. */
@@ -402,7 +432,7 @@ export async function markApiFailure(
   const failure = stateForApiError(apiError, errorText)
   if (!failure) return
   const dir = getJobDir(jobId),
-    detail = truncate(redactSecrets(errorText.replace(/\s+/g, ' ').trim()), 160),
+    detail = truncate(redact(errorText.replace(/\s+/g, ' ').trim()), 160),
     needs = `${failure.needs}${detail ? ` · ${detail}` : ''}`
   state.bridgeWriteChain = state.bridgeWriteChain
     .then(async () => {
@@ -437,9 +467,9 @@ export async function markApiFailure(
           text: detail,
         }) + '\n',
         'utf-8',
-      ).catch(() => {})
+      ).catch(logError)
     })
-    .catch(() => {})
+    .catch(logError)
   await state.bridgeWriteChain
   state.prevState = failure.state
   state.kicked = false
@@ -473,11 +503,15 @@ async function nameJob(
 
 Avoid these (already taken): ${[...taken].join(', ')}`
         : ''
+    const model = classifierModel(),
+      [thinking, headroom] = classifierThinking(model)
     const response = await sideQuery({
-      querySource: 'agent_classifier',
-      model: getMainLoopModel(),
-      max_tokens: 32 + THINKING_HEADROOM,
+      querySource: 'agent_namer',
+      model,
+      thinking,
+      max_tokens: 32 + headroom,
       maxRetries: 1,
+      skipSystemPromptPrefix: true,
       messages: [
         {
           role: 'user',
@@ -515,13 +549,13 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
     { name },
   )
   cacheAiTitle(name)
-  updateSessionName(name).catch(() => {})
+  updateSessionName(name).catch(logError)
   saveAgentName(
     getSessionId() as UUID,
     name,
     getMaterializedSessionFile() ?? getTranscriptPath(),
     'auto',
-  ).catch(() => {})
+  ).catch(logError)
 }
 
 /** Classify the turn and write the result, one classification at a time. */
@@ -540,7 +574,7 @@ export async function classifyAndPush(
   const previous = state.inFlight
   if (previous)
     await Promise.race([
-      previous.catch(() => {}),
+      previous.catch(logError),
       sleep(60_000, undefined, { unref: true }),
     ])
   const run = classifySession(
@@ -568,7 +602,9 @@ function describeLastToolUse(messages: AssistantMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const content = messages[i]?.message.content
     if (!Array.isArray(content)) continue
-    const block = content.findLast(b => b.type === 'tool_use')
+    const block = content.findLast(
+      b => b.type === 'tool_use' && b.name !== TOOL_SEARCH_TOOL_NAME,
+    )
     if (block?.type !== 'tool_use') continue
     const input = block.input as Record<string, unknown> | undefined,
       target =
@@ -582,7 +618,7 @@ function describeLastToolUse(messages: AssistantMessage[]): string {
                 ? input.pattern
                 : ''
     return target
-      ? `${block.name} · ${truncate(redactSecrets(target), 80)}`
+      ? `${block.name} · ${truncate(redact(target), 80)}`
       : block.name
   }
   return 'working'
@@ -629,11 +665,14 @@ async function classifySession(
       source: 'midturn',
     }
   } else {
-    const assistantText = messages
-      .map(message => getAssistantMessageText(message) ?? '')
-      .filter(Boolean)
-      .join('\n\n')
-    text = redactSecrets(assistantText)
+    // The text added since the last classification, or all of it
+    const from = state.lastMsgCount < messageCount ? state.lastMsgCount : 0,
+      assistantText = messages
+        .slice(from)
+        .map(message => getAssistantMessageText(message) ?? '')
+        .filter(Boolean)
+        .join('\n\n')
+    text = redact(assistantText)
     result = await classify(
       text,
       state.prevState || 'working',
@@ -651,6 +690,13 @@ async function classifySession(
       result.state = state.prevState || 'working'
     if (result.tempo === 'idle' || result.tempo === 'blocked')
       result.tempo = 'active'
+  } else if (
+    !midturn &&
+    result.tempo === 'active' &&
+    result.state === 'working'
+  ) {
+    // The turn is over and nothing is left running
+    result.tempo = 'idle'
   }
   if (result.state !== state.prevState) {
     state.prevState = result.state
@@ -659,7 +705,7 @@ async function classifySession(
   state.accumulatedOutputs = result.output
   state.onClassified?.(result, midturn)
   if (!isBgSession()) {
-    state.lastMsgCount = messageCount
+    if (!midturn) state.lastMsgCount = messageCount
     if (isFleetViewWatching())
       await updateSessionActivity({
         state: result.state,
@@ -678,8 +724,8 @@ async function classifySession(
     current.updatedAt !== record?.updatedAt
   )
     return
-  state.lastMsgCount = messageCount
-  await mkdir(dir, { recursive: true }).catch(() => {})
+  if (!midturn) state.lastMsgCount = messageCount
+  await mkdir(dir, { recursive: true }).catch(logError)
   const transcriptPath = getMaterializedSessionFile() ?? getTranscriptPath(),
     offset =
       current?.linkScanPath && current.linkScanPath !== transcriptPath
@@ -770,21 +816,19 @@ async function classifySession(
       text: tailSurrogateSafe(text, 4000),
     }) + '\n',
     'utf-8',
-  ).catch(() => {})
+  ).catch(logError)
   const nameIntent = current?.intent || jobIntent
   if (!current?.name && nameIntent && engine === 'llm' && !state.nameInFlight) {
     // The first reply, or the tools called, helps to name the job
     const firstReply = messages.map(getAssistantMessageText).find(Boolean),
       toolSummary = firstReply ? '' : summarizeToolCalls(messages),
       agentText = truncateByCodePoints(
-        redactSecrets(
-          firstReply ?? (toolSummary ? `[calling ${toolSummary}]` : ''),
-        ),
+        redact(firstReply ?? (toolSummary ? `[calling ${toolSummary}]` : '')),
         500,
       )
     state.nameInFlight = true
     nameJob(dir, nameIntent, agentText)
-      .catch(() => {})
+      .catch(logError)
       .finally(() => {
         state.nameInFlight = false
       })
@@ -811,8 +855,8 @@ export function summarizeToolCalls(messages: AssistantMessage[]): string {
 }
 
 /**
- * Classify the assistant text: the rules first, then the engine. Null when the
- * model gave no usable reply.
+ * Classify the assistant text: the rules first, then the engine. When the model
+ * gives no usable reply the rules' fallback is used.
  */
 export async function classify(
   text: string,
@@ -854,7 +898,9 @@ export async function classify(
       }),
       cacheControl = getCacheControl({
         ttl: should1hCacheTTL('agent_classifier') ? '1h' : undefined,
-      })
+      }),
+      model = classifierModel(),
+      [thinking, headroom] = classifierThinking(model)
     path = 'apiError'
     let reply: ReturnType<typeof parseClassifierReply> = null
     for (let attempt = 0; attempt < 2 && !reply; attempt++) {
@@ -863,8 +909,9 @@ export async function classify(
       try {
         response = await sideQuery({
           querySource: 'agent_classifier',
-          model: getMainLoopModel(),
-          max_tokens: 1024 + THINKING_HEADROOM,
+          model,
+          thinking,
+          max_tokens: 1024 + headroom,
           maxRetries: 3,
           skipSystemPromptPrefix: true,
           system: [
@@ -912,7 +959,10 @@ Previous response was not valid JSON. Respond with ONLY the JSON object, nothing
     }
     result = reply
       ? { ...mergeClassification(reply, prevState, null), source: 'llm' }
-      : null
+      : {
+          ...mergeClassification({}, prevState, heuristicFallback(text)),
+          source: 'heuristic',
+        }
   }
   logEvent('tengu_bg_classify', {
     path: path as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1036,6 +1086,6 @@ export async function scanLinkRecords(
     logForDebugging(`[classifier] scanLinkRecords error: ${error}`)
     return { children, linkScanOffset: start }
   } finally {
-    await handle.close().catch(() => {})
+    await handle.close().catch(logError)
   }
 }

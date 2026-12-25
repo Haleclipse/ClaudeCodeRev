@@ -118,11 +118,6 @@ import {
   tokenCountWithEstimation,
 } from './utils/tokens.js'
 import {
-  getDefaultMaxOutputTokensForModel,
-  getMaxOutputTokensForModel,
-} from './services/api/claude.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from './services/analytics/growthbook.js'
-import {
   getQuerySourceCategory,
   normalizeQuerySourceForTelemetry,
 } from './services/analytics/querySourceCategory.js'
@@ -134,7 +129,6 @@ import {
 } from './utils/hooks.js'
 import type { QuerySource } from './constants/querySource.js'
 import { createDumpPromptsFetch } from './services/api/dumpPrompts.js'
-import { resetToolResultDedupState } from './services/tools/dedupToolResults.js'
 import { StreamingToolExecutor } from './services/tools/StreamingToolExecutor.js'
 import { queryCheckpoint } from './utils/queryProfiler.js'
 import { runTools } from './services/tools/toolOrchestration.js'
@@ -589,10 +583,12 @@ async function* queryLoop(
         queryChainId: queryChainIdForAnalytics,
         queryDepth: queryTracking.depth,
       })
-      yield createAssistantAPIErrorMessage({
+      const breakerMessage = createAssistantAPIErrorMessage({
         content: RAPID_REFILL_BREAKER_MESSAGE,
         error: 'invalid_request',
       })
+      yield breakerMessage
+      onStopFailure(toolUseContext, querySource, breakerMessage)
       return { reason: 'rapid_refill_breaker' }
     }
 
@@ -733,7 +729,7 @@ async function* queryLoop(
     // falsely block in the window where snip brought us under autocompact threshold
     // but the stale usage is still above blocking limit — before this PR that
     // window never existed because autocompact always fired on the stale count).
-    // Also skip for compact/session_memory queries — these are forked agents that
+    // Also skip for compact queries — these are forked agents that
     // inherit the full conversation and would deadlock if blocked here (the compact
     // agent needs to run to REDUCE the token count).
     // Also skip when reactive compact is enabled and automatic compaction is
@@ -760,12 +756,11 @@ async function* queryLoop(
       isAutoCompactEnabled() &&
       !isAutoCompactWindowUserConfigured(
         toolUseContext.options.mainLoopModel,
-        toolUseContext.getAppState().autoCompactWindow,
+        toolUseContext.getAutoCompactWindow(),
       )
     if (
       !compactionResult &&
       querySource !== 'compact' &&
-      querySource !== 'session_memory' &&
       !reactiveSkip &&
       !collapseOwnsIt
     ) {
@@ -784,10 +779,12 @@ async function* queryLoop(
           ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           wasGatedByPriorAttempt: false,
         })
-        yield createAssistantAPIErrorMessage({
+        const blockedMessage = createAssistantAPIErrorMessage({
           content: PROMPT_TOO_LONG_ERROR_MESSAGE,
           error: 'invalid_request',
         })
+        yield blockedMessage
+        onStopFailure(toolUseContext, querySource, blockedMessage)
         return { reason: 'blocking_limit' }
       }
     }
@@ -835,9 +832,6 @@ async function* queryLoop(
                   ids,
                 )) {
                   toolUseContext.readFileState.delete(expandPath(filePath))
-                }
-                if (toolUseContext.resultDedupState) {
-                  resetToolResultDedupState(toolUseContext.resultDedupState)
                 }
                 messagesForQuery = applyClearedToolResults(
                   messagesForQuery,
@@ -1172,9 +1166,11 @@ async function* queryLoop(
         error instanceof ImageSizeError ||
         error instanceof ImageResizeError
       ) {
-        yield createAssistantAPIErrorMessage({
+        const imageErrorMessage = createAssistantAPIErrorMessage({
           content: error.message,
         })
+        yield imageErrorMessage
+        onStopFailure(toolUseContext, querySource, imageErrorMessage)
         return { reason: 'image_error' }
       }
 
@@ -1188,9 +1184,11 @@ async function* queryLoop(
       // by user]" — this path is a model/runtime failure, not a user action.
       // SDK consumers were seeing phantom interrupts on e.g. Node 18's missing
       // Array.prototype.with(), masking the actual cause.
-      yield createAssistantAPIErrorMessage({
+      const surfacedError = createAssistantAPIErrorMessage({
         content: errorMessage,
       })
+      yield surfacedError
+      onStopFailure(toolUseContext, querySource, surfacedError)
 
       // To help track down bugs, log loudly for ants
       logAntError('Query error', error)
@@ -1348,10 +1346,12 @@ async function* queryLoop(
             queryDepth: queryTracking.depth,
             reactive: true,
           })
-          yield createAssistantAPIErrorMessage({
+          const breakerMessage = createAssistantAPIErrorMessage({
             content: RAPID_REFILL_BREAKER_MESSAGE,
             error: 'invalid_request',
           })
+          yield breakerMessage
+          onStopFailure(toolUseContext, querySource, breakerMessage)
           return { reason: 'rapid_refill_breaker' }
         }
         const compacted = await tryReactiveCompact({
@@ -1437,40 +1437,6 @@ async function* queryLoop(
       // was withheld from the stream above; only surface it if recovery
       // exhausts.
       if (isWithheldMaxOutputTokens(lastMessage)) {
-        // Escalating retry: if we used the capped 8k default and hit the
-        // limit, retry the SAME request at the model's uncapped output limit
-        // (only when that is higher) — no meta message, no multi-turn dance.
-        // This fires once per turn (guarded by the override check), then
-        // falls through to multi-turn recovery if that also hits the cap.
-        // 3P default: false (not validated on Bedrock/Vertex)
-        const capEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
-          'tengu_otk_slot_v1',
-          false,
-        )
-        if (capEnabled && maxOutputTokensOverride === undefined) {
-          const model = toolUseContext.options.mainLoopModel
-          const escalatedTo = getDefaultMaxOutputTokensForModel(model)
-          if (escalatedTo > getMaxOutputTokensForModel(model)) {
-            logEvent('tengu_max_tokens_escalate', {
-              escalatedTo,
-            })
-            const next: State = {
-              messages: messagesForQuery,
-              toolUseContext,
-              compactTracking: tracking,
-              maxOutputTokensRecoveryCount,
-              hasAttemptedReactiveCompact,
-              maxOutputTokensOverride: escalatedTo,
-              pendingToolUseSummary: undefined,
-              stopHookActive,
-              turnCount,
-              transition: { reason: 'max_output_tokens_escalate' },
-            }
-            state = next
-            continue
-          }
-        }
-
         if (maxOutputTokensRecoveryCount < MAX_OUTPUT_TOKENS_RECOVERY_LIMIT) {
           const recoveryMessage = createUserMessage({
             content:
@@ -1729,8 +1695,8 @@ async function* queryLoop(
         if (!isVirtualMessage(update.message)) {
           const normalized = normalizeMessagesForAPI(
             [update.message],
-            toolUseContext.options.refreshTools?.() ??
-              toolUseContext.options.tools,
+            updatedToolUseContext.options.refreshTools?.() ??
+              updatedToolUseContext.options.tools,
           )
           validateImagesForAPI(
             normalized,
@@ -1851,6 +1817,7 @@ async function* queryLoop(
     }
 
     if (toolDeferred) {
+      onTurnAborted(toolUseContext, querySource)
       return { reason: 'tool_deferred' }
     }
 
@@ -2113,6 +2080,17 @@ async function* queryLoop(
       }
     }
 
+    if (updatedToolUseContext.options.refreshMcpClients) {
+      const refreshedClients = updatedToolUseContext.options.refreshMcpClients()
+      updatedToolUseContext = {
+        ...updatedToolUseContext,
+        options: {
+          ...updatedToolUseContext.options,
+          mcpClients: refreshedClients,
+        },
+      }
+    }
+
     const toolUseContextWithQueryTracking = {
       ...updatedToolUseContext,
       queryTracking,
@@ -2128,6 +2106,7 @@ async function* queryLoop(
         maxTurns,
         turnCount: nextTurnCount,
       })
+      onTurnAborted(toolUseContext, querySource)
       return { reason: 'max_turns', turnCount: nextTurnCount }
     }
 
