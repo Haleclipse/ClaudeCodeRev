@@ -24,6 +24,7 @@ import { useSurveyState } from './useSurveyState.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
 const HIDE_THANKS_AFTER_MS = 3000
+const AUTO_DISMISS_AFTER_MS = 60_000
 const MEMORY_SURVEY_GATE = 'tengu_dunwich_bell'
 const MEMORY_SURVEY_EVENT = 'tengu_memory_survey_event'
 const MEMORY_SURVEY_PROBABILITY_GATE = 'tengu_velvet_moth'
@@ -139,48 +140,49 @@ export function useMemorySurvey(
   // Evaluation behind the open survey, attached to its events
   const evaluationRef = useRef<MemoryEvaluation | null>(null)
 
-  const onOpen = useCallback((appearanceId: string) => {
-    const shownEvaluation = evaluationRef.current
-    logEvent(MEMORY_SURVEY_EVENT, {
-      event_type:
-        'appeared' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      appearance_id:
-        appearanceId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      judge_classification:
-        shownEvaluation?.classification as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      judge_evidence_type:
-        shownEvaluation?.evidence_type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
-    void logOTelEvent('feedback_survey', {
-      event_type: 'appeared',
-      appearance_id: appearanceId,
-      survey_type: 'memory',
-    })
-  }, [])
-
-  const onSelect = useCallback(
-    (appearanceId: string, selected: FeedbackSurveyResponse) => {
+  const logSurveyEvent = useCallback(
+    (
+      eventType: 'appeared' | 'responded' | 'timeout',
+      appearanceId: string,
+      response?: FeedbackSurveyResponse,
+    ) => {
       const shownEvaluation = evaluationRef.current
       logEvent(MEMORY_SURVEY_EVENT, {
         event_type:
-          'responded' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          eventType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         appearance_id:
           appearanceId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         response:
-          selected as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          response as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         judge_classification:
           shownEvaluation?.classification as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         judge_evidence_type:
           shownEvaluation?.evidence_type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       void logOTelEvent('feedback_survey', {
-        event_type: 'responded',
+        event_type: eventType,
         appearance_id: appearanceId,
-        response: selected,
+        response,
         survey_type: 'memory',
       })
     },
     [],
+  )
+
+  const onOpen = useCallback(
+    (appearanceId: string) => logSurveyEvent('appeared', appearanceId),
+    [logSurveyEvent],
+  )
+
+  const onAutoDismiss = useCallback(
+    (appearanceId: string) => logSurveyEvent('timeout', appearanceId),
+    [logSurveyEvent],
+  )
+
+  const onSelect = useCallback(
+    (appearanceId: string, selected: FeedbackSurveyResponse) =>
+      logSurveyEvent('responded', appearanceId, selected),
+    [logSurveyEvent],
   )
 
   const shouldShowTranscriptPrompt = useCallback(
@@ -272,8 +274,10 @@ export function useMemorySurvey(
   } = useSurveyState({
     otherSurveyActive,
     hideThanksAfterMs: HIDE_THANKS_AFTER_MS,
+    autoDismissAfterMs: AUTO_DISMISS_AFTER_MS,
     onOpen,
     onSelect,
+    onAutoDismiss,
     shouldShowTranscriptPrompt,
     onTranscriptPromptShown,
     onTranscriptSelect,

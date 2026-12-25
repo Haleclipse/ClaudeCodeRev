@@ -19,6 +19,10 @@ type UseSurveyStateOptions = {
   hideThanksAfterMs: number
   /** Another survey is showing; an open survey is closed while this is true. */
   otherSurveyActive?: boolean
+  /** An open survey left unanswered this long is closed. */
+  autoDismissAfterMs?: number
+  /** Called when autoDismissAfterMs closes the survey. */
+  onAutoDismiss?: (appearanceId: string) => void | Promise<void>
   onOpen: (appearanceId: string) => void | Promise<void>
   onSelect: (
     appearanceId: string,
@@ -39,8 +43,10 @@ type UseSurveyStateOptions = {
 export function useSurveyState({
   hideThanksAfterMs,
   otherSurveyActive = false,
+  autoDismissAfterMs,
   onOpen,
   onSelect,
+  onAutoDismiss,
   shouldShowTranscriptPrompt,
   onTranscriptPromptShown,
   onTranscriptSelect,
@@ -96,6 +102,25 @@ export function useSurveyState({
   useEffect(() => {
     if (otherSurveyActive && state === 'open') setState('closed')
   }, [otherSurveyActive, state])
+
+  const onAutoDismissRef = useRef(onAutoDismiss)
+  onAutoDismissRef.current = onAutoDismiss
+  useEffect(() => {
+    if (state !== 'open' || !autoDismissAfterMs) return
+    const timer = setTimeout(
+      (shownId, callbackRef, setState, setLastResponse) => {
+        setState('closed')
+        setLastResponse(null)
+        callbackRef.current?.(shownId)
+      },
+      autoDismissAfterMs,
+      appearanceId.current,
+      onAutoDismissRef,
+      setState,
+      setLastResponse,
+    )
+    return () => clearTimeout(timer)
+  }, [state, autoDismissAfterMs])
 
   const submitResponse = useCallback(
     (selected: FeedbackSurveyResponse) => {
