@@ -108,6 +108,8 @@ const TEAMMATE_ENV_VARS = [
   'ANTHROPIC_BEDROCK_MANTLE_BASE_URL',
   'CLAUDE_CODE_SKIP_MANTLE_AUTH',
   'AWS_REGION',
+  // Bedrock service tier
+  'ANTHROPIC_BEDROCK_SERVICE_TIER',
   // Custom API endpoint
   'ANTHROPIC_BASE_URL',
   // Config directory override

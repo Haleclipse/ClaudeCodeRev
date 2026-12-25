@@ -416,6 +416,14 @@ export function buildAPIProviderProperties(): Property[] {
       value: getAWSRegion(),
     })
 
+    const serviceTier = process.env.ANTHROPIC_BEDROCK_SERVICE_TIER
+    if (serviceTier) {
+      properties.push({
+        label: 'Bedrock service tier',
+        value: serviceTier,
+      })
+    }
+
     if (isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH)) {
       properties.push({
         value: 'AWS auth skipped',

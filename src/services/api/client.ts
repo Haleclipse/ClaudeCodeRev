@@ -174,6 +174,15 @@ export async function getAnthropicClient({
     const awsRegion = getAWSRegionForModel(model)
     const skipAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH)
     const defaultHeaderParts = splitAuthorizationHeader(ARGS.defaultHeaders)
+    // ANTHROPIC_BEDROCK_SERVICE_TIER is sent as is, overriding the same header
+    // from ANTHROPIC_CUSTOM_HEADERS
+    const bedrockHeaders = process.env.ANTHROPIC_BEDROCK_SERVICE_TIER
+      ? {
+          ...defaultHeaderParts.rest,
+          'X-Amzn-Bedrock-Service-Tier':
+            process.env.ANTHROPIC_BEDROCK_SERVICE_TIER,
+        }
+      : defaultHeaderParts.rest
     // Bearer (Bedrock API key) auth: AWS_BEARER_TOKEN_BEDROCK, or — when AWS
     // auth is skipped — the Authorization already in the default headers
     // (ANTHROPIC_CUSTOM_HEADERS, ANTHROPIC_AUTH_TOKEN or apiKeyHelper)
@@ -190,7 +199,7 @@ export async function getAnthropicClient({
       ...ARGS,
       // SigV4 signing: an Authorization in the default headers (ANTHROPIC_AUTH_TOKEN,
       // apiKeyHelper, ANTHROPIC_CUSTOM_HEADERS) is not sent
-      defaultHeaders: defaultHeaderParts.rest,
+      defaultHeaders: bedrockHeaders,
       awsRegion,
       apiKey: null,
       ...(skipAuth &&
@@ -203,7 +212,7 @@ export async function getAnthropicClient({
       ...(bearer && {
         apiKey: bearer.match(/^Bearer (.+)$/i)?.[1] ?? bearer,
         defaultHeaders: {
-          ...defaultHeaderParts.rest,
+          ...bedrockHeaders,
           Authorization: bearer,
         },
       }),
