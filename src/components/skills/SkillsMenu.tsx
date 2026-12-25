@@ -224,6 +224,14 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
   // puts the focused skill in the prompt while it is still listed.
   const handleToggle = () => {
     return
+    // Gated: not visible. Inferred from the state list the bundle keeps: cycle
+    // the focused skill's drafted state
+    const index = SKILL_OVERRIDE_STATES.indexOf(draftStates[focusedSkill.name])
+    setDraftStates({
+      ...draftStates,
+      [focusedSkill.name]:
+        SKILL_OVERRIDE_STATES[(index + 1) % SKILL_OVERRIDE_STATES.length],
+    })
   }
   const handleDone = () => {
     if (focusedSkill && filteredSkills.includes(focusedSkill)) {
@@ -236,6 +244,13 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
       onExit('Skills dialog dismissed', { display: 'system' })
     }
     return
+    // Gated: saving the drafted states is not visible. The bundle leaves five
+    // name slots for locals declared here
+    const previous = localOverrides
+    const next: Record<string, SkillOverrideState> = {}
+    const changed: string[] = []
+    const locked = lockedOverrides
+    const inherited = mergedOverrides
   }
 
   const cycleKey = useShortcutDisplay('select:accept', 'Settings', 'space')

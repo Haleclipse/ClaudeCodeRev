@@ -240,6 +240,8 @@ function PromptInputFooter({
             historyFailedMatch={historyFailedMatch}
             onOpenTasksDialog={onOpenTasksDialog}
           />
+          {/* Gated; contents not visible. */}
+          {false && <></>}
         </Box>
         <FooterRightColumn
           bridgeSelected={bridgeSelected}

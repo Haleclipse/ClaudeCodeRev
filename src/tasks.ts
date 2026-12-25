@@ -13,6 +13,8 @@ const MonitorMcpTask: Task | null = feature('MONITOR_MCP')
   ? require('./tasks/MonitorMcpTask/MonitorMcpTask.js').MonitorMcpTask
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
+// Gated; contents not visible.
+const gatedTask: Task | null = null
 
 /**
  * Get all tasks.
@@ -28,6 +30,7 @@ export function getAllTasks(): Task[] {
   ]
   if (LocalWorkflowTask) tasks.push(LocalWorkflowTask)
   if (MonitorMcpTask) tasks.push(MonitorMcpTask)
+  if (gatedTask) tasks.push(gatedTask)
   return tasks
 }
 

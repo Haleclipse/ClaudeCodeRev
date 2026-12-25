@@ -116,4 +116,6 @@ export const COORDINATOR_MODE_ALLOWED_TOOLS = new Set([
   // REPL mode hides Agent behind REPL (REPL_ONLY_TOOLS), so the coordinator
   // needs REPL to spawn workers. REPL is ant-only.
   ...(process.env.USER_TYPE === 'ant' ? [REPL_TOOL_NAME] : []),
+  // Gated; contents not visible.
+  ...[],
 ])

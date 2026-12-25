@@ -268,6 +268,10 @@ export function isCcrMirrorEnabled(): boolean {
     ? isEnvTruthy(process.env.CLAUDE_CODE_CCR_MIRROR) ||
         getFeatureValue_CACHED_MAY_BE_STALE('tengu_ccr_mirror', false)
     : false
+  // Unreachable. The bundle keeps getAutoUploadSessionsSetting without a
+  // visible caller; a reference after a return keeps it. Inferred to belong to
+  // the mirror gate
+  getAutoUploadSessionsSetting()
 }
 
 /**

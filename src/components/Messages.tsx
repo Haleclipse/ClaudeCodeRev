@@ -102,6 +102,8 @@ const LogoHeader = React.memo(function LogoHeader({
     <OffscreenFreeze>
       <Box flexDirection="column" gap={1}>
         <LogoV2 />
+        {/* Gated; contents not visible. */}
+        {false ? <></> : null}
         <WarmResumeHint />
         <React.Suspense fallback={null}>
           <StatusNotices agentDefinitions={agentDefinitions} />
@@ -963,13 +965,12 @@ const MessagesImpl = ({
 
     // Per-row Provider — only 2 rows re-render on selection change.
     // Wrapped BEFORE divider branch so both return paths get it.
+    // The bundle inlines this local; its name slot remains
+    const selectionContext = MessageActionsSelectedContext
     const wrapped = (
-      <MessageActionsSelectedContext.Provider
-        key={k}
-        value={index === selectedIdx}
-      >
+      <selectionContext.Provider key={k} value={index === selectedIdx}>
         {row}
-      </MessageActionsSelectedContext.Provider>
+      </selectionContext.Provider>
     )
 
     if (unseenDivider && index === dividerBeforeIndex) {

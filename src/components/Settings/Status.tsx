@@ -47,8 +47,12 @@ function buildPrimarySection(): Property[] {
 
   return [
     { label: 'Version', value: `${MACRO.VERSION}${getVersionSuffix()}` },
+    // Gated; contents not visible.
+    ...[],
     { label: 'Session name', value: nameValue },
     { label: 'Session ID', value: sessionId },
+    // Gated; contents not visible.
+    ...[],
     { label: 'cwd', value: getCwd() },
     ...buildAccountProperties(),
     ...buildAPIProviderProperties(),

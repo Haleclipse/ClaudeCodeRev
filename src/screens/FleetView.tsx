@@ -612,6 +612,8 @@ function logAgentAction(
     tempo:
       state.tempo as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     ...extra,
+    // Gated; contents not visible.
+    ...(false as any),
   })
 }
 

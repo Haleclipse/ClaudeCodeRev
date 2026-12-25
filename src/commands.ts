@@ -89,6 +89,11 @@ const recapCommand = feature('AWAY_SUMMARY')
       require('./commands/recap/index.js') as typeof import('./commands/recap/index.js')
     ).default
   : null
+// Gated command slots; always null
+const gatedSlashCommand1: Command | null = null
+const gatedSlashCommand2: Command | null = null
+const gatedSlashCommand3: Command | null = null
+const gatedSlashCommand4: Command | null = null
 const workflowsCmd = feature('WORKFLOW_SCRIPTS')
   ? (
       require('./commands/workflows/index.js') as typeof import('./commands/workflows/index.js')
@@ -368,10 +373,16 @@ const COMMANDS = memoize((): Command[] => [
   ...(peersCmd ? [peersCmd] : []),
   tasks,
   autofixPr,
+  // Gated; contents not visible.
+  ...[],
   ...remoteWorkflowCommands,
   teleport,
   ...(workflowsCmd ? [workflowsCmd] : []),
   ...(teamOnboarding ? [teamOnboarding] : []),
+  ...(gatedSlashCommand1 ? [gatedSlashCommand1] : []),
+  ...(gatedSlashCommand2 ? [gatedSlashCommand2] : []),
+  ...(gatedSlashCommand3 ? [gatedSlashCommand3] : []),
+  ...(gatedSlashCommand4 ? [gatedSlashCommand4] : []),
   ...(process.env.USER_TYPE === 'ant' && !process.env.IS_DEMO
     ? INTERNAL_ONLY_COMMANDS
     : []),
@@ -749,6 +760,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   resetLimitsNonInteractive,
   ...(recapCommand ? [recapCommand] : []),
   ...(peersCmd ? [peersCmd] : []),
+  ...(gatedSlashCommand1 ? [gatedSlashCommand1] : []),
   reloadPlugins,
   update,
 ])

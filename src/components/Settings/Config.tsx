@@ -616,6 +616,8 @@ export function Config({
           },
         ]
       : []),
+    // Gated; contents not visible.
+    ...[],
     ...(isFileCheckpointingAvailable
       ? [
           {
@@ -1318,8 +1320,12 @@ export function Config({
           },
         ]
       : []),
+    // Gated; contents not visible.
+    ...[],
     // Calls the bridge gate and adds no setting
     ...(isBridgeEnabled(), []),
+    // Gated; contents not visible.
+    ...[],
     ...(shouldShowExternalIncludesToggle
       ? [
           {
@@ -1732,6 +1738,8 @@ export function Config({
             )?.useAutoModeDuringPlan,
           }
         : {}),
+      // Gated; contents not visible.
+      ...{},
       // ThemePicker's Ctrl+T writes this key directly — include it so the
       // disk state reverts along with the in-memory AppState.settings restore.
       syntaxHighlightingDisabled: iu?.syntaxHighlightingDisabled,

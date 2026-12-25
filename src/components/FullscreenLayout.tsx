@@ -431,6 +431,8 @@ export function FullscreenLayout({
           {!hidePill && pillVisible && overlay == null && (
             <NewMessagesPill count={newMessageCount} onClick={onPillClick} />
           )}
+          {/* Gated; contents not visible. */}
+          {false && <></>}
         </Box>
         <Box
           flexDirection="column"

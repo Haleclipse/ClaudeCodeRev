@@ -1041,6 +1041,8 @@ export async function getAttachments(
         maybe('verify_plan_reminder', async () =>
           getVerifyPlanReminderAttachment(messages, toolUseContext),
         ),
+        // Gated; contents not visible.
+        ...[],
       ]
     : []
 

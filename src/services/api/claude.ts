@@ -2248,6 +2248,8 @@ async function* queryModel(
         type: 'assistant',
         uuid: randomUUID(),
         timestamp: new Date().toISOString(),
+        // Gated; contents not visible.
+        ...(undefined as any),
       } satisfies AssistantMessage
     }
     try {

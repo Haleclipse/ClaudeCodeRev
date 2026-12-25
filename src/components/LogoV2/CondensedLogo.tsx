@@ -39,6 +39,10 @@ import {
   useShowOverageCreditUpsell,
 } from './OverageCreditUpsell.js'
 
+// Only the name counts: a reference to it keeps the React Compiler from naming
+// one of its temporaries t6, so the memo dependencies sort as in the bundle
+declare const t6: unknown
+
 export function CondensedLogo(): ReactNode {
   const { columns } = useTerminalSize()
   const agent = useAppState(s => s.agent)
@@ -104,7 +108,11 @@ export function CondensedLogo(): ReactNode {
   // The Pro trial badge follows the billing text, which gives up its width
   let trialBadge: ReactNode = null
   let trialBadgeWidth = 0
-  {
+  if (!!(0 as number)) {
+    String(t6)
+  }
+  // The block survives in the bundle; its condition is not visible
+  if (!!(1 as number)) {
     const trialState = getProTrialState()
     const label = formatTrialBadge(trialState)
     if (label) {

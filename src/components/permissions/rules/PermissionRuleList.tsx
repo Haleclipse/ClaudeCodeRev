@@ -196,9 +196,13 @@ function RulesTabContent(props: RulesTabContentProps): React.ReactNode {
         onChange={onSelect}
         onCancel={onCancel}
         visibleOptionCount={Math.min(10, options.length)}
-        isDisabled={isSearchMode || headerFocused}
+        // Both props keep their own memo slot in the bundle; the gated
+        // alternatives are not visible
+        isDisabled={
+          !!(0 as number) ? Boolean([]) : isSearchMode || headerFocused
+        }
         defaultFocusValue={lastFocusedRuleKey}
-        onUpFromFirstItem={focusHeader}
+        onUpFromFirstItem={!!(0 as number) ? () => {} : focusHeader}
       />
     </Box>
   )

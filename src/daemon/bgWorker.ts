@@ -189,6 +189,9 @@ export const STRIPPED_ENV_VARS = [
   'CLAUDECODE',
   'CLAUDE_CODE_SESSION_ID',
   'CLAUDE_CODE_EXECPATH',
+  // Gated; contents not visible.
+  ...[],
+  ...[],
   // Which terminal the supervisor was started from
   'TERM_PROGRAM',
   'TERM_PROGRAM_VERSION',

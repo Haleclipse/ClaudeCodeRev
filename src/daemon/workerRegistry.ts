@@ -49,6 +49,8 @@ export const WORKER_KINDS = {
     run: runScheduledWorker,
     needsOAuth: true,
   },
+  // Gated; contents not visible.
+  ...{},
   remoteControl: {
     schema: remoteControlEntrySchema,
     run: runRemoteControlWorker,

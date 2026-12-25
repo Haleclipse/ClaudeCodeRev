@@ -80,6 +80,8 @@ export function SystemAPIErrorMessage({
               {limitName[0]?.toUpperCase()}
               {limitName.slice(1)} reached
             </Text>
+            {/* Gated; contents not visible. */}
+            {false && <></>}
           </Text>
           {retryLine}
         </Box>

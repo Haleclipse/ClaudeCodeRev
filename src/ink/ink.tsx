@@ -1625,6 +1625,8 @@ export default class Ink {
   }
 
   dispatchKeyboardEvent(parsedKey: ParsedKey): void {
+    // A local declared here is dropped from the bundle; its name slot remains
+    const unusedSlot = 0
     const target = this.focusManager.activeElement ?? this.rootNode
     const event = new KeyboardEvent(parsedKey)
     dispatcher.dispatchDiscrete(target, event)

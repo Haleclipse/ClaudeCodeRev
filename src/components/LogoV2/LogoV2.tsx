@@ -195,7 +195,8 @@ export function LogoV2(): React.ReactNode {
 
   // The Pro trial badge, shown below the cwd line
   let trialBadge: React.ReactNode = null
-  {
+  // The block survives in the bundle; its condition is not visible
+  if (!!(1 as number)) {
     const trialState = getProTrialState()
     const label = formatTrialBadge(trialState)
     if (label) {

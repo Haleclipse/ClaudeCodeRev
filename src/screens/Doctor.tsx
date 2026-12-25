@@ -413,6 +413,8 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       <McpParsingWarnings />
 
       <KeybindingWarnings />
+      {/* Gated; contents not visible. */}
+      {null}
 
       {/* Environment Variables */}
       {envValidationErrors.length > 0 && (

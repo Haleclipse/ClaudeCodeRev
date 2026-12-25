@@ -46,6 +46,8 @@ const PushNotificationTool =
     ? require('./tools/PushNotificationTool/PushNotificationTool.js')
         .PushNotificationTool
     : null
+// Gated; contents not visible.
+const GatedToolAfterPushNotification: Tool | null = null
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import { TaskOutputTool } from './tools/TaskOutputTool/TaskOutputTool.js'
 import { WebSearchTool } from './tools/WebSearchTool/WebSearchTool.js'
@@ -248,6 +250,7 @@ export function getAllBaseTools(): Tools {
     BriefTool,
     ...(SendUserFileTool ? [SendUserFileTool] : []),
     ...(PushNotificationTool ? [PushNotificationTool] : []),
+    ...(GatedToolAfterPushNotification ? [GatedToolAfterPushNotification] : []),
     ...(getPowerShellTool() ? [getPowerShellTool()] : []),
     ...(SnipTool ? [SnipTool] : []),
     ...(getGatedToolAfterSnip ? [getGatedToolAfterSnip()] : []),

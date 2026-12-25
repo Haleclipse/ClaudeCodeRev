@@ -1,30 +1,42 @@
-import { useEffect } from 'react'
 import isEqual from 'lodash-es/isEqual.js'
-// Side-effect import; no visible usage.
-import '../../bootstrap/state.js'
-import { type Command, getSkillOverride } from '../../commands.js'
+import { useEffect } from 'react'
+import { getOriginalCwd, getSdkBetas } from '../../bootstrap/state.js'
+import { getSkillOverride, getSkillToolCommands } from '../../commands.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
-// Side-effect import; no visible usage.
-import '../../tools/SkillTool/listingBudget.js'
-import '../../tools/utils.js'
-import '../../utils/context.js'
-import '../../utils/log.js'
+import { computeSkillListingBudget } from '../../tools/SkillTool/listingBudget.js'
+import { isSkillsAsToolsEnabled } from '../../tools/utils.js'
+import { getContextWindowForModel } from '../../utils/context.js'
+import { logError } from '../../utils/log.js'
 
 /**
- * Subscribes to AppState.mainLoopModel and setAppState. In the bundle the
- * effect only returns.
+ * Subscribes to AppState.mainLoopModel and setAppState. In the bundle the effect
+ * only returns.
  */
 export function useSkillListingNotification(): void {
   const setAppState = useSetAppState()
   const mainLoopModel = useAppState(s => s.mainLoopModel)
   useEffect(() => {
-    // The rest of the body is not visible. The condition folds to true in the
-    // bundle, after React Compiler has recorded the dependencies.
-    if (!(0 as number)) return
-    isEqual(mainLoopModel, setAppState)
+    // Gated: the body after the return is not visible. It is inferred from the
+    // callbacks, functions and module dependencies the bundle keeps
+    if (!!(1 as number)) return
+    if (!isSkillsAsToolsEnabled()) return
+    getSkillToolCommands(getOriginalCwd())
+      .then(skills => {
+        const stats = computeSkillListingBudget(
+          skills,
+          getContextWindowForModel(mainLoopModel as string, getSdkBetas()),
+          new Set(
+            skills
+              .filter(skill => getSkillOverride(skill) === 'name-only')
+              .map(skill => skill.name),
+          ),
+        )
+        setAppState(prev =>
+          isEqual(prev.skillTruncationStats, stats)
+            ? prev
+            : { ...prev, skillTruncationStats: stats },
+        )
+      })
+      .catch(logError)
   }, [mainLoopModel, setAppState])
-}
-
-function isNameOnlySkill(skill: Command): boolean {
-  return getSkillOverride(skill) === 'name-only'
 }

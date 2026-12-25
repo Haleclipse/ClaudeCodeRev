@@ -1147,6 +1147,8 @@ export async function initializeToolPermissionContext({
       ...(feature('TRANSCRIPT_CLASSIFIER')
         ? { isAutoModeAvailable: isAutoModeGateEnabled() }
         : {}),
+      // Gated; contents not visible.
+      ...{},
       isRemoteMode:
         isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) || getIsRemoteMode(),
     },
