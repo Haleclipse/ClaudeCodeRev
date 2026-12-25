@@ -19,10 +19,12 @@ import type {
 import { isENOENT, toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import {
+  getCurrentSessionTitle,
   getProjectDir,
   getTranscriptPath,
   getTranscriptPathForSession,
   isTranscriptMessage,
+  saveAgentName,
   saveCustomTitle,
   searchSessionsByCustomTitle,
 } from '../../utils/sessionStorage.js'
@@ -335,6 +337,7 @@ export async function branchAndResume(
   options: BranchOptions = {},
 ): Promise<boolean> {
   const originalSessionId = getSessionId()
+  const originalTitle = getCurrentSessionTitle(originalSessionId)
 
   try {
     const {
@@ -360,7 +363,10 @@ export async function branchAndResume(
     // A title taken from the prompt gets a " (Branch)" suffix to make it clear
     // this is a branched session, numbered on collisions (e.g., " (Branch 2)")
     const effectiveTitle = title ?? (await getUniqueForkName(firstPrompt))
-    await saveCustomTitle(sessionId, effectiveTitle, forkPath)
+    const titleSource = title ? 'user' : 'auto'
+    await saveCustomTitle(sessionId, effectiveTitle, forkPath, titleSource)
+    // The branch's agent name follows its title
+    await saveAgentName(sessionId, effectiveTitle, forkPath, titleSource)
 
     logEvent('tengu_conversation_forked', {
       message_count: serializedMessages.length,
@@ -379,12 +385,14 @@ export async function branchAndResume(
       isSidechain: false,
       sessionId,
       customTitle: effectiveTitle,
+      agentName: effectiveTitle,
       contentReplacements: contentReplacementRecords,
     }
 
     // Resume into the fork
     const titleInfo = title ? ` "${effectiveTitle}"` : ''
-    const successMessage = `Branched conversation${titleInfo}. You are now in the branch. Use /resume ${originalSessionId} to return to the original.`
+    const originalLabel = originalTitle ? ` ("${originalTitle}")` : ''
+    const successMessage = `Branched conversation${titleInfo}. You are now in the branch. Use /resume ${originalSessionId}${originalLabel} to return to the original.`
 
     if (context.resume) {
       await context.resume(sessionId, forkLog, 'fork')
