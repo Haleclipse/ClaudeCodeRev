@@ -327,6 +327,7 @@ function buildQuery(
     onElicitation,
     persistSession,
     sessionStore,
+    sessionStoreFlush,
     thinking,
     effort,
     maxThinkingTokens,
@@ -532,6 +533,8 @@ function buildQuery(
         processEnv.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'),
         'projects',
       )
+    // 'eager' flushes every enqueue to the store
+    const flushEagerly = sessionStoreFlush === 'eager'
     const batcher = new TranscriptMirrorBatcher(
       async (filePath, entries) => {
         const key = getSessionKey(filePath, getMirrorProjectsDir())
@@ -548,6 +551,8 @@ function buildQuery(
         const key = getSessionKey(filePath, getMirrorProjectsDir())
         if (key) queryInstance.reportMirrorError(key, error.message)
       },
+      flushEagerly ? 0 : MAX_PENDING_ENTRIES,
+      flushEagerly ? 0 : MAX_PENDING_BYTES,
     )
     queryInstance.setTranscriptMirrorBatcher(batcher)
   }
