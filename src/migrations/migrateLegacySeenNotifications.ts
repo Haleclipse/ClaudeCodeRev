@@ -13,7 +13,7 @@ const LEGACY_KEYS: Record<string, keyof GlobalConfig> = {
  * Seed `seenNotifications` from the per-notification config keys it replaces.
  * Runs only while the record is absent.
  */
-export function migrateSeenNotifications(): void {
+export function migrateLegacySeenNotifications(): void {
   const config = getGlobalConfig()
   if (config.seenNotifications !== undefined) return
   const seenNotifications: Record<string, number> = {}

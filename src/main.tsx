@@ -460,7 +460,7 @@ import { migrateAutoUpdatesToSettings } from './migrations/migrateAutoUpdatesToS
 import { migrateBypassPermissionsAcceptedToSettings } from './migrations/migrateBypassPermissionsAcceptedToSettings.js'
 import { migrateEnableAllProjectMcpServersToSettings } from './migrations/migrateEnableAllProjectMcpServersToSettings.js'
 import { migrateLegacyOpusToCurrent } from './migrations/migrateLegacyOpusToCurrent.js'
-import { migrateSeenNotifications } from './migrations/migrateLegacySeenNotifications.js'
+import { migrateLegacySeenNotifications } from './migrations/migrateLegacySeenNotifications.js'
 // Side-effect import; no visible usage.
 import './migrations/migrateModelUnused.js'
 import { migrateOpusToOpus1m } from './migrations/migrateOpusToOpus1m.js'
@@ -694,7 +694,7 @@ function runMigrations(): void {
     migrateOpusToOpus1m()
     migrateReplBridgeEnabledToRemoteControlAtStartup()
     migrateUserIntentToSettings()
-    migrateSeenNotifications()
+    migrateLegacySeenNotifications()
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       resetAutoModeOptInForDefaultOffer()
     }
