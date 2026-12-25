@@ -8,6 +8,7 @@ import { getProxyUrl, shouldBypassProxy } from '../proxy.js'
 import * as settingsModule from '../settings/settings.js'
 import type { HttpHook } from '../settings/types.js'
 import { subprocessEnv } from '../subprocessEnv.js'
+import { urlMatchesPattern } from '../urlPattern.js'
 import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from './hookTimeouts.js'
 import { ssrfGuardedLookup } from './ssrfGuard.js'
 
@@ -55,16 +56,6 @@ function getHttpHookPolicy(): {
     allowedUrls: settings.allowedHttpHookUrls,
     allowedEnvVars: settings.httpHookAllowedEnvVars,
   }
-}
-
-/**
- * Match a URL against a pattern with * as a wildcard (any characters).
- * Same semantics as the MCP server allowlist patterns.
- */
-function urlMatchesPattern(url: string, pattern: string): boolean {
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-  const regexStr = escaped.replaceAll('*', '.*')
-  return new RegExp(`^${regexStr}$`).test(url)
 }
 
 /**
