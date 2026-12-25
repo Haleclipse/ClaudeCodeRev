@@ -580,6 +580,15 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   )
 }
 
+// Errors from the sandbox dependency check, when the sandbox is in use here
+function getSandboxDependencyErrors(): string[] {
+  return SandboxManager.isSupportedPlatform() &&
+    SandboxManager.isSandboxEnabledInSettings() &&
+    SandboxManager.isPlatformInEnabledList()
+    ? SandboxManager.checkDependencies().errors
+    : []
+}
+
 /**
  * Builds the "fix these issues" prompt from everything /doctor reports.
  * Returns null when there is nothing to fix.
@@ -591,12 +600,14 @@ export function buildFixPrompt(
   pluginErrors: PluginError[],
   contextWarnings: ContextWarnings | null,
   envValidationErrors: ReadonlyArray<{ name: string; message: string }>,
+  keybindingWarnings = defaultKeybindingLoaderStore.warnings,
+  sandboxErrors = getSandboxDependencyErrors(),
 ): string | null {
   const issues: string[] = []
   for (const warning of diagnostic?.warnings ?? []) {
     issues.push(`- ${warning.issue}\n  Suggested fix: ${warning.fix}`)
   }
-  for (const warning of defaultKeybindingLoaderStore.warnings) {
+  for (const warning of keybindingWarnings) {
     issues.push(
       `- Keybinding (${getKeybindingsPath()}): ${warning.message}${warning.suggestion ? `\n  Suggested fix: ${warning.suggestion}` : ''}`,
     )
@@ -620,14 +631,8 @@ export function buildFixPrompt(
       `- Plugin${where ? ` (${where})` : ''}: ${getPluginErrorMessage(error)}`,
     )
   }
-  if (
-    SandboxManager.isSupportedPlatform() &&
-    SandboxManager.isSandboxEnabledInSettings() &&
-    SandboxManager.isPlatformInEnabledList()
-  ) {
-    for (const err of SandboxManager.checkDependencies().errors) {
-      issues.push(`- Sandbox: ${err}\n  (See /sandbox for install instructions)`)
-    }
+  for (const err of sandboxErrors) {
+    issues.push(`- Sandbox: ${err}\n  (See /sandbox for install instructions)`)
   }
   for (const warning of [
     contextWarnings?.claudeMdWarning,

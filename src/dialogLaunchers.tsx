@@ -52,7 +52,8 @@ export async function launchSnapshotUpdateDialog(
 
 /**
  * Site ~3250: InvalidSettingsDialog (settings validation errors).
- * Original callback wiring: onContinue={done}, onExit passed through from caller.
+ * Callback wiring: onContinue resolves undefined and onFix resolves 'fix';
+ * onExit is passed through from the caller.
  */
 export async function launchInvalidSettingsDialog(
   root: Root,
@@ -60,14 +61,15 @@ export async function launchInvalidSettingsDialog(
     settingsErrors: ValidationError[]
     onExit: () => void
   },
-): Promise<void> {
+): Promise<'fix' | undefined> {
   const { InvalidSettingsDialog } = await import(
     './components/InvalidSettingsDialog.js'
   )
-  return showSetupDialog(root, done => (
+  return showSetupDialog<'fix' | undefined>(root, done => (
     <InvalidSettingsDialog
       settingsErrors={props.settingsErrors}
-      onContinue={done}
+      onContinue={() => done(undefined)}
+      onFix={() => done('fix')}
       onExit={props.onExit}
     />
   ))

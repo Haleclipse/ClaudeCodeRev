@@ -8,23 +8,28 @@ import { ValidationErrorsList } from './ValidationErrorsList.js'
 type Props = {
   settingsErrors: ValidationError[]
   onContinue: () => void
+  onFix: () => void
   onExit: () => void
 }
 
 /**
  * Dialog shown when settings files have validation errors.
- * User must choose to continue (skipping invalid files) or exit to fix them.
- * When every issue is a warning, the values were skipped and the rest of the
- * file is in effect; continuing is the first option and Esc continues.
+ * User must choose to continue (skipping invalid files), have Claude fix them,
+ * or exit to fix them. When every issue is a warning, the values were skipped
+ * and the rest of the file is in effect; continuing is the first option and Esc
+ * continues.
  */
 export function InvalidSettingsDialog({
   settingsErrors,
   onContinue,
+  onFix,
   onExit,
 }: Props): React.ReactNode {
   function handleSelect(value: string): void {
     if (value === 'exit') {
       onExit()
+    } else if (value === 'fix') {
+      onFix()
     } else {
       onContinue()
     }
@@ -33,6 +38,7 @@ export function InvalidSettingsDialog({
   const hasErrors = settingsErrors.some(error => error.severity !== 'warning')
   const options = hasErrors
     ? [
+        { label: 'Fix with Claude', value: 'fix' },
         { label: 'Exit and fix manually', value: 'exit' },
         {
           label: 'Continue without these settings',
@@ -41,6 +47,7 @@ export function InvalidSettingsDialog({
       ]
     : [
         { label: 'Continue', value: 'continue' },
+        { label: 'Fix with Claude', value: 'fix' },
         { label: 'Exit and fix manually', value: 'exit' },
       ]
 
