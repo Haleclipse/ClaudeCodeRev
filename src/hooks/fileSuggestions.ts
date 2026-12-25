@@ -68,7 +68,7 @@ export type FileSuggestionState = {
   indexBuildComplete: ReturnType<typeof createSignal>
 }
 
-export function createFileSuggestionState(): FileSuggestionState {
+export function createFileIndexCache(): FileSuggestionState {
   return {
     fileIndex: null,
     fileListRefreshPromise: null,
@@ -87,13 +87,13 @@ export function createFileSuggestionState(): FileSuggestionState {
   }
 }
 
-export const defaultFileSuggestionState = createFileSuggestionState()
+export const globalFileIndexCache = createFileIndexCache()
 
 /**
  * Clear all file suggestion caches.
  * Call this when resuming a session to ensure fresh file discovery.
  */
-export function clearFileSuggestionCaches(state: FileSuggestionState): void {
+export function resetFileIndexCache(state: FileSuggestionState): void {
   state.fileIndex = null
   state.fileListRefreshPromise = null
   state.cacheGeneration++

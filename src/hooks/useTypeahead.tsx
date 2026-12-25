@@ -74,7 +74,7 @@ import {
 import { TEAM_LEAD_NAME } from '../utils/swarm/constants.js'
 import {
   applyFileSuggestion,
-  defaultFileSuggestionState,
+  globalFileIndexCache,
   findLongestCommonPrefix,
   startBackgroundCacheRefresh,
 } from './fileSuggestions.js'
@@ -686,7 +686,7 @@ export function useTypeahead({
       }
       if (!combinedItems) {
         combinedItems = await generateUnifiedSuggestions(
-          defaultFileSuggestionState,
+          globalFileIndexCache,
           searchToken,
           isRemote ? {} : mcpResources,
           isRemote ? [] : agents,
@@ -750,9 +750,9 @@ export function useTypeahead({
   // Also skipped in remote mode.
   useEffect(() => {
     if ("production" !== 'test' && !getIsRemoteMode()) {
-      startBackgroundCacheRefresh(defaultFileSuggestionState)
+      startBackgroundCacheRefresh(globalFileIndexCache)
     }
-    return defaultFileSuggestionState.indexBuildComplete.subscribe(() => {
+    return globalFileIndexCache.indexBuildComplete.subscribe(() => {
       const token = latestSearchTokenRef.current
       if (token === null) return
       const trigger = latestSearchTriggerRef.current
@@ -1758,7 +1758,7 @@ export function useTypeahead({
           suggestionItems =
             templateSuggestions ??
             (await generateUnifiedSuggestions(
-              defaultFileSuggestionState,
+              globalFileIndexCache,
               searchToken,
               isRemote ? {} : mcpResources,
               isRemote ? [] : agents,

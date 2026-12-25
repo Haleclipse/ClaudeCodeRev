@@ -15,8 +15,8 @@ import {
   getUserContext,
 } from '../../context.js'
 import {
-  clearFileSuggestionCaches,
-  defaultFileSuggestionState,
+  resetFileIndexCache,
+  globalFileIndexCache,
 } from '../../hooks/fileSuggestions.js'
 import { clearAllPendingCallbacks } from '../../hooks/useSwarmPermissionPoller.js'
 import { clearAllDumpState } from '../../services/api/dumpPrompts.js'
@@ -57,7 +57,7 @@ export function clearSessionCaches(
   getGitStatus.cache.clear?.()
   getSessionStartDate.cache.clear?.()
   // Clear file suggestion caches (for @ mentions)
-  clearFileSuggestionCaches(defaultFileSuggestionState)
+  resetFileIndexCache(globalFileIndexCache)
 
   // Clear commands/skills cache
   clearCommandsCache()

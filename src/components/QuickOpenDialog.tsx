@@ -3,7 +3,7 @@ import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useRegisterOverlay } from '../context/overlayContext.js'
 import {
-  defaultFileSuggestionState,
+  globalFileIndexCache,
   generateFileSuggestions,
 } from '../hooks/fileSuggestions.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
@@ -65,7 +65,7 @@ export function QuickOpenDialog({ onDone, onInsert }: Props): React.ReactNode {
       setResults([])
       return
     }
-    void generateFileSuggestions(defaultFileSuggestionState, q, true).then(
+    void generateFileSuggestions(globalFileIndexCache, q, true).then(
       items => {
         if (gen !== queryGenRef.current) return
         // Filter out directory entries — they come back with a trailing path.sep

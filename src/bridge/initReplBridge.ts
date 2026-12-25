@@ -14,7 +14,7 @@
 import type { UUID } from 'crypto'
 import { getSessionId } from '../bootstrap/state.js'
 import {
-  defaultFileSuggestionState,
+  globalFileIndexCache,
   generateFileSuggestions,
 } from '../hooks/fileSuggestions.js'
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
@@ -581,7 +581,7 @@ export async function initReplBridge(
     onSetColor,
     async onFileSuggestions(query) {
       const suggestions = await generateFileSuggestions(
-        defaultFileSuggestionState,
+        globalFileIndexCache,
         query,
         true,
       )
