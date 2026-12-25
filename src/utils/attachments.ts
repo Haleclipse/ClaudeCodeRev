@@ -77,6 +77,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/messages.mjs'
 import { maybeResizeAndDownsampleImageBlock } from './imageResizer.js'
 import { getImageLimits } from './model/imageLimits.js'
+import { isLeanPromptEnabled } from './model/leanPrompt.js'
 import type { PastedContent } from './config.js'
 import { getGlobalConfig } from './config.js'
 import {
@@ -633,7 +634,7 @@ export type Attachment =
     }
   | {
       type: 'auto_mode'
-      reminderType: 'full' | 'sparse'
+      reminderType: 'full' | 'sparse' | 'once'
     }
   | {
       type: 'auto_mode_exit'
@@ -1405,18 +1406,25 @@ async function getAutoModeAttachments(
     return []
   }
 
-  // Check if we should attach based on turn count (except for first turn)
-  if (messages && messages.length > 0) {
-    const { turnCount, foundAutoModeAttachment } =
-      getAutoModeAttachmentTurnCount(messages)
-    // Only throttle if we've already sent an auto_mode attachment before
-    // On first turn in auto mode, always attach
-    if (
-      foundAutoModeAttachment &&
-      turnCount < AUTO_MODE_ATTACHMENT_CONFIG.TURNS_BETWEEN_ATTACHMENTS
-    ) {
-      return []
-    }
+  // Lean prompt models get no auto_mode attachment
+  if (isLeanPromptEnabled(toolUseContext.options.mainLoopModel)) {
+    return []
+  }
+
+  const { turnCount, foundAutoModeAttachment } =
+    getAutoModeAttachmentTurnCount(messages ?? [])
+  // One-time notice instead of the recurring reminders
+  if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_auto_notice_once', false)) {
+    if (foundAutoModeAttachment) return []
+    return [{ type: 'auto_mode', reminderType: 'once' }]
+  }
+  // Only throttle if we've already sent an auto_mode attachment before
+  // On first turn in auto mode, always attach
+  if (
+    foundAutoModeAttachment &&
+    turnCount < AUTO_MODE_ATTACHMENT_CONFIG.TURNS_BETWEEN_ATTACHMENTS
+  ) {
+    return []
   }
 
   // Determine if this should be a full or sparse reminder
