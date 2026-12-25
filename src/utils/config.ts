@@ -447,8 +447,6 @@ export type GlobalConfig = {
   /** Answered "never" to installing the daemon as a service on cold start. */
   daemonInstallPromptDismissed?: boolean
 
-  loopAutoEnabled?: boolean
-
   // Cross-process backoff for initReplBridge's oauth_expired_unrefreshable skip.
   // `expiresAt` is the dedup key — content-addressed, self-clears when /login
   // replaces the token. `failCount` caps false positives: transient refresh
@@ -737,7 +735,6 @@ export const GLOBAL_CONFIG_KEYS = [
   'autoUploadSessions',
   'autoAddRemoteControlDaemonWorker',
   'remoteDialogSeen',
-  'loopAutoEnabled',
 ] as const
 
 export type GlobalConfigKey = (typeof GLOBAL_CONFIG_KEYS)[number]
