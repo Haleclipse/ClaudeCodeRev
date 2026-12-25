@@ -294,6 +294,7 @@ export function connectPtyHost(
       const sig = signal === 'SIGKILL' ? 'SIGKILL' : 'SIGTERM'
       const sent = sendFrame(encodeControlFrame({ t: 'kill', sig }))
       if (getPlatform() === 'windows' && sig === 'SIGTERM' && sent) {
+        if (killTimer) clearTimeout(killTimer)
         killTimer = setTimeout(
           (hostPid: number, fail: (exitCode: number) => void) => {
             try {
@@ -317,6 +318,27 @@ export function connectPtyHost(
         } catch {
           emitExit(-1)
         }
+      }
+      // Still running after a SIGTERM: kill the process group
+      if (sig === 'SIGTERM' && !exited) {
+        if (killTimer) clearTimeout(killTimer)
+        killTimer = setTimeout(
+          (hostPid: number, fail: (exitCode: number) => void) => {
+            try {
+              process.kill(-hostPid, 'SIGKILL')
+            } catch {
+              try {
+                process.kill(hostPid, 'SIGKILL')
+              } catch {
+                fail(-1)
+              }
+            }
+          },
+          5000,
+          pid,
+          emitExit,
+        )
+        killTimer.unref()
       }
     },
     dispose: () => {
