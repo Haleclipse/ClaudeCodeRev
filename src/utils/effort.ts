@@ -210,13 +210,15 @@ export function getEffortEnvOverride(): EffortValue | null | undefined {
  *   env CLAUDE_CODE_EFFORT_LEVEL → Opus 4.7 launch default (until
  *   unpinOpus47LaunchEffort is set) → appState.effortValue → model default
  *
- * Returns undefined when no effort parameter should be sent (env set to
- * 'unset' and the Opus 4.7 launch default is not in effect).
+ * Returns undefined when no effort parameter should be sent (the model doesn't
+ * support effort, or env set to 'unset' and the Opus 4.7 launch default is not
+ * in effect).
  */
 export function resolveAppliedEffort(
   model: string,
   appStateEffortValue: EffortValue | undefined,
 ): EffortValue | undefined {
+  if (!modelSupportsEffort(model)) return undefined
   const isOpus47LaunchDefault =
     getCanonicalName(model).includes('opus-4-7') &&
     !getGlobalConfig().unpinOpus47LaunchEffort

@@ -9,7 +9,11 @@ import {
   isOverageProvisioningAllowed,
 } from '../utils/auth.js'
 import { hasClaudeAiBillingAccess } from '../utils/billing.js'
-import { type EffortValue, getDisplayedEffortLevel } from '../utils/effort.js'
+import {
+  type EffortValue,
+  getDisplayedEffortLevel,
+  modelSupportsEffort,
+} from '../utils/effort.js'
 import { formatResetTime } from '../utils/format.js'
 import { isMaxUpsellHidden } from '../utils/planUpsell.js'
 // Side-effect import; no visible usage.
@@ -391,6 +395,7 @@ export function getRateLimitLeverHint(
   if (model.includes('opus')) {
     return { lever: 'model', text: 'try /model sonnet · ~2× runway' }
   }
+  if (!modelSupportsEffort(model)) return null
   const effort = getDisplayedEffortLevel(model, effortValue)
   if (effort === 'high' || effort === 'xhigh' || effort === 'max') {
     return { lever: 'effort', text: 'try /effort medium' }
