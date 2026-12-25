@@ -1,9 +1,9 @@
 /* eslint-disable eslint-plugin-n/no-unsupported-features/node-builtins */
 /**
- * CONNECT-over-WebSocket relay for CCR upstreamproxy.
+ * CONNECT-over-WebSocket relay for the CCR egress gateway.
  *
  * Listens on localhost TCP, accepts HTTP CONNECT from curl/gh/kubectl/etc,
- * and tunnels bytes over WebSocket to the CCR upstreamproxy endpoint.
+ * and tunnels bytes over WebSocket to the CCR egress gateway endpoint.
  * The CCR server-side terminates the tunnel, MITMs TLS, injects org-configured
  * credentials (e.g. DD-API-KEY), and forwards to the real upstream.
  *
@@ -170,7 +170,7 @@ export async function startUpstreamProxyRelay(opts: {
       ? startBunRelay(opts.wsUrl, authHeader, wsAuthHeader)
       : await startNodeRelay(opts.wsUrl, authHeader, wsAuthHeader)
 
-  logForDebugging(`[upstreamproxy] relay listening on 127.0.0.1:${relay.port}`)
+  logForDebugging(`[egress-gateway] relay listening on 127.0.0.1:${relay.port}`)
   return relay
 }
 
@@ -241,7 +241,7 @@ function startBunRelay(
         cleanupConn(sock.data)
       },
       error(sock, err) {
-        logForDebugging(`[upstreamproxy] client socket error: ${err.message}`)
+        logForDebugging(`[egress-gateway] client socket error: ${err.message}`)
         cleanupConn(sock.data)
       },
     },
@@ -280,7 +280,7 @@ export async function startNodeRelay(
     )
     sock.on('close', () => cleanupConn(states.get(sock)))
     sock.on('error', err => {
-      logForDebugging(`[upstreamproxy] client socket error: ${err.message}`)
+      logForDebugging(`[egress-gateway] client socket error: ${err.message}`)
       cleanupConn(states.get(sock))
     })
   })
@@ -290,7 +290,7 @@ export async function startNodeRelay(
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address()
       if (addr === null || typeof addr === 'string') {
-        reject(new Error('upstreamproxy: server has no TCP address'))
+        reject(new Error('egress gateway relay: server has no TCP address'))
         return
       }
       resolve({
@@ -422,7 +422,7 @@ function openTunnel(
 
   ws.onerror = ev => {
     const msg = 'message' in ev ? String(ev.message) : 'websocket error'
-    logForDebugging(`[upstreamproxy] ws error: ${msg}`)
+    logForDebugging(`[egress-gateway] ws error: ${msg}`)
     if (st.closed) return
     st.closed = true
     if (!st.established) {

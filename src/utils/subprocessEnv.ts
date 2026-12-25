@@ -340,28 +340,28 @@ const GHA_SUBPROCESS_SCRUB = [
 // Registered by init.ts after the upstreamproxy module is dynamically imported
 // in CCR sessions. Stays undefined in non-CCR startups so we never pull in the
 // upstreamproxy module graph (upstreamproxy.ts + relay.ts) via a static import.
-let _getUpstreamProxyEnv: (() => Record<string, string>) | undefined
+let _getEgressGatewayEnv: (() => Record<string, string>) | undefined
 
 /**
  * Called from init.ts to wire up the proxy env function after the upstreamproxy
  * module has been lazily loaded. Must be called before any subprocess is spawned.
  */
-export function registerUpstreamProxyEnvFn(
+export function registerEgressGatewayEnvFn(
   fn: () => Record<string, string>,
 ): void {
-  _getUpstreamProxyEnv = fn
+  _getEgressGatewayEnv = fn
 }
 
-// CCR upstreamproxy: HTTPS_PROXY + CA bundle vars so curl/gh/python in agent
+// CCR egress gateway: HTTPS_PROXY + CA bundle vars so curl/gh/python in agent
 // subprocesses route through the local relay. Returns {} when the proxy is
 // disabled or not registered (non-CCR), so this is a no-op outside CCR
 // containers.
-export function upstreamProxyEnv(): Record<string, string> {
-  return _getUpstreamProxyEnv?.() ?? {}
+export function egressGatewayEnv(): Record<string, string> {
+  return _getEgressGatewayEnv?.() ?? {}
 }
 
 export function subprocessEnv(): NodeJS.ProcessEnv {
-  const proxyEnv = upstreamProxyEnv()
+  const proxyEnv = egressGatewayEnv()
   const hasProxyEnv = Object.keys(proxyEnv).length > 0
   // Remote environments also pass the proxy on in each toolchain's own terms.
   const toolchainEnv = isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)

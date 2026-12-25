@@ -180,25 +180,25 @@ export const init = memoize(async (): Promise<void> => {
     // reuse the global pool.
     preconnectAnthropicApi()
 
-    // CCR upstreamproxy: start the local CONNECT relay so agent subprocesses
+    // CCR egress gateway: start the local CONNECT relay so agent subprocesses
     // can reach org-configured upstreams with credential injection. Gated on
     // CLAUDE_CODE_REMOTE + GrowthBook; fail-open on any error. Lazy import so
-    // non-CCR startups don't pay the module load. The getUpstreamProxyEnv
+    // non-CCR startups don't pay the module load. The getEgressGatewayEnv
     // function is registered with subprocessEnv.ts so subprocess spawning can
     // inject proxy vars without a static import of the upstreamproxy module.
     if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
       try {
-        const { initUpstreamProxy, getUpstreamProxyEnv } = await import(
+        const { initEgressGateway, getEgressGatewayEnv } = await import(
           '../upstreamproxy/upstreamproxy.js'
         )
-        const { registerUpstreamProxyEnvFn } = await import(
+        const { registerEgressGatewayEnvFn } = await import(
           '../utils/subprocessEnv.js'
         )
-        registerUpstreamProxyEnvFn(getUpstreamProxyEnv)
-        await initUpstreamProxy()
+        registerEgressGatewayEnvFn(getEgressGatewayEnv)
+        await initEgressGateway()
       } catch (err) {
         logForDebugging(
-          `[init] upstreamproxy init failed: ${err instanceof Error ? err.message : String(err)}; continuing without proxy`,
+          `[init] egress gateway init failed: ${err instanceof Error ? err.message : String(err)}; continuing without proxy`,
           { level: 'warn' },
         )
       }

@@ -116,7 +116,7 @@ import { getSessionIngressAuthToken } from '../../utils/sessionIngressAuth.js'
 import {
   shouldUseMcpAllowlistEnv,
   subprocessEnv,
-  upstreamProxyEnv,
+  egressGatewayEnv,
 } from '../../utils/subprocessEnv.js'
 import { logOTelEvent } from '../../utils/telemetry/events.js'
 import {
@@ -1104,7 +1104,7 @@ export const connectToServer = memoize(
           ? [[serverRef.command, ...serverRef.args].join(' ')]
           : serverRef.args
         const baseEnv = shouldUseMcpAllowlistEnv()
-          ? { ...getDefaultEnvironment(), ...upstreamProxyEnv() }
+          ? { ...getDefaultEnvironment(), ...egressGatewayEnv() }
           : subprocessEnv()
         transport = new StdioClientTransport({
           command: finalCommand,

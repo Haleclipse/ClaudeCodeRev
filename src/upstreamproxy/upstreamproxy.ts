@@ -1,8 +1,8 @@
 /**
- * CCR upstreamproxy — container-side wiring.
+ * CCR egress gateway — container-side wiring.
  *
- * When running inside a CCR session container with upstreamproxy configured,
- * this module:
+ * When running inside a CCR session container with the egress gateway
+ * configured, this module:
  *   1. Reads the session token from /run/ccr/session_token
  *   2. Sets prctl(PR_SET_DUMPABLE, 0) to block same-UID ptrace of the heap
  *   3. Downloads the upstreamproxy CA cert and concatenates it with the
@@ -70,13 +70,20 @@ type UpstreamProxyState = {
 
 let state: UpstreamProxyState = { enabled: false }
 
+// Gateway path prefixes on the CCR base URL, tried in order. The one that
+// serves the CA certificate also carries the relay's WebSocket.
+const GATEWAY_PATH_PREFIXES = [
+  '/v1/code/egress/gateway',
+  '/v1/code/upstreamproxy',
+]
+
 /**
- * Initialize upstreamproxy. Called once from init.ts. Safe to call when the
+ * Initialize the egress gateway. Called once from init.ts. Safe to call when the
  * feature is off or the token file is absent — returns {enabled: false}.
  *
  * Overridable paths are for tests; production uses the defaults.
  */
-export async function initUpstreamProxy(opts?: {
+export async function initEgressGateway(opts?: {
   tokenPath?: string
   systemCaPath?: string
   caBundlePath?: string
@@ -90,14 +97,18 @@ export async function initUpstreamProxy(opts?: {
   // warm) and injects this env var via StartupContext.EnvironmentVariables.
   // Every CCR session is a fresh container with no GB cache, so a client-side
   // GB check here always returned the default (false).
-  if (!isEnvTruthy(process.env.CCR_UPSTREAM_PROXY_ENABLED)) {
+  // CCR_EGRESS_GATEWAY_ENABLED turns it on as well.
+  if (
+    !isEnvTruthy(process.env.CCR_EGRESS_GATEWAY_ENABLED) &&
+    !isEnvTruthy(process.env.CCR_UPSTREAM_PROXY_ENABLED)
+  ) {
     return state
   }
 
   const sessionId = process.env.CLAUDE_CODE_REMOTE_SESSION_ID
   if (!sessionId) {
     logForDebugging(
-      '[upstreamproxy] CLAUDE_CODE_REMOTE_SESSION_ID unset; proxy disabled',
+      '[egress-gateway] CLAUDE_CODE_REMOTE_SESSION_ID unset; proxy disabled',
       { level: 'warn' },
     )
     return state
@@ -110,11 +121,11 @@ export async function initUpstreamProxy(opts?: {
   // No token file: fall back to the session ingress auth token
   if (!token) token = getSessionIngressAuthToken()
   if (!token) {
-    logForDebugging('[upstreamproxy] no session token; proxy disabled')
+    logForDebugging('[egress-gateway] no session token; proxy disabled')
     return state
   }
   logForDebugging(
-    `[upstreamproxy] token via ${tokenFileExisted ? tokenPath : 'sessionIngressAuth'}`,
+    `[egress-gateway] token via ${tokenFileExisted ? tokenPath : 'sessionIngressAuth'}`,
   )
 
   setNonDumpable()
@@ -130,36 +141,36 @@ export async function initUpstreamProxy(opts?: {
   const caBundlePath =
     opts?.caBundlePath ?? join(homedir(), '.ccr', 'ca-bundle.crt')
 
-  const caOk = await downloadCaBundle(
+  const ca = await downloadCaBundle(
     baseUrl,
     opts?.systemCaPath ?? SYSTEM_CA_BUNDLE,
     caBundlePath,
   )
-  if (!caOk) return state
+  if (!ca.ok) return state
 
   await ensureAwsConfigForProxy(
     opts?.awsConfigPath ?? join(homedir(), '.aws', 'config'),
   )
 
   try {
-    const wsUrl = baseUrl.replace(/^http/, 'ws') + '/v1/code/upstreamproxy/ws'
+    const wsUrl = baseUrl.replace(/^http/, 'ws') + ca.gatewayBase + '/ws'
     const relay = await startUpstreamProxyRelay({ wsUrl, sessionId, token })
     registerCleanup(async () => relay.stop())
     state = { enabled: true, port: relay.port, caBundlePath }
-    logForDebugging(`[upstreamproxy] enabled on 127.0.0.1:${relay.port}`)
+    logForDebugging(`[egress-gateway] enabled on 127.0.0.1:${relay.port}`)
     // Only unlink after the listener is up: if CA download or listen()
     // fails, a supervisor restart can retry with the token still on disk.
     // Only the token file is removed; an ingress-auth token is left alone.
     if (tokenFileExisted) {
       await unlink(tokenPath).catch(() => {
-        logForDebugging('[upstreamproxy] token file unlink failed', {
+        logForDebugging('[egress-gateway] token file unlink failed', {
           level: 'warn',
         })
       })
     }
   } catch (err) {
     logForDebugging(
-      `[upstreamproxy] relay start failed: ${err instanceof Error ? err.message : String(err)}; proxy disabled`,
+      `[egress-gateway] relay start failed: ${err instanceof Error ? err.message : String(err)}; proxy disabled`,
       { level: 'warn' },
     )
   }
@@ -172,7 +183,7 @@ export async function initUpstreamProxy(opts?: {
  * disabled. Called from subprocessEnv() so Bash/MCP/LSP/hooks all inherit
  * the same recipe.
  */
-export function getUpstreamProxyEnv(): Record<string, string> {
+export function getEgressGatewayEnv(): Record<string, string> {
   if (!state.enabled || !state.port || !state.caBundlePath) {
     // Child CLI processes can't re-initialize the relay (token file was
     // unlinked by the parent), but the parent's relay is still running and
@@ -225,7 +236,7 @@ export function getUpstreamProxyEnv(): Record<string, string> {
 }
 
 /** Test-only: reset module state between test cases. */
-export function resetUpstreamProxyForTests(): void {
+export function resetEgressGatewayForTests(): void {
   state = { enabled: false }
 }
 
@@ -238,7 +249,7 @@ async function readToken(
   } catch (err) {
     if (isENOENT(err)) return { existed: false, token: null }
     logForDebugging(
-      `[upstreamproxy] token read failed: ${err instanceof Error ? err.message : String(err)}`,
+      `[egress-gateway] token read failed: ${err instanceof Error ? err.message : String(err)}`,
       { level: 'warn' },
     )
     return { existed: false, token: null }
@@ -283,33 +294,38 @@ async function downloadCaBundle(
   baseUrl: string,
   systemCaPath: string,
   outPath: string,
-): Promise<boolean> {
-  try {
-    // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-    const resp = await fetch(`${baseUrl}/v1/code/upstreamproxy/ca-cert`, {
-      // Bun has no default fetch timeout — a hung endpoint would block CLI
-      // startup forever. 5s is generous for a small PEM.
-      signal: AbortSignal.timeout(5000),
-    })
-    if (!resp.ok) {
+): Promise<{ ok: true; gatewayBase: string } | { ok: false }> {
+  // Bun has no default fetch timeout — a hung endpoint would block CLI
+  // startup forever. 5s is generous for a small PEM; the prefixes share it.
+  const signal = AbortSignal.timeout(5000)
+  for (const gatewayBase of GATEWAY_PATH_PREFIXES) {
+    try {
+      // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
+      const resp = await fetch(`${baseUrl}${gatewayBase}/ca-cert`, { signal })
+      if (resp.status === 404 || resp.status >= 500) continue
+      if (!resp.ok) {
+        logForDebugging(
+          `[egress-gateway] ca-cert fetch ${resp.status}; proxy disabled`,
+          { level: 'warn' },
+        )
+        return { ok: false }
+      }
+      const ccrCa = await resp.text()
+      const systemCa = await readFile(systemCaPath, 'utf8').catch(() => '')
+      await mkdir(join(outPath, '..'), { recursive: true })
+      await writeFile(outPath, systemCa + '\n' + ccrCa, 'utf8')
+      return { ok: true, gatewayBase }
+    } catch (err) {
       logForDebugging(
-        `[upstreamproxy] ca-cert fetch ${resp.status}; proxy disabled`,
+        `[egress-gateway] ca-cert ${gatewayBase} failed: ${err instanceof Error ? err.message : String(err)}`,
         { level: 'warn' },
       )
-      return false
     }
-    const ccrCa = await resp.text()
-    const systemCa = await readFile(systemCaPath, 'utf8').catch(() => '')
-    await mkdir(join(outPath, '..'), { recursive: true })
-    await writeFile(outPath, systemCa + '\n' + ccrCa, 'utf8')
-    return true
-  } catch (err) {
-    logForDebugging(
-      `[upstreamproxy] ca-cert download failed: ${err instanceof Error ? err.message : String(err)}; proxy disabled`,
-      { level: 'warn' },
-    )
-    return false
   }
+  logForDebugging('[egress-gateway] ca-cert fetch exhausted; proxy disabled', {
+    level: 'warn',
+  })
+  return { ok: false }
 }
 
 /**
@@ -328,7 +344,7 @@ async function ensureAwsConfigForProxy(configPath: string): Promise<void> {
   } catch (err) {
     if (getErrnoCode(err) === 'EEXIST') return
     logForDebugging(
-      `[upstreamproxy] aws config write failed: ${err instanceof Error ? err.message : String(err)}`,
+      `[egress-gateway] aws config write failed: ${err instanceof Error ? err.message : String(err)}`,
       { level: 'warn' },
     )
   }
