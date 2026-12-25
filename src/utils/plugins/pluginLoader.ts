@@ -96,7 +96,10 @@ import {
   GIT_NO_PROMPT_ENV,
   GIT_SSH_BATCH_MODE_ARGS,
 } from './gitNonInteractive.js'
-import { getInMemoryInstalledPlugins } from './installedPluginsManager.js'
+import {
+  getInMemoryInstalledPlugins,
+  isInstallationRelevantToCurrentProject,
+} from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
 import { formatSourceForDisplay } from './marketplaceHelpers.js'
 import {
@@ -122,6 +125,7 @@ import {
   type MarketplaceSource,
   PluginHooksSchema,
   PluginIdSchema,
+  type PluginInstallationEntry,
   PluginManifestSchema,
   type PluginMarketplaceEntry,
   type PluginMonitor,
@@ -196,6 +200,9 @@ export function getVersionedCachePath(
   return getVersionedCachePathIn(getPluginsDirectory(), pluginId, version)
 }
 
+/** Marketplace name of session-only plugins (--plugin-dir) */
+export const INLINE_MARKETPLACE_NAME = 'inline'
+
 // Entries that don't count as cached plugin content
 const NON_CONTENT_CACHE_ENTRIES = new Set(['node_modules', '.orphaned_at'])
 
@@ -212,6 +219,33 @@ async function isPluginCacheDirPopulated(dirPath: string): Promise<boolean> {
     throw error
   }
   return entries.some(entry => !NON_CONTENT_CACHE_ENTRIES.has(entry))
+}
+
+/**
+ * Pick which installation record of a plugin to load: among the records
+ * relevant to the current project, the first whose installPath is actually
+ * there (a .zip file, or a populated cache directory), else the first.
+ */
+async function pickUsableInstallation(
+  installations: PluginInstallationEntry[] | undefined,
+): Promise<PluginInstallationEntry | undefined> {
+  const relevant = installations?.filter(
+    isInstallationRelevantToCurrentProject,
+  )
+  if (!relevant || relevant.length === 0) return
+  if (relevant.length === 1) return relevant[0]
+  for (const installation of relevant) {
+    const installPath = installation.installPath
+    if (!installPath) continue
+    if (
+      installPath.endsWith('.zip')
+        ? await pathExists(installPath)
+        : await isPluginCacheDirPopulated(installPath)
+    ) {
+      return installation
+    }
+  }
+  return relevant[0]
 }
 
 /**
@@ -575,15 +609,31 @@ export async function installFromNpm(
 
   await getFsImplementation().mkdir(npmCachePath)
 
-  const packageSpec = options.version
-    ? `${packageName}@${options.version}`
-    : packageName
+  const packageSpec = `${packageName}@${options.version ?? 'latest'}`
   const packagePath = join(npmCachePath, 'node_modules', packageName)
-  const needsInstall = !(await pathExists(packagePath))
+  let cachedVersion: string | undefined
+  try {
+    const packageJson = jsonParse(
+      await readFile(join(packagePath, 'package.json'), 'utf8'),
+    )
+    if (typeof packageJson.version === 'string') {
+      cachedVersion = packageJson.version
+    }
+  } catch {}
 
-  if (needsInstall) {
+  // Only a pinned version that is already cached skips npm install
+  if (!(options.version && options.version === cachedVersion)) {
     logForDebugging(`Installing npm package ${packageSpec} to cache`)
-    const args = ['install', packageSpec, '--prefix', npmCachePath]
+    const args = [
+      'install',
+      packageSpec,
+      '--prefix',
+      npmCachePath,
+      '--no-fund',
+      '--no-audit',
+      '--no-progress',
+      '--loglevel=error',
+    ]
     if (options.registry) {
       args.push('--registry', options.registry)
     }
@@ -592,6 +642,10 @@ export async function installFromNpm(
     if (result.code !== 0) {
       throw new Error(`Failed to install npm package: ${result.stderr}`)
     }
+  } else {
+    logForDebugging(
+      `npm cache hit for ${packageName}@${cachedVersion} (pinned, matches requested)`,
+    )
   }
 
   await copyDir(packagePath, targetPath)
@@ -1521,6 +1575,7 @@ export async function createPluginFromPath(
     skillsDirExists,
     outputStylesDirExists,
     themesDirExists,
+    _unusedDirExists,
   ] = await Promise.all([
     !manifest.commands ? pathExists(join(pluginPath, 'commands')) : false,
     !manifest.agents ? pathExists(join(pluginPath, 'agents')) : false,
@@ -1529,6 +1584,8 @@ export async function createPluginFromPath(
       ? pathExists(join(pluginPath, 'output-styles'))
       : false,
     !manifest.themes ? pathExists(join(pluginPath, 'themes')) : false,
+    // A probe that is always false; what it looked for is not visible
+    false,
   ])
 
   const commandsPath = join(pluginPath, 'commands')
@@ -2278,7 +2335,9 @@ async function loadPluginsFromMarketplaces({
       // installed_plugins.json records what's actually cached on disk
       // (version for the full loader's first-pass probe, installPath for
       // the cache-only loader's direct read).
-      const installEntry = installedPluginsData.plugins[pluginId]?.[0]
+      const installEntry = await pickUsableInstallation(
+        installedPluginsData.plugins[pluginId],
+      )
       const loaded = await (cacheOnly
         ? loadPluginFromMarketplaceEntryCacheOnly(
             result.entry,
@@ -3271,7 +3330,7 @@ async function loadSessionOnlyPlugins(
 
   for (const [index, pluginPath] of sessionPluginPaths.entries()) {
     try {
-      const resolvedPath = resolve(pluginPath)
+      let resolvedPath = resolve(pluginPath)
 
       if (!(await pathExists(resolvedPath))) {
         logForDebugging(
@@ -3287,17 +3346,33 @@ async function loadSessionOnlyPlugins(
         continue
       }
 
-      const dirName = basename(resolvedPath)
+      // A .zip plugin is unpacked into the session plugin cache and loaded
+      // from there, named after the archive
+      const isZip = resolvedPath.toLowerCase().endsWith('.zip')
+      const dirName = isZip
+        ? basename(resolvedPath).replace(/\.zip$/i, '')
+        : basename(resolvedPath)
+      if (isZip) {
+        const sessionCachePath = await getSessionPluginCachePath()
+        const extractPath = join(
+          sessionCachePath,
+          `inline-${index}-${dirName.replace(/[^a-zA-Z0-9\-_]/g, '-')}`,
+        )
+        await rm(extractPath, { recursive: true, force: true })
+        await extractZipToDirectory(resolvedPath, extractPath)
+        logForDebugging(`Extracted inline plugin zip to ${extractPath}`)
+        resolvedPath = extractPath
+      }
       const { plugin, errors: pluginErrors } = await createPluginFromPath(
         resolvedPath,
-        `${dirName}@inline`, // temporary, will be updated after we know the real name
+        `${dirName}@${INLINE_MARKETPLACE_NAME}`, // temporary, will be updated after we know the real name
         true, // always enabled
         dirName,
       )
 
       // Update source to use the actual plugin name from manifest
-      plugin.source = `${plugin.name}@inline`
-      plugin.repository = `${plugin.name}@inline`
+      plugin.source = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
+      plugin.repository = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
 
       plugins.push(plugin)
       errors.push(...pluginErrors)
