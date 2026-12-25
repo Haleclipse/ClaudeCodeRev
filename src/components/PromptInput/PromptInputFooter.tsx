@@ -207,6 +207,7 @@ function PromptInputFooter({
               <StatusLine
                 messagesRef={messagesRef}
                 lastAssistantMessageId={lastAssistantMessageId}
+                tokenUsage={tokenUsage}
                 vimMode={vimMode}
               />
             )}

@@ -49,7 +49,10 @@ import {
   createBaseHookInput,
   executeStatusLineCommand,
 } from '../utils/hooks.js'
-import { getLastAssistantMessage } from '../utils/messages.js'
+import {
+  getLastAssistantMessage,
+  getMessagesAfterCompactBoundary,
+} from '../utils/messages.js'
 import {
   getRuntimeMainLoopModel,
   type ModelName,
@@ -269,9 +272,10 @@ function buildStatusLineCommandInput(
 
 type Props = {
   // messages stays behind a ref (read only in the debounced callback);
-  // lastAssistantMessageId is the actual re-render trigger.
+  // lastAssistantMessageId and tokenUsage are the actual re-render triggers.
   messagesRef: React.RefObject<Message[]>
   lastAssistantMessageId: string | null
+  tokenUsage: number
   vimMode?: VimMode
 }
 
@@ -282,6 +286,7 @@ export function getLastAssistantMessageId(messages: Message[]): string | null {
 function StatusLineInner({
   messagesRef,
   lastAssistantMessageId,
+  tokenUsage,
   vimMode,
 }: Props): React.ReactNode {
   const abortControllerRef = useRef<AbortController | undefined>(undefined)
@@ -322,6 +327,7 @@ function StatusLineInner({
   // Track previous state to detect changes and cache expensive calculations
   const previousStateRef = useRef<{
     messageId: string | null
+    tokenUsage: number
     exceeds200kTokens: boolean
     permissionMode: PermissionMode
     vimMode: VimMode | undefined
@@ -331,6 +337,7 @@ function StatusLineInner({
     thinkingEnabled: boolean | undefined
   }>({
     messageId: null,
+    tokenUsage,
     exceeds200kTokens: false,
     permissionMode,
     vimMode,
@@ -360,7 +367,8 @@ function StatusLineInner({
     const controller = new AbortController()
     abortControllerRef.current = controller
 
-    const msgs = messagesRef.current
+    // Usage from before a compaction no longer describes the context
+    const msgs = getMessagesAfterCompactBoundary(messagesRef.current)
 
     const logResult = logNextResultRef.current
     logNextResultRef.current = false
@@ -427,11 +435,12 @@ function StatusLineInner({
     )
   }, [doUpdate])
 
-  // Only trigger update when assistant message, permission mode, vim mode,
-  // model, fast mode, effort or thinking actually changes
+  // Only trigger update when assistant message, token usage, permission mode,
+  // vim mode, model, fast mode, effort or thinking actually changes
   useEffect(() => {
     if (
       lastAssistantMessageId !== previousStateRef.current.messageId ||
+      tokenUsage !== previousStateRef.current.tokenUsage ||
       permissionMode !== previousStateRef.current.permissionMode ||
       vimMode !== previousStateRef.current.vimMode ||
       mainLoopModel !== previousStateRef.current.mainLoopModel ||
@@ -441,6 +450,7 @@ function StatusLineInner({
     ) {
       // Don't update messageId here — let doUpdate handle it so
       // exceeds200kTokens is recalculated with the latest messages
+      previousStateRef.current.tokenUsage = tokenUsage
       previousStateRef.current.permissionMode = permissionMode
       previousStateRef.current.vimMode = vimMode
       previousStateRef.current.mainLoopModel = mainLoopModel
@@ -451,6 +461,7 @@ function StatusLineInner({
     }
   }, [
     lastAssistantMessageId,
+    tokenUsage,
     permissionMode,
     vimMode,
     mainLoopModel,
