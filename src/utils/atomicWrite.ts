@@ -7,6 +7,9 @@ import { getErrnoCode } from './errors.js'
 
 // rename error codes after which the temp file is copied over the target instead
 const COPY_FALLBACK_CODES = new Set(['EXDEV', 'EPERM', 'EEXIST', 'EBUSY'])
+// copy error codes after which the target is removed rather than left partly
+// written
+const PARTIAL_COPY_CODES = new Set(['ENOSPC', 'EIO', 'EDQUOT', 'EFBIG'])
 
 export async function atomicWriteFile(
   filePath: string,
@@ -22,7 +25,14 @@ export async function atomicWriteFile(
       const code = getErrnoCode(error)
       // rename cannot replace the target here: copy over it instead
       if (code !== undefined && COPY_FALLBACK_CODES.has(code)) {
-        await copyFile(tempPath, filePath)
+        try {
+          await copyFile(tempPath, filePath)
+        } catch (copyError) {
+          if (PARTIAL_COPY_CODES.has(getErrnoCode(copyError) ?? '')) {
+            await unlink(filePath).catch(() => {})
+          }
+          throw copyError
+        }
         await unlink(tempPath).catch(() => {})
       } else {
         throw error
@@ -48,7 +58,16 @@ export function atomicWriteFileSync(
       const code = getErrnoCode(error)
       // rename cannot replace the target here: copy over it instead
       if (code !== undefined && COPY_FALLBACK_CODES.has(code)) {
-        copyFileSync(tempPath, filePath)
+        try {
+          copyFileSync(tempPath, filePath)
+        } catch (copyError) {
+          if (PARTIAL_COPY_CODES.has(getErrnoCode(copyError) ?? '')) {
+            try {
+              unlinkSync(filePath)
+            } catch {}
+          }
+          throw copyError
+        }
         try {
           unlinkSync(tempPath)
         } catch {}
