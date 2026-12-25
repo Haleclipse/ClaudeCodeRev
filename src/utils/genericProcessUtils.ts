@@ -36,7 +36,7 @@ export function isProcessRunning(pid: number): boolean {
  */
 export function sigtermWithEscalation(
   pids: number[],
-  procStart: string | undefined,
+  procStart?: string,
 ): boolean {
   for (const pid of pids) {
     try {

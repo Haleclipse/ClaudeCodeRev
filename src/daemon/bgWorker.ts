@@ -3,6 +3,8 @@
 
 import { access, mkdir, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
+import type { AttacherCaps } from '../bootstrap/state.js'
+import { FOCUS_IN, FOCUS_OUT } from '../ink/termio/csi.js'
 import {
   bridgeReattachEnv,
   getJobDir,
@@ -35,23 +37,30 @@ import {
   getPtyPidPath,
 } from './paths.js'
 import {
+  buildDetachSequence,
   DAEMON_DETACH_SEQUENCE,
   type Dispatch,
   type WorkerRecord,
 } from './protocol.js'
 import { connectPtyHost, type PtyHandle } from './ptyClient.js'
 import { PTY_RING_BYTES } from './ptyProtocol.js'
+import { canConnectSocket, sendPtyKill } from './reap.js'
 import {
   connectRendezvous,
   type RendezvousConnection,
 } from './rendezvousClient.js'
+import { consumeExitCause } from './workerExitCause.js'
 
 /** Delay before a worker that exited abnormally is started again. */
 const RESPAWN_DELAY_MS = 10000
 /** Starts after which a worker is recorded as crashed. */
 const MAX_ATTEMPTS = 20
-/** Liveness poll of an adopted worker without a PTY host. */
+/** A failing exit this soon after a start counts towards a crash loop. */
+const FAST_CRASH_WINDOW_MS = 5000
+/** Liveness poll of a worker. */
 const PID_POLL_MS = 5000
+/** An active worker with no heartbeat for this long is reported as stalled. */
+const HEARTBEAT_STALL_MS = 120000
 /** Longest string of a dispatch written to the roster. */
 const ROSTER_STRING_LIMIT = 4096
 
@@ -77,6 +86,7 @@ export type BgWorkerRecord = {
   worktreePath?: string
   cliVersion?: string
   messagingSock?: string
+  source?: Dispatch['source']
   legacy?: boolean
   outcome?: SettledOutcome
   settledAt?: number
@@ -300,8 +310,11 @@ export class BgWorker {
   readonly onStream = createSignal<[string]>()
   readonly onState = createSignal<[Partial<BgWorkerRecord>]>()
   readonly onSettle = createSignal<[SettledOutcome]>()
-  /** Terminal size of each attached client. */
-  readonly attachers = new Map<unknown, { cols: number; rows: number }>()
+  /** Terminal size of each attached client, and the terminal it runs in. */
+  readonly attachers = new Map<
+    unknown,
+    { cols: number; rows: number; caps?: AttacherCaps }
+  >()
   private pty?: PtyHandle
   private procStart?: string
   private ptyCols = 200
@@ -313,15 +326,22 @@ export class BgWorker {
   private ring: string[] = []
   private ringBytes = 0
   private attempt = 0
+  /** When the latest process of this supervisor was started. */
+  private lastSpawnAt = 0
+  private fastCrashStreak = 0
   private backoffTimer: ReturnType<typeof setTimeout> | null = null
   private pidPoll: ReturnType<typeof setInterval> | null = null
   private rv?: RendezvousConnection
   private rvSockPath?: string
   private ptySockPath?: string
+  /** PTY socket of a worker tracked by the socket alone. */
+  private unverifiedSock?: string
   private phase: WorkerPhase = { kind: 'spawning' }
   /** The session has connected over rendezvous since its latest start. */
   private workerReady = false
   private lastInputAt?: number
+  private lastRvHeartbeat?: number
+  private stalledLogged = false
   /** Replies typed into the PTY, one after another. */
   private replyChain: Promise<unknown> = Promise.resolve()
 
@@ -331,6 +351,11 @@ export class BgWorker {
 
   get isRetiring(): boolean {
     return this.phase.kind === 'retiring' && this.phase.reason === 'grace'
+  }
+
+  /** Tracked by its PTY socket, its process not verified. */
+  get isUnverified(): boolean {
+    return this.unverifiedSock !== undefined
   }
 
   getPhase(): WorkerPhase {
@@ -355,6 +380,7 @@ export class BgWorker {
         `[bg] illegal worker-phase transition ${describePhase(this.phase)} \u2192 ${describePhase(next)} for ${this.record.short}`,
         { level: 'warn' },
       )
+      logEvent('tengu_bg_phase_illegal', {})
       return false
     }
     this.phase = next
@@ -410,6 +436,9 @@ export class BgWorker {
     if (this.record.outcome) {
       return { respawned: false, reason: 'no-state' }
     }
+    if (this.attachers.size > 0) {
+      return { respawned: false, reason: 'attached' }
+    }
     if (!state) return { respawned: false, reason: 'no-state' }
     if (isSettledJob(state)) return { respawned: false, reason: 'settled' }
     if (!state.cliVersion || state.cliVersion === MACRO.VERSION) {
@@ -419,7 +448,13 @@ export class BgWorker {
     if (!this.transitionTo({ kind: 'upgrading' })) {
       return { respawned: false, reason: 'in-progress' }
     }
-    logEvent('tengu_bg_respawn_stale', { rvSent: this.shutdownWorker() })
+    // Writes the roster, which records the pending upgrade
+    this.onState.emit({ pid: this.record.pid })
+    logEvent('tengu_bg_respawn_stale', {
+      short: this.dispatch
+        .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      rvSent: this.shutdownWorker(),
+    })
     return { respawned: true }
   }
 
@@ -466,6 +501,8 @@ export class BgWorker {
       return { retired: false, reason: 'in-progress' }
     }
     logEvent('tengu_bg_retired', {
+      short: this.dispatch
+        .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       rvSent: this.shutdownWorker(),
       settledForMs,
       state:
@@ -484,6 +521,8 @@ export class BgWorker {
     readonly dispatch: Dispatch,
     private readonly spawnPty: PtySpawner | undefined,
     private readonly getAuthSnapshot?: () => AuthSnapshot | undefined,
+    /** How this supervisor came to run the worker. */
+    readonly via?: 'cold' | 'spare' | 'adopted',
     initial?: Partial<BgWorkerRecord>,
   ) {
     this.record = {
@@ -504,6 +543,7 @@ export class BgWorker {
       routine: dispatch.routine,
       worktreePath: dispatch.worktree?.path,
       cliVersion: MACRO.VERSION,
+      source: dispatch.source,
       ...initial,
     }
     if (dispatch.cols) this.ptyCols = dispatch.cols
@@ -514,12 +554,22 @@ export class BgWorker {
     dispatch: Dispatch,
     spawnPty: PtySpawner | undefined,
     getAuthSnapshot?: () => AuthSnapshot | undefined,
+    options?: { afterUpgrade?: boolean },
   ): BgWorker {
     const worker = new BgWorker(
       dispatch,
       spawnPty ?? createPtySpawner(),
       getAuthSnapshot,
+      'cold',
     )
+    // A restart for an upgrade continues the Remote Control session of the job
+    if (options?.afterUpgrade) {
+      worker.attempt = 1
+      void worker
+        .buildBridgeReattachEnvFromState()
+        .then(env => worker.doSpawn(env))
+      return worker
+    }
     // Only the first start of a dispatch gets its reattach variables
     void worker.doSpawn(dispatch.reattachEnv)
     return worker
@@ -539,6 +589,7 @@ export class BgWorker {
       dispatch,
       spare.spawnPty,
       spare.getAuthSnapshot,
+      'spare',
       {
         pid: spare.pid,
         attempt: 1,
@@ -549,7 +600,9 @@ export class BgWorker {
     worker.attempt = 1
     worker.ptySockPath = spare.ptySockPath
     worker.rvSockPath = getDaemonRvSockPath(dispatch.short)
-    worker.wirePty(connectPtyHost(spare.ptySockPath, spare.pid))
+    worker.wirePty(
+      connectPtyHost(spare.ptySockPath, spare.pid, undefined, dispatch.short),
+    )
     worker.resize(dispatch.cols ?? 200, dispatch.rows ?? 50)
     worker.connectRv()
     void getProcessStartTime(spare.pid).then(procStart => {
@@ -603,35 +656,112 @@ export class BgWorker {
       if (code === 'ESRCH' || code === 'EPERM') return null
     }
     const procStart = await getProcessStartTime(entry.pid)
-    if (entry.procStart && procStart && entry.procStart !== procStart) {
+    // A start time that can be read has to be the one the roster recorded
+    if (procStart && entry.procStart !== procStart) {
       return null
     }
-    const worker = new BgWorker(entry.dispatch, spawnPty, getAuthSnapshot, {
-      pid: entry.pid,
-      attempt: entry.attempt,
-      startedAt: entry.startedAt,
-      messagingSock: entry.messagingSock,
-      state: 'adopted',
-      detail: 'adopted from previous supervisor',
-      cliVersion: entry.cliVersion,
-      // A worker without a PTY host is only watched by its pid
-      ...(entry.ptySock ? {} : { legacy: true }),
-    })
+    const worker = new BgWorker(
+      entry.dispatch,
+      spawnPty,
+      getAuthSnapshot,
+      'adopted',
+      {
+        pid: entry.pid,
+        attempt: entry.attempt,
+        startedAt: entry.startedAt,
+        messagingSock: entry.messagingSock,
+        state: 'adopted',
+        detail: 'adopted from previous supervisor',
+        cliVersion: entry.cliVersion,
+        // A worker without a PTY host is only watched by its pid
+        ...(entry.ptySock ? {} : { legacy: true }),
+      },
+    )
     worker.attempt = entry.attempt
-    worker.procStart = entry.procStart ?? procStart
+    worker.procStart = entry.procStart
     worker.workerReady = true
     worker.lastInputAt = Date.now()
     worker.rvSockPath = entry.rendezvousSock
     worker.ptySockPath = entry.ptySock
     if (entry.ptySock) {
       worker.wirePty(
-        connectPtyHost(entry.ptySock, entry.pid, worker.procStart),
+        connectPtyHost(
+          entry.ptySock,
+          entry.pid,
+          worker.procStart,
+          worker.dispatch.short,
+        ),
       )
       worker.ptyCols = 0
-    } else {
-      worker.startPidPoll()
+      worker.seedFocus(false)
     }
+    // wirePty starts a fresh tracker: restore the modes the session had on
+    if (entry.decModes) worker.decModes.seed(entry.decModes)
     worker.connectRv()
+    // The previous supervisor was restarting it for an upgrade
+    if (entry.pendingRespawn === 'upgrade') {
+      worker.transitionTo({ kind: 'upgrading' })
+      setTimeout(
+        (adopted: BgWorker) => {
+          if (adopted.phase.kind === 'upgrading' && !adopted.record.outcome) {
+            adopted.sigtermWorker()
+          }
+        },
+        5000,
+        worker,
+      ).unref()
+    }
+    return worker
+  }
+
+  /**
+   * Track a worker of a previous supervisor whose process cannot be verified:
+   * it counts as crashed once its PTY socket takes no connection, and a kill
+   * goes through the socket.
+   */
+  static unverified(short: string, entry: WorkerRecord): BgWorker {
+    const worker = new BgWorker(
+      entry.dispatch,
+      undefined,
+      undefined,
+      'adopted',
+      {
+        pid: entry.pid,
+        attempt: entry.attempt,
+        startedAt: entry.startedAt,
+        messagingSock: entry.messagingSock,
+        state: 'adopted',
+        detail: 'adopted (pid unverifiable; tracking via pty.sock)',
+        cliVersion: entry.cliVersion,
+      },
+    )
+    worker.attempt = entry.attempt
+    worker.procStart = entry.procStart
+    worker.rvSockPath = entry.rendezvousSock
+    worker.ptySockPath = entry.ptySock
+    worker.unverifiedSock = entry.ptySock
+    worker.lastInputAt = Date.now()
+    worker.pidPoll = setInterval(
+      (tracked: BgWorker) => {
+        if (tracked.record.outcome || !tracked.unverifiedSock) return
+        void canConnectSocket(tracked.unverifiedSock).then(connected => {
+          if (
+            connected ||
+            tracked.record.outcome ||
+            tracked.phase.kind !== 'spawning'
+          ) {
+            return
+          }
+          tracked.settle('crashed')
+        })
+      },
+      PID_POLL_MS,
+      worker,
+    )
+    worker.pidPoll.unref()
+    logEvent('tengu_bg_adopt_unverified', {
+      short: short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
     return worker
   }
 
@@ -652,6 +782,11 @@ export class BgWorker {
   /** Count as input, so idle retirement starts over. */
   noteActivity(): void {
     this.lastInputAt = Date.now()
+  }
+
+  /** Tell the session whether a terminal has focus on it. */
+  seedFocus(focused: boolean): void {
+    this.pty?.write(focused ? FOCUS_IN : FOCUS_OUT)
   }
 
   resize(cols: number, rows: number): void {
@@ -731,16 +866,21 @@ export class BgWorker {
       cwd: this.dispatch.cwd,
       worktreePath: this.dispatch.worktree?.path,
       dispatch: this.cappedDispatch(),
+      pendingRespawn: this.phase.kind === 'upgrading' ? 'upgrade' : undefined,
+      decModes: this.decModes.snapshot(),
     }
   }
 
-  /** The dispatch with long strings truncated, without reattach variables. */
+  /**
+   * The dispatch with long strings truncated, without reattach variables and
+   * the count of stall restarts.
+   */
   private cappedDispatch(): Dispatch {
     // eslint-disable-next-line custom-rules/no-direct-json-operations
     return JSON.parse(
       // eslint-disable-next-line custom-rules/no-direct-json-operations
       JSON.stringify(this.dispatch, (key, value) =>
-        key === 'reattachEnv'
+        key === 'reattachEnv' || key === 'attachStallRespawns'
           ? undefined
           : typeof value === 'string' && value.length > ROSTER_STRING_LIMIT
             ? value.slice(0, ROSTER_STRING_LIMIT)
@@ -749,9 +889,19 @@ export class BgWorker {
     )
   }
 
-  /** Send text to the session: typed into its PTY, or over rendezvous. */
-  reply(text: string): boolean {
+  /**
+   * Send text to the session: over rendezvous while its job is blocked,
+   * otherwise typed into its PTY, or over rendezvous without one.
+   */
+  async reply(text: string): Promise<boolean> {
     this.lastInputAt = Date.now()
+    if (
+      ((await readJobState(getJobDir(this.dispatch.short)))?.tempo ??
+        this.record.tempo) === 'blocked' &&
+      this.rv?.send({ type: 'reply', text })
+    ) {
+      return true
+    }
     if (this.pty) {
       this.replyChain = this.replyChain.then(
         () =>
@@ -772,12 +922,23 @@ export class BgWorker {
     return this.rv?.send({ type: 'reply', text }) ?? false
   }
 
+  /** Pass the session the terminal of its attached client, or none. */
+  sendAttacherCaps(caps: AttacherCaps | null): boolean {
+    return this.rv?.send({ type: 'attacher-caps', caps }) ?? false
+  }
+
   kill(signal: NodeJS.Signals = 'SIGTERM'): void {
     if (this.phase.kind === 'retired') return
     this.transitionTo({ kind: 'retiring', reason: 'reap' })
     if (this.backoffTimer) {
       clearTimeout(this.backoffTimer)
       this.backoffTimer = null
+    }
+    if (this.unverifiedSock) {
+      void sendPtyKill(this.unverifiedSock).finally(() =>
+        this.settle('killed'),
+      )
+      return
     }
     if (this.pty) {
       try {
@@ -821,6 +982,7 @@ export class BgWorker {
   private async doSpawn(reattachEnv?: Record<string, string>): Promise<void> {
     this.attempt++
     this.workerReady = false
+    this.lastSpawnAt = Date.now()
     const dispatch = this.dispatch
     const jobDir = getJobDir(dispatch.short)
     await mkdir(jobDir, { recursive: true }).catch(() => {})
@@ -866,7 +1028,10 @@ export class BgWorker {
         state: 'crashed',
         detail: 'Bun.Terminal unavailable (running under Node?)',
       })
-      logEvent('tengu_bg_pty_unavailable', {})
+      logEvent('tengu_bg_pty_unavailable', {
+        short: this.dispatch
+          .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
       return this.settle('crashed')
     }
     const args = buildWorkerArgs(
@@ -912,7 +1077,11 @@ export class BgWorker {
         if (this.record.outcome) return
         if (!cwdExists) {
           const detail = `working directory no longer exists: ${dispatch.cwd}`
-          logEvent('tengu_bg_spawn_cwd_gone', { attempt: this.attempt })
+          logEvent('tengu_bg_spawn_cwd_gone', {
+            short: this.dispatch
+              .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            attempt: this.attempt,
+          })
           this.patch({ state: 'crashed', detail })
           const notice = `\r\n\x1b[2m[${detail} — this job cannot be respawned]\x1b[0m\r\n`
           this.pushRing(notice)
@@ -931,6 +1100,8 @@ export class BgWorker {
     this.wirePty(pty)
     this.rv?.close()
     this.rv = undefined
+    this.lastRvHeartbeat = undefined
+    this.stalledLogged = false
     this.connectRv()
     this.patch({
       pid: pty.pid,
@@ -940,6 +1111,8 @@ export class BgWorker {
       cliVersion: MACRO.VERSION,
     })
     logEvent('tengu_bg_worker_spawn', {
+      short: this.dispatch
+        .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       attempt: this.attempt,
       source: this.dispatch
         .source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -966,7 +1139,10 @@ export class BgWorker {
       this.rv?.send({ type: 'repaint' })
     })
     this.offData = pty.onData(data => {
-      this.decModes.feed(data)
+      // The roster records the modes the session has on
+      if (this.decModes.feed(data) && this.record.pid) {
+        this.onState.emit({ pid: this.record.pid })
+      }
       // The replay buffer drops detach sequences
       this.pushRing(
         data.includes(DAEMON_DETACH_SEQUENCE)
@@ -976,12 +1152,12 @@ export class BgWorker {
       this.onStream.emit(data)
     })
     let exited = false
-    this.offExit = pty.onExit(({ exitCode }) => {
+    this.offExit = pty.onExit(({ exitCode, signal }) => {
       if (exited) return
       exited = true
       this.offData?.dispose()
       this.pty = undefined
-      this.onExit(exitCode)
+      this.onExit(exitCode, signal)
     })
   }
 
@@ -1008,9 +1184,19 @@ export class BgWorker {
     this.onState.emit(changes)
   }
 
-  private onExit(code: number): void {
+  private onExit(code: number, signal?: string): void {
     if (this.isDetached) return
     if (this.phase.kind === 'retired') return
+    const uptimeMs = this.lastSpawnAt
+      ? Date.now() - this.lastSpawnAt
+      : undefined
+    // A claimed or adopted process has no start time here and is not counted
+    if (uptimeMs !== undefined && uptimeMs < FAST_CRASH_WINDOW_MS && code !== 0) {
+      this.fastCrashStreak++
+    } else {
+      this.fastCrashStreak = 0
+    }
+    const crashLooping = this.fastCrashStreak >= 3
     // The outcome this exit leads to, when it ends the worker
     let outcome: SettledOutcome | undefined
     if (this.phase.kind === 'retiring' && this.phase.reason === 'reap') {
@@ -1026,17 +1212,26 @@ export class BgWorker {
       outcome = 'done'
     } else if (
       (!this.workerReady && this.attempt >= 2) ||
+      crashLooping ||
       this.attempt >= MAX_ATTEMPTS
     ) {
       outcome = 'crashed'
     }
+    const exitCause =
+      code !== 0 ? consumeExitCause(getJobDir(this.dispatch.short)) : undefined
     logEvent('tengu_bg_worker_exit', {
+      short: this.dispatch
+        .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       code: code ?? undefined,
+      signal: signal as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       attempt: this.attempt,
+      procUptimeMs: uptimeMs,
       source: this.dispatch
         .source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       outcome:
         outcome as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      exitCause:
+        exitCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     if (this.phase.kind === 'retiring') {
       return this.settle(this.phase.reason === 'reap' ? 'killed' : 'done')
@@ -1044,6 +1239,7 @@ export class BgWorker {
     if (this.phase.kind === 'upgrading') {
       this.transitionTo({ kind: 'spawning' })
       this.attempt = 1
+      this.fastCrashStreak = 0
       this.patch({ pid: 0, state: 'starting', detail: 'upgrading' })
       this.procStart = undefined
       void this.buildBridgeReattachEnvFromState().then(env =>
@@ -1052,12 +1248,20 @@ export class BgWorker {
       return
     }
     if (code === 0) return this.settle('done')
+    const cause = signal ? `${signal} (${code})` : `exit ${code}`
     // A restart that exits before the session connects is not tried again
     if (!this.workerReady && this.attempt >= 2) {
-      this.patch({ state: 'crashed', detail: `exit ${code} before init` })
+      this.patch({ state: 'crashed', detail: `${cause} before init` })
       return this.settle('crashed')
     }
-    this.scheduleRespawn(`exit ${code}`)
+    if (crashLooping) {
+      this.patch({
+        state: 'crashed',
+        detail: `${cause} within ${FAST_CRASH_WINDOW_MS / 1000}s of spawn ×${this.fastCrashStreak}`,
+      })
+      return this.settle('crashed')
+    }
+    this.scheduleRespawn(cause)
   }
 
   /** What lets the next process continue the Remote Control session. */
@@ -1071,7 +1275,11 @@ export class BgWorker {
 
   private scheduleRespawn(reason: string): void {
     if (this.attempt >= MAX_ATTEMPTS) {
-      logEvent('tengu_bg_respawn_exhausted', { attempts: this.attempt })
+      logEvent('tengu_bg_respawn_exhausted', {
+        short: this.dispatch
+          .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        attempts: this.attempt,
+      })
       this.patch({ state: 'crashed', detail: reason })
       return this.settle('crashed')
     }
@@ -1093,6 +1301,14 @@ export class BgWorker {
 
   private settle(outcome: SettledOutcome): void {
     if (this.record.outcome) return
+    logEvent('tengu_bg_settle', {
+      short: this.dispatch
+        .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      outcome:
+        outcome as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      uptimeMs: Date.now() - this.record.startedAt,
+      attempt: this.attempt,
+    })
     this.transitionTo({ kind: 'retired', outcome })
     this.clearLiveness()
     this.patch({ outcome, settledAt: Date.now(), tempo: 'idle' })
@@ -1104,19 +1320,31 @@ export class BgWorker {
     this.rv = connectRendezvous(
       this.rvSockPath ?? getDaemonRvSockPath(this.dispatch.short),
       message => {
-        if (message.type === 'done') this.settle(message.outcome)
+        if (message.type === 'heartbeat') this.lastRvHeartbeat = Date.now()
+        else if (message.type === 'done') this.settle(message.outcome)
         else if (message.type === 'state') this.patch(message.patch)
+        else if (message.type === 'detach-request') {
+          this.onStream.emit(buildDetachSequence(message.msg))
+        }
       },
-      () => this.checkPid(),
+      () => void this.checkPid(),
       () => {
         this.workerReady = true
+        // The latest attacher's terminal is the one the session goes by
+        if (this.attachers.size > 0) {
+          const latest = [...this.attachers.values()].at(-1)!
+          this.sendAttacherCaps(latest.caps ?? null)
+        } else {
+          this.sendAttacherCaps(null)
+        }
       },
     )
+    this.startPidPoll()
   }
 
   private startPidPoll(): void {
     if (this.pidPoll) return
-    this.pidPoll = setInterval(() => this.checkPid(true), PID_POLL_MS)
+    this.pidPoll = setInterval(() => void this.checkPid(true), PID_POLL_MS)
     this.pidPoll.unref()
   }
 
@@ -1128,20 +1356,59 @@ export class BgWorker {
 
   private pidPollTick = 0
 
-  private checkPid(fromPoll = false): void {
+  private async checkPid(fromPoll = false): Promise<void> {
     if (this.record.outcome || !this.record.pid) return
-    try {
-      process.kill(this.record.pid, 0)
-    } catch (error) {
-      const code = getErrnoCode(error)
-      if (code === 'ESRCH' || code === 'EPERM') {
-        this.settle(this.isKilling ? 'killed' : 'crashed')
+    // With a PTY host, its client reports the exit
+    if (!this.pty) {
+      try {
+        process.kill(this.record.pid, 0)
+      } catch (error) {
+        const code = getErrnoCode(error)
+        if (code === 'ESRCH' || code === 'EPERM') {
+          this.logVanished(false, fromPoll)
+          this.settle(this.isKilling ? 'killed' : 'crashed')
+        }
+        return
       }
-      return
     }
+    const heartbeatAt = this.lastRvHeartbeat
+    if (
+      !this.stalledLogged &&
+      heartbeatAt !== undefined &&
+      Date.now() - heartbeatAt > HEARTBEAT_STALL_MS
+    ) {
+      const state = await readJobState(getJobDir(this.dispatch.short))
+      // Reported once per stall; the process is left running
+      if (
+        !this.stalledLogged &&
+        (state?.tempo ?? this.record.tempo) === 'active'
+      ) {
+        this.stalledLogged = true
+        logEvent('tengu_bg_worker_stalled', {
+          short: this.dispatch
+            .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          sinceMs: Date.now() - heartbeatAt,
+        })
+      }
+    }
+    if (this.pty) return
     // The poll reads the start time on every 12th tick only
     if (fromPoll && this.pidPollTick++ % 12 !== 0) return
-    if (this.pidRecycled()) this.settle(this.isKilling ? 'killed' : 'crashed')
+    if (this.pidRecycled()) {
+      this.logVanished(true, fromPoll)
+      this.settle(this.isKilling ? 'killed' : 'crashed')
+    }
+  }
+
+  private logVanished(recycled: boolean, fromPoll: boolean): void {
+    if (this.isKilling) return
+    logEvent('tengu_bg_worker_vanished', {
+      short: this.dispatch
+        .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      recycled,
+      fromPoll,
+      uptimeMs: Date.now() - this.record.startedAt,
+    })
   }
 
   private clearLiveness(): void {
@@ -1151,5 +1418,7 @@ export class BgWorker {
     }
     this.rv?.close()
     this.rv = undefined
+    this.lastRvHeartbeat = undefined
+    this.stalledLogged = false
   }
 }

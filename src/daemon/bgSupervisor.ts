@@ -7,6 +7,7 @@ import { join } from 'path'
 import {
   getJobDir,
   isSettledJob,
+  type JobState,
   readJobState,
   writeJobState,
 } from '../jobs/state.js'
@@ -16,7 +17,11 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { getErrnoCode } from '../utils/errors.js'
-import { isProcessRunning } from '../utils/genericProcessUtils.js'
+import {
+  getProcessStartTime,
+  isProcessRunning,
+  sigtermWithEscalation,
+} from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
 import type { AuthSnapshot } from './authManager.js'
@@ -41,7 +46,7 @@ import {
   removeStaleDaemonRuntimeDirs,
 } from './paths.js'
 import type { Dispatch } from './protocol.js'
-import { sendPtyKill } from './reap.js'
+import { canConnectSocket, sendPtyKill } from './reap.js'
 import { readRoster, updateRoster } from './roster.js'
 import {
   claimSpare,
@@ -83,6 +88,9 @@ export async function startBgSupervisor(
   // A host already running, ready to take the next dispatch
   let spare: SpareHost | null = null
   let spareStarting = false
+  // Spares are warmed once there is work: a dispatch, a lease or an adopted
+  // worker
+  let spareWanted = false
   // A spare runs under a PTY host of its own, not under a given spawner
   const sparesAllowed = options.spawnPty === undefined
   const prepareSpare = () => {
@@ -95,6 +103,7 @@ export async function startBgSupervisor(
       return
     }
     if (
+      !spareWanted ||
       spare ||
       spareStarting ||
       closed ||
@@ -136,8 +145,13 @@ export async function startBgSupervisor(
         spareStarting = false
       })
   }
-  const dispatch = (entry: Dispatch, retries = 0) => {
+  const dispatch = (
+    entry: Dispatch,
+    retries = 0,
+    afterUpgrade?: boolean,
+  ) => {
     if (closed) return
+    spareWanted = true
     const existing = workers.get(entry.short)
     if (existing) {
       // Wait while the previous session of this id is finishing
@@ -151,14 +165,16 @@ export async function startBgSupervisor(
           logEvent('tengu_bg_dispatch_sigkill_escalate', {})
           existing.kill('SIGKILL')
         }
-        setTimeout(dispatch, 100, entry, retries + 1)
+        setTimeout(dispatch, 100, entry, retries + 1, afterUpgrade)
         return
       }
       log(`bg: dup dispatch ${entry.short} dropped (existing handle still live)`)
       return
     }
+    // A restart for an upgrade is not handed to the spare
     if (
       spare &&
+      !afterUpgrade &&
       spare.cliVersion === MACRO.VERSION &&
       getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_spare_enable', true)
     ) {
@@ -197,7 +213,12 @@ export async function startBgSupervisor(
         claimed.dispose()
       }
     }
-    const worker = BgWorker.spawn(entry, spawnPty, options.getAuthSnapshot)
+    const worker = BgWorker.spawn(
+      entry,
+      spawnPty,
+      options.getAuthSnapshot,
+      afterUpgrade ? { afterUpgrade } : undefined,
+    )
     workers.set(entry.short, worker)
     watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
     onKeepAliveChange()
@@ -229,6 +250,12 @@ export async function startBgSupervisor(
     options.onYield ?? (() => false),
   )
   control.onLeaseChange.subscribe(onKeepAliveChange)
+  control.onLeaseChange.subscribe(() => {
+    if (control.leaseCount() > 0 && !spareWanted) {
+      spareWanted = true
+      prepareSpare()
+    }
+  })
   await Promise.all(
     getPlatform() === 'windows'
       ? [mkdir(getPtyPidDir(), { recursive: true }).catch(() => {})]
@@ -261,12 +288,64 @@ export async function startBgSupervisor(
         deadCount++
         return
       }
+      // Without a recorded start time a PTY socket that answers is enough: read
+      // the start time and try again, else track the worker by the socket
+      if (
+        !worker &&
+        entry.procStart === undefined &&
+        entry.ptySock &&
+        (await canConnectSocket(entry.ptySock))
+      ) {
+        entry.procStart = await getProcessStartTime(entry.pid)
+        try {
+          worker = await BgWorker.adopt(
+            short,
+            entry,
+            spawnPty,
+            options.getAuthSnapshot,
+          )
+        } catch (error) {
+          logError(error)
+          worker = null
+        }
+        worker ??= BgWorker.unverified(short, entry)
+      }
       if (worker) {
         workers.set(short, worker)
         watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
         adoptedCount++
       } else {
         deadCount++
+        if (entry.pendingRespawn === 'upgrade') {
+          logEvent('tengu_bg_adopt_upgrade_respawn', {})
+          dispatch(entry.dispatch, 0, true)
+          return
+        }
+        const jobDir = getJobDir(short)
+        readJobState(jobDir)
+          .then(current => {
+            if (
+              !current ||
+              isSettledJob(current) ||
+              current.state === 'blocked'
+            ) {
+              return
+            }
+            const now = new Date().toISOString()
+            return writeJobState(jobDir, {
+              ...current,
+              state: 'failed',
+              detail: (
+                current.detail || 'process gone while supervisor was down'
+              ).replace(/; respawning$/, ''),
+              tempo: 'idle',
+              inFlight: undefined,
+              needs: undefined,
+              updatedAt: now,
+              firstTerminalAt: current.firstTerminalAt ?? now,
+            })
+          })
+          .catch(error => logError(error))
         if (getPlatform() === 'windows') {
           void unlink(getPtyPidPath(short)).catch(() => {})
           void unlink(getPtyErrorPath(getDaemonPtySockPath(short))).catch(
@@ -281,9 +360,7 @@ export async function startBgSupervisor(
             try {
               process.kill(entry.pid, 0)
             } catch {
-              try {
-                process.kill(-entry.pid, 'SIGTERM')
-              } catch {}
+              sigtermWithEscalation([-entry.pid])
             }
           }
         }
@@ -305,6 +382,7 @@ export async function startBgSupervisor(
   }).catch(error => logError(error))
   adopted = true
   onKeepAliveChange()
+  if (workers.size > 0) spareWanted = true
   prepareSpare()
   const retireTimer = setInterval(
     (handles: Map<string, BgWorker>) => {
@@ -384,24 +462,52 @@ function watchWorker(
     track(
       readJobState(jobDir)
         .then(current => {
-          // A job waiting on the user stays blocked when its session ends well
+          // A job waiting on the user stays blocked when its session ends well.
+          // A crash of a job with no state file leaves one behind
           if (
-            !current ||
-            isSettledJob(current) ||
-            (outcome === 'done' && current.state === 'blocked')
+            current
+              ? isSettledJob(current) ||
+                (outcome === 'done' && current.state === 'blocked')
+              : outcome !== 'crashed'
           ) {
             return
           }
           const now = new Date().toISOString()
+          const base: JobState = current ?? {
+            state: 'working',
+            detail: '',
+            tempo: 'active',
+            output: null,
+            children: null,
+            linkScanOffset: 0,
+            template:
+              worker.dispatch.agent ?? worker.dispatch.routine ?? 'bg',
+            routine: worker.dispatch.routine,
+            respawnFlags: [...worker.dispatch.respawnFlags],
+            intent: worker.record.intent,
+            name: worker.record.name,
+            sessionId: worker.record.sessionId,
+            cwd: worker.record.cwd,
+            worktreePath:
+              worker.dispatch.worktree?.path ?? worker.record.worktreePath,
+            createdAt: new Date(worker.dispatch.createdAt).toISOString(),
+            updatedAt: now,
+            firstTerminalAt: null,
+            backend: 'daemon',
+          }
           return writeJobState(jobDir, {
-            ...current,
+            ...base,
             state: jobState,
-            detail: (detail || current.detail).replace(/; respawning$/, ''),
+            detail:
+              jobState === 'stopped'
+                ? 'stopped'
+                : (detail || base.detail).replace(/; respawning$/, ''),
             tempo: 'idle',
             inFlight: undefined,
             needs: undefined,
+            block: undefined,
             updatedAt: now,
-            firstTerminalAt: current.firstTerminalAt ?? now,
+            firstTerminalAt: base.firstTerminalAt ?? now,
           })
         })
         .catch(error => logError(error)),

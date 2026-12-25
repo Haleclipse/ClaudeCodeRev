@@ -1,8 +1,11 @@
 import { mkdir, readFile, rename } from 'fs/promises'
 import { dirname } from 'path'
-import { logEvent } from '../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { atomicWriteFile } from '../utils/atomicWrite.js'
-import { isENOENT } from '../utils/errors.js'
+import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { getDaemonRosterPath } from './paths.js'
@@ -10,6 +13,7 @@ import {
   DAEMON_PROTOCOL_VERSION,
   type Roster,
   rosterSchema,
+  SHORT_ID_RE,
 } from './protocol.js'
 
 function emptyRoster(): Roster {
@@ -39,6 +43,8 @@ export async function readRoster(options?: {
       logEvent('tengu_bg_roster_parse_failed', {
         orphaned: -1,
         quarantined: 1,
+        errCode: (getErrnoCode(error) ??
+          (error as Error)?.name) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       await quarantineRoster()
     }
@@ -47,13 +53,27 @@ export async function readRoster(options?: {
   const parsed = rosterSchema().safeParse(raw)
   if (parsed.success) return parsed.data
   if (!options?.silent) {
-    const orphaned = countRawWorkers(raw)
+    const orphaned = countRawWorkers(raw),
+      issue = parsed.error.issues[0]
     logError(
       new Error(
-        `roster.json parse failed (orphaning ${orphaned} worker(s)): ${parsed.error.issues[0]?.message}`,
+        `roster.json parse failed (orphaning ${orphaned} worker(s)): ${issue?.message}`,
       ),
     )
-    logEvent('tengu_bg_roster_parse_failed', { orphaned, quarantined: 1 })
+    logEvent('tengu_bg_roster_parse_failed', {
+      orphaned,
+      quarantined: 1,
+      // Worker ids are left out of the path
+      issuePath: issue?.path
+        .map(segment =>
+          typeof segment === 'string' && SHORT_ID_RE.test(segment)
+            ? '*'
+            : String(segment),
+        )
+        .join('.') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      issueCode:
+        issue?.code as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
     await quarantineRoster()
   }
   return { ...emptyRoster(), parseFailed: true }

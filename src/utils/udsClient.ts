@@ -21,6 +21,8 @@ type SessionRecord = {
   name?: string
   kind?: SessionKind
   sessionId?: string
+  /** Job directory name of a background session. */
+  jobId?: string
   bridgeSessionId?: string
   logPath?: string
   status?: SessionStatus
@@ -38,7 +40,7 @@ type SessionRecord = {
   file: string
 }
 
-export type LiveSession = Omit<SessionRecord, 'file' | 'procStart'>
+export type LiveSession = Omit<SessionRecord, 'file'>
 
 type SessionStatus = 'busy' | 'idle' | 'waiting'
 
@@ -173,6 +175,7 @@ async function readSessionRecords(): Promise<SessionRecord[]> {
               name: data.name,
               kind: parseSessionKind(data.kind),
               sessionId: data.sessionId,
+              jobId: typeof data.jobId === 'string' ? data.jobId : undefined,
               bridgeSessionId:
                 typeof data.bridgeSessionId === 'string'
                   ? data.bridgeSessionId
@@ -231,7 +234,7 @@ export async function listAllLiveSessions(): Promise<LiveSession[]> {
   const removeDead = getPlatform() !== 'wsl'
   const sessions: LiveSession[] = []
   for (let i = 0; i < records.length; i++) {
-    const { file, procStart, ...session } = records[i]!
+    const { file, ...session } = records[i]!
     if (live[i]) sessions.push(session)
     else if (removeDead && !running[i]) void unlink(file).catch(() => {})
   }
@@ -250,7 +253,7 @@ export async function listLivePeerSessions(): Promise<LiveSession[]> {
   const removeDead = getPlatform() !== 'wsl'
   const sessions: LiveSession[] = []
   for (let i = 0; i < peers.length; i++) {
-    const { file, procStart, ...session } = peers[i]!
+    const { file, ...session } = peers[i]!
     if (connectable[i]) sessions.push(session)
     else if (removeDead && !isProcessRunning(session.pid)) {
       void unlink(file).catch(() => {})

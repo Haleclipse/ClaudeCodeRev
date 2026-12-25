@@ -4,6 +4,7 @@
 import { unlink } from 'fs/promises'
 import { createServer, type Server, type Socket } from 'net'
 import { StringDecoder } from 'string_decoder'
+import { type AttacherCaps, setAttacherCaps } from '../bootstrap/state.js'
 import { getReplBridgeHandle } from '../bridge/replBridgeHandle.js'
 import instances from '../ink/instances.js'
 import { CURSOR_HOME, ERASE_SCREEN } from '../ink/termio/csi.js'
@@ -18,6 +19,7 @@ import { readJobState, writeJobState } from './state.js'
 
 let server: Server | undefined
 let client: Socket | undefined
+let heartbeatTimer: ReturnType<typeof setInterval> | undefined
 
 /**
  * Listen on `CLAUDE_BG_RENDEZVOUS_SOCK`, removing it from the environment.
@@ -62,9 +64,16 @@ export async function startRendezvousServer(): Promise<void> {
   )
   server.listen(socketPath)
   server.unref()
+  // The supervisor reports a session that stops sending these as stalled
+  heartbeatTimer = setInterval(() => sendRv({ type: 'heartbeat' }), 30000)
+  heartbeatTimer.unref()
 }
 
 export function stopRendezvousServer(): void {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer)
+    heartbeatTimer = undefined
+  }
   client?.destroy()
   client = undefined
   server?.close()
@@ -92,7 +101,11 @@ function handleLine(line: string): void {
   if (!parsed || typeof parsed !== 'object') return
   // Messages carrying a role are the supervisor's greeting
   if ('role' in parsed) return
-  const message = parsed as { type?: unknown; text?: unknown }
+  const message = parsed as {
+    type?: unknown
+    text?: unknown
+    caps?: unknown
+  }
   if (message.type === 'shutdown') {
     sendRv({ type: 'shutting-down' })
     // Keep the Remote Control session for the next worker of this job
@@ -121,6 +134,11 @@ function handleLine(line: string): void {
           "\n  \x1B[2mSession can't redraw right now — Ctrl+B then d to detach\x1B[0m\n",
       )
     }
+    return
+  }
+  // The terminal of the client now attached to this session, or null
+  if (message.type === 'attacher-caps') {
+    setAttacherCaps(message.caps as AttacherCaps | null)
     return
   }
   if (message.type === 'reply' && typeof message.text === 'string') {
@@ -161,13 +179,13 @@ async function settleRespawnedJob(): Promise<void> {
       record.state !== 'crashed')
   )
     return
-  sendRv({ type: 'state', patch: { state: 'running', tempo: 'idle' } })
   await writeJobState(jobDir, {
     ...record,
     state: 'running',
     tempo: 'idle',
     updatedAt: new Date().toISOString(),
   })
+  sendRv({ type: 'state', patch: { state: 'running', tempo: 'idle' } })
 }
 
 async function saveBridgeSequence(

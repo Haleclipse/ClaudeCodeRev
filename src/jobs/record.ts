@@ -1,12 +1,17 @@
 // Operations on background jobs: stop, list and probe, reply, attach, delete.
-import { rm, writeFile } from 'fs/promises'
+import { realpath, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { bgSupervisorNoun, bgSupervisorNounCap } from '../cli/fleetGate.js'
 import { attachToSession } from '../daemon/attach.js'
+import type { BgWorkerRecord } from '../daemon/bgWorker.js'
 import { sendControlRequest } from '../daemon/link.js'
 import { ensureDaemon } from '../daemon/onDemand.js'
 import { getDaemonPtySockPath } from '../daemon/paths.js'
-import { DAEMON_PROTOCOL_VERSION } from '../daemon/protocol.js'
+import {
+  ATTACH_GIVE_UP_RE,
+  ATTACH_RETRY_RE,
+  DAEMON_PROTOCOL_VERSION,
+} from '../daemon/protocol.js'
 import { sendPtyKill } from '../daemon/reap.js'
 import { readRoster } from '../daemon/roster.js'
 import { drainStdin } from '../ink/ink.js'
@@ -25,6 +30,7 @@ import { sleep } from '../utils/sleep.js'
 import { listAllLiveSessions, sendToUdsSocket } from '../utils/udsClient.js'
 import {
   getAgentWorktreeChanges,
+  listRegisteredWorktrees,
   removeAgentWorktree,
 } from '../utils/worktree.js'
 import {
@@ -42,9 +48,9 @@ export type StopJobResult = { confirmed: boolean; error?: string }
 /**
  * End the job's session through the daemon. When the daemon does not know the
  * job or cannot be reached, its PTY host is asked to terminate and the `bg`
- * session processes whose id starts with `short` are given 3 seconds to exit,
- * then signalled once more. `peer` records belong to other terminals and are
- * left alone.
+ * session processes of this job, or whose id starts with `short`, are given 3
+ * seconds to exit, then signalled once more. `peer` records belong to other
+ * terminals and are left alone.
  */
 export async function stopJob(
   short: string,
@@ -78,7 +84,10 @@ export async function stopJob(
     let found = false,
       allExited = true
     for (const session of await listAllLiveSessions().catch(() => [])) {
-      if (session.kind === 'bg' && session.sessionId?.startsWith(short)) {
+      if (
+        session.kind === 'bg' &&
+        (session.jobId === short || session.sessionId?.startsWith(short))
+      ) {
         found = true
         if (!killSent) {
           try {
@@ -88,7 +97,7 @@ export async function stopJob(
         let deadline = Date.now() + 3000,
           alive = true
         while (
-          (alive = await isWorkerAlive(session.pid)) &&
+          (alive = await isWorkerAlive(session.pid, session.procStart)) &&
           Date.now() < deadline
         ) {
           await sleep(100)
@@ -100,7 +109,7 @@ export async function stopJob(
           } catch {}
           const retryDeadline = Date.now() + 500
           while (
-            (alive = await isWorkerAlive(session.pid)) &&
+            (alive = await isWorkerAlive(session.pid, session.procStart)) &&
             Date.now() < retryDeadline
           ) {
             await sleep(100)
@@ -124,16 +133,21 @@ export async function stopJob(
   return { confirmed: false, error: response.error }
 }
 
-/** Short ids of the jobs that are running: from the daemon, else the roster. */
-export async function listLiveJobIds(): Promise<Set<string>> {
+/**
+ * Short ids of the jobs that are running: from the daemon, else the roster.
+ * `records` are the daemon's records of them, empty when the roster answers.
+ */
+export async function listLiveJobIds(): Promise<{
+  shorts: Set<string>
+  records: Array<BgWorkerRecord & { dying?: boolean }>
+}> {
   const response = await sendControlRequest({
     proto: DAEMON_PROTOCOL_VERSION,
     op: 'list',
   })
   if (response.ok && response.op === 'list') {
-    return new Set<string>(
-      response.jobs.filter(job => !job.outcome).map(job => job.short),
-    )
+    const records = response.jobs.filter(job => !job.outcome)
+    return { shorts: new Set<string>(records.map(job => job.short)), records }
   }
   const roster = await readRoster({ silent: true }),
     workers = Object.entries(roster.workers),
@@ -142,9 +156,12 @@ export async function listLiveJobIds(): Promise<Set<string>> {
         isWorkerAlive(worker.pid, worker.procStart),
       ),
     )
-  return new Set(
-    workers.filter((_, i) => alive[i]).map(([short]) => short),
-  )
+  return {
+    shorts: new Set(
+      workers.filter((_, i) => alive[i]).map(([short]) => short),
+    ),
+    records: [],
+  }
 }
 
 export async function isJobAlive(short: string): Promise<boolean> {
@@ -266,18 +283,27 @@ export type AttachResult =
 
 /**
  * Attach the terminal to a job. Starts the daemon when it cannot be reached,
- * waits for a respawning session and reconnects after a dropped connection.
+ * waits for a respawning session and reconnects after dropped connections.
+ * With `alreadyInAlt` the caller holds the alt screen, which is not left here.
  */
-export async function attachToJob(short: string): Promise<AttachResult> {
+export async function attachToJob(
+  short: string,
+  options: { alreadyInAlt?: boolean } = {},
+): Promise<AttachResult> {
   void writeFile(join(getJobDir(short), RECAP_TRIGGER_FILE), '').catch(
     () => {},
   )
   logForDebugging('[PERF:bg-attach-start]')
   drainStdin()
   const UNREACHABLE = /ENOENT|ECONNREFUSED/
-  const NOT_READY = /ERESPAWNING|ESTARTING/
+  const NOT_READY = ATTACH_RETRY_RE
   // A dropped link keeps the session's screen up while reconnecting
-  const attachOptions = { holdScreenOnDisconnect: true }
+  const attachOptions = {
+    holdScreenOnDisconnect: true,
+    alreadyInAlt: options.alreadyInAlt,
+  }
+  // Whether the alt screen is left here
+  const ownsScreen = !options.alreadyInAlt
   let result = await attachToSession(short, attachOptions)
   let daemon
   if (result.outcome === 'error' && result.msg && UNREACHABLE.test(result.msg)) {
@@ -286,16 +312,13 @@ export async function attachToJob(short: string): Promise<AttachResult> {
   }
   for (
     let attempt = 0;
-    result.outcome === 'error' &&
-    result.msg &&
-    NOT_READY.test(result.msg) &&
-    attempt < 20;
+    result.msg && NOT_READY.test(result.msg) && attempt < 20;
     attempt++
   ) {
     await sleep(500)
     result = await attachToSession(short, attachOptions)
   }
-  if (result.outcome === 'disconnected') {
+  while (result.outcome === 'disconnected') {
     // A badge in the top right corner of the screen
     const badge = ' Reconnecting… ',
       column = Math.max(1, (process.stdout.columns ?? 80) - badge.length)
@@ -303,31 +326,80 @@ export async function attachToJob(short: string): Promise<AttachResult> {
       `\x1B7${cursorPosition(1, column)}\x1B[2;7m${badge}\x1B[0m\x1B8`,
     )
     const restarted = await ensureDaemon({ forceTransient: true })
-    if (restarted.ok) {
-      drainStdin()
-      result = await attachToSession(short, attachOptions)
-      for (
-        let attempt = 0;
-        result.msg?.includes('ESTARTING') && attempt < 10;
-        attempt++
-      ) {
-        await sleep(200)
-        result = await attachToSession(short, attachOptions)
-      }
-      if (result.msg?.includes('ENOJOB')) {
-        process.stdout.write(leaveAltScreenSequence())
-        return { kind: 'error', msg: 'That job has exited — back to the list' }
-      }
-    }
-    if (result.outcome === 'disconnected') {
-      process.stdout.write(leaveAltScreenSequence())
+    if (!restarted.ok) {
+      if (ownsScreen) process.stdout.write(leaveAltScreenSequence())
       return {
         kind: 'error',
-        msg: 'Disconnected — the job should still be running. Press Enter to retry',
+        msg: `Couldn't restart the ${bgSupervisorNoun()} — ${restarted.reason}`,
       }
     }
-    if (result.outcome === 'error') {
+    drainStdin()
+    result = await attachToSession(short, attachOptions)
+    for (
+      let attempt = 0;
+      result.msg && NOT_READY.test(result.msg) && attempt < 10;
+      attempt++
+    ) {
+      await sleep(200)
+      result = await attachToSession(short, attachOptions)
+    }
+    if (result.msg?.includes('ENOJOB')) {
+      if (ownsScreen) process.stdout.write(leaveAltScreenSequence())
+      // The job's state says how it ended
+      const jobDir = getJobDir(short)
+      invalidateJobState(jobDir)
+      let state = await readJobState(jobDir).catch(() => null)
+      if (state === null) {
+        return {
+          kind: 'error',
+          msg: 'That session was removed — back to the list',
+        }
+      }
+      if (
+        state.state !== 'done' &&
+        state.state !== 'stopped' &&
+        state.state !== 'blocked' &&
+        state.state !== 'failed'
+      ) {
+        await sleep(50)
+        invalidateJobState(jobDir)
+        state = (await readJobState(jobDir).catch(() => null)) ?? state
+      }
+      if (
+        state.state === 'done' ||
+        state.state === 'stopped' ||
+        state.state === 'blocked'
+      ) {
+        return {
+          kind: 'error',
+          msg:
+            state.state === 'stopped'
+              ? 'That session was stopped — back to the list'
+              : state.state === 'blocked'
+                ? 'That session is blocked — back to the list'
+                : 'That session ended — back to the list',
+        }
+      }
+      return {
+        kind: 'error',
+        orphaned: true,
+        msg: 'Session crashed — press Enter to respawn',
+      }
+    }
+    if (result.outcome === 'error' && ownsScreen) {
       process.stdout.write(leaveAltScreenSequence())
+    }
+  }
+  // The supervisor detaches a session that stalls
+  if (
+    result.outcome === 'detached' &&
+    result.msg &&
+    (ATTACH_GIVE_UP_RE.test(result.msg) || NOT_READY.test(result.msg))
+  ) {
+    if (ownsScreen) process.stdout.write(leaveAltScreenSequence())
+    return {
+      kind: 'error',
+      msg: result.msg.replace(/^E(STALLED|RESPAWNING|STARTING):\s*/, ''),
     }
   }
   if (result.outcome === 'error') {
@@ -363,11 +435,12 @@ export async function attachToJob(short: string): Promise<AttachResult> {
 /**
  * End the job, remove its worktree and delete its directory. Nothing is removed
  * unless the worker is confirmed gone; a worktree with uncommitted changes is
- * kept.
+ * kept and returned as `keptWorktree`, and one that git has on another branch
+ * than the job's is left in place.
  */
 export async function deleteJob(
   short: string,
-): Promise<{ removed: boolean; error?: string }> {
+): Promise<{ removed: boolean; error?: string; keptWorktree?: string }> {
   const state = await readJobState(getJobDir(short))
   const stopped = await stopJob(short, state ?? undefined).catch(error => ({
     confirmed: false,
@@ -380,27 +453,56 @@ export async function deleteJob(
     )
     return { removed: false, error: stopped.error }
   }
+  let keptWorktree: string | undefined
   if (state?.worktreePath) {
     const { dirty, gitError } = await getAgentWorktreeChanges(
       state.worktreePath,
     )
     if (dirty && !gitError) {
+      keptWorktree = state.worktreePath
       logForDebugging(
         `deleteJob: worktree has uncommitted changes, kept ${state.worktreePath}`,
         { level: 'warn' },
       )
     } else {
-      await removeAgentWorktree(
-        state.worktreePath,
-        state.worktreeBranch,
+      const gitRoot =
         findCanonicalGitRoot(state.originCwd ?? state.worktreePath) ??
-          undefined,
-        state.worktreeHookBased,
-        'job_delete',
-      ).catch(() => {})
+        undefined
+      const registeredWorktrees =
+        !gitError && gitRoot && state.worktreeBranch
+          ? await listRegisteredWorktrees(gitRoot).catch(() => null)
+          : null
+      const worktreePath = await realpath(state.worktreePath).catch(
+        () => state.worktreePath!,
+      )
+      let registered
+      for (const worktree of registeredWorktrees ?? []) {
+        if (
+          (await realpath(worktree.worktreePath).catch(
+            () => worktree.worktreePath,
+          )) === worktreePath
+        ) {
+          registered = worktree
+          break
+        }
+      }
+      if (registered && registered.worktreeBranch !== state.worktreeBranch) {
+        logForDebugging(
+          `deleteJob: ${state.worktreePath} is on branch ${registered.worktreeBranch ?? '(detached)'}, expected ${state.worktreeBranch} — not ours to remove`,
+          { level: 'warn' },
+        )
+      } else {
+        await removeAgentWorktree(
+          state.worktreePath,
+          state.worktreeBranch,
+          gitRoot,
+          state.worktreeHookBased,
+          'job_delete',
+        ).catch(() => {})
+      }
     }
   }
   await rm(getJobDir(short), { recursive: true, force: true }).catch(() => {})
   invalidateJobState(getJobDir(short))
-  return { removed: true }
+  return { removed: true, keptWorktree }
 }

@@ -86,6 +86,11 @@ export const dispatchSchema = lazySchema(() =>
   }),
 )
 
+/** A detach message or attach error worth another attach. */
+export const ATTACH_RETRY_RE = /ERESPAWNING|ESTARTING/
+/** A detach message or attach error after which attaching is given up. */
+export const ATTACH_GIVE_UP_RE = /ESTALLED|EUNVERIFIED/
+
 /** A worker process of the daemon. */
 export const workerRecordSchema = lazySchema(() =>
   z.object({
@@ -101,6 +106,10 @@ export const workerRecordSchema = lazySchema(() =>
     cwd: z.string(),
     worktreePath: z.string().optional(),
     dispatch: dispatchSchema(),
+    /** The supervisor is restarting the worker for an upgrade. */
+    pendingRespawn: z.literal('upgrade').optional(),
+    /** DEC private modes the session has on. */
+    decModes: z.array(z.number()).optional(),
   }),
 )
 

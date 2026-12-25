@@ -181,7 +181,17 @@ function writeLine(socket: Socket, message: object): void {
   socket.write(jsonStringify(message) + '\n')
 }
 
-/** Wait up to 30s for the dispatched worker to show up with its nonce. */
+/** Whether the worker has no outcome yet and is not on the way out. */
+function isAvailableWorker(worker: BgWorker): boolean {
+  return !worker.record.outcome && !worker.isRetiring && !worker.isKilling
+}
+
+/**
+ * Wait up to 30s for the dispatched worker to show up with its nonce. While a
+ * previous dispatch of the id that is no longer usable is still there, the wait
+ * is extended once; a previous one that stays usable is reported as the
+ * worker.
+ */
 async function awaitAck(
   workers: Map<string, BgWorker>,
   socket: Socket,
@@ -190,14 +200,21 @@ async function awaitAck(
   nonce: string | undefined,
   timeoutMs: number,
 ): Promise<void> {
-  const deadline = Date.now() + Math.min(timeoutMs, 30000)
-  let sawOtherNonce = false
+  let deadline = Date.now() + Math.min(timeoutMs, 30000),
+    extended = false,
+    sawOtherNonce = false,
+    usable: BgWorker | undefined
   while (Date.now() < deadline) {
     if (socket.destroyed) return
     const worker = workers.get(short)
     if (worker) {
       if (nonce && worker.record.nonce !== nonce) {
         sawOtherNonce = true
+        usable = isAvailableWorker(worker) ? worker : undefined
+        if (!usable && !extended) {
+          extended = true
+          deadline += Math.min(timeoutMs, 30000)
+        }
         await sleep(25)
         continue
       }
@@ -209,9 +226,19 @@ async function awaitAck(
         messagingSock: worker.record.messagingSock ?? '',
       })
     }
+    usable = undefined
     await sleep(25)
   }
   if (sawOtherNonce) {
+    if (usable && workers.get(short) === usable && isAvailableWorker(usable)) {
+      return replyAndClose(socket, {
+        ok: true,
+        op,
+        short,
+        pid: usable.record.pid,
+        messagingSock: usable.record.messagingSock ?? '',
+      })
+    }
     return replyAndClose(socket, {
       ok: false,
       error:
@@ -351,11 +378,7 @@ async function handleRequest(
       return replyAndClose(socket, {
         ok: true,
         op: 'has',
-        alive:
-          worker !== undefined &&
-          !worker.record.outcome &&
-          !worker.isRetiring &&
-          !worker.isKilling,
+        alive: worker !== undefined && isAvailableWorker(worker),
       })
     }
     case 'await-ack':
@@ -391,7 +414,7 @@ async function handleRequest(
           code: 'ENOJOB',
         })
       }
-      if (!worker.reply(message.text)) {
+      if (!(await worker.reply(message.text))) {
         return replyAndClose(socket, {
           ok: false,
           error:
