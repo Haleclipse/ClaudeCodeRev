@@ -16,25 +16,16 @@
  * gateway.NewWebSocketStreamAdapter on the server side.
  */
 
-import { createServer, type Socket as NodeSocket } from 'node:net'
 import { logForDebugging } from '../utils/debug.js'
 import { getWebSocketTLSOptions } from '../utils/mtls.js'
-import { getWebSocketProxyAgent, getWebSocketProxyUrl } from '../utils/proxy.js'
+import { getWebSocketProxyUrl } from '../utils/proxy.js'
 import { textBefore } from '../utils/stringUtils.js'
 
 // The CCR container runs behind an egress gateway — direct outbound is
 // blocked, so the WS upgrade must go through the same HTTP CONNECT proxy
-// everything else uses. undici's globalThis.WebSocket does not consult
-// the global dispatcher for the upgrade, so under Node we use the ws package
-// with an explicit agent. Bun's native
-// WebSocket takes a proxy URL directly. Preloaded in startNodeRelay so
-// openTunnel stays synchronous and the CONNECT state machine doesn't race.
-type WSCtor = typeof import('ws').default
-let nodeWSCtor: WSCtor | undefined
+// everything else uses. Bun's native WebSocket takes a proxy URL directly.
 
-// Intersection of the surface openTunnel touches. Both undici's
-// globalThis.WebSocket and the ws package satisfy this via property-style
-// onX handlers.
+// The surface the tunnel code touches, with onX property-style handlers
 type WebSocketLike = Pick<
   WebSocket,
   | 'onopen'
@@ -45,6 +36,7 @@ type WebSocketLike = Pick<
   | 'close'
   | 'readyState'
   | 'binaryType'
+  | 'bufferedAmount'
 >
 
 // Envoy per-request buffer cap. Week-1 Datadog payloads won't hit this, but
@@ -53,6 +45,38 @@ const MAX_CHUNK_BYTES = 512 * 1024
 
 // Sidecar idle timeout is 50s; ping well inside that.
 const PING_INTERVAL_MS = 30_000
+
+/** Tunnel opening, upstream backpressure and connection pool limits */
+export type RelayLimits = {
+  /** Handshake timeout of one WebSocket open attempt */
+  openTimeoutMs: number
+  /** Open attempts per request, the first included */
+  openMaxAttempts: number
+  /** Delay before the first retry; doubles on each further one */
+  openBackoffBaseMs: number
+  /** WebSocket bufferedAmount above which client bytes are queued */
+  sendHighWater: number
+  /** bufferedAmount at which queued bytes are sent again */
+  sendLowWater: number
+  drainPollMs: number
+  /** Queued bytes past which the request is given up */
+  pendingBytesCap: number
+  /** Idle tunnels kept for reuse; 0 disables pooling */
+  poolMax: number
+  poolIdleTtlMs: number
+}
+
+const DEFAULT_RELAY_LIMITS: RelayLimits = {
+  openTimeoutMs: 10000,
+  openMaxAttempts: 3,
+  openBackoffBaseMs: 100,
+  sendHighWater: 4194304,
+  sendLowWater: 1048576,
+  drainPollMs: 50,
+  pendingBytesCap: 33554432,
+  poolMax: 0,
+  poolIdleTtlMs: 30000,
+}
 
 /**
  * Encode an UpstreamProxyChunk protobuf message by hand.
@@ -108,15 +132,24 @@ export type UpstreamProxyRelay = {
   stop: () => void
 }
 
+/** An idle tunnel kept open for a later request */
+type PooledTunnel = {
+  ws: WebSocketLike
+  pinger: ReturnType<typeof setInterval>
+  idleSince: number
+}
+
 type ConnState = {
   ws?: WebSocketLike
   connectBuf: Buffer
   pinger?: ReturnType<typeof setInterval>
-  // Bytes that arrived after the CONNECT header but before ws.onopen fired.
-  // TCP can coalesce CONNECT + ClientHello into one packet, and the socket's
-  // data callback can fire again while the WS handshake is still in flight.
-  // Both cases would silently drop bytes without this buffer.
+  // Bytes that arrived after the CONNECT header but before the tunnel opened,
+  // or while upstream is backed up. TCP can coalesce CONNECT + ClientHello
+  // into one packet, and the socket's data callback can fire again while the
+  // WS handshake is still in flight. Both cases would silently drop bytes
+  // without this buffer.
   pending: Buffer[]
+  pendingBytes: number
   wsOpen: boolean
   // Set once the server's 200 Connection Established has been forwarded and
   // the tunnel is carrying TLS. After that, writing a plaintext 502 would
@@ -125,38 +158,51 @@ type ConnState = {
   // WS onerror is always followed by onclose; without a guard the second
   // handler would sock.end() an already-ended socket. First caller wins.
   closed: boolean
+  connectLine: string
+  wsAttempt: number
+  paused: boolean
+  limits: RelayLimits
+  pool: PooledTunnel[]
+  openTimer?: ReturnType<typeof setTimeout>
+  drainTimer?: ReturnType<typeof setInterval>
+  // Retries or gives up the pending open; unset once the tunnel is open
+  failOrRetry?: (reason: string) => void
 }
 
 /**
- * Minimal socket abstraction so the CONNECT parser and WS tunnel plumbing
- * are runtime-agnostic. Implementations handle write backpressure internally:
- * Bun's sock.write() does partial writes and needs explicit tail-queueing;
- * Node's net.Socket buffers unconditionally and never drops bytes.
+ * Minimal socket abstraction for the CONNECT parser and WS tunnel plumbing.
+ * The implementation handles write backpressure internally: Bun's sock.write()
+ * does partial writes and needs explicit tail-queueing.
  */
 type ClientSocket = {
   write: (data: Uint8Array | string) => void
   end: () => void
 }
 
-function newConnState(): ConnState {
+function newConnState(limits: RelayLimits, pool: PooledTunnel[]): ConnState {
   return {
     connectBuf: Buffer.alloc(0),
     pending: [],
+    pendingBytes: 0,
     wsOpen: false,
     established: false,
     closed: false,
+    connectLine: '',
+    wsAttempt: 0,
+    paused: false,
+    limits,
+    pool,
   }
 }
 
 /**
  * Start the relay. Returns the ephemeral port it bound and a stop function.
- * Uses Bun.listen when available, otherwise Node's net.createServer — the CCR
- * container runs the CLI under Node, not Bun.
  */
 export async function startUpstreamProxyRelay(opts: {
   wsUrl: string
   sessionId: string
   token: string
+  limits?: Partial<RelayLimits>
 }): Promise<UpstreamProxyRelay> {
   const authHeader =
     'Basic ' + Buffer.from(`${opts.sessionId}:${opts.token}`).toString('base64')
@@ -164,11 +210,9 @@ export async function startUpstreamProxyRelay(opts: {
   // wants the session-ingress JWT on the upgrade request, separate from the
   // Proxy-Authorization that rides inside the tunneled CONNECT.
   const wsAuthHeader = `Bearer ${opts.token}`
+  const limits = { ...DEFAULT_RELAY_LIMITS, ...opts.limits }
 
-  const relay =
-    typeof Bun !== 'undefined'
-      ? startBunRelay(opts.wsUrl, authHeader, wsAuthHeader)
-      : await startNodeRelay(opts.wsUrl, authHeader, wsAuthHeader)
+  const relay = startBunRelay(opts.wsUrl, authHeader, wsAuthHeader, limits)
 
   logForDebugging(`[egress-gateway] relay listening on 127.0.0.1:${relay.port}`)
   return relay
@@ -178,7 +222,9 @@ function startBunRelay(
   wsUrl: string,
   authHeader: string,
   wsAuthHeader: string,
+  limits: RelayLimits,
 ): UpstreamProxyRelay {
+  const pool: PooledTunnel[] = []
   // Bun TCP sockets don't auto-buffer partial writes: sock.write() returns
   // the byte count actually handed to the kernel, and the remainder is
   // silently dropped. When the kernel buffer fills, we queue the tail and
@@ -187,13 +233,17 @@ function startBunRelay(
   // still queued is deferred until drain has written it (endAfterDrain).
   type BunState = ConnState & { writeBuf: Uint8Array[]; endAfterDrain: boolean }
 
-  // eslint-disable-next-line custom-rules/require-bun-typeof-guard -- caller dispatches on typeof Bun
+  // eslint-disable-next-line custom-rules/require-bun-typeof-guard -- Bun runtime only
   const server = Bun.listen<BunState>({
     hostname: '127.0.0.1',
     port: 0,
     socket: {
       open(sock) {
-        sock.data = { ...newConnState(), writeBuf: [], endAfterDrain: false }
+        sock.data = {
+          ...newConnState(limits, pool),
+          writeBuf: [],
+          endAfterDrain: false,
+        }
       },
       data(sock, data) {
         const st = sock.data
@@ -238,7 +288,9 @@ function startBunRelay(
         }
       },
       close(sock) {
-        cleanupConn(sock.data)
+        const st = sock.data
+        if (releaseTunnelToPool(st)) return
+        cleanupConn(st)
       },
       error(sock, err) {
         logForDebugging(`[egress-gateway] client socket error: ${err.message}`)
@@ -249,56 +301,11 @@ function startBunRelay(
 
   return {
     port: server.port,
-    stop: () => server.stop(true),
+    stop: () => {
+      closePool(pool)
+      server.stop(true)
+    },
   }
-}
-
-// Exported so tests can exercise the Node path directly — the test runner is
-// Bun, so the runtime dispatch in startUpstreamProxyRelay always picks Bun.
-export async function startNodeRelay(
-  wsUrl: string,
-  authHeader: string,
-  wsAuthHeader: string,
-): Promise<UpstreamProxyRelay> {
-  nodeWSCtor = (await import('ws')).default
-  const states = new WeakMap<NodeSocket, ConnState>()
-
-  const server = createServer(sock => {
-    const st = newConnState()
-    states.set(sock, st)
-    // Node's sock.write() buffers internally — a false return signals
-    // backpressure but the bytes are already queued, so no tail-tracking
-    // needed for correctness. Week-1 payloads won't stress the buffer.
-    const adapter: ClientSocket = {
-      write: payload => {
-        sock.write(typeof payload === 'string' ? payload : Buffer.from(payload))
-      },
-      end: () => sock.end(),
-    }
-    sock.on('data', data =>
-      handleData(adapter, st, data, wsUrl, authHeader, wsAuthHeader),
-    )
-    sock.on('close', () => cleanupConn(states.get(sock)))
-    sock.on('error', err => {
-      logForDebugging(`[egress-gateway] client socket error: ${err.message}`)
-      cleanupConn(states.get(sock))
-    })
-  })
-
-  return new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address()
-      if (addr === null || typeof addr === 'string') {
-        reject(new Error('egress gateway relay: server has no TCP address'))
-        return
-      }
-      resolve({
-        port: addr.port,
-        stop: () => server.close(),
-      })
-    })
-  })
 }
 
 /**
@@ -335,26 +342,86 @@ function handleData(
       sock.end()
       return
     }
-    // Stash any bytes that arrived after the CONNECT header so
-    // openTunnel can flush them once the WS is open.
+    // Stash any bytes that arrived after the CONNECT header so they can be
+    // flushed once the WS is open.
     const trailing = st.connectBuf.subarray(headerEnd + 4)
     if (trailing.length > 0) {
-      st.pending.push(Buffer.from(trailing))
+      queuePending(sock, st, Buffer.from(trailing))
     }
     st.connectBuf = Buffer.alloc(0)
-    openTunnel(sock, st, firstLine, wsUrl, authHeader, wsAuthHeader)
+    connectTunnel(sock, st, firstLine, wsUrl, authHeader, wsAuthHeader)
     return
   }
-  // Phase 2: WS exists. If it isn't OPEN yet, buffer; ws.onopen will
-  // flush. Once open, pump client bytes to WS in chunks.
-  if (!st.wsOpen) {
-    st.pending.push(Buffer.from(data))
+  // Phase 2: WS exists. If it isn't OPEN yet or upstream is backed up, queue;
+  // the queue is flushed on open / by the drain timer. Otherwise pump client
+  // bytes to WS in chunks.
+  if (!st.wsOpen || st.paused) {
+    queuePending(sock, st, Buffer.from(data))
     return
   }
   forwardToWs(st.ws, data)
+  pauseIfBackedUp(st)
 }
 
-function openTunnel(
+// Queue client bytes, giving up on the request past the cap
+function queuePending(sock: ClientSocket, st: ConnState, data: Buffer): void {
+  st.pending.push(data)
+  st.pendingBytes += data.length
+  if (st.pendingBytes > st.limits.pendingBytesCap) {
+    logForDebugging(
+      `[egress-gateway] pending buffer cap (${st.limits.pendingBytesCap}) exceeded; aborting request`,
+      { level: 'warn' },
+    )
+    if (!st.established) {
+      sock.write('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+    }
+    st.closed = true
+    sock.end()
+    cleanupConn(st)
+  }
+}
+
+// Stop sending directly while the WebSocket holds more than the high water mark
+function pauseIfBackedUp(st: ConnState): void {
+  if (st.paused || !st.ws) return
+  if (st.ws.bufferedAmount > st.limits.sendHighWater) {
+    st.paused = true
+    st.drainTimer = setInterval(drainPending, st.limits.drainPollMs, st)
+  }
+}
+
+// Drain timer: once below the low water mark, send queued bytes up to the high
+// one; resume direct sending when the queue is empty
+function drainPending(st: ConnState): void {
+  const ws = st.ws
+  if (!ws || ws.readyState !== WebSocket.OPEN || st.closed) {
+    clearDrainTimer(st)
+    return
+  }
+  if (ws.bufferedAmount > st.limits.sendLowWater) return
+  while (
+    st.pending.length > 0 &&
+    ws.bufferedAmount <= st.limits.sendHighWater
+  ) {
+    const buf = st.pending.shift()!
+    st.pendingBytes -= buf.length
+    forwardToWs(ws, buf)
+  }
+  if (st.pending.length === 0) {
+    st.paused = false
+    clearDrainTimer(st)
+  }
+}
+
+function clearDrainTimer(st: ConnState): void {
+  if (st.drainTimer) {
+    clearInterval(st.drainTimer)
+    st.drainTimer = undefined
+  }
+}
+
+// Reuse a pooled tunnel for this CONNECT when one is available, else open one
+function connectTunnel(
   sock: ClientSocket,
   st: ConnState,
   connectLine: string,
@@ -362,52 +429,96 @@ function openTunnel(
   authHeader: string,
   wsAuthHeader: string,
 ): void {
-  // core/websocket/stream.go picks JSON vs binary-proto from the upgrade
-  // request's Content-Type header (defaults to JSON). Without application/proto
-  // the server protojson.Unmarshals our hand-encoded binary chunks and fails
-  // silently with EOF.
-  const headers = {
-    'Content-Type': 'application/proto',
-    Authorization: wsAuthHeader,
-  }
-  let ws: WebSocketLike
-  if (nodeWSCtor) {
-    ws = new nodeWSCtor(wsUrl, {
-      headers,
-      agent: getWebSocketProxyAgent(wsUrl),
-      ...getWebSocketTLSOptions(),
-    }) as unknown as WebSocketLike
-  } else {
-    ws = new globalThis.WebSocket(wsUrl, {
-      // @ts-expect-error — Bun extension; not in lib.dom WebSocket types
-      headers,
-      proxy: getWebSocketProxyUrl(wsUrl),
-      tls: getWebSocketTLSOptions() || undefined,
-    })
-  }
-  ws.binaryType = 'arraybuffer'
-  st.ws = ws
-
-  ws.onopen = () => {
-    // First chunk carries the CONNECT line plus Proxy-Authorization so the
-    // server can auth the tunnel and know the target host:port. Server
-    // responds with its own "HTTP/1.1 200" over the tunnel; we just pipe it.
-    const head =
-      `${connectLine}\r\n` + `Proxy-Authorization: ${authHeader}\r\n` + `\r\n`
-    ws.send(encodeChunk(Buffer.from(head, 'utf8')))
-    // Flush anything that arrived while the WS handshake was in flight —
-    // trailing bytes from the CONNECT packet and any data() callbacks that
-    // fired before onopen.
+  st.connectLine = connectLine
+  const pooled = takePooledTunnel(st)
+  if (pooled) {
+    st.ws = pooled.ws
     st.wsOpen = true
-    for (const buf of st.pending) {
-      forwardToWs(ws, buf)
-    }
-    st.pending = []
-    // Not all WS implementations expose ping(); empty chunk works as an
-    // application-level keepalive the server can ignore.
-    st.pinger = setInterval(sendKeepalive, PING_INTERVAL_MS, ws)
+    st.pinger = pooled.pinger
+    bindTunnelHandlers(sock, st, pooled.ws)
+    sendConnect(st, pooled.ws, authHeader)
+    return
   }
+  openTunnel(sock, st, wsUrl, authHeader, wsAuthHeader)
+}
 
+// Newest pooled tunnel that is still open and within its idle TTL; dead or
+// expired ones are dropped on the way
+function takePooledTunnel(st: ConnState): PooledTunnel | undefined {
+  const { pool, limits } = st
+  while (pool.length > 0) {
+    const tunnel = pool.pop()!
+    if (tunnel.ws.readyState !== WebSocket.OPEN) {
+      clearInterval(tunnel.pinger)
+      continue
+    }
+    if (Date.now() - tunnel.idleSince > limits.poolIdleTtlMs) {
+      clearInterval(tunnel.pinger)
+      try {
+        tunnel.ws.close()
+      } catch {
+        // already closing
+      }
+      continue
+    }
+    return tunnel
+  }
+  return undefined
+}
+
+// When the client disconnects, keep a healthy tunnel for reuse if the pool has
+// room. Returns whether it was taken over.
+function releaseTunnelToPool(st: ConnState): boolean {
+  const ws = st.ws
+  if (
+    !ws ||
+    ws.readyState !== WebSocket.OPEN ||
+    !st.established ||
+    st.closed ||
+    !st.pinger ||
+    st.pool.length >= st.limits.poolMax
+  ) {
+    return false
+  }
+  clearDrainTimer(st)
+  ws.onmessage = null
+  ws.onerror = null
+  const pool = st.pool
+  ws.onclose = () => removeFromPool(pool, ws)
+  pool.push({ ws, pinger: st.pinger, idleSince: Date.now() })
+  st.ws = undefined
+  st.pinger = undefined
+  return true
+}
+
+function removeFromPool(pool: PooledTunnel[], ws: WebSocketLike): void {
+  const index = pool.findIndex(tunnel => tunnel.ws === ws)
+  if (index >= 0) {
+    clearInterval(pool[index]!.pinger)
+    pool.splice(index, 1)
+  }
+}
+
+function closePool(pool: PooledTunnel[]): void {
+  for (const tunnel of pool) {
+    clearInterval(tunnel.pinger)
+    tunnel.ws.onclose = null
+    try {
+      tunnel.ws.close()
+    } catch {
+      // already closing
+    }
+  }
+  pool.length = 0
+}
+
+// Forward server bytes to the client and tear the connection down with the
+// tunnel
+function bindTunnelHandlers(
+  sock: ClientSocket,
+  st: ConnState,
+  ws: WebSocketLike,
+): void {
   ws.onmessage = ev => {
     const raw =
       ev.data instanceof ArrayBuffer
@@ -415,7 +526,9 @@ function openTunnel(
         : new Uint8Array(Buffer.from(ev.data))
     const payload = decodeChunk(raw)
     if (payload && payload.length > 0) {
-      st.established = true
+      if (!st.established) {
+        st.established = true
+      }
       sock.write(payload)
     }
   }
@@ -440,9 +553,132 @@ function openTunnel(
   }
 }
 
+// First chunk carries the CONNECT line plus Proxy-Authorization so the server
+// can auth the tunnel and know the target host:port. Server responds with its
+// own "HTTP/1.1 200" over the tunnel; we just pipe it.
+function sendConnect(
+  st: ConnState,
+  ws: WebSocketLike,
+  authHeader: string,
+): void {
+  const head =
+    `${st.connectLine}\r\n` + `Proxy-Authorization: ${authHeader}\r\n` + `\r\n`
+  ws.send(encodeChunk(Buffer.from(head, 'utf8')))
+  // Flush anything that arrived while the WS handshake was in flight —
+  // trailing bytes from the CONNECT packet and any data() callbacks that
+  // fired before the open.
+  for (const buf of st.pending) {
+    forwardToWs(ws, buf)
+  }
+  st.pending = []
+  st.pendingBytes = 0
+  pauseIfBackedUp(st)
+}
+
+// Open the tunnel WebSocket. A failed or timed-out handshake is retried with
+// exponential backoff; after the last attempt the client gets a 502.
+function openTunnel(
+  sock: ClientSocket,
+  st: ConnState,
+  wsUrl: string,
+  authHeader: string,
+  wsAuthHeader: string,
+): void {
+  // core/websocket/stream.go picks JSON vs binary-proto from the upgrade
+  // request's Content-Type header (defaults to JSON). Without application/proto
+  // the server protojson.Unmarshals our hand-encoded binary chunks and fails
+  // silently with EOF.
+  const headers = {
+    'Content-Type': 'application/proto',
+    Authorization: wsAuthHeader,
+  }
+  const ws: WebSocketLike = new globalThis.WebSocket(wsUrl, {
+    // @ts-expect-error — Bun extension; not in lib.dom WebSocket types
+    headers,
+    proxy: getWebSocketProxyUrl(wsUrl),
+    tls: getWebSocketTLSOptions() || undefined,
+  })
+  ws.binaryType = 'arraybuffer'
+  st.ws = ws
+  st.wsOpen = false
+
+  const abandon = () => {
+    ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
+    try {
+      ws.close()
+    } catch {
+      // already closing
+    }
+  }
+  const failOrRetry = (reason: string) => {
+    if (st.closed) return
+    if (st.openTimer) {
+      clearTimeout(st.openTimer)
+      st.openTimer = undefined
+    }
+    abandon()
+    st.wsAttempt++
+    if (st.wsAttempt < st.limits.openMaxAttempts) {
+      const delay = st.limits.openBackoffBaseMs * 2 ** (st.wsAttempt - 1)
+      logForDebugging(
+        `[egress-gateway] ws open failed (${reason}); retry ${st.wsAttempt}/${st.limits.openMaxAttempts - 1} in ${delay}ms`,
+      )
+      st.openTimer = setTimeout(
+        openTunnel,
+        delay,
+        sock,
+        st,
+        wsUrl,
+        authHeader,
+        wsAuthHeader,
+      )
+      return
+    }
+    logForDebugging(
+      `[egress-gateway] ws open failed (${reason}); attempts exhausted`,
+    )
+    st.closed = true
+    sock.write('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+    sock.end()
+    cleanupConn(st)
+  }
+  st.failOrRetry = failOrRetry
+  st.openTimer = setTimeout(onOpenTimeout, st.limits.openTimeoutMs, st)
+
+  ws.onopen = () => {
+    if (st.closed) return
+    if (st.openTimer) {
+      clearTimeout(st.openTimer)
+      st.openTimer = undefined
+    }
+    st.failOrRetry = undefined
+    st.wsOpen = true
+    bindTunnelHandlers(sock, st, ws)
+    sendConnect(st, ws, authHeader)
+    // Not all WS implementations expose ping(); empty chunk works as an
+    // application-level keepalive the server can ignore.
+    st.pinger = setInterval(sendKeepalive, PING_INTERVAL_MS, ws)
+  }
+
+  ws.onerror = ev => {
+    const msg = 'message' in ev ? String(ev.message) : 'websocket error'
+    logForDebugging(`[egress-gateway] ws error: ${msg}`)
+    failOrRetry(msg)
+  }
+
+  ws.onclose = () => failOrRetry('closed before open')
+}
+
 function sendKeepalive(ws: WebSocketLike): void {
   if (ws.readyState === WebSocket.OPEN) {
     ws.send(encodeChunk(new Uint8Array(0)))
+  }
+}
+
+function onOpenTimeout(st: ConnState): void {
+  if (st.ws && st.ws.readyState === WebSocket.CONNECTING) {
+    logForDebugging('[egress-gateway] ws open timeout')
+    st.failOrRetry?.('handshake timeout')
   }
 }
 
@@ -456,7 +692,16 @@ function forwardToWs(ws: WebSocketLike, data: Buffer): void {
 
 function cleanupConn(st: ConnState | undefined): void {
   if (!st) return
+  st.closed = true
   if (st.pinger) clearInterval(st.pinger)
+  if (st.openTimer) {
+    clearTimeout(st.openTimer)
+    st.openTimer = undefined
+  }
+  clearDrainTimer(st)
+  st.pending = []
+  st.pendingBytes = 0
+  st.failOrRetry = undefined
   if (st.ws && st.ws.readyState <= WebSocket.OPEN) {
     try {
       st.ws.close()

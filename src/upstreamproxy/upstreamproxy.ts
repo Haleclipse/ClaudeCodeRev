@@ -3,7 +3,9 @@
  *
  * When running inside a CCR session container with the egress gateway
  * configured, this module:
- *   1. Reads the session token from /run/ccr/session_token
+ *   1. Reads the session token from /run/ccr/session_token.
+ *      AGENT_PROXY_URL / AGENT_PROXY_AUTH_TOKEN override the gateway base URL
+ *      and token; both are removed from the environment once read
  *   2. Sets prctl(PR_SET_DUMPABLE, 0) to block same-UID ptrace of the heap
  *   3. Downloads the CA cert from the first gateway path prefix that serves it
  *      and concatenates it with the system bundle so curl/gh/python trust the
@@ -33,18 +35,15 @@ import { startUpstreamProxyRelay } from './relay.js'
 export const SESSION_TOKEN_PATH = '/run/ccr/session_token'
 const SYSTEM_CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt'
 
-// Hosts the proxy must NOT intercept. Covers loopback, RFC1918, the IMDS
-// range, and the package registries that CCR containers already reach
-// directly. GitHub goes through the proxy, which injects the real
-// credentials. Mirrors airlock/scripts/sandbox-shell-ccr.sh.
-const NO_PROXY_LIST = [
+// Hosts the proxy must NOT intercept: loopback, the IMDS range, and the
+// package registries that CCR containers already reach directly. GitHub goes
+// through the proxy, which injects the real credentials. Mirrors
+// airlock/scripts/sandbox-shell-ccr.sh.
+const NO_PROXY_HOSTS = [
   'localhost',
   '127.0.0.1',
   '::1',
   '169.254.0.0/16',
-  '10.0.0.0/8',
-  '172.16.0.0/12',
-  '192.168.0.0/16',
   // Anthropic API: no upstream route will ever match, and the MITM breaks
   // non-Bun runtimes (Python httpx/certifi doesn't trust the forged CA).
   // Three forms because NO_PROXY parsing differs across runtimes:
@@ -61,15 +60,25 @@ const NO_PROXY_LIST = [
   'files.pythonhosted.org',
   'index.crates.io',
   'proxy.golang.org',
+]
+// The RFC1918 ranges are bypassed as well, except behind an AGENT_PROXY_URL
+// gateway
+const NO_PROXY_LIST = [
+  ...NO_PROXY_HOSTS,
+  '10.0.0.0/8',
+  '172.16.0.0/12',
+  '192.168.0.0/16',
 ].join(',')
+const NO_PROXY_LIST_WITHOUT_PRIVATE = NO_PROXY_HOSTS.join(',')
 
 type UpstreamProxyState = {
   enabled: boolean
   port?: number
   caBundlePath?: string
+  noProxy: string
 }
 
-let state: UpstreamProxyState = { enabled: false }
+let state: UpstreamProxyState = { enabled: false, noProxy: NO_PROXY_LIST }
 
 /**
  * Initialize the egress gateway. Called once from init.ts. Safe to call when the
@@ -84,6 +93,11 @@ export async function initEgressGateway(opts?: {
   ccrBaseUrl?: string
   awsConfigPath?: string
 }): Promise<UpstreamProxyState> {
+  // Taken out of the environment first, so subprocesses never inherit them
+  const agentProxyUrl = process.env.AGENT_PROXY_URL
+  const agentProxyToken = process.env.AGENT_PROXY_AUTH_TOKEN
+  delete process.env.AGENT_PROXY_URL
+  delete process.env.AGENT_PROXY_AUTH_TOKEN
   if (!isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
     return state
   }
@@ -114,7 +128,7 @@ export async function initEgressGateway(opts?: {
   let token = tokenRead.token
   // No token file: fall back to the session ingress auth token
   if (!token) token = getSessionIngressAuthToken()
-  if (!token) {
+  if (!token && !agentProxyToken) {
     logForDebugging('[egress-gateway] no session token; proxy disabled')
     return state
   }
@@ -129,6 +143,7 @@ export async function initEgressGateway(opts?: {
   // USER_TYPE + USE_{LOCAL,STAGING}_OAUTH, none of which the container sets,
   // so it always returned the prod URL and the CA fetch 404'd.
   const baseUrl =
+    agentProxyUrl ??
     opts?.ccrBaseUrl ??
     process.env.ANTHROPIC_BASE_URL ??
     'https://api.anthropic.com'
@@ -148,9 +163,18 @@ export async function initEgressGateway(opts?: {
 
   try {
     const wsUrl = baseUrl.replace(/^http/, 'ws') + ca.gatewayBase + '/ws'
-    const relay = await startUpstreamProxyRelay({ wsUrl, sessionId, token })
+    const relay = await startUpstreamProxyRelay({
+      wsUrl,
+      sessionId,
+      token: agentProxyToken ?? token ?? '',
+    })
     registerCleanup(async () => relay.stop())
-    state = { enabled: true, port: relay.port, caBundlePath }
+    state = {
+      enabled: true,
+      port: relay.port,
+      caBundlePath,
+      noProxy: agentProxyUrl ? NO_PROXY_LIST_WITHOUT_PRIVATE : NO_PROXY_LIST,
+    }
     logForDebugging(`[egress-gateway] enabled on 127.0.0.1:${relay.port}`)
     // Only unlink after the listener is up: if CA download or listen()
     // fails, a supervisor restart can retry with the token still on disk.
@@ -199,6 +223,9 @@ export function getEgressGatewayEnv(): Record<string, string> {
         'AWS_SECRET_ACCESS_KEY',
         'GH_TOKEN',
         'GITHUB_TOKEN',
+        'CLOUDSDK_AUTH_ACCESS_TOKEN',
+        'CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE',
+        'HTTPLIB2_CA_CERTS',
       ]) {
         if (process.env[key]) inherited[key] = process.env[key]
       }
@@ -213,25 +240,28 @@ export function getEgressGatewayEnv(): Record<string, string> {
   return {
     HTTPS_PROXY: proxyUrl,
     https_proxy: proxyUrl,
-    NO_PROXY: NO_PROXY_LIST,
-    no_proxy: NO_PROXY_LIST,
+    NO_PROXY: state.noProxy,
+    no_proxy: state.noProxy,
     SSL_CERT_FILE: state.caBundlePath,
     NODE_EXTRA_CA_CERTS: state.caBundlePath,
     REQUESTS_CA_BUNDLE: state.caBundlePath,
     CURL_CA_BUNDLE: state.caBundlePath,
-    // Placeholder credentials so AWS SDKs/CLIs (and gh / GitHub tooling)
-    // sign and send requests at all; the upstream proxy swaps in the real
-    // credentials.
+    // Placeholder credentials so AWS SDKs/CLIs (and gh / GitHub tooling, and
+    // gcloud) sign and send requests at all; the upstream proxy swaps in the
+    // real credentials.
     AWS_ACCESS_KEY_ID: 'proxy-injected',
     AWS_SECRET_ACCESS_KEY: 'proxy-injected',
     GH_TOKEN: 'proxy-injected',
     GITHUB_TOKEN: 'proxy-injected',
+    CLOUDSDK_AUTH_ACCESS_TOKEN: 'proxy-injected',
+    CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE: state.caBundlePath,
+    HTTPLIB2_CA_CERTS: state.caBundlePath,
   }
 }
 
 /** Test-only: reset module state between test cases. */
 export function resetEgressGatewayForTests(): void {
-  state = { enabled: false }
+  state = { enabled: false, noProxy: NO_PROXY_LIST }
 }
 
 async function readToken(
