@@ -380,6 +380,14 @@ export class DiagnosticTrackingService {
   }
 
   /**
+   * The diagnostics block as it is injected into the conversation: the summary
+   * inside <new-diagnostics> tags.
+   */
+  static formatDiagnosticsBlock(files: DiagnosticFile[]): string {
+    return `<new-diagnostics>The following new diagnostic issues were detected:\n\n${DiagnosticTrackingService.formatDiagnosticsSummary(files)}</new-diagnostics>`
+  }
+
+  /**
    * Get the severity symbol for a diagnostic
    */
   static getSeveritySymbol(severity: Diagnostic['severity']): string {

@@ -54,7 +54,10 @@ import { logAtMentionEvent } from './telemetry/events.js'
 import { logAntError } from './debug.js'
 import { isENOENT, toError } from './errors.js'
 import type { DiagnosticFile } from '../services/diagnosticTracking.js'
-import { diagnosticTracker } from '../services/diagnosticTracking.js'
+import {
+  DiagnosticTrackingService,
+  diagnosticTracker,
+} from '../services/diagnosticTracking.js'
 import type {
   AttachmentMessage,
   Message,
@@ -2937,6 +2940,24 @@ export function parseAtMentionedFileLines(
   return { filename: filename ?? mention, lineStart, lineEnd }
 }
 
+/** Records how much diagnostic text a turn takes in, and where it came from. */
+function logDiagnosticsInjected(
+  files: DiagnosticFile[],
+  source: 'ide-mcp' | 'lsp',
+): void {
+  logEvent('tengu_lsp_diagnostics_injected', {
+    diagnostics_chars:
+      DiagnosticTrackingService.formatDiagnosticsBlock(files).length,
+    diagnostic_count: files.reduce(
+      (sum, file) => sum + file.diagnostics.length,
+      0,
+    ),
+    file_count: files.length,
+    source:
+      source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+}
+
 async function getDiagnosticAttachments(
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
@@ -2957,6 +2978,7 @@ async function getDiagnosticAttachments(
     return []
   }
 
+  logDiagnosticsInjected(newDiagnostics, 'ide-mcp')
   return [
     {
       type: 'diagnostics',
@@ -2998,11 +3020,14 @@ async function getLSPDiagnosticAttachments(
     )
 
     // Convert each diagnostic set to an attachment
-    const attachments: Attachment[] = diagnosticSets.map(({ files }) => ({
-      type: 'diagnostics' as const,
-      files,
-      isNew: true,
-    }))
+    const attachments: Attachment[] = diagnosticSets.map(({ files }) => {
+      logDiagnosticsInjected(files, 'lsp')
+      return {
+        type: 'diagnostics' as const,
+        files,
+        isNew: true,
+      }
+    })
 
     // Clear delivered diagnostics from registry to prevent memory leak
     // Follows same pattern as removeDeliveredAsyncHooks
