@@ -1,4 +1,8 @@
 import { readdir } from 'fs/promises'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import { getCwd } from '../../utils/cwd.js'
 import { registerBundledSkill } from '../bundledSkills.js'
 import * as skillContent from './claudeApiContent.js'
@@ -161,6 +165,9 @@ export const CLAUDE_API_SKILL_DESCRIPTION =
   'TRIGGER when: code imports `anthropic`/`@anthropic-ai/sdk`; user asks for the Claude API, Anthropic SDK, or Managed Agents; user adds/modifies/tunes a Claude feature (caching, thinking, compaction, tool use, batch, files, citations, memory) or model (Opus/Sonnet/Haiku) in a file; questions about prompt caching / cache hit rate in an Anthropic SDK project.\n' +
   'SKIP: file imports `openai`/other-provider SDK, filename like `*-openai.py`/`*-generic.py`, provider-neutral code, general programming/ML.'
 
+/** Subcommands the skill's arguments can name, as reported in telemetry. */
+const SUBCOMMANDS = ['migrate', 'managed-agents-onboard']
+
 function buildPrompt(
   lang: DetectedLanguage | null,
   args: string,
@@ -216,6 +223,12 @@ function buildPrompt(
   return parts.join('\n\n')
 }
 
+/** The subcommand the arguments start with, or "none". */
+export function matchSubcommand(args: string): string {
+  const firstWord = args.trim().toLowerCase().split(/\s+/)[0] ?? ''
+  return SUBCOMMANDS.find(subcommand => subcommand === firstWord) ?? 'none'
+}
+
 export function registerClaudeApiSkill(): void {
   registerBundledSkill({
     name: 'claude-api',
@@ -225,6 +238,14 @@ export function registerClaudeApiSkill(): void {
     files: buildSkillFiles(),
     async getPromptForCommand(args) {
       const lang = await detectLanguage()
+      logEvent('tengu_claude_api_skill_loaded', {
+        detected_lang: (lang ??
+          'none') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        subcommand: matchSubcommand(
+          args,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        has_args: args.trim().length > 0,
+      })
       const prompt = buildPrompt(lang, args, skillContent)
       return [{ type: 'text', text: prompt }]
     },
