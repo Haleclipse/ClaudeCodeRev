@@ -455,6 +455,8 @@ const getWorkflowCommands = feature('WORKFLOW_SCRIPTS')
     ).getWorkflowCommands
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
+// Gated command cache clearer; always null
+const clearGatedCommandCache = null as (() => void) | null
 
 /**
  * Filters commands by their declared `availability` (auth/provider requirement).
@@ -575,6 +577,7 @@ export function clearCommandMemoizationCaches(): void {
   loadAllCommands.cache?.clear?.()
   getSkillToolCommands.cache?.clear?.()
   getSlashCommandToolSkills.cache?.clear?.()
+  clearGatedCommandCache?.()
   // getSkillIndex in skillSearch/localSearch.ts is a separate memoization layer
   // built ON TOP of getSkillToolCommands/getCommands. Clearing only the inner
   // caches is a no-op for the outer — lodash memoize returns the cached result

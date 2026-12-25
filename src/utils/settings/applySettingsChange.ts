@@ -1,11 +1,14 @@
 import { resolve } from 'path'
 import { clearCommandMemoizationCaches } from '../../commands.js'
+// Side-effect import; no visible usage.
+import '../../services/analytics/growthbook.js'
 import { isAwaySummaryEnabled } from '../../services/awaySummary.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import { saveGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
-// Side-effect import; no visible usage.
+// Side-effect imports; no visible usage.
+import '../envDynamic.js'
 import '../envUtils.js'
 import { updateHooksConfigSnapshot } from '../hooks/hooksConfigSnapshot.js'
 import { expandPath } from '../path.js'

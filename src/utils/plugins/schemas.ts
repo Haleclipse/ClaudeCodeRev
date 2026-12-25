@@ -588,6 +588,9 @@ const PluginManifestThemesSchema = lazySchema(() =>
   }),
 )
 
+// Gated manifest field group; empty
+const PluginManifestGatedSchema = lazySchema(() => z.object({}))
+
 // Helper validators for LSP config
 const nonEmptyString = lazySchema(() => z.string().min(1))
 const fileExtension = lazySchema(() =>
@@ -1024,6 +1027,7 @@ export const PluginManifestSchema = lazySchema(() =>
     ...PluginManifestSkillsSchema().partial().shape,
     ...PluginManifestOutputStylesSchema().partial().shape,
     ...PluginManifestThemesSchema().partial().shape,
+    ...PluginManifestGatedSchema().shape,
     ...PluginManifestChannelsSchema().partial().shape,
     ...PluginManifestMcpServerSchema().partial().shape,
     ...PluginManifestLspServerSchema().partial().shape,

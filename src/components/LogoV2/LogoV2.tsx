@@ -80,6 +80,11 @@ import {
   renderModelSetting,
 } from '../../utils/model/model.js'
 
+// Gated mascot replacement; always null
+const logoOverride = null as {
+  Mascot: React.ComponentType<{ fallback: React.ReactNode }>
+} | null
+
 const LEFT_PANEL_MAX_WIDTH = 50
 
 export function LogoV2(): React.ReactNode {
@@ -324,7 +329,11 @@ export function LogoV2(): React.ReactNode {
           >
             <Text bold>{welcomeMessage}</Text>
             <Box marginY={1}>
-              <Clawd />
+              {logoOverride ? (
+                <logoOverride.Mascot fallback={<Clawd />} />
+              ) : (
+                <Clawd />
+              )}
             </Box>
             <Text dimColor>{modelDisplayName}</Text>
             <Text dimColor>{billingType}</Text>
@@ -423,7 +432,11 @@ export function LogoV2(): React.ReactNode {
                 <Text bold>{welcomeMessage}</Text>
               </Box>
 
-              <Clawd />
+              {logoOverride ? (
+                <logoOverride.Mascot fallback={<Clawd />} />
+              ) : (
+                <Clawd />
+              )}
 
               <Box flexDirection="column" alignItems="center">
                 <Text dimColor>{modelLine}</Text>

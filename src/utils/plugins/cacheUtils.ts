@@ -20,6 +20,9 @@ import { clearPluginCache, getPluginCachePath } from './pluginLoader.js'
 import { clearPluginOptionsCache } from './pluginOptionsStorage.js'
 import { isPluginZipCacheEnabled } from './zipCache.js'
 
+// Gated cache-clearing hook; always null
+const clearGatedPluginCache = null as (() => void) | null
+
 const ORPHANED_AT_FILENAME = '.orphaned_at'
 const CLEANUP_AGE_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 
@@ -39,6 +42,7 @@ export function clearAllPluginCaches(): void {
   clearPluginOptionsCache()
   clearPluginOutputStyleCache()
   clearAllOutputStylesCache()
+  clearGatedPluginCache?.()
 }
 
 export function clearAllCaches(): void {

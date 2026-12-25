@@ -39,6 +39,12 @@ import {
   useShowOverageCreditUpsell,
 } from './OverageCreditUpsell.js'
 
+// Gated mascot and title replacements; always null
+const logoOverride = null as {
+  Mascot: React.ComponentType<{ fallback: ReactNode }>
+  Title: React.ComponentType
+} | null
+
 export function CondensedLogo(): ReactNode {
   const { columns } = useTerminalSize()
   const agent = useAppState(s => s.agent)
@@ -148,12 +154,26 @@ export function CondensedLogo(): ReactNode {
     <OffscreenFreeze>
       <Box flexDirection="column">
         <Box flexDirection="row" gap={2} alignItems="center">
-          {isFullscreenEnvEnabled() ? <AnimatedClawd /> : <Clawd />}
+          {logoOverride ? (
+            <logoOverride.Mascot
+              fallback={
+                isFullscreenEnvEnabled() ? <AnimatedClawd /> : <Clawd />
+              }
+            />
+          ) : isFullscreenEnvEnabled() ? (
+            <AnimatedClawd />
+          ) : (
+            <Clawd />
+          )}
 
           {/* Info */}
           <Box flexDirection="column">
             <Text>
-              <Text bold>Claude Code</Text>{' '}
+              {logoOverride ? (
+                <logoOverride.Title />
+              ) : (
+                <Text bold>Claude Code</Text>
+              )}{' '}
               <Text dimColor>v{truncatedVersion}</Text>
             </Text>
             {shouldSplit ? (

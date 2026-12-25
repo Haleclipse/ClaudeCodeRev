@@ -4,12 +4,12 @@ import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
 import { getCanonicalName } from './model.js'
 
 // Second model check of isLeanPromptModel; matches no model
-function isAdditionalLeanPromptModel(_model: string): boolean {
+export function isAdditionalLeanPromptModel(_model: string): boolean {
   return false
 }
 
 // Third model check of isLeanPromptModel; matches no model
-function isFurtherLeanPromptModel(_model: string): boolean {
+export function isFurtherLeanPromptModel(_model: string): boolean {
   return false
 }
 
@@ -39,5 +39,6 @@ export const isLeanPromptEnabled = memoize((model?: string): boolean => {
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT)) {
     return false
   }
+  if (isRemainingLeanPromptModel(model)) return true
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_vellum_lantern', false)
 })
