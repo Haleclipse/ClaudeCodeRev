@@ -543,11 +543,6 @@ const sessionSwitched = createSignal<[id: SessionId]>()
  */
 export const onSessionSwitch = sessionSwitched.subscribe
 
-const originalCwdChanged = createSignal<[cwd: string]>()
-
-/** Register a callback that fires when setOriginalCwd is called. */
-export const onOriginalCwdChange = originalCwdChanged.subscribe
-
 /**
  * Project directory the current session's transcript lives in, or `null` if
  * the session was created in the current project (common case — derive from
@@ -571,6 +566,11 @@ export function getOriginalCwd(): string {
 export function getProjectRoot(): string {
   return STATE.projectRoot
 }
+
+const originalCwdChanged = createSignal<[cwd: string]>()
+
+/** Register a callback that fires when setOriginalCwd is called. */
+export const onOriginalCwdChange = originalCwdChanged.subscribe
 
 export function setOriginalCwd(cwd: string): void {
   STATE.originalCwd = cwd.normalize('NFC')
