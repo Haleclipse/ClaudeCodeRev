@@ -3660,6 +3660,14 @@ export function REPL({
           customSystemPrompt,
           appendSystemPrompt,
           refreshTools: computeTools,
+          // Behind a gate, the query loop picks up MCP servers that connect
+          // during the turn
+          refreshMcpClients: getFeatureValue_CACHED_MAY_BE_STALE(
+            'tengu_ashen_kelp',
+            false,
+          )
+            ? () => mergeClients(initialMcpClients, store.getState().mcp.clients)
+            : undefined,
         },
         getAppState: () => store.getState(),
         setAppState,
