@@ -120,7 +120,7 @@ export const McpStdioServerConfigSchema = lazySchema(() =>
       .boolean()
       .optional()
       .describe(
-        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled.',
+        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even when MCP_CONNECTION_NONBLOCKING=1, since the tools must be present when the turn-1 prompt is built.',
       ),
   }),
 )
@@ -146,7 +146,7 @@ export const McpSSEServerConfigSchema = lazySchema(() =>
       .boolean()
       .optional()
       .describe(
-        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled.',
+        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even when MCP_CONNECTION_NONBLOCKING=1, since the tools must be present when the turn-1 prompt is built.',
       ),
   }),
 )
@@ -161,7 +161,7 @@ export const McpHttpServerConfigSchema = lazySchema(() =>
       .boolean()
       .optional()
       .describe(
-        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled.',
+        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even when MCP_CONNECTION_NONBLOCKING=1, since the tools must be present when the turn-1 prompt is built.',
       ),
   }),
 )
@@ -918,6 +918,12 @@ export const UserPromptSubmitHookSpecificOutputSchema = lazySchema(() =>
     hookEventName: z.literal('UserPromptSubmit'),
     additionalContext: z.string().optional(),
     sessionTitle: z.string().optional(),
+    suppressOriginalPrompt: z
+      .boolean()
+      .optional()
+      .describe(
+        'When decision is "block", omit the original prompt from the block message',
+      ),
   }),
 )
 

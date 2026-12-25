@@ -88,6 +88,12 @@ export const syncHookResponseSchema = lazySchema(() =>
             .string()
             .describe('Set the session title (same effect as /rename)')
             .optional(),
+          suppressOriginalPrompt: z
+            .boolean()
+            .describe(
+              'When decision is "block", omit the original prompt from the block message',
+            )
+            .optional(),
         }),
         z.object({
           hookEventName: z.literal('UserPromptExpansion'),
@@ -299,6 +305,7 @@ export type HookResult = {
 export type AggregatedHookResult = {
   message?: Message
   blockingErrors?: HookBlockingError[]
+  suppressOriginalPrompt?: boolean
   preventContinuation?: boolean
   stopReason?: string
   hookPermissionDecisionReason?: string

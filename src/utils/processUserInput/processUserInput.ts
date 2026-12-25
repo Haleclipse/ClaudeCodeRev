@@ -214,13 +214,13 @@ export async function processUserInput({
       const blockingMessage = getUserPromptSubmitHookBlockingMessage(
         hookResult.blockingError,
       )
+      const systemText = hookResult.suppressOriginalPrompt
+        ? blockingMessage
+        : `${blockingMessage}\n\nOriginal prompt: ${inputMessage}`
       return {
         messages: [
           // TODO: Make this an attachment message
-          createSystemMessage(
-            `${blockingMessage}\n\nOriginal prompt: ${input}`,
-            'warning',
-          ),
+          createSystemMessage(systemText, 'warning'),
         ],
         shouldQuery: false,
         allowedTools: result.allowedTools,

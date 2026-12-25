@@ -365,6 +365,8 @@ export interface HookResult {
   message?: HookResultMessage
   systemMessage?: string
   blockingError?: HookBlockingError
+  /** UserPromptSubmit: omit the original prompt from the block message */
+  suppressOriginalPrompt?: boolean
   outcome: 'success' | 'blocking' | 'non_blocking_error' | 'cancelled'
   preventContinuation?: boolean
   stopReason?: string
@@ -387,6 +389,7 @@ export interface HookResult {
 export type AggregatedHookResult = {
   message?: HookResultMessage
   blockingError?: HookBlockingError
+  suppressOriginalPrompt?: boolean
   preventContinuation?: boolean
   stopReason?: string
   hookPermissionDecisionReason?: string
@@ -716,6 +719,8 @@ function processHookJSONOutput({
       case 'UserPromptSubmit':
         result.additionalContext = json.hookSpecificOutput.additionalContext
         result.sessionTitle = json.hookSpecificOutput.sessionTitle
+        result.suppressOriginalPrompt =
+          json.hookSpecificOutput.suppressOriginalPrompt
         break
       case 'UserPromptExpansion':
         result.additionalContext = json.hookSpecificOutput.additionalContext
@@ -3207,6 +3212,7 @@ export async function* executeHooks({
     if (result.blockingError) {
       yield {
         blockingError: result.blockingError,
+        suppressOriginalPrompt: result.suppressOriginalPrompt,
       }
       // A blocking error (exit 2) counts as deny in the aggregate
       permissionBehavior = 'deny'
