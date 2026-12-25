@@ -1384,8 +1384,8 @@ async function streamCompactSummary({
   // main conversation's cached prefix (system prompt, tools, context messages).
   // Falls back to regular streaming path on failure.
   // 3P default: true — see comment at the other tengu_compact_cache_prefix read above.
-  // Cold compaction skips it: the cached prefix has expired, and the fork
-  // would send the full (unstripped) conversation.
+  // Cold compaction skips it: the fork would send the full (unstripped)
+  // conversation.
   const promptCacheSharingEnabled =
     !stripNonEssential &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_compact_cache_prefix', true)
