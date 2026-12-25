@@ -25,13 +25,19 @@ import {
   isTeammate,
 } from '../../utils/teammate.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
-import type { Theme } from '../../utils/theme.js'
+import type { Theme, ThemeName } from '../../utils/theme.js'
+import { useTheme } from '../design-system/ThemeProvider.js'
 
 type SwarmBannerInfo = {
   text: string
   bgColor: keyof Theme
   gradient?: Color[]
 } | null
+
+// Gated; contents not visible.
+const transformPrideGradient = void 0 as
+  | ((gradient: Color[], theme: ThemeName) => Color[])
+  | undefined
 
 /**
  * Hook that returns banner information for swarm, standalone agent, or --agent CLI context.
@@ -51,7 +57,16 @@ export function useSwarmBanner(): SwarmBannerInfo {
   // getActiveAgentForInput reads it from store.getState().
   useAppState(s => s.viewingAgentTaskId)
   const store = useAppStateStore()
+  const [theme] = useTheme()
   const [insideTmux, setInsideTmux] = React.useState<boolean | null>(null)
+  const prideGradient = standaloneAgentContext?.prideGradient
+  const gradient = React.useMemo(
+    () =>
+      prideGradient && transformPrideGradient
+        ? transformPrideGradient(prideGradient, theme)
+        : prideGradient,
+    [prideGradient, theme],
+  )
 
   React.useEffect(() => {
     void isInsideTmux().then(setInsideTmux)
@@ -126,12 +141,11 @@ export function useSwarmBanner(): SwarmBannerInfo {
   // Standalone agent (/rename, /color): name and/or custom color, no @team.
   const standaloneName = getStandaloneAgentName(state)
   const standaloneColor = standaloneAgentContext?.color
-  const prideGradient = standaloneAgentContext?.prideGradient
-  if (standaloneName || standaloneColor || prideGradient) {
+  if (standaloneName || standaloneColor || gradient) {
     return {
       text: standaloneName ?? '',
       bgColor: toThemeColor(standaloneColor),
-      gradient: prideGradient,
+      gradient,
     }
   }
 
