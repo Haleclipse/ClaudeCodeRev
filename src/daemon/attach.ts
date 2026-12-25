@@ -3,19 +3,32 @@
 import { randomUUID } from 'crypto'
 import { connect } from 'net'
 import type { AttacherCaps } from '../bootstrap/state.js'
+import { isBsAsCtrlBackspace } from '../ink/parse-keypress.js'
 import {
   enterAltScreenSequence,
   leaveAltScreenSequence,
+  reenableExtendedKeysSequence,
 } from '../ink/terminal.js'
 import {
   CURSOR_HOME,
   ERASE_SCREEN,
   RESET_SCROLL_REGION,
 } from '../ink/termio/csi.js'
-import { decreset, decset, ESU, SHOW_CURSOR } from '../ink/termio/dec.js'
-import { logEvent } from '../services/analytics/index.js'
+import {
+  decreset,
+  decset,
+  ESU,
+  HIDE_CURSOR,
+  SHOW_CURSOR,
+} from '../ink/termio/dec.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { env } from '../utils/env.js'
 import { errorMessage } from '../utils/errors.js'
+import { execFileNoThrow } from '../utils/execFileNoThrow.js'
+import { getPlatform } from '../utils/platform.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { sendControlRequest } from './link.js'
 // Keep this import after link: import order is module init order
@@ -31,6 +44,9 @@ import {
 const PREFIX_KEY = 2
 const CTRL_Z = 26
 const DETACH_KEY = 100
+// Ctrl+H, which a terminal without Ctrl+Backspace on it sends for Backspace
+const BACKSPACE_BYTE = 8
+const DEL_BYTES = Buffer.from([127])
 
 // The same keys as terminals send them with extended keyboard reporting
 // (CSI u and modifyOtherKeys)
@@ -62,24 +78,30 @@ function matchesAt(buffer: Buffer, offset: number, sequence: Buffer): boolean {
   )
 }
 
-// Length of the longest tail of `data` that begins the detach sequence
-function matchDetachPrefix(data: Buffer): number {
-  const longest = Math.min(data.length, DETACH_SEQUENCE_BUFFER.length - 1)
+// Length of the longest tail of `data` that begins `sequence`
+function matchDetachPrefix(data: Buffer, sequence: Buffer): number {
+  const longest = Math.min(data.length, sequence.length - 1)
   outer: for (let length = longest; length > 0; length--) {
     const start = data.length - length
     for (let i = 0; i < length; i++) {
-      if (data[start + i] !== DETACH_SEQUENCE_BUFFER[i]) continue outer
+      if (data[start + i] !== sequence[i]) continue outer
     }
     return length
   }
   return 0
 }
 
+const EMPTY_BUFFER = Buffer.alloc(0)
+
+// The tmux server is told of RGB support once per process
+let tmuxRgbRequested = false
+
 /**
  * Attach the terminal to the session until it detaches or the link drops. The
  * DEC modes the session has on are turned on while attached, and those it has
  * on at the end are reset. With `holdScreenOnDisconnect`, a dropped link leaves
- * the alt screen up.
+ * the alt screen up; with `alreadyInAlt` the caller holds the alt screen, which
+ * is neither entered nor left.
  */
 export async function attachToSession(
   short: string,
@@ -87,6 +109,7 @@ export async function attachToSession(
     stdin?: NodeJS.ReadStream
     stdout?: NodeJS.WriteStream
     holdScreenOnDisconnect?: boolean
+    alreadyInAlt?: boolean
   } = {},
 ): Promise<AttachResult> {
   const stdin = options.stdin ?? process.stdin
@@ -98,6 +121,10 @@ export async function attachToSession(
   const attachId = randomUUID()
   const startedAt = Date.now()
   let ackMs: number | undefined
+  // What the ack says about the session
+  let via: string | undefined
+  let tempo: string | undefined
+  let state: string | undefined
   let firstFrameLogged = false
   function logFirstFrame(): void {
     if (firstFrameLogged) return
@@ -105,6 +132,11 @@ export async function attachToSession(
     logEvent('tengu_bg_attach_first_frame', {
       ms: Date.now() - startedAt,
       ack_ms: ackMs,
+      via: via as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      tempo:
+        tempo as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      state:
+        state as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
   }
   let resolveResult: (result: AttachResult) => void
@@ -114,17 +146,38 @@ export async function attachToSession(
   let done = false
   let attached = false
   let prefixPending = false
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined
+  // The size before the current burst of resize events
+  let burstCols = cols
+  let burstRows = rows
   // Follows the DEC modes that the session turns on, to reset them on detach
   const decModeTracker = createDecModeTracker()
+  const extendedKeys = reenableExtendedKeysSequence()
+  const rewriteBackspace =
+    getPlatform() === 'windows' && !isBsAsCtrlBackspace()
   const wasRaw = 'isRaw' in stdin ? Boolean(stdin.isRaw) : false
+  // On Windows the cursor stays hidden while attached
+  const hideCursor = getPlatform() === 'windows'
+  const showCursorBytes = Buffer.from(SHOW_CURSOR, 'ascii')
   const socket = connect(getDaemonControlSockPath())
 
   function finish(outcome: AttachResult['outcome'], msg?: string): void {
     if (done) return
     done = true
+    logEvent('tengu_bg_attach_outcome', {
+      outcome:
+        outcome as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      got_ack: attached,
+      got_first_frame: firstFrameLogged,
+      ms: Date.now() - startedAt,
+      via: via as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      tempo:
+        tempo as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
     if (attached) {
       const holdScreen =
-        outcome === 'disconnected' && options.holdScreenOnDisconnect
+        options.alreadyInAlt ||
+        (outcome === 'disconnected' && options.holdScreenOnDisconnect)
       stdout.write(
         ESU +
           decModeTracker.snapshot().map(decreset).reverse().join('') +
@@ -138,28 +191,37 @@ export async function attachToSession(
     stdin.removeListener('readable', onReadable)
     stdin.removeListener('end', onStdinEnd)
     if ('removeListener' in stdout) stdout.removeListener('resize', onResize)
+    clearTimeout(resizeTimer)
     socket.destroy()
     resolveResult({ outcome, msg })
   }
 
+  // Resize events are sent on once they pause for 50ms
   function onResize(): void {
     if (done) return
-    const newCols = 'columns' in stdout ? (stdout.columns ?? cols) : cols
-    const newRows = 'rows' in stdout ? (stdout.rows ?? rows) : rows
-    // Clear the screen when the terminal shrinks
-    if (newCols < lastCols || newRows < lastRows) {
-      stdout.write(ERASE_SCREEN + CURSOR_HOME)
+    if (resizeTimer === undefined) {
+      burstCols = lastCols
+      burstRows = lastRows
     }
-    lastCols = newCols
-    lastRows = newRows
-    sendControlRequest({
-      proto: DAEMON_PROTOCOL_VERSION,
-      op: 'resize',
-      short,
-      cols: newCols,
-      rows: newRows,
-      attachId,
-    })
+    lastCols = 'columns' in stdout ? (stdout.columns ?? cols) : cols
+    lastRows = 'rows' in stdout ? (stdout.rows ?? rows) : rows
+    clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(() => {
+      resizeTimer = undefined
+      if (done) return
+      // Clear the screen when the terminal ends up smaller
+      if (lastCols < burstCols || lastRows < burstRows) {
+        stdout.write(ERASE_SCREEN + CURSOR_HOME)
+      }
+      sendControlRequest({
+        proto: DAEMON_PROTOCOL_VERSION,
+        op: 'resize',
+        short,
+        cols: lastCols,
+        rows: lastRows,
+        attachId,
+      })
+    }, 50)
   }
 
   // Keystrokes go to the session, except the detach keys
@@ -184,6 +246,12 @@ export async function attachToSession(
       ) {
         if (i > forwarded) socket.write(bytes.subarray(forwarded, i))
         return finish('detached')
+      }
+      if (rewriteBackspace && byte === BACKSPACE_BYTE) {
+        if (i > forwarded) socket.write(bytes.subarray(forwarded, i))
+        socket.write(DEL_BYTES)
+        forwarded = i + 1
+        continue
       }
       const prefixLength =
         byte === PREFIX_KEY
@@ -214,9 +282,56 @@ export async function attachToSession(
     finish('detached')
   }
 
-  let ackBuffer: Buffer = Buffer.alloc(0)
+  let ackBuffer: Buffer = EMPTY_BUFFER
   // A partial detach sequence held back until the next chunk
-  let heldOutput: Buffer = Buffer.alloc(0)
+  let heldOutput: Buffer = EMPTY_BUFFER
+  // A partial "show cursor" sequence held back until the next chunk
+  let heldCursor: Buffer = EMPTY_BUFFER
+
+  // With the cursor hidden, the session's "show cursor" sequences are dropped
+  function stripShowCursor(chunk: Buffer): Buffer {
+    if (!hideCursor) return chunk
+    const hasHeld = heldCursor.length > 0,
+      data = hasHeld ? Buffer.concat([heldCursor, chunk]) : chunk
+    if (hasHeld) heldCursor = EMPTY_BUFFER
+    const first = data.indexOf(showCursorBytes)
+    if (first < 0) {
+      const partial = matchDetachPrefix(data, showCursorBytes)
+      if (partial === 0) return data
+      heldCursor = Buffer.from(data.subarray(data.length - partial))
+      return data.subarray(0, data.length - partial)
+    }
+    const pieces: Buffer[] = []
+    let start = 0,
+      at = first
+    for (;;) {
+      if (at > start) pieces.push(data.subarray(start, at))
+      start = at + showCursorBytes.length
+      at = data.indexOf(showCursorBytes, start)
+      if (at < 0) break
+    }
+    const rest = data.subarray(start),
+      partial = matchDetachPrefix(rest, showCursorBytes)
+    if (partial > 0) {
+      heldCursor = Buffer.from(rest.subarray(rest.length - partial))
+    }
+    if (rest.length > partial) {
+      pieces.push(rest.subarray(0, rest.length - partial))
+    }
+    if (pieces.length === 0) return EMPTY_BUFFER
+    if (pieces.length === 1) return pieces[0]!
+    return Buffer.concat(pieces)
+  }
+
+  function writeOutput(output: Buffer): void {
+    stdout.write(output)
+    decModeTracker.feed(output.toString('latin1'), mode => {
+      // With focus reporting (DECSET 1004) turned on, ask for the extended
+      // keys again
+      if (mode === 1004 && extendedKeys) stdout.write(extendedKeys)
+    })
+    logFirstFrame()
+  }
 
   function onOutput(chunk: Buffer): void {
     if (done) return
@@ -226,24 +341,23 @@ export async function attachToSession(
     if (detachAt >= 0) {
       const before = data.subarray(0, detachAt)
       if (detachAt > 0) {
-        stdout.write(before)
-        decModeTracker.feed(before.toString('latin1'))
-        logFirstFrame()
+        const output = stripShowCursor(before)
+        if (output.length > 0) writeOutput(output)
       }
-      heldOutput = Buffer.alloc(0)
+      heldOutput = EMPTY_BUFFER
+      heldCursor = EMPTY_BUFFER
       return finish('detached', extractDetachMessage(before))
     }
-    const partial = matchDetachPrefix(data)
+    const partial = matchDetachPrefix(data, DETACH_SEQUENCE_BUFFER)
     if (data.length > partial) {
-      const output = data.subarray(0, data.length - partial)
-      stdout.write(output)
-      decModeTracker.feed(output.toString('latin1'))
-      logFirstFrame()
+      const complete = data.subarray(0, data.length - partial),
+        output = stripShowCursor(complete)
+      if (output.length > 0) writeOutput(output)
     }
     heldOutput =
       partial > 0
         ? Buffer.from(data.subarray(data.length - partial))
-        : Buffer.alloc(0)
+        : EMPTY_BUFFER
   }
 
   socket.on('data', chunk => {
@@ -267,15 +381,38 @@ export async function attachToSession(
     if (!ack.ok) return finish('error', `${ack.code}: ${ack.error}`)
     attached = true
     ackMs = Date.now() - startedAt
+    via = ack.op === 'attach' ? ack.via : undefined
+    tempo = ack.op === 'attach' ? ack.tempo : undefined
+    state = ack.op === 'attach' ? ack.state : undefined
+    if (process.env.TMUX && !tmuxRgbRequested) {
+      tmuxRgbRequested = true
+      void execFileNoThrow('tmux', [
+        'set',
+        '-as',
+        'terminal-features',
+        ',*:RGB',
+      ])
+    }
     const decModes = (ack.op === 'attach' ? ack.decModes : undefined) ?? []
     const ackModes = decModes.map(decset).join('')
     decModeTracker.feed(ackModes)
     stdout.write(
-      enterAltScreenSequence() + ackModes + '\n  \x1B[2mAttaching…\x1B[0m\n',
+      options.alreadyInAlt
+        ? HIDE_CURSOR + reenableExtendedKeysSequence() + ackModes
+        : enterAltScreenSequence() +
+            ackModes +
+            (hideCursor ? HIDE_CURSOR : '') +
+            '\n  \x1B[2mAttaching…\x1B[0m\n',
     )
+    if ('ref' in stdin) stdin.ref()
     if ('setRawMode' in stdin) stdin.setRawMode(true)
     if ('on' in stdout) stdout.on('resize', onResize)
     stdin.on('readable', onReadable)
+    // Leaves stdin paused, its data read through 'readable'
+    if ('resume' in stdin && 'pause' in stdin) {
+      stdin.resume()
+      stdin.pause()
+    }
     stdin.once('end', onStdinEnd)
     onReadable()
     if (rest.length) onOutput(rest)

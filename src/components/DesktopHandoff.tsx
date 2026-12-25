@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import type { CommandResultDisplay } from '../commands.js'
+import { detachFromBgSession } from '../daemon/detach.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { Box, Text } from '../ink.js'
 import { openBrowser } from '../utils/browser.js'
+import { isBgSession } from '../utils/concurrentSessions.js'
 import {
   getDesktopInstallStatus,
   MIN_DESKTOP_VERSION,
@@ -112,6 +114,8 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
       setTimeout(
         async (onDone: Props['onDone']) => {
           onDone('Session transferred to Claude Desktop', { display: 'system' })
+          // A background session detaches its client before exiting
+          if (isBgSession()) detachFromBgSession()
           await gracefulShutdown(0, 'other')
         },
         500,

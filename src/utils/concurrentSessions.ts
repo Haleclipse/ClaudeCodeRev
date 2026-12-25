@@ -1,7 +1,7 @@
 import { feature } from 'bun:bundle'
 import { statSync } from 'fs'
 import { chmod, mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
-import { join } from 'path'
+import { basename, join } from 'path'
 import { z } from 'zod'
 import {
   getOriginalCwd,
@@ -175,6 +175,12 @@ export async function registerSession(): Promise<boolean> {
               name: process.env.CLAUDE_CODE_SESSION_NAME,
               logPath: process.env.CLAUDE_CODE_SESSION_LOG,
               agent: process.env.CLAUDE_CODE_AGENT,
+              // Name of the job directory, so a background job can be matched
+              // to its process
+              jobId:
+                kind === 'bg' && process.env.CLAUDE_JOB_DIR
+                  ? basename(process.env.CLAUDE_JOB_DIR)
+                  : undefined,
             }
           : {}),
       }),

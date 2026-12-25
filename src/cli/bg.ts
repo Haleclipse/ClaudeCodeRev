@@ -7,11 +7,15 @@ import { mkdir, readdir, rm } from 'fs/promises'
 import { attachToSession } from '../daemon/attach.js'
 import { ensureDaemonOrOfferInstall } from '../daemon/coldStart.js'
 import { sendControlRequest, subscribeToWorker } from '../daemon/link.js'
+import { ensureDaemon } from '../daemon/onDemand.js'
 import {
+  ATTACH_GIVE_UP_RE,
+  ATTACH_RETRY_RE,
   DAEMON_PROTOCOL_VERSION,
   type Dispatch,
   SHORT_ID_RE,
 } from '../daemon/protocol.js'
+import { drainStdin } from '../ink/ink.js'
 import { respawnJob } from '../jobs/fleetViewDefaultAgent.js'
 import { deleteJob, stopJob } from '../jobs/record.js'
 import {
@@ -480,11 +484,21 @@ export function formatBgHints(short: string, note?: string): string {
   ].join('\n')
 }
 
-// The one job whose id starts with `prefix`; prints why and exits otherwise
+// The one job whose id starts with `prefix`; prints why and exits otherwise.
+// `--help` / `-h` print the usage and `description`
 async function resolveJobShort(
   prefix: string | undefined,
   usage: string,
+  description: string,
 ): Promise<string> {
+  if (prefix === '--help' || prefix === '-h') {
+    process.stdout.write(`Usage: ${usage}\n\n  ${description}\n`)
+    process.exit(0)
+  }
+  if (prefix?.startsWith('-')) {
+    process.stderr.write(`unknown option '${prefix}'\nUsage: ${usage}\n`)
+    process.exit(1)
+  }
   if (!prefix) {
     process.stderr.write(`Usage: ${usage}\n`)
     process.exit(1)
@@ -504,7 +518,11 @@ async function resolveJobShort(
 
 /** `claude logs <id>`: the recent output of a running session. */
 export async function logsHandler(id: string | undefined): Promise<void> {
-  const short = await resolveJobShort(id, 'claude logs <id>')
+  const short = await resolveJobShort(
+    id,
+    'claude logs <id>',
+    "Print the background session's recent terminal output.",
+  )
   const tail = await new Promise<string[] | string>(resolve => {
     const unsubscribe = subscribeToWorker(
       short,
@@ -528,9 +546,16 @@ export async function logsHandler(id: string | undefined): Promise<void> {
   process.stdout.write(tail.join(''))
 }
 
-/** `claude attach <id>`: open the session in this terminal. */
+/**
+ * `claude attach <id>`: open the session in this terminal. An exited job is
+ * woken, and a dropped connection is reconnected while the job is listed.
+ */
 export async function attachHandler(id: string | undefined): Promise<void> {
-  const short = await resolveJobShort(id, 'claude attach <id>')
+  let short = await resolveJobShort(
+    id,
+    'claude attach <id>',
+    'Open the background session in this terminal. Detach with Ctrl+Q; the session keeps running.',
+  )
   const daemon = await ensureDaemonOrOfferInstall()
   if (!daemon.ok) {
     process.stderr.write(
@@ -538,22 +563,50 @@ export async function attachHandler(id: string | undefined): Promise<void> {
     )
     return process.exit(1)
   }
-  let attachedAt = Date.now()
   let result = await attachToSession(short)
   for (
     let attempt = 0;
-    result.msg && /ERESPAWNING|ESTARTING/.test(result.msg) && attempt < 20;
+    result.msg && ATTACH_RETRY_RE.test(result.msg) && attempt < 20;
     attempt++
   ) {
     if (attempt === 0 && result.msg.includes('ERESPAWNING')) {
-      process.stderr.write('Migrating job to attachable PTY…\n')
+      // A detach is the supervisor restarting a stalled session
+      process.stderr.write(
+        result.outcome === 'detached'
+          ? 'Session not responding — restarting it…\n'
+          : 'Migrating job to attachable PTY…\n',
+      )
     }
     await sleep(500)
-    attachedAt = Date.now()
     result = await attachToSession(short)
   }
-  // Dropped right away while the job is still listed: it is respawning
-  if (result.outcome === 'disconnected' && Date.now() - attachedAt < 2000) {
+  if (result.outcome === 'error' && result.msg?.includes('ENOJOB')) {
+    process.stderr.write(`Waking session ${short}…\n`)
+    const woken = await respawnJob(short).catch(error => ({
+      ok: false,
+      alive: false,
+      short: undefined,
+      error: errorMessage(error),
+    }))
+    if (woken.ok || woken.alive) {
+      if (woken.short && woken.short !== short) {
+        process.stderr.write(`Session moved to ${woken.short}\n`)
+        short = woken.short
+      }
+      result = await attachToSession(short)
+    } else {
+      process.stderr.write(`Couldn't wake ${short} — ${woken.error}\n`)
+      return process.exit(1)
+    }
+  }
+  while (result.outcome === 'disconnected') {
+    const restarted = await ensureDaemon({ forceTransient: true })
+    if (!restarted.ok) {
+      process.stderr.write(
+        `Couldn't reconnect to ${short} — ${bgSupervisorNoun()} is unavailable (${restarted.reason})${daemonHint('status')}\n`,
+      )
+      return process.exit(1)
+    }
     const list = await sendControlRequest({
       proto: DAEMON_PROTOCOL_VERSION,
       op: 'list',
@@ -561,23 +614,40 @@ export async function attachHandler(id: string | undefined): Promise<void> {
     if (
       list.ok &&
       list.op === 'list' &&
-      list.jobs.some(
+      !list.jobs.some(
         (job: { short: string; outcome?: string }) =>
           job.short === short && !job.outcome,
       )
     ) {
-      process.stderr.write(`Session ${short} is respawning — reconnecting…\n`)
-      await sleep(500)
+      break
+    }
+    process.stderr.write(`Reconnecting to ${short}…\n`)
+    drainStdin()
+    result = await attachToSession(short)
+    for (
+      let attempt = 0;
+      result.msg && ATTACH_RETRY_RE.test(result.msg) && attempt < 10;
+      attempt++
+    ) {
+      await sleep(200)
       result = await attachToSession(short)
     }
+  }
+  if (
+    result.outcome === 'detached' &&
+    result.msg &&
+    (ATTACH_GIVE_UP_RE.test(result.msg) || ATTACH_RETRY_RE.test(result.msg))
+  ) {
+    process.stderr.write(
+      `${result.msg.replace(/^E(STALLED|RESPAWNING|STARTING):\s*/, '')}\n`,
+    )
+    return process.exit(1)
   }
   if (result.outcome === 'detached' && result.msg) {
     process.stderr.write(`${result.msg}\n`)
   }
   if (result.outcome === 'disconnected') {
-    process.stderr.write(
-      `Session ${short} closed the connection — it may have exited or be respawning. Run \`claude attach ${short}\` to try again.\n`,
-    )
+    process.stderr.write(`Session ${short} has exited.\n`)
   }
   if (result.outcome === 'error') {
     const reason = result.msg?.includes('ERESPAWNING')
@@ -594,6 +664,19 @@ export async function attachHandler(id: string | undefined): Promise<void> {
 export async function respawnHandler(
   target: string | undefined,
 ): Promise<void> {
+  if (target === '--help' || target === '-h') {
+    process.stdout.write(
+      'Usage: claude respawn <id>|--all\n\n  Restart a background session (or all of them) so it picks up the current Claude binary.\n',
+    )
+    return
+  }
+  if (target?.startsWith('-') && target !== '--all') {
+    process.stderr.write(
+      `unknown option '${target}'\nUsage: claude respawn <id>|--all\n`,
+    )
+    process.exitCode = 1
+    return
+  }
   if (!target) {
     process.stderr.write('usage: claude respawn <id>|--all\n')
     process.exitCode = 1
@@ -619,8 +702,11 @@ export async function respawnHandler(
         force: true,
         knownState: job.state,
       })
-      if (result.ok) process.stdout.write(`respawned ${job.id}\n`)
-      else {
+      if (result.ok) {
+        process.stdout.write(
+          `respawned ${job.id}${result.short !== job.id ? ` → ${result.short}` : ''}\n`,
+        )
+      } else {
         process.exitCode = 1
         process.stderr.write(`${job.id}: ${result.error}\n`)
       }
@@ -647,12 +733,18 @@ export async function respawnHandler(
     process.exitCode = 1
     return
   }
-  process.stdout.write(`respawned ${short}\n`)
+  process.stdout.write(
+    `respawned ${short}${result.short !== short ? ` → ${result.short}` : ''}\n`,
+  )
 }
 
 /** `claude stop <id>`: stop the session, keeping its job and worktree. */
 export async function stopHandler(id: string | undefined): Promise<void> {
-  const short = await resolveJobShort(id, 'claude stop <id>')
+  const short = await resolveJobShort(
+    id,
+    'claude stop <id>',
+    'Stop a background session. Its conversation is kept; resume it later with `claude attach <id>`.',
+  )
   const { confirmed, error } = await stopJob(short)
   if (!confirmed) {
     process.stderr.write(
@@ -684,6 +776,16 @@ export async function stopHandler(id: string | undefined): Promise<void> {
 
 /** `claude rm <id>`: end the job and delete its worktree and state. */
 export async function rmHandler(id: string | undefined): Promise<void> {
+  if (id === '--help' || id === '-h') {
+    process.stdout.write(
+      'Usage: claude rm <id>\n\n  Delete a background session and its worktree. Unlike `stop`, works on already-exited sessions.\n',
+    )
+    process.exit(0)
+  }
+  if (id?.startsWith('-')) {
+    process.stderr.write(`unknown option '${id}'\nUsage: claude rm <id>\n`)
+    process.exit(1)
+  }
   if (!id) {
     process.stderr.write('Usage: claude rm <id>\n')
     process.exit(1)
@@ -702,7 +804,7 @@ export async function rmHandler(id: string | undefined): Promise<void> {
   }
   const short = matches[0]!
   const state = await readJobState(getJobDir(short))
-  const { removed, error } = await deleteJob(short)
+  const { removed, error, keptWorktree } = await deleteJob(short)
   if (!removed) {
     process.stderr.write(
       `couldn't confirm ${short} was stopped — ${error ?? 'the background service may be restarting. Try again in a moment.'}\n`,
@@ -719,7 +821,11 @@ export async function rmHandler(id: string | undefined): Promise<void> {
   })
   process.stdout.write(
     `removed ${short}` +
-      (state?.worktreePath ? `\n  worktree: ${state.worktreePath}` : '') +
+      (keptWorktree
+        ? `\n  worktree has uncommitted changes — kept at ${keptWorktree}`
+        : state?.worktreePath
+          ? `\n  worktree: ${state.worktreePath}`
+          : '') +
       '\n',
   )
 }

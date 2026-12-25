@@ -4,6 +4,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
+import { isBgSession } from '../../utils/concurrentSessions.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { relaunchSession } from '../../utils/relaunch.js'
 import {
@@ -31,6 +32,13 @@ export const call: LocalCommandCall = async args => {
     }
   }
   const mode = arg as 'default' | 'fullscreen'
+  if (isBgSession()) {
+    return {
+      type: 'text',
+      value:
+        'Renderer switching isn’t available in a background session — press ← to detach and run /tui from a foreground session.',
+    }
+  }
   const fullscreen = mode === 'fullscreen'
   if (fullscreen === isFullscreenEnvEnabled()) {
     return { type: 'text', value: `Already using the ${mode} renderer.` }

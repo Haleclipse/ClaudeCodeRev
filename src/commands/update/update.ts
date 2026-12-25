@@ -4,8 +4,10 @@ import { join } from 'path'
 import { getSessionId } from '../../bootstrap/state.js'
 import { makeSyntheticAssistantSDKMessage } from '../../bridge/bridgeMessaging.js'
 import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
+import { getJobShortId } from '../../jobs/state.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
+import { isBgSession } from '../../utils/concurrentSessions.js'
 import { logError } from '../../utils/log.js'
 import { getRelaunchCwd, relaunchSession } from '../../utils/relaunch.js'
 import { getRelaunchCommand } from '../../utils/relaunchCommand.js'
@@ -33,6 +35,14 @@ export async function resolveLauncher(): Promise<{
 }
 
 export const call: LocalCommandCall = async (_args, context) => {
+  // A background session is restarted by `claude respawn` instead
+  if (isBgSession()) {
+    logEvent('tengu_update_refused', { bg_session: true })
+    return {
+      type: 'text',
+      value: `This is a background session — press ← to detach, then run \`claude respawn ${getJobShortId()}\` to restart it on the latest build.`,
+    }
+  }
   const tasks = context.getAppState().tasks
   const hasActiveTasks = Object.values(tasks).some(
     task => task.status === 'running' || task.status === 'pending',

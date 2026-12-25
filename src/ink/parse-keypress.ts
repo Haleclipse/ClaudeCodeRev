@@ -221,7 +221,7 @@ function resolveBsAsCtrlBackspace(
   )
 }
 
-function isBsAsCtrlBackspace(): boolean {
+export function isBsAsCtrlBackspace(): boolean {
   return resolveBsAsCtrlBackspace(process.platform, process.env)
 }
 
