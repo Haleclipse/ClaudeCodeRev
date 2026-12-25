@@ -537,6 +537,7 @@ export class StructuredIO {
       }
       if (
         message.type !== 'user' &&
+        message.type !== 'bash_command' &&
         message.type !== 'control_request' &&
         message.type !== 'assistant' &&
         message.type !== 'system'
@@ -553,6 +554,10 @@ export class StructuredIO {
         return message
       }
       if (message.type === 'assistant' || message.type === 'system') {
+        return message
+      }
+      // A shell command, not a user-role message
+      if (message.type === 'bash_command') {
         return message
       }
       if (message.message.role !== 'user') {

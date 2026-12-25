@@ -11,6 +11,7 @@ import { logError } from '../utils/log.js'
 import {
   type RemoteMessageContent,
   type SendEventResult,
+  sendBashCommandToRemoteSession,
   sendEventToRemoteSession,
 } from '../utils/teleport/api.js'
 import { logRemoteIO } from './remoteIOLog.js'
@@ -269,6 +270,34 @@ export class RemoteSessionManager {
       logError(
         new Error(
           `[RemoteSessionManager] Failed to send message to session ${this.config.sessionId}: ${result.reason}`,
+        ),
+      )
+    }
+
+    return result
+  }
+
+  /**
+   * Send a shell command for the remote session to run without a model turn
+   */
+  async sendBashCommand(
+    input: { command: string; cwd?: string },
+    opts?: { uuid?: string },
+  ): Promise<SendEventResult> {
+    logForDebugging(
+      `[RemoteSessionManager] Sending bash_command to session ${this.config.sessionId}`,
+    )
+
+    const result = await sendBashCommandToRemoteSession(
+      this.config.sessionId,
+      input,
+      opts,
+    )
+
+    if (!result.ok) {
+      logError(
+        new Error(
+          `[RemoteSessionManager] Failed to send bash_command to session ${this.config.sessionId}: ${result.reason}`,
         ),
       )
     }

@@ -184,7 +184,11 @@ import {
   DEFAULT_OUTPUT_STYLE_NAME,
   getAllOutputStyles,
 } from 'src/constants/outputStyles.js'
-import { TEAMMATE_MESSAGE_TAG } from 'src/constants/xml.js'
+import {
+  BASH_INPUT_TAG,
+  BASH_STDERR_TAG,
+  TEAMMATE_MESSAGE_TAG,
+} from 'src/constants/xml.js'
 import {
   getSettings_DEPRECATED,
   getSettingsWithErrors,
@@ -440,6 +444,7 @@ import { stopTask } from '../tasks/stopTask.js'
 import { drainSdkEvents } from '../utils/sdkEventQueue.js'
 import { initializeGrowthBook } from '../services/analytics/growthbook.js'
 import { errorMessage, toError } from '../utils/errors.js'
+import { escapeXml } from '../utils/xml.js'
 import {
   addIsolationExemptServers,
   createIsolationLatch,
@@ -1355,6 +1360,9 @@ function runHeadlessStreaming(
     }
   }
 
+  // bash_command executions still running, awaited before the output closes
+  const inflightBashCommands = new Set<Promise<void>>()
+
   // Prompt suggestion tracking (push model)
   const suggestionState: {
     abortController: AbortController | null
@@ -1825,6 +1833,7 @@ function runHeadlessStreaming(
     const assembledTools = assembleToolPool(
       appState.toolPermissionContext,
       appState.mcp.tools,
+      { skillTools: appState.skillTools },
     )
     let allTools: Tools = uniqBy(
       mergeAndFilterTools(
@@ -3261,6 +3270,9 @@ function runHeadlessStreaming(
         }
         suggestionState.abortController?.abort()
         suggestionState.abortController = null
+        if (inflightBashCommands.size > 0) {
+          await Promise.allSettled(inflightBashCommands)
+        }
         await finalizePendingAsyncHooks()
         unsubscribeSkillChanges()
         unsubscribeAuthStatus?.()
@@ -3436,11 +3448,12 @@ function runHeadlessStreaming(
       // Non-user events are handled inline (no queue). started→completed in
       // the same tick carries no information, so only fire completed.
       // control_response is reported by StructuredIO.processLine (which also
-      // sees orphans that never yield here).
+      // sees orphans that never yield here), bash_command once it has run.
       const eventId = 'uuid' in message ? message.uuid : undefined
       if (
         eventId &&
         message.type !== 'user' &&
+        message.type !== 'bash_command' &&
         message.type !== 'control_response'
       ) {
         structuredIO.onCommandLifecycle?.(eventId, 'completed')
@@ -4571,6 +4584,15 @@ function runHeadlessStreaming(
             injectModelSwitchBreadcrumbs(modelArg, newModel)
           }
 
+          if ('effortLevel' in incoming) {
+            structuredIO.sessionState.notifyMetadataChanged({
+              effort_level:
+                incoming.effortLevel == null
+                  ? null
+                  : String(incoming.effortLevel),
+            })
+          }
+
           sendControlResponseSuccess(message)
         } else if (message.request.subtype === 'get_settings') {
           const currentAppState = getAppState()
@@ -4979,6 +5001,92 @@ function runHeadlessStreaming(
         }
         continue
       }
+      // A shell command run directly: no model turn and no transcript entry
+      if (message.type === 'bash_command') {
+        const sessionId = getSessionId()
+        if (message.uuid) {
+          if (receivedMessageUuids.has(message.uuid)) {
+            logForDebugging(
+              `Skipping duplicate bash_command message: ${message.uuid}`,
+            )
+            continue
+          }
+          trackReceivedMessageUuid(message.uuid)
+        }
+        if (typeof message.command !== 'string') {
+          output.enqueue({
+            type: 'user',
+            message: {
+              role: 'user',
+              content: `<${BASH_STDERR_TAG}>Command failed: missing command</${BASH_STDERR_TAG}>`,
+            },
+            session_id: sessionId,
+            parent_tool_use_id: null,
+            uuid: randomUUID(),
+            timestamp: new Date().toISOString(),
+            isReplay: true,
+          } as SDKUserMessageReplay)
+          if (message.uuid) {
+            structuredIO.onCommandLifecycle?.(message.uuid, 'completed')
+          }
+          continue
+        }
+        output.enqueue({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: `<${BASH_INPUT_TAG}>${escapeXml(message.command)}</${BASH_INPUT_TAG}>`,
+          },
+          session_id: sessionId,
+          parent_tool_use_id: null,
+          uuid: randomUUID(),
+          timestamp: new Date().toISOString(),
+          isReplay: true,
+        } as SDKUserMessageReplay)
+        // Runs alongside turns: a turn interrupt doesn't stop it, only the end
+        // of the session does
+        const execution = (async () => {
+          try {
+            const { runHeadlessBashCommand } = await import(
+              './headlessBashCommand.js'
+            )
+            const result = await runHeadlessBashCommand({
+              command: message.command,
+              cwd: message.cwd,
+              abortSignal: sessionAbortController.signal,
+            })
+            output.enqueue({
+              type: 'user',
+              message: { role: 'user', content: result.outputText },
+              session_id: sessionId,
+              parent_tool_use_id: null,
+              uuid: result.outputUuid,
+              timestamp: new Date().toISOString(),
+              isReplay: true,
+            } as SDKUserMessageReplay)
+          } catch (error) {
+            logError(error)
+            output.enqueue({
+              type: 'user',
+              message: {
+                role: 'user',
+                content: `<${BASH_STDERR_TAG}>Command failed: ${escapeXml(errorMessage(error))}</${BASH_STDERR_TAG}>`,
+              },
+              session_id: sessionId,
+              parent_tool_use_id: null,
+              uuid: randomUUID(),
+              timestamp: new Date().toISOString(),
+              isReplay: true,
+            } as SDKUserMessageReplay)
+          }
+          if (message.uuid) {
+            structuredIO.onCommandLifecycle?.(message.uuid, 'completed')
+          }
+        })()
+        inflightBashCommands.add(execution)
+        void execution.finally(() => inflightBashCommands.delete(execution))
+        continue
+      }
       // After handling control, keep-alive, env-var, assistant, and system
       // messages above, only user messages should remain.
       if (message.type !== 'user') {
@@ -5110,6 +5218,9 @@ function runHeadlessStreaming(
       }
       suggestionState.abortController?.abort()
       suggestionState.abortController = null
+      if (inflightBashCommands.size > 0) {
+        await Promise.allSettled(inflightBashCommands)
+      }
       await finalizePendingAsyncHooks()
       unsubscribeSkillChanges()
       unsubscribeAuthStatus?.()

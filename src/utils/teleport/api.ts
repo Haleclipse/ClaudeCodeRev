@@ -408,17 +408,14 @@ export type RemoteMessageContent =
 export type SendEventResult = { ok: boolean; reason?: string }
 
 /**
- * Sends a user message event to an existing remote session via the Sessions API
- * @param sessionId The session ID to send the event to
- * @param messageContent The user message content (string or content blocks)
- * @param opts.uuid Optional UUID for the event — callers that added a local
- *   UserMessage first should pass its UUID so echo filtering can dedup
+ * Posts one event to an existing remote session via the Sessions API
+ * @param logTag Prefix for this call's debug log lines
  * @returns Whether the event was accepted, and why not otherwise
  */
-export async function sendEventToRemoteSession(
+async function postRemoteSessionEvent(
   sessionId: string,
-  messageContent: RemoteMessageContent,
-  opts?: { uuid?: string },
+  payload: Record<string, unknown>,
+  logTag: string,
 ): Promise<SendEventResult> {
   try {
     const { accessToken } = await prepareApiRequest()
@@ -426,43 +423,28 @@ export async function sendEventToRemoteSession(
     const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}/events`
     const headers = getOAuthHeaders(accessToken)
 
-    const requestBody = {
-      events: [
-        {
-          payload: {
-            uuid: opts?.uuid ?? randomUUID(),
-            session_id: sessionId,
-            type: 'user',
-            parent_tool_use_id: null,
-            message: {
-              role: 'user',
-              content: messageContent,
-            },
-          },
-        },
-      ],
-    }
-
-    logForDebugging(
-      `[sendEventToRemoteSession] Sending event to session ${sessionId}`,
-    )
+    logForDebugging(`${logTag} Sending event to session ${sessionId}`)
     // The endpoint may block until the CCR worker is ready. Observed ~2.6s
     // in normal cases; allow a generous margin for cold-start containers.
-    const response = await axios.post(url, requestBody, {
-      headers,
-      validateStatus: status => status < 500,
-      timeout: 30000,
-    })
+    const response = await axios.post(
+      url,
+      { events: [{ payload }] },
+      {
+        headers,
+        validateStatus: status => status < 500,
+        timeout: 30000,
+      },
+    )
 
     if (response.status === 200 || response.status === 201) {
       logForDebugging(
-        `[sendEventToRemoteSession] Successfully sent event to session ${sessionId}`,
+        `${logTag} Successfully sent event to session ${sessionId}`,
       )
       return { ok: true }
     }
 
     logForDebugging(
-      `[sendEventToRemoteSession] Failed with status ${response.status}: ${jsonStringify(response.data)}`,
+      `${logTag} Failed with status ${response.status}: ${jsonStringify(response.data)}`,
     )
     const apiMessage = (response.data as { error?: { message?: unknown } })
       ?.error?.message
@@ -474,9 +456,62 @@ export async function sendEventToRemoteSession(
           : `HTTP ${response.status}`,
     }
   } catch (error) {
-    logForDebugging(`[sendEventToRemoteSession] Error: ${errorMessage(error)}`)
+    logForDebugging(`${logTag} Error: ${errorMessage(error)}`)
     return { ok: false, reason: errorMessage(error) }
   }
+}
+
+/**
+ * Sends a user message event to an existing remote session
+ * @param sessionId The session ID to send the event to
+ * @param messageContent The user message content (string or content blocks)
+ * @param opts.uuid Optional UUID for the event — callers that added a local
+ *   UserMessage first should pass its UUID so echo filtering can dedup
+ * @returns Whether the event was accepted, and why not otherwise
+ */
+export async function sendEventToRemoteSession(
+  sessionId: string,
+  messageContent: RemoteMessageContent,
+  opts?: { uuid?: string },
+): Promise<SendEventResult> {
+  return postRemoteSessionEvent(
+    sessionId,
+    {
+      uuid: opts?.uuid ?? randomUUID(),
+      session_id: sessionId,
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: messageContent,
+      },
+    },
+    '[sendEventToRemoteSession]',
+  )
+}
+
+/**
+ * Sends a shell command for an existing remote session to run directly,
+ * without a model turn
+ * @param opts.uuid Optional UUID for the event
+ * @returns Whether the event was accepted, and why not otherwise
+ */
+export async function sendBashCommandToRemoteSession(
+  sessionId: string,
+  input: { command: string; cwd?: string },
+  opts?: { uuid?: string },
+): Promise<SendEventResult> {
+  return postRemoteSessionEvent(
+    sessionId,
+    {
+      uuid: opts?.uuid ?? randomUUID(),
+      session_id: sessionId,
+      type: 'bash_command',
+      command: input.command,
+      ...(input.cwd !== undefined && { cwd: input.cwd }),
+    },
+    '[sendBashCommandToRemoteSession]',
+  )
 }
 
 /**

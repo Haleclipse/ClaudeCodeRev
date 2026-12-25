@@ -1476,6 +1476,29 @@ export const SDKUserMessageReplaySchema = lazySchema(() =>
   }),
 )
 
+export const SDKBashCommandMessageSchema = lazySchema(() =>
+  z
+    .object({
+      type: z.literal('bash_command'),
+      command: z
+        .string()
+        .describe(
+          'Shell command to execute verbatim via a one-shot `/bin/sh -c` (or `pwsh`) subprocess, bypassing the model. Trust model matches the local TUI `!cmd` path (no sandbox, no per-command prompt); unlike `!cmd`, output is not appended to the conversation transcript and there is no persistent shell state across calls.',
+        ),
+      cwd: z
+        .string()
+        .optional()
+        .describe(
+          'Working directory for the command. Falls back to the session cwd when omitted.',
+        ),
+      uuid: UUIDPlaceholder().optional(),
+      session_id: z.string().optional(),
+    })
+    .describe(
+      '@internal A user-initiated shell command dispatched to a one-shot shell subprocess with no model turn. Input-only — sent by CCR clients that surface a dedicated terminal UI; never emitted on stdout.',
+    ),
+)
+
 export const SDKRateLimitInfoSchema = lazySchema(() =>
   z
     .object({
