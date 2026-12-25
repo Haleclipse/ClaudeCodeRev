@@ -14,17 +14,19 @@ import { errorMessage, getErrnoCode } from 'src/utils/errors.js'
 import { killProcess } from 'src/utils/killProcess.js'
 import { getPlatform } from 'src/utils/platform.js'
 import { plainTextStorage } from 'src/utils/secureStorage/plainTextStorage.js'
-import { readFile } from 'fs/promises'
+import { lstat, readFile } from 'fs/promises'
 import { setTimeout as delay } from 'timers/promises'
 import { getRelaunchCommand } from '../utils/relaunchCommand.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { readLiveDaemonLock } from './daemonLock.js'
 import {
+  isServiceExecutableMissing,
   isServiceInstalled,
   isServiceInstallSupported,
   startService,
 } from './launchd.js'
 import { sendControlRequest } from './link.js'
+import { getDaemonControlSockPath } from './paths.js'
 import { DAEMON_PROTOCOL_VERSION } from './protocol.js'
 
 export type EnsureDaemonResult =
@@ -92,6 +94,10 @@ async function nudgeVersionSkew(): Promise<'up' | 'down'> {
       continue
     }
     if (!response.ok && response.code === 'ENOCONN') {
+      // A live process holding the daemon lock counts as a daemon that is there
+      if (!answered && (await readLiveDaemonLock().catch(() => null))) {
+        answered = true
+      }
       if (!answered) return 'down'
       lastState = 'enoconn'
       await delay(100)
@@ -110,16 +116,26 @@ async function nudgeVersionSkew(): Promise<'up' | 'down'> {
 
 /**
  * Make sure the daemon answers. With the service installed, the service is
- * started. Otherwise, unless the cold start is to ask about installing it,
- * `onStarting` is called, a supervisor that holds the lock but does not answer
- * is stopped, and `claude daemon run --origin transient` is started detached.
+ * started. Otherwise, or when the service names an executable that is gone,
+ * unless the cold start is to ask about installing it, `onStarting` is called,
+ * a supervisor that holds the lock but does not answer is stopped, and
+ * `claude daemon run --origin transient` is started detached.
  */
 export async function ensureDaemon(
   options: { forceTransient?: boolean; onStarting?: () => void } = {},
 ): Promise<EnsureDaemonResult> {
   const startedAt = Date.now()
   if ((await nudgeVersionSkew()) === 'up') return { ok: true }
-  if (await usesInstalledService()) {
+  const usesService = await usesInstalledService()
+  const staleExecutable = usesService && (await isServiceExecutableMissing())
+  if (staleExecutable) {
+    logEvent('tengu_bg_daemon_service_stale_exec', {})
+    logForDebugging(
+      "daemon service exec path is stale (binary deleted) — falling back to transient spawn. Run 'claude daemon install' to repair.",
+      { level: 'warn' },
+    )
+  }
+  if (usesService && !staleExecutable) {
     options.onStarting?.()
     const failure = await restartZombieSupervisor()
     if (failure) return { ok: false, reason: failure }
@@ -227,11 +243,33 @@ export async function ensureDaemon(
 
 /**
  * Stop a supervisor that holds the lock for over 5s without answering on its
- * control socket. Returns why it could not be stopped, or null.
+ * control socket. It is pinged once more first: an answer, or no answer in
+ * time, leaves it running. Returns why it could not be stopped, or null.
  */
 async function restartZombieSupervisor(): Promise<string | null> {
   const lock = await readLiveDaemonLock().catch(() => null)
   if (!lock || Date.now() - lock.startedAt! <= 5000) return null
+  const recheck = await sendControlRequest(
+    { proto: DAEMON_PROTOCOL_VERSION, op: 'ping' },
+    { timeoutMs: 1000 },
+  )
+  const details = {
+    started_ago_ms: Date.now() - lock.startedAt!,
+    origin_transient: lock.origin === 'transient',
+    origin_service: lock.origin === 'service',
+    version_skew: lock.version !== MACRO.VERSION,
+  }
+  if (recheck.ok || recheck.code === 'ETIMEOUT') {
+    logEvent('tengu_bg_daemon_zombie_false_positive', {
+      ...details,
+      recheck_etimeout: !recheck.ok,
+    })
+    return null
+  }
+  const socketExists = await lstat(getDaemonControlSockPath()).then(
+    () => true,
+    () => false,
+  )
   logForDebugging(
     `bg: supervisor pid ${lock.pid} alive but control socket unreachable — signalling restart`,
     { level: 'warn' },
@@ -240,7 +278,11 @@ async function restartZombieSupervisor(): Promise<string | null> {
   if ((await killProcess(lock.pid)) === 'eperm') {
     return `${bgSupervisorNoun()} socket missing; could not restart supervisor (EPERM)`
   }
-  logEvent('tengu_bg_daemon_zombie_restart', { pid: lock.pid })
+  logEvent('tengu_bg_daemon_zombie_restart', {
+    pid: lock.pid,
+    ...details,
+    sock_exists: socketExists,
+  })
   return null
 }
 

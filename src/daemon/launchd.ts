@@ -234,8 +234,13 @@ export async function isServiceExecutableMissing(): Promise<boolean> {
   )
   const executablePath = match?.[1] ?? match?.[2]
   if (!executablePath) return false
+  // The plist holds the path XML-escaped
+  const unescapedPath = executablePath
+    .replaceAll('&gt;', '>')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&amp;', '&')
   try {
-    await access(executablePath)
+    await access(unescapedPath)
     return false
   } catch {
     return true
