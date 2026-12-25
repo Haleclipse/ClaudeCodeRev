@@ -741,6 +741,8 @@ export type Attachment =
       addedNames: string[]
       addedLines: string[]
       removedNames: string[]
+      readdedNames?: string[]
+      pendingMcpServers?: string[]
     }
   | {
       type: 'agent_listing_delta'
@@ -905,6 +907,11 @@ export async function getAttachments(
               : 'attachments_subagent',
             querySource,
           },
+          getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
+            ? toolUseContext.options.mcpClients
+                .filter(c => c.type === 'pending')
+                .map(c => c.name)
+            : undefined,
         ),
       ),
     ),
@@ -952,17 +959,9 @@ export async function getAttachments(
     ),
     ...(isAgentSwarmsEnabled()
       ? [
-          // Skip teammate mailbox for the session_memory forked agent.
-          // It shares AppState.teamContext with the leader, so isTeamLead resolves
-          // true and it reads+marks-as-read the leader's DMs as ephemeral attachments,
-          // silently stealing messages that should be delivered as permanent turns.
-          ...(querySource === 'session_memory'
-            ? []
-            : [
-                maybe('teammate_mailbox', async () =>
-                  getTeammateMailboxAttachments(toolUseContext),
-                ),
-              ]),
+          maybe('teammate_mailbox', async () =>
+            getTeammateMailboxAttachments(toolUseContext),
+          ),
           maybe('team_context', async () =>
             getTeamContextAttachment(messages ?? []),
           ),
@@ -1027,7 +1026,7 @@ export async function getAttachments(
             getTokenUsageAttachment(
               messages ?? [],
               toolUseContext.options.mainLoopModel,
-              toolUseContext.getAppState().autoCompactWindow,
+              toolUseContext.getAutoCompactWindow(),
             ),
           ),
         ),
@@ -1526,6 +1525,7 @@ export function getDeferredToolsDeltaAttachment(
   model: string,
   messages: Message[] | undefined,
   scanContext?: DeferredToolsDeltaScanContext,
+  pendingMcpServers?: string[],
 ): Attachment[] {
   // These three checks mirror the sync parts of isToolSearchEnabled —
   // the attachment text says "available via ToolSearch", so ToolSearch
@@ -1537,7 +1537,12 @@ export function getDeferredToolsDeltaAttachment(
   if (!isToolSearchEnabledOptimistic()) return []
   if (!modelSupportsToolReference(model)) return []
   if (!isToolSearchToolAvailable(tools)) return []
-  const delta = getDeferredToolsDelta(tools, messages ?? [], scanContext)
+  const delta = getDeferredToolsDelta(
+    tools,
+    messages ?? [],
+    scanContext,
+    pendingMcpServers,
+  )
   if (!delta) return []
   return [{ type: 'deferred_tools_delta', ...delta }]
 }
@@ -3215,6 +3220,8 @@ export async function generateFileAttachment(
   if (mode === 'at-mention') {
     const pdfRef = await tryGetPDFReference(filename)
     if (pdfRef) {
+      logEvent(successEventName, {})
+      logAtMentionEvent({ mentionType: 'file', success: true })
       return pdfRef
     }
   }
