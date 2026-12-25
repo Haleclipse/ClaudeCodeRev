@@ -6,8 +6,8 @@ import type {
 import type { CanUseToolFn } from './hooks/useCanUseTool.js'
 import { FallbackTriggeredError } from './services/api/withRetry.js'
 import {
-  calculateTokenWarningState,
   countRapidRefills,
+  getContextPressureForModel,
   isAutoCompactEnabled,
   isAutoCompactWindowUserConfigured,
   MAX_CONSECUTIVE_RAPID_REFILLS,
@@ -769,12 +769,13 @@ async function* queryLoop(
       !reactiveSkip &&
       !collapseOwnsIt
     ) {
-      const { isAtBlockingLimit } = calculateTokenWarningState(
-        tokenCountWithEstimation(messagesForQuery) - snipTokensFreed,
-        toolUseContext.options.mainLoopModel,
-        toolUseContext.getAutoCompactWindow(),
-      )
-      if (isAtBlockingLimit) {
+      if (
+        getContextPressureForModel(
+          tokenCountWithEstimation(messagesForQuery) - snipTokensFreed,
+          toolUseContext.options.mainLoopModel,
+          toolUseContext.getAutoCompactWindow(),
+        ).level === 'blocked'
+      ) {
         logEvent('tengu_ptl_surfaced_to_user', {
           reason:
             'blocking_limit' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
