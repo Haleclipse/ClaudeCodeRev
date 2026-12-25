@@ -2063,7 +2063,7 @@ function sanitizeErrorToolResultContent(
 
 /**
  * Map from synthetic API error text → block types to strip from the meta user
- * message that preceded the error.
+ * message or tool result message that preceded the error.
  */
 function getErrorToBlockTypes(): Record<string, Set<string>> {
   return {
@@ -2073,6 +2073,23 @@ function getErrorToBlockTypes(): Record<string, Set<string>> {
     [getImageTooLargeErrorMessage()]: new Set(['image']),
     [getRequestTooLargeErrorMessage()]: new Set(['document', 'image']),
   }
+}
+
+// Whether a user message holds a tool_result whose content includes a block of
+// one of the given types
+function hasToolResultWithBlockType(
+  message: Message,
+  types: Set<string>,
+): boolean {
+  if (message.type !== 'user') return false
+  const content = message.message.content
+  if (!Array.isArray(content)) return false
+  return content.some(
+    block =>
+      block.type === 'tool_result' &&
+      Array.isArray(block.content) &&
+      block.content.some(inner => types.has(inner.type)),
+  )
 }
 
 export function normalizeMessagesForAPI(
@@ -2111,10 +2128,15 @@ export function normalizeMessagesForAPI(
     if (!blockTypesToStrip) {
       continue
     }
-    // Walk backward to find the nearest preceding isMeta user message
+    // Walk backward to find the nearest preceding isMeta user message, or tool
+    // result carrying those block types
     for (let j = i - 1; j >= 0; j--) {
       const candidate = reorderedMessages[j]!
-      if (candidate.type === 'user' && candidate.isMeta) {
+      if (
+        candidate.type === 'user' &&
+        (candidate.isMeta ||
+          hasToolResultWithBlockType(candidate, blockTypesToStrip))
+      ) {
         const existing = stripTargets.get(candidate.uuid)
         if (existing) {
           for (const t of blockTypesToStrip) {
@@ -2125,8 +2147,11 @@ export function normalizeMessagesForAPI(
         }
         break
       }
-      // Skip over other synthetic error messages or non-meta messages
-      if (isSyntheticApiErrorMessage(candidate)) {
+      // Skip over other synthetic error messages and tool results
+      if (
+        isSyntheticApiErrorMessage(candidate) ||
+        isToolResultMessage(candidate)
+      ) {
         continue
       }
       // Stop if we hit an assistant message or non-meta user message
@@ -2179,21 +2204,49 @@ export function normalizeMessagesForAPI(
           )
         }
 
-        // Strip document/image blocks from the specific meta user message that
-        // preceded a PDF/image/request-too-large error, to prevent re-sending
-        // the problematic content on every subsequent API call.
+        // Strip document/image blocks from the specific message that preceded a
+        // PDF/image/request-too-large error (including blocks inside its tool
+        // results), to prevent re-sending the problematic content on every
+        // subsequent API call.
         const typesToStrip = stripTargets.get(normalizedMessage.uuid)
-        if (typesToStrip && normalizedMessage.isMeta) {
+        if (typesToStrip) {
           const content = normalizedMessage.message.content
           if (Array.isArray(content)) {
-            const filtered = content.filter(
-              block => !typesToStrip.has(block.type),
-            )
+            let stripped = false
+            const filtered = content.flatMap(block => {
+              if (typesToStrip.has(block.type)) {
+                stripped = true
+                return []
+              }
+              if (
+                block.type === 'tool_result' &&
+                Array.isArray(block.content)
+              ) {
+                const kept = block.content.filter(
+                  inner => !typesToStrip.has(inner.type),
+                )
+                if (kept.length < block.content.length) {
+                  stripped = true
+                  // A tool_result can't be left empty
+                  const replacement =
+                    kept.length > 0
+                      ? kept
+                      : [
+                          {
+                            type: 'text' as const,
+                            text: '(media removed — rejected by API)',
+                          },
+                        ]
+                  return [{ ...block, content: replacement }]
+                }
+              }
+              return [block]
+            })
             if (filtered.length === 0) {
               // All content blocks were stripped; skip this message entirely
               continue
             }
-            if (filtered.length < content.length) {
+            if (stripped) {
               normalizedMessage = {
                 ...normalizedMessage,
                 message: {
