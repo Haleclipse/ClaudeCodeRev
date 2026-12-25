@@ -224,8 +224,19 @@ export type ElicitationPermissionDisplay = {
   description?: string
 }
 
+/** A shell command run without a model turn; only ever received */
+export type BashCommandInputMessage = {
+  type: 'bash_command'
+  command: string
+  cwd?: string
+  uuid?: string
+  session_id?: string
+}
+
 export class StructuredIO {
-  readonly structuredInput: AsyncGenerator<StdinMessage | SDKMessage>
+  readonly structuredInput: AsyncGenerator<
+    StdinMessage | SDKMessage | BashCommandInputMessage
+  >
   private readonly pendingRequests = new Map<string, PendingRequest<unknown>>()
 
   // CCR external_metadata and internal_metadata read back on worker start;
@@ -439,7 +450,9 @@ export class StructuredIO {
 
   private async processLine(
     line: string,
-  ): Promise<StdinMessage | SDKMessage | undefined> {
+  ): Promise<
+    StdinMessage | SDKMessage | BashCommandInputMessage | undefined
+  > {
     // Skip empty lines (e.g. from double newlines in piped stdin)
     if (!line) {
       return undefined
@@ -448,6 +461,7 @@ export class StructuredIO {
       const message = normalizeControlMessageKeys(jsonParse(line)) as
         | StdinMessage
         | SDKMessage
+        | BashCommandInputMessage
       if (message.type === 'keep_alive') {
         // Silently ignore keep-alive messages
         return undefined
