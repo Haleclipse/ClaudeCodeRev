@@ -55,6 +55,7 @@ import {
   getCurrentSessionAgentColor,
   isCustomTitleEnabled,
 } from '../../utils/sessionStorage.js'
+import { withTimeout } from '../../utils/sleep.js'
 import { isVoiceModeEnabled } from '../../voice/voiceModeEnabled.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
@@ -140,7 +141,13 @@ const externalTips: Tip[] = [
       ) {
         return false
       }
-      return (await getUnseenTeamArtifacts()).length > 0
+      // A scan that is slow or fails leaves the tip out
+      const unseen = await withTimeout(
+        getUnseenTeamArtifacts(),
+        50,
+        'team-artifact scan',
+      ).catch(() => null)
+      return unseen !== null && unseen.length > 0
     },
   },
   {
