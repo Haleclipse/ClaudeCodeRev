@@ -680,12 +680,23 @@ export function prefetchApiKeyFromApiKeyHelperIfSafe(
 /** Default STS credentials are one hour. We manually manage invalidation, so not too worried about this being accurate. */
 const DEFAULT_AWS_STS_TTL = 60 * 60 * 1000
 
+// After an awsAuthRefresh run ends, successfully or not, no new run starts for
+// this long
+const AWS_AUTH_REFRESH_COOLDOWN_MS = 30_000
+let lastAwsAuthRefreshAt: number | null = null
+let pendingAwsAuthRefresh: Promise<boolean> | null = null
+// Bumped by resetAwsAuthRefreshCooldown: a run that was in progress then does
+// not restart the cooldown when it ends
+let awsAuthRefreshGeneration = 0
+
 /**
  * Run awsAuthRefresh to perform interactive authentication (e.g., aws sso login)
- * Streams output in real-time for user visibility
+ * Streams output in real-time for user visibility. Concurrent callers share one
+ * run, and runs are spaced by AWS_AUTH_REFRESH_COOLDOWN_MS.
  */
 async function runAwsAuthRefresh(): Promise<boolean> {
   const awsAuthRefresh = getConfiguredAwsAuthRefresh()
+  const generation = awsAuthRefreshGeneration
 
   if (!awsAuthRefresh) {
     return false // Not configured, treat as success
@@ -705,6 +716,8 @@ async function runAwsAuthRefresh(): Promise<boolean> {
     }
   }
 
+  if (pendingAwsAuthRefresh) return pendingAwsAuthRefresh
+
   try {
     logForDebugging('Fetching AWS caller identity for AWS auth refresh command')
     await checkStsCallerIdentity()
@@ -714,7 +727,25 @@ async function runAwsAuthRefresh(): Promise<boolean> {
     return false
   } catch {
     // only actually do the refresh if caller-identity calls
-    return refreshAwsAuth(awsAuthRefresh)
+    // Another caller may have started one during the identity check
+    if (pendingAwsAuthRefresh) return pendingAwsAuthRefresh
+    if (
+      lastAwsAuthRefreshAt !== null &&
+      Date.now() - lastAwsAuthRefreshAt < AWS_AUTH_REFRESH_COOLDOWN_MS
+    ) {
+      return false
+    }
+    pendingAwsAuthRefresh = (async () => {
+      try {
+        return await refreshAwsAuth(awsAuthRefresh)
+      } finally {
+        if (generation === awsAuthRefreshGeneration) {
+          lastAwsAuthRefreshAt = Date.now()
+        }
+        pendingAwsAuthRefresh = null
+      }
+    })()
+    return pendingAwsAuthRefresh
   }
 }
 
@@ -882,6 +913,13 @@ export const refreshAndGetAwsCredentials = memoizeWithTTLAsync(
 
 export function clearAwsCredentialsCache(): void {
   refreshAndGetAwsCredentials.cache.clear()
+}
+
+// Let the next failed identity check run awsAuthRefresh without waiting for the
+// cooldown
+export function resetAwsAuthRefreshCooldown(): void {
+  lastAwsAuthRefreshAt = null
+  awsAuthRefreshGeneration++
 }
 
 /**
