@@ -52,9 +52,24 @@ export function createHeadlessMcpConnector(opts: {
   state: HeadlessMcpState
 }): { connect: () => Promise<void> } {
   const { regularMcpConfigs, claudeaiConfigPromise, state } = opts
-  // MCP_CONNECTION_NONBLOCKING: don't wait for MCP at all; servers keep
-  // connecting in the background and show up on a later turn.
+  // MCP_CONNECTION_NONBLOCKING: don't wait for MCP; servers keep connecting
+  // in the background and show up on a later turn. `alwaysLoad` servers are
+  // waited for anyway.
   const mcpNonBlocking = isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING)
+  const midTurnRefresh = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_ashen_kelp',
+    false,
+  )
+  const deferConnect = mcpNonBlocking && midTurnRefresh
+  const requiredConfigs = pickBy(
+    regularMcpConfigs,
+    config => config.alwaysLoad === true,
+  )
+  const otherConfigs = pickBy(
+    regularMcpConfigs,
+    config => config.alwaysLoad !== true,
+  )
+  const hasRequired = Object.keys(requiredConfigs).length > 0
   // Zero-server case is free via the early return in connectMcpBatch.
   // Connectors parallelize inside getMcpToolsCommandsAndResources
   // (processBatched with Promise.all). claude.ai's fetch was kicked off
@@ -62,9 +77,19 @@ export function createHeadlessMcpConnector(opts: {
   // claude.ai entirely for perf-sensitive scripts.
   async function connect(): Promise<void> {
     await Promise.all([
+      ...(hasRequired
+        ? [
+            awaitMcpConnect(
+              false,
+              () =>
+                connectMcpBatch(requiredConfigs, 'regular-required', state),
+              '--mcp-config alwaysLoad servers',
+            ),
+          ]
+        : []),
       awaitMcpConnect(
         mcpNonBlocking,
-        () => connectMcpBatch(regularMcpConfigs, 'regular', state),
+        () => connectMcpBatch(otherConfigs, 'regular', state, deferConnect),
         '--mcp-config servers',
       ),
       awaitMcpConnect(
@@ -75,6 +100,7 @@ export function createHeadlessMcpConnector(opts: {
               claudeaiConfigs,
               regularMcpConfigs,
               state,
+              deferConnect,
             }),
           ),
         'claude.ai connectors',
@@ -94,6 +120,7 @@ function connectMcpBatch(
   configs: Record<string, ScopedMcpServerConfig>,
   label: string,
   state: HeadlessMcpState,
+  defer = false,
 ): Promise<void>[] {
   const names = Object.keys(configs)
   if (names.length === 0) return []
@@ -112,21 +139,27 @@ function connectMcpBatch(
   const serverReady = names.map(
     name => new Promise<void>(resolve => markReady.set(name, resolve)),
   )
-  void getMcpToolsCommandsAndResources(update => {
-    applyServerUpdate(state, update)
-    markReady.get(update.client.name)?.()
-  }, configs)
-    .catch(err => logForDebugging(`[MCP] ${label} connect error: ${err}`))
-    .finally(() => {
-      for (const resolve of markReady.values()) resolve()
-      if (
-        getFeatureValue_CACHED_MAY_BE_STALE('tengu_mcp_retry_failed_remote', true)
-      ) {
-        retryFailedRemoteServers(configs, state).catch(err =>
-          logForDebugging(`[MCP] ${label} retry error: ${err}`),
-        )
-      }
-    })
+  const start = () =>
+    void getMcpToolsCommandsAndResources(update => {
+      applyServerUpdate(state, update)
+      markReady.get(update.client.name)?.()
+    }, configs)
+      .catch(err => logForDebugging(`[MCP] ${label} connect error: ${err}`))
+      .finally(() => {
+        for (const resolve of markReady.values()) resolve()
+        if (
+          getFeatureValue_CACHED_MAY_BE_STALE(
+            'tengu_mcp_retry_failed_remote',
+            true,
+          )
+        ) {
+          retryFailedRemoteServers(configs, state).catch(err =>
+            logForDebugging(`[MCP] ${label} retry error: ${err}`),
+          )
+        }
+      })
+  if (defer) setImmediate(start)
+  else start()
   return serverReady
 }
 
@@ -220,12 +253,18 @@ async function awaitMcpConnect(
   label: string,
 ): Promise<void> {
   if (mcpNonBlocking) {
-    // The start is deferred with setImmediate; rejections are ignored
-    setImmediate(
-      (start: typeof startConnect) =>
-        void Promise.resolve(start()).catch(() => {}),
-      startConnect,
-    )
+    // With mid-turn MCP refresh the batch starts now, so its pending entries
+    // are in the store immediately; otherwise the start is deferred with
+    // setImmediate. Rejections are ignored either way.
+    if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)) {
+      void Promise.resolve(startConnect()).catch(() => {})
+    } else {
+      setImmediate(
+        (start: typeof startConnect) =>
+          void Promise.resolve(start()).catch(() => {}),
+        startConnect,
+      )
+    }
     logForDebugging(
       `[MCP] ${label} running fully async (MCP_CONNECTION_NONBLOCKING)`,
     )
@@ -276,8 +315,9 @@ function connectClaudeAiConnectors(opts: {
   claudeaiConfigs: Record<string, ScopedMcpServerConfig>
   regularMcpConfigs: Record<string, ScopedMcpServerConfig>
   state: HeadlessMcpState
+  deferConnect: boolean
 }): Promise<void>[] {
-  const { claudeaiConfigs, regularMcpConfigs, state } = opts
+  const { claudeaiConfigs, regularMcpConfigs, state, deferConnect } = opts
   if (Object.keys(claudeaiConfigs).length > 0) {
     const claudeaiSigs = new Set<string>()
     for (const config of Object.values(claudeaiConfigs)) {
@@ -337,5 +377,5 @@ function connectClaudeAiConnectors(opts: {
       ? mcp
       : { ...mcp, suppressedClaudeAiConnectors: suppressed },
   )
-  return connectMcpBatch(dedupedClaudeAi, 'claudeai', state)
+  return connectMcpBatch(dedupedClaudeAi, 'claudeai', state, deferConnect)
 }

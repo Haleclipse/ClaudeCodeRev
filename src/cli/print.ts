@@ -53,6 +53,7 @@ import {
   parseAgentsFromJson,
 } from 'src/tools/AgentTool/loadAgentsDir.js'
 import { resolveAgentTools } from 'src/tools/AgentTool/agentToolUtils.js'
+import { TOOL_SEARCH_TOOL_NAME } from 'src/tools/ToolSearchTool/constants.js'
 import type { Message } from 'src/types/message.js'
 import type { QueuedCommand } from 'src/types/textInputTypes.js'
 import {
@@ -1432,6 +1433,41 @@ function runHeadlessStreaming(
   // TODO: Clean up this code to avoid passing around a mutable array.
   const mutableMessages: Message[] = initialMessages
 
+  // Tool use counts for tengu_sdk_result, over the assistant messages from
+  // startIndex on
+  function countTurnToolUses(startIndex: number, turnTools: Tools) {
+    let toolUses = 0
+    let mcpCalls = 0
+    let toolSearchCalls = 0
+    const unprefixedMcpNames = new Set(
+      turnTools
+        .filter(t => t.mcpInfo && !t.name.startsWith('mcp__'))
+        .map(t => t.name),
+    )
+    for (let i = startIndex; i < mutableMessages.length; i++) {
+      const message = mutableMessages[i]
+      if (message?.type !== 'assistant') continue
+      for (const block of message.message.content) {
+        if (block.type !== 'tool_use') continue
+        toolUses++
+        if (
+          block.name.startsWith('mcp__') ||
+          unprefixedMcpNames.has(block.name)
+        ) {
+          mcpCalls++
+        } else if (block.name === TOOL_SEARCH_TOOL_NAME) {
+          toolSearchCalls++
+        }
+      }
+    }
+    return {
+      tool_use_count: toolUses,
+      mcp_tool_calls: mcpCalls,
+      toolsearch_calls: toolSearchCalls,
+      builtin_tool_calls: toolUses - mcpCalls - toolSearchCalls,
+    }
+  }
+
   // Seed the readFileState cache from the transcript (content the model saw,
   // with message timestamps) so getChangedFiles can detect external edits.
   // This cache instance must persist across ask() calls, since the edit tool
@@ -2655,6 +2691,8 @@ function runHeadlessStreaming(
               let sawCompact = false
               let maxRetryStatus = 0
               const apiDurationAtStart = getTotalAPIDuration()
+              // Reset at a compact boundary
+              let toolStatsStartIndex = mutableMessages.length
               turnStartedAt = Date.now()
               try {
                 for await (const message of ask({
@@ -2677,6 +2715,16 @@ function runHeadlessStreaming(
                   cwd: cwd(),
                   tools: allTools,
                   refreshTools: () => buildAllTools(getAppState()),
+                  refreshMcpClients: getFeatureValue_CACHED_MAY_BE_STALE(
+                    'tengu_ashen_kelp',
+                    false,
+                  )
+                    ? () => [
+                        ...getAppState().mcp.clients,
+                        ...sdkClients,
+                        ...dynamicMcpState.clients,
+                      ]
+                    : undefined,
                   verbose: options.verbose,
                   mcpClients: allMcpClients,
                   thinkingConfig,
@@ -2765,6 +2813,7 @@ function runHeadlessStreaming(
                     }
                     if (message.subtype === 'compact_boundary') {
                       sawCompact = true
+                      toolStatsStartIndex = mutableMessages.length
                     }
                   }
 
@@ -2785,6 +2834,7 @@ function runHeadlessStreaming(
                           message.subtype === 'success'
                             ? (message.api_error_status ?? undefined)
                             : undefined,
+                        ...countTurnToolUses(toolStatsStartIndex, allTools),
                       })
                       turnStartedAt = undefined
                     }

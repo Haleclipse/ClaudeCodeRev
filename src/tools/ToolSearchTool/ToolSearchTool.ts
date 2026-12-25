@@ -1,11 +1,13 @@
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import memoize from 'lodash-es/memoize.js'
 import { z } from 'zod/v4'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
 import { mcpInfoFromString } from '../../services/mcp/mcpStringUtils.js'
+import { normalizeNameForMCP } from '../../services/mcp/normalization.js'
 import {
   buildTool,
   findToolByName,
@@ -16,6 +18,7 @@ import {
 import { count } from '../../utils/array.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { lazySchema } from '../../utils/lazySchema.js'
+import { sleep } from '../../utils/sleep.js'
 import { escapeRegExp } from '../../utils/stringUtils.js'
 import { isToolSearchEnabledOptimistic } from '../../utils/toolSearch.js'
 // Side-effect import; no visible usage.
@@ -49,6 +52,9 @@ export const outputSchema = lazySchema(() =>
 type OutputSchema = ReturnType<typeof outputSchema>
 
 export type Output = z.infer<OutputSchema>
+
+/** Longest a search waits for still-connecting MCP servers */
+const PENDING_MCP_WAIT_MS = 5000
 
 // Track deferred tool names to detect when cache should be cleared
 let cachedDeferredToolNames: string | null = null
@@ -106,6 +112,12 @@ function maybeInvalidateCache(deferredTools: Tools): void {
 export function clearToolSearchDescriptionCache(): void {
   getToolDescriptionMemoized.cache.clear?.()
   cachedDeferredToolNames = null
+}
+
+type RefreshedSearch = {
+  matches: string[]
+  freshDeferred: Tools
+  freshTools: Tools
 }
 
 /**
@@ -348,7 +360,14 @@ export const ToolSearchTool = buildTool({
   get outputSchema(): OutputSchema {
     return outputSchema()
   },
-  async call(input, { options: { tools, refreshTools }, getAppState }) {
+  async call(
+    input,
+    {
+      options: { tools, refreshTools, mcpClients, refreshMcpClients },
+      abortController,
+      getMcp,
+    },
+  ) {
     const { query, max_results = 5 } = input
 
     // The current pool, so tools from MCP servers that connected mid-session
@@ -357,32 +376,168 @@ export const ToolSearchTool = buildTool({
     const deferredTools = currentTools.filter(isDeferredTool)
     maybeInvalidateCache(deferredTools)
 
+    const getMcpClients = () =>
+      getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
+        ? (refreshMcpClients?.() ?? mcpClients)
+        : getMcp().clients
+
     // Check for MCP servers still connecting
     function getPendingServerNames(): string[] {
-      const appState = getAppState()
-      const pending = appState.mcp.clients.filter(c => c.type === 'pending')
-      return pending.map(s => s.name)
+      return getMcpClients()
+        .filter(c => c.type === 'pending')
+        .map(s => s.name)
+    }
+
+    // Servers the query points at: `mcp__<server>` references, or server names
+    // appearing as words in the query
+    function findTargetServers(
+      search: string | string[],
+      serverNames: string[],
+    ): string[] {
+      const text = Array.isArray(search) ? search.join(' ') : search
+      const targets = new Set<string>()
+      for (const match of text.matchAll(/mcp__([a-zA-Z0-9._-]+)/g)) {
+        const rest = match[1]!
+        const separator = rest.indexOf('__')
+        targets.add(separator >= 0 ? rest.slice(0, separator) : rest)
+      }
+      const lowerText = text.toLowerCase()
+      for (const name of serverNames) {
+        if (new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i').test(lowerText)) {
+          targets.add(name)
+        }
+      }
+      return [...targets]
+    }
+
+    function refreshDeferredTools() {
+      const freshTools = refreshTools?.() ?? currentTools
+      const knownNames = new Set(currentTools.map(t => t.name))
+      const newCount = count(freshTools, t => !knownNames.has(t.name))
+      const freshDeferred = freshTools.filter(isDeferredTool)
+      maybeInvalidateCache(freshDeferred)
+      return { freshTools, freshDeferred, newCount }
+    }
+
+    async function waitForPendingServers(
+      targetServers: string[],
+    ): Promise<number> {
+      const startTime = Date.now()
+      const deadline = startTime + PENDING_MCP_WAIT_MS
+      while (Date.now() < deadline && !abortController.signal.aborted) {
+        const pending = getMcpClients().filter(c => c.type === 'pending')
+        if (pending.length === 0) break
+        if (
+          targetServers.length > 0 &&
+          !pending.some(
+            c =>
+              targetServers.includes(c.name) ||
+              targetServers.includes(normalizeNameForMCP(c.name)),
+          )
+        )
+          break
+        await sleep(50, abortController.signal)
+      }
+      return Date.now() - startTime
+    }
+
+    // Retry a search against a refreshed tool pool, waiting for pending
+    // servers when the first retry finds nothing
+    async function refreshAndSearch(
+      search: (deferred: Tools, pool: Tools) => Promise<string[]>,
+      queryType: 'select' | 'keyword',
+      searchText: string | string[],
+    ): Promise<RefreshedSearch | null> {
+      let refreshed = refreshDeferredTools()
+      const pendingBefore = getPendingServerNames()
+      const pendingCount = pendingBefore.length
+      if (!refreshTools || (refreshed.newCount === 0 && pendingCount === 0)) {
+        return null
+      }
+      let matches =
+        refreshed.newCount > 0
+          ? await search(refreshed.freshDeferred, refreshed.freshTools)
+          : []
+      let waitedMs = 0
+      let refreshOnly = true
+      const targetServers = findTargetServers(
+        searchText,
+        getMcpClients().map(c => c.name),
+      )
+      const normalizedPending = pendingBefore.map(normalizeNameForMCP)
+      const targetsPending =
+        targetServers.length === 0 ||
+        targetServers.some(
+          t => pendingBefore.includes(t) || normalizedPending.includes(t),
+        )
+      if (matches.length === 0 && pendingCount > 0 && targetsPending) {
+        refreshOnly = false
+        waitedMs = await waitForPendingServers(targetServers)
+        refreshed = refreshDeferredTools()
+        matches = await search(refreshed.freshDeferred, refreshed.freshTools)
+      }
+      logEvent('tengu_tool_search_mcp_wait', {
+        queryType:
+          queryType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        refreshOnly,
+        waitedMs,
+        pendingBefore: pendingCount,
+        pendingAfter: getPendingServerNames().length,
+        matchesAfterWait: matches.length,
+        targetServerCount: targetServers.length,
+        skippedPollNoTargetPending:
+          pendingCount > 0 && !targetsPending && matches.length === 0,
+      })
+      return {
+        matches,
+        freshDeferred: refreshed.freshDeferred,
+        freshTools: refreshed.freshTools,
+      }
+    }
+
+    // A named MCP tool was not found while servers are still connecting
+    function logFalseUnavailable(
+      queryType: 'select' | 'keyword',
+      queriedTools: string[],
+      pendingServers: string[],
+    ): void {
+      if (pendingServers.length === 0 || queriedTools.length === 0) return
+      const queriedServers = new Set(
+        queriedTools.map(n => n.split('__')[1]).filter(Boolean),
+      )
+      const targetedPendingServers = count(pendingServers, s =>
+        queriedServers.has(normalizeNameForMCP(s)),
+      )
+      logEvent('tengu_sdk_mcp_false_unavailable', {
+        queryType:
+          queryType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        pendingServers: pendingServers.length,
+        targetedPendingServers,
+      })
     }
 
     // Helper to log search outcome
     function logSearchOutcome(
       matches: string[],
       queryType: 'select' | 'keyword',
+      refreshed?: RefreshedSearch,
     ): void {
-      const mcp = getAppState().mcp
+      const clients = getMcpClients()
+      const searched = refreshed?.freshDeferred ?? deferredTools
+      const pool = refreshed?.freshTools ?? currentTools
       logEvent('tengu_tool_search_outcome', {
         query:
           query as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         queryType:
           queryType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         matchCount: matches.length,
-        totalDeferredTools: deferredTools.length,
+        totalDeferredTools: searched.length,
         maxResults: max_results,
         hasMatches: matches.length > 0,
-        mcpServersConfigured: mcp.clients.length,
-        mcpServersConnected: count(mcp.clients, c => c.type === 'connected'),
-        mcpServersPending: count(mcp.clients, c => c.type === 'pending'),
-        mcpToolsInPool: count(currentTools, t => !!t.mcpInfo),
+        mcpServersConfigured: clients.length,
+        mcpServersConnected: count(clients, c => c.type === 'connected'),
+        mcpServersPending: count(clients, c => c.type === 'pending'),
+        mcpToolsInPool: count(pool, t => !!t.mcpInfo),
         // Gated; contents not visible.
         ...{},
       })
@@ -413,16 +568,67 @@ export const ToolSearchTool = buildTool({
         }
       }
 
+      let retried: RefreshedSearch | undefined
+      if (
+        missing.length > 0 &&
+        getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
+      ) {
+        const refreshed = await refreshAndSearch(
+          async (deferred, pool) => {
+            const hits: string[] = []
+            for (const toolName of missing) {
+              const tool =
+                findToolByName(deferred, toolName) ??
+                findToolByName(pool, toolName)
+              if (tool && !hits.includes(tool.name)) hits.push(tool.name)
+            }
+            return hits
+          },
+          'select',
+          missing,
+        )
+        if (refreshed) {
+          retried = refreshed
+          if (refreshed.matches.length > 0) {
+            const selected = [...found, ...refreshed.matches]
+            const stillMissing = missing.filter(
+              n => !refreshed.matches.includes(n),
+            )
+            if (stillMissing.length > 0) {
+              logForDebugging(
+                `ToolSearchTool: partial select after MCP refresh — found: ${selected.join(', ')}, missing: ${stillMissing.join(', ')}`,
+              )
+            } else {
+              logForDebugging(
+                `ToolSearchTool: selected ${selected.join(', ')} after MCP refresh`,
+              )
+            }
+            logSearchOutcome(selected, 'select', refreshed)
+            return buildSearchResult(
+              selected,
+              query,
+              refreshed.freshDeferred.length,
+              [],
+            )
+          }
+        }
+      }
+
       if (found.length === 0) {
         logForDebugging(
           `ToolSearchTool: select failed — none found: ${missing.join(', ')}`,
         )
-        logSearchOutcome([], 'select')
+        logSearchOutcome([], 'select', retried)
         const pendingServers = getPendingServerNames()
+        logFalseUnavailable(
+          'select',
+          missing.filter(n => n.startsWith('mcp__')),
+          pendingServers,
+        )
         return buildSearchResult(
           [],
           query,
-          deferredTools.length,
+          retried?.freshDeferred.length ?? deferredTools.length,
           pendingServers,
         )
       }
@@ -434,12 +640,17 @@ export const ToolSearchTool = buildTool({
       } else {
         logForDebugging(`ToolSearchTool: selected ${found.join(', ')}`)
       }
-      logSearchOutcome(found, 'select')
-      return buildSearchResult(found, query, deferredTools.length, [])
+      logSearchOutcome(found, 'select', retried)
+      return buildSearchResult(
+        found,
+        query,
+        retried?.freshDeferred.length ?? deferredTools.length,
+        [],
+      )
     }
 
     // Keyword search
-    const matches = await searchToolsWithKeywords(
+    let matches = await searchToolsWithKeywords(
       query,
       deferredTools,
       currentTools,
@@ -450,20 +661,51 @@ export const ToolSearchTool = buildTool({
       `ToolSearchTool: keyword search for "${query}", found ${matches.length} matches`,
     )
 
-    logSearchOutcome(matches, 'keyword')
+    let retried: RefreshedSearch | undefined
+    if (
+      matches.length === 0 &&
+      getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
+    ) {
+      const refreshed = await refreshAndSearch(
+        (deferred, pool) =>
+          searchToolsWithKeywords(query, deferred, pool, max_results),
+        'keyword',
+        query,
+      )
+      if (refreshed) {
+        retried = refreshed
+        if (refreshed.matches.length > 0) {
+          matches = refreshed.matches
+          logForDebugging(
+            `ToolSearchTool: keyword search for "${query}" found ${matches.length} matches after MCP refresh`,
+          )
+          logSearchOutcome(matches, 'keyword', refreshed)
+          return buildSearchResult(
+            matches,
+            query,
+            refreshed.freshDeferred.length,
+            [],
+          )
+        }
+      }
+    }
+
+    logSearchOutcome(matches, 'keyword', retried)
+    const totalDeferred =
+      retried?.freshDeferred.length ?? deferredTools.length
 
     // Include pending server info when search finds no matches
     if (matches.length === 0) {
       const pendingServers = getPendingServerNames()
-      return buildSearchResult(
-        matches,
-        query,
-        deferredTools.length,
+      logFalseUnavailable(
+        'keyword',
+        query.match(/mcp__[A-Za-z0-9_-]+/g) ?? [],
         pendingServers,
       )
+      return buildSearchResult(matches, query, totalDeferred, pendingServers)
     }
 
-    return buildSearchResult(matches, query, deferredTools.length, [])
+    return buildSearchResult(matches, query, totalDeferred, [])
   },
   renderToolUseMessage() {
     return null
@@ -485,6 +727,12 @@ export const ToolSearchTool = buildTool({
         content.pending_mcp_servers.length > 0
       ) {
         text += `. Some MCP servers are still connecting: ${content.pending_mcp_servers.join(', ')}. Their tools will become available shortly — try searching again.`
+        if (
+          getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
+        ) {
+          text +=
+            " If you're looking for a capability rather than a specific tool name, try keywords that might match the server's purpose (e.g., 'slack message', 'calendar event'). Once you find a matching tool, call it directly — do not stop after searching."
+        }
       }
       return {
         type: 'tool_result',
