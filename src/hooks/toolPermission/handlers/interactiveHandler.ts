@@ -319,10 +319,10 @@ function handleInteractivePermission(
   // Claude as a conversation turn.
   //
   // Unlike the bridge block, this still guards on `requiresUserInteraction` —
-  // channel replies are pure yes/no with no `updatedInput` path. In practice
-  // the guard is dead code today: all three `requiresUserInteraction` tools
-  // (ExitPlanMode, AskUserQuestion, ReviewArtifact) return `isEnabled()===false`
-  // when channels are configured, so they never reach this handler.
+  // channel replies are pure yes/no with no `updatedInput` path, so the
+  // `requiresUserInteraction` tools (ExitPlanMode, AskUserQuestion,
+  // ReviewArtifact) are not relayed: their dialogs only appear in the
+  // terminal.
   //
   // Fire-and-forget send: if callTool fails (channel down, tool missing),
   // the subscription never fires and another racer wins. Graceful degradation
