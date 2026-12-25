@@ -2180,7 +2180,8 @@ export async function validateForceLoginOrg(): Promise<OrgValidationResult> {
     // No policy at all, but a managed source failed to load: it may have
     // required an organization
     if (policySettings === null) {
-      const loadError = getPolicySettingsLoadErrors()[0]
+      const loadErrors = getPolicySettingsLoadErrors()
+      const loadError = loadErrors[0]
       if (loadError) {
         return {
           valid: false,
