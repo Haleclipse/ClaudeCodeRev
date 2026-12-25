@@ -2558,11 +2558,15 @@ export function FleetView({
             }),
           )
           setLoopKicks(prev => {
+            let differs = false
             const updated = new Map(prev)
             for (const entry of read) {
-              if (entry) updated.set(entry[0], entry[1])
+              if (entry) {
+                updated.set(entry[0], entry[1])
+                differs = true
+              }
             }
-            return updated
+            return differs ? updated : prev
           })
         }
       }
