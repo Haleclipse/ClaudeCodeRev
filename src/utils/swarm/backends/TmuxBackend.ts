@@ -13,6 +13,7 @@ import {
 } from '../constants.js'
 import {
   getLeaderPaneId,
+  getUserTmuxSocket,
   isInsideTmux as isInsideTmuxFromDetection,
   isTmuxAvailable,
 } from './detection.js'
@@ -65,13 +66,16 @@ function getTmuxColorName(color: AgentColorName): string {
 }
 
 /**
- * Runs a tmux command in the user's original tmux session (no socket override).
+ * Runs a tmux command in the user's original tmux session, pinned with -S to
+ * the server socket Claude was started from when there is one.
  * Use this for operations that interact with the user's tmux panes (split-pane with leader).
  */
 function runTmuxInUserSession(
   args: string[],
 ): Promise<{ stdout: string; stderr: string; code: number }> {
-  return execFileNoThrow(TMUX_COMMAND, args)
+  const socket = getUserTmuxSocket()
+  const socketArgs = socket ? ['-S', socket, ...args] : args
+  return execFileNoThrow(TMUX_COMMAND, socketArgs)
 }
 
 /**
@@ -375,7 +379,7 @@ export class TmuxBackend implements PaneBackend {
     }
 
     // Fallback to dynamic query (shouldn't happen if we're inside tmux)
-    const result = await execFileNoThrow(TMUX_COMMAND, [
+    const result = await runTmuxInUserSession([
       'display-message',
       '-p',
       '#{pane_id}',
@@ -412,7 +416,7 @@ export class TmuxBackend implements PaneBackend {
     }
     args.push('-p', '#{window_id}')
 
-    const result = await execFileNoThrow(TMUX_COMMAND, args)
+    const result = await runTmuxInUserSession(args)
 
     if (result.code !== 0) {
       logForDebugging(
@@ -569,7 +573,7 @@ export class TmuxBackend implements PaneBackend {
     let splitResult
     if (isFirstTeammate) {
       // First teammate: split horizontally from the leader pane
-      splitResult = await execFileNoThrow(TMUX_COMMAND, [
+      splitResult = await runTmuxInUserSession([
         'split-window',
         '-t',
         currentPaneId,
@@ -582,7 +586,7 @@ export class TmuxBackend implements PaneBackend {
       ])
     } else {
       // Additional teammates: split from an existing teammate pane
-      const listResult = await execFileNoThrow(TMUX_COMMAND, [
+      const listResult = await runTmuxInUserSession([
         'list-panes',
         '-t',
         windowTarget,
@@ -598,7 +602,7 @@ export class TmuxBackend implements PaneBackend {
       const targetPaneIndex = Math.floor((teammateCount - 1) / 2)
       const targetPane = teammatePanes[targetPaneIndex] || teammatePanes.at(-1)
 
-      splitResult = await execFileNoThrow(TMUX_COMMAND, [
+      splitResult = await runTmuxInUserSession([
         'split-window',
         '-t',
         targetPane!,

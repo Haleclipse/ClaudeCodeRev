@@ -86,6 +86,16 @@ export function getLeaderPaneId(): string | null {
 }
 
 /**
+ * Socket path of the tmux server Claude was started from (the part of the
+ * startup $TMUX before the first comma). Returns null when not started
+ * inside tmux.
+ */
+export function getUserTmuxSocket(): string | null {
+  if (!ORIGINAL_USER_TMUX) return null
+  return textBefore(ORIGINAL_USER_TMUX, ',') || null
+}
+
+/**
  * Checks if tmux is available on the system (installed and in PATH).
  */
 export async function isTmuxAvailable(): Promise<boolean> {
