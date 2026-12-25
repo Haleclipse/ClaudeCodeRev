@@ -68,12 +68,14 @@ async function getBedrockModelStrings(): Promise<ModelStrings> {
   }
   // Each config's firstParty ID is the canonical substring we search for in the
   // user's inference profile list (e.g. "claude-opus-4-6" matches
-  // "eu.anthropic.claude-opus-4-6-v1"). Fall back to the hardcoded bedrock ID
-  // when no matching profile is found.
+  // "eu.anthropic.claude-opus-4-6-v1"), preferring a profile with the region's
+  // prefix. Fall back to the hardcoded bedrock ID when no matching profile is
+  // found.
+  const prefix = getInferenceProfilePrefix(getAWSRegion())
   const out = {} as ModelStrings
   for (const key of MODEL_KEYS) {
     const needle = ALL_MODEL_CONFIGS[key].firstParty
-    out[key] = findFirstMatch(profiles, needle) || fallback[key]
+    out[key] = findFirstMatch(profiles, needle, prefix) || fallback[key]
   }
   return out
 }

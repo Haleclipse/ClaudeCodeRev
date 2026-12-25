@@ -5,7 +5,11 @@ import {
 import { refreshAndGetAwsCredentials } from '../auth.js'
 import { logForDebugging } from '../debug.js'
 import { getAWSRegion, isEnvTruthy } from '../envUtils.js'
-import { findFirstMatch, getBedrockInferenceProfiles } from './bedrock.js'
+import {
+  findFirstMatch,
+  getBedrockInferenceProfiles,
+  getInferenceProfilePrefix,
+} from './bedrock.js'
 import { ALL_MODEL_CONFIGS, type ModelKey } from './configs.js'
 import {
   DEFAULT_3P_HAIKU_KEY,
@@ -133,10 +137,11 @@ export async function findBedrockUpgradeCandidates(): Promise<
     return []
   }
 
+  const prefix = getInferenceProfilePrefix(getAWSRegion())
   const candidates: BedrockModelUpgrade[] = []
   for (const entry of pinned) {
     const defaultModelId = ALL_MODEL_CONFIGS[entry.defaultKey].firstParty
-    const toBedrockId = findFirstMatch(profiles, defaultModelId)
+    const toBedrockId = findFirstMatch(profiles, defaultModelId, prefix)
     if (!toBedrockId) continue
     const fromMarketingName = getMarketingNameForModel(
       ALL_MODEL_CONFIGS[entry.pinnedKey].firstParty,
@@ -231,12 +236,14 @@ export async function checkBedrockDefaultAvailability(): Promise<
     return []
   }
 
+  const prefix = getInferenceProfilePrefix(getAWSRegion())
   const results = await Promise.all(
     unpinned.map(async entry => {
       const defaultConfig = ALL_MODEL_CONFIGS[entry.defaultKey]
       const defaultBedrockId = findFirstMatch(
         profiles!,
         defaultConfig.firstParty,
+        prefix,
       )
       if (!defaultBedrockId) return null
       const accessible = await probeBedrockModel(defaultBedrockId, entry.tier)
@@ -255,6 +262,7 @@ export async function checkBedrockDefaultAvailability(): Promise<
       const fallbackBedrockId = findFirstMatch(
         profiles!,
         fallbackConfig.firstParty,
+        prefix,
       )
       if (!fallbackBedrockId) return null
       const fallbackAccessible = await probeBedrockModel(

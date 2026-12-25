@@ -2,7 +2,10 @@ import React, { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Box, Text } from '../../ink.js'
 import { count } from '../../utils/array.js'
 import { modelSupports1M } from '../../utils/context.js'
-import { findFirstMatch } from '../../utils/model/bedrock.js'
+import {
+  findFirstMatch,
+  getInferenceProfilePrefix,
+} from '../../utils/model/bedrock.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Select } from '../CustomSelect/select.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
@@ -65,12 +68,13 @@ export function PinModelsStep(): ReactNode {
       ) as Record<Tier, string | undefined>,
     [],
   )
+  const prefix = getInferenceProfilePrefix(wizardData.region)
   const initialPicks = (): Record<Tier, string> =>
     Object.fromEntries(
       TIERS.map(tier => [
         tier,
         existingPins[tier] ??
-          findFirstMatch(profiles, defaults[tier].needle) ??
+          findFirstMatch(profiles, defaults[tier].needle, prefix) ??
           defaults[tier].fallback,
       ]),
     ) as Record<Tier, string>

@@ -57,10 +57,21 @@ export type BedrockAuthConfig =
     }
   | { kind: 'default' }
 
+/**
+ * The first profile containing `substring`, preferring one that starts with
+ * `<prefix>.` (the inference-profile prefix of the region).
+ */
 export function findFirstMatch(
   profiles: string[],
   substring: string,
+  prefix?: string,
 ): string | null {
+  if (prefix) {
+    const preferred = profiles.find(
+      p => p.startsWith(`${prefix}.`) && p.includes(substring),
+    )
+    if (preferred) return preferred
+  }
   return profiles.find(p => p.includes(substring)) ?? null
 }
 
