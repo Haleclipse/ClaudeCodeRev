@@ -1046,7 +1046,8 @@ async function* queryLoop(
                   if (!isVirtualMessage(result.message)) {
                     const normalized = normalizeMessagesForAPI(
                       [result.message],
-                      toolUseContext.options.tools,
+                      toolUseContext.options.refreshTools?.() ??
+                        toolUseContext.options.tools,
                     )
                     validateImagesForAPI(
                       normalized,
@@ -1728,7 +1729,8 @@ async function* queryLoop(
         if (!isVirtualMessage(update.message)) {
           const normalized = normalizeMessagesForAPI(
             [update.message],
-            toolUseContext.options.tools,
+            toolUseContext.options.refreshTools?.() ??
+              toolUseContext.options.tools,
           )
           validateImagesForAPI(
             normalized,
