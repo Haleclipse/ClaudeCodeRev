@@ -48,12 +48,14 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import {
+  areSuppressedConnectorsEqual,
   dedupClaudeAiMcpServers,
   doesEnterpriseMcpConfigExist,
   filterMcpServersByPolicy,
   getClaudeCodeMcpConfigs,
   isMcpServerDisabled,
   setMcpServerEnabled,
+  type SuppressedClaudeAiConnector,
 } from 'src/services/mcp/config.js'
 import type { AppState } from 'src/state/AppStateStore.js'
 import type { PluginError } from 'src/types/plugin.js'
@@ -1089,13 +1091,28 @@ export function useManageMCPConnections(
         // Suppress claude.ai connectors that duplicate an enabled manual server.
         // Keys never collide (`slack` vs `claude.ai Slack`) so the merge below
         // won't catch this — need content-based dedup by URL signature.
+        let suppressedConnectors: SuppressedClaudeAiConnector[] = []
         if (Object.keys(claudeaiConfigs).length > 0) {
-          const { servers: dedupedClaudeAi } = dedupClaudeAiMcpServers(
-            claudeaiConfigs,
-            configs,
-          )
+          const { servers: dedupedClaudeAi, suppressed } =
+            dedupClaudeAiMcpServers(claudeaiConfigs, configs)
           claudeaiConfigs = dedupedClaudeAi
+          suppressedConnectors = suppressed
         }
+        // Listed in /mcp with how to get the connector back
+        setAppState(prevState =>
+          areSuppressedConnectorsEqual(
+            prevState.mcp.suppressedClaudeAiConnectors ?? [],
+            suppressedConnectors,
+          )
+            ? prevState
+            : {
+                ...prevState,
+                mcp: {
+                  ...prevState.mcp,
+                  suppressedClaudeAiConnectors: suppressedConnectors,
+                },
+              },
+        )
 
         if (Object.keys(claudeaiConfigs).length > 0) {
           // Add claude.ai servers as pending immediately so they show up in UI

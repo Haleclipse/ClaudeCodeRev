@@ -5,6 +5,7 @@ import type { Command } from '../commands.js'
 import type { MemoryEvaluation } from '../components/FeedbackSurvey/useMemorySurvey.js'
 import type { MemoryWriteRecord } from '../memdir/memoryReviewSurvey.js'
 import type { ChannelPermissionCallbacks } from '../services/mcp/channelPermissions.js'
+import type { SuppressedClaudeAiConnector } from '../services/mcp/config.js'
 import type { ElicitationRequestEvent } from '../services/mcp/elicitationHandler.js'
 import type {
   MCPServerConnection,
@@ -204,6 +205,8 @@ export type AppState = DeepImmutable<{
     resources: Record<string, ServerResource[]>
     // Resource templates (resources/templates/list), keyed by server name
     resourceTemplates: Record<string, ServerResourceTemplate[]>
+    // claude.ai connectors hidden as duplicates of a manual server
+    suppressedClaudeAiConnectors?: SuppressedClaudeAiConnector[]
     /**
      * Incremented by /reload-plugins to trigger MCP effects to re-run
      * and pick up newly-enabled plugin MCP servers. Effects read this
@@ -247,6 +250,8 @@ export type AppState = DeepImmutable<{
   // Skill description truncation stats; initialized to null, no writer in
   // the external build
   skillTruncationStats: unknown
+  // Skills exposed as individual tools
+  skillTools: Tool[]
   fileHistory: FileHistoryState
   attribution: AttributionState
   todos: { [agentId: string]: TodoList }
@@ -555,6 +560,7 @@ export function getDefaultAppState(): AppState {
     agent: undefined,
     agentDefinitions: { activeAgents: [], allAgents: [] },
     skillTruncationStats: null,
+    skillTools: [],
     fileHistory: {
       snapshots: [],
       trackedFiles: new Set(),
@@ -567,6 +573,7 @@ export function getDefaultAppState(): AppState {
       commands: [],
       resources: {},
       resourceTemplates: {},
+      suppressedClaudeAiConnectors: [],
       pluginReconnectKey: 0,
     },
     plugins: {

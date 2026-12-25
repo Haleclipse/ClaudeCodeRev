@@ -324,6 +324,28 @@ export function findMcpServerScopeConflicts(
   return warnings
 }
 
+/** A claude.ai connector hidden because a manual server uses the same URL */
+export type SuppressedClaudeAiConnector = {
+  name: string
+  duplicateOf: string
+  duplicateOfScope: ConfigScope
+}
+
+export function areSuppressedConnectorsEqual(
+  a: SuppressedClaudeAiConnector[],
+  b: SuppressedClaudeAiConnector[],
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (connector, i) =>
+        connector.name === b[i]?.name &&
+        connector.duplicateOf === b[i]?.duplicateOf &&
+        connector.duplicateOfScope === b[i]?.duplicateOfScope,
+    )
+  )
+}
+
 /**
  * Filter claude.ai connectors, dropping any whose signature matches an enabled
  * manually-configured server. Manual wins: a user who wrote .mcp.json or ran
@@ -342,25 +364,31 @@ export function dedupClaudeAiMcpServers(
   manualServers: Record<string, ScopedMcpServerConfig>,
 ): {
   servers: Record<string, ScopedMcpServerConfig>
-  suppressed: Array<{ name: string; duplicateOf: string }>
+  suppressed: SuppressedClaudeAiConnector[]
 } {
-  const manualSigs = new Map<string, string>()
+  const manualSigs = new Map<string, { name: string; scope: ConfigScope }>()
   for (const [name, config] of Object.entries(manualServers)) {
     if (isMcpServerDisabled(name)) continue
     const sig = getMcpServerSignature(config)
-    if (sig && !manualSigs.has(sig)) manualSigs.set(sig, name)
+    if (sig && !manualSigs.has(sig)) {
+      manualSigs.set(sig, { name, scope: config.scope })
+    }
   }
 
   const servers: Record<string, ScopedMcpServerConfig> = {}
-  const suppressed: Array<{ name: string; duplicateOf: string }> = []
+  const suppressed: SuppressedClaudeAiConnector[] = []
   for (const [name, config] of Object.entries(claudeAiServers)) {
     const sig = getMcpServerSignature(config)
     const manualDup = sig !== null ? manualSigs.get(sig) : undefined
     if (manualDup !== undefined) {
       logForDebugging(
-        `Suppressing claude.ai connector "${name}": duplicates manually-configured "${manualDup}"`,
+        `Suppressing claude.ai connector "${name}": duplicates manually-configured "${manualDup.name}"`,
       )
-      suppressed.push({ name, duplicateOf: manualDup })
+      suppressed.push({
+        name,
+        duplicateOf: manualDup.name,
+        duplicateOfScope: manualDup.scope,
+      })
       continue
     }
     servers[name] = config

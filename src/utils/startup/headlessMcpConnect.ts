@@ -16,6 +16,7 @@ import {
   getServerCacheKey,
 } from '../../services/mcp/client.js'
 import {
+  areSuppressedConnectorsEqual,
   dedupClaudeAiMcpServers,
   getMcpServerSignature,
 } from '../../services/mcp/config.js'
@@ -324,9 +325,17 @@ function connectClaudeAiConnectors(opts: {
     regularMcpConfigs,
     (_, n) => !n.startsWith('plugin:'),
   )
-  const { servers: dedupedClaudeAi } = dedupClaudeAiMcpServers(
+  const { servers: dedupedClaudeAi, suppressed } = dedupClaudeAiMcpServers(
     claudeaiConfigs,
     nonPluginConfigs,
+  )
+  state.applyMcpUpdate(mcp =>
+    areSuppressedConnectorsEqual(
+      mcp.suppressedClaudeAiConnectors ?? [],
+      suppressed,
+    )
+      ? mcp
+      : { ...mcp, suppressedClaudeAiConnectors: suppressed },
   )
   return connectMcpBatch(dedupedClaudeAi, 'claudeai', state)
 }

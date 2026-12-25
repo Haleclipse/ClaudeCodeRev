@@ -135,8 +135,13 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
       return
     }
 
-    // Only show "no servers" message if no regular servers AND no agent servers
-    if (servers.length === 0 && agentMcpServers.length === 0) {
+    // Only show "no servers" message if there are no regular servers, agent
+    // servers or hidden claude.ai connectors
+    if (
+      servers.length === 0 &&
+      agentMcpServers.length === 0 &&
+      (mcp.suppressedClaudeAiConnectors?.length ?? 0) === 0
+    ) {
       onComplete(
         'No MCP servers configured. Please run /doctor if this is unexpected. Otherwise, run `claude mcp --help` or visit https://code.claude.com/docs/en/mcp to learn more.',
       )
@@ -145,6 +150,7 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
     servers.length,
     filteredClients.length,
     agentMcpServers.length,
+    mcp.suppressedClaudeAiConnectors?.length,
     onComplete,
   ])
 
@@ -153,6 +159,7 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
       return (
         <MCPListPanel
           servers={servers}
+          suppressedClaudeAiConnectors={mcp.suppressedClaudeAiConnectors}
           agentServers={agentMcpServers}
           onSelectServer={server =>
             setViewState({ type: 'server-menu', server })

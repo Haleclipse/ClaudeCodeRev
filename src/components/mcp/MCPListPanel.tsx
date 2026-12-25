@@ -4,6 +4,7 @@ import { getMainThreadAgentType } from '../../bootstrap/state.js'
 import type { CommandResultDisplay } from '../../commands.js'
 import { Box, color, Link, Text, useTheme } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
+import type { SuppressedClaudeAiConnector } from '../../services/mcp/config.js'
 import type { ConfigScope } from '../../services/mcp/types.js'
 import { describeMcpConfigFilePath } from '../../services/mcp/utils.js'
 import { uniq } from '../../utils/array.js'
@@ -19,6 +20,7 @@ import type { AgentMcpServerInfo, ServerInfo } from './types.js'
 
 type Props = {
   servers: ServerInfo[]
+  suppressedClaudeAiConnectors?: SuppressedClaudeAiConnector[]
   agentServers: AgentMcpServerInfo[]
   onSelectServer: (server: ServerInfo) => void
   onSelectAgentServer: (agentServer: AgentMcpServerInfo) => void
@@ -68,6 +70,48 @@ function getScopeHeading(scope: ConfigScope): { label: string; path?: string } {
   }
 }
 
+// How to get back a claude.ai connector hidden as a duplicate
+function SuppressedConnectorHint({
+  s,
+}: {
+  s: SuppressedClaudeAiConnector
+}): React.ReactNode {
+  if (s.duplicateOf.startsWith('plugin:')) {
+    return (
+      <Text dimColor>
+        To use this connector instead, disable the plugin server in /plugins
+      </Text>
+    )
+  }
+  switch (s.duplicateOfScope) {
+    case 'local':
+    case 'user':
+    case 'project':
+      return (
+        <Text dimColor>
+          To use this connector instead:{' '}
+          <Text bold>claude mcp remove {s.duplicateOf}</Text>
+        </Text>
+      )
+    case 'dynamic':
+      return (
+        <Text dimColor>
+          To use this connector instead, drop it from your --mcp-config flag
+        </Text>
+      )
+    case 'enterprise':
+    case 'managed':
+      return <Text dimColor>An admin-managed server takes precedence here</Text>
+    default:
+      return (
+        <Text dimColor>
+          To use this connector instead, remove the duplicate server from your
+          configuration
+        </Text>
+      )
+  }
+}
+
 // Group servers by scope
 function groupServersByScope(
   serverList: ServerInfo[],
@@ -89,6 +133,7 @@ function groupServersByScope(
 
 export function MCPListPanel({
   servers,
+  suppressedClaudeAiConnectors = [],
   agentServers,
   onSelectServer,
   onSelectAgentServer,
@@ -205,7 +250,11 @@ export function MCPListPanel({
   const debugMode = isDebugMode()
   const hasFailedClients = servers.some(s => s.client.type === 'failed')
 
-  if (servers.length === 0 && agentOnlyServers.length === 0) {
+  if (
+    servers.length === 0 &&
+    agentOnlyServers.length === 0 &&
+    suppressedClaudeAiConnectors.length === 0
+  ) {
     return null
   }
 
@@ -250,7 +299,8 @@ export function MCPListPanel({
           })}
 
           {/* Claude.ai servers section */}
-          {claudeAiServers.length > 0 && (
+          {(claudeAiServers.length > 0 ||
+            suppressedClaudeAiConnectors.length > 0) && (
             <Box flexDirection="column" marginBottom={1}>
               <Box paddingLeft={2}>
                 <Text bold>claude.ai</Text>
@@ -265,6 +315,23 @@ export function MCPListPanel({
                   />
                 )
               })}
+              {/* Hidden duplicates: listed, not selectable */}
+              {suppressedClaudeAiConnectors.map(connector => (
+                <Box key={connector.name} flexDirection="column">
+                  <Box>
+                    <Text>{'  '}</Text>
+                    <Text>{connector.name}</Text>
+                    <Text dimColor>
+                      {' '}
+                      · {figures.radioOff} hidden — same URL as your server{' '}
+                      '{connector.duplicateOf}'
+                    </Text>
+                  </Box>
+                  <Box paddingLeft={4}>
+                    <SuppressedConnectorHint s={connector} />
+                  </Box>
+                </Box>
+              ))}
             </Box>
           )}
 
