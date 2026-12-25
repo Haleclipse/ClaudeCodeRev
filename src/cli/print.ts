@@ -660,6 +660,7 @@ export async function runHeadless(
     workload: string | undefined
     sessionMirror?: boolean | undefined
     setupTrigger?: 'init' | 'maintenance' | undefined
+    configuredMcpServerCount?: number
     sessionStartHooksPromise?: ReturnType<typeof runLifecycleHooks>
     setSDKStatus?: (status: SDKStatus) => void
     sessionState?: SessionState
@@ -718,6 +719,8 @@ export async function runHeadless(
     event:
       'startup' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     durationMs: Math.round(process.uptime() * 1000),
+    mcpNonBlocking: isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING),
+    mcpClientCount: options.configuredMcpServerCount,
   })
 
   // Check Grove requirements for non-interactive consumer subscribers
@@ -5546,6 +5549,7 @@ async function handleInitializeRequest(
       mcpState.clients,
       client => client.type === 'pending',
     ),
+    mcpNonBlocking: isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING),
   })
 
   // After the initialize message, check the auth status-
