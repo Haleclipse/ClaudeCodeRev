@@ -254,7 +254,7 @@ When building the list, work through these checks and include only what applies:
 function isNewInitEnabled(): boolean {
   return (
     isEnvTruthy(process.env.CLAUDE_CODE_NEW_INIT) ||
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_new_init', false)
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_harbor_experiment', false)
   )
 }
 
@@ -263,7 +263,8 @@ const command = {
   name: 'init',
   get description() {
     return feature('NEW_INIT') &&
-      (process.env.USER_TYPE === 'ant' || isNewInitEnabled())
+      (process.env.USER_TYPE === 'ant' ||
+        isEnvTruthy(process.env.CLAUDE_CODE_NEW_INIT))
       ? 'Initialize new CLAUDE.md file(s) and optional skills/hooks with codebase documentation'
       : 'Initialize a new CLAUDE.md file with codebase documentation'
   },
