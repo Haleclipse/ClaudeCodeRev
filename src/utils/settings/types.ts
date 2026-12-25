@@ -516,6 +516,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .describe(
           'Disable the background-agents fleet (`claude agents`, `--bg`, /background, the on-demand daemon). Typically set in managed settings. Equivalent to CLAUDE_CODE_DISABLE_AGENTS_FLEET=1.',
         ),
+      disableRemoteControl: z
+        .boolean()
+        .optional()
+        .describe(
+          'Disable Remote Control (claude.ai/code, `claude remote-control`, `--remote-control`/`--rc`, auto-start, and the in-session toggle). Typically set in managed settings.',
+        ),
       disableSkillShellExecution: z
         .boolean()
         .optional()

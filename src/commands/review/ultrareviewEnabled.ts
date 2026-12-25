@@ -1,4 +1,5 @@
-import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
+import { getIsRemoteMode } from '../../bootstrap/state.js'
+import { hasBridgeEntitlement } from '../../bridge/bridgeEnabled.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 
 export function getUltrareviewConfig(): Record<string, unknown> | null {
@@ -33,10 +34,15 @@ export function getUltrareviewModel(): string | undefined {
 
 /**
  * Runtime gate for /ultrareview. GB config's `enabled` field controls
- * visibility, and Remote Control must be available (isBridgeEnabled) —
- * isEnabled() on the command filters it from getCommands() when false, so
- * ungated users don't see the command at all.
+ * visibility; the account must also be entitled to Remote Control and the
+ * session must not be in remote mode — isEnabled() on the command filters it
+ * from getCommands() when false, so ungated users don't see the command at
+ * all.
  */
 export function isUltrareviewEnabled(): boolean {
-  return getUltrareviewConfig()?.enabled === true && isBridgeEnabled()
+  return (
+    getUltrareviewConfig()?.enabled === true &&
+    hasBridgeEntitlement() &&
+    !getIsRemoteMode()
+  )
 }

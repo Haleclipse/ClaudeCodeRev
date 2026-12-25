@@ -45,11 +45,21 @@ function isBridgeCheckBypassed(): boolean {
 }
 
 /**
- * Whether Remote Control can be used in this session: entitlement, and not
- * already running inside a remote session.
+ * The `disableRemoteControl` setting, read from the merged settings cached for
+ * this session (false while nothing is cached).
+ */
+export function isRemoteControlHardDisabled(): boolean {
+  return getSessionSettingsCache()?.settings.disableRemoteControl === true
+}
+
+/**
+ * Whether Remote Control can be used in this session: entitlement, not already
+ * running inside a remote session, and not turned off by
+ * `disableRemoteControl`.
  */
 export function isBridgeEnabled(): boolean {
   if (isBridgeCheckBypassed()) return true
+  if (isRemoteControlHardDisabled()) return false
   return feature('BRIDGE_MODE')
     ? !isRunningInRemoteEnvironment() && hasBridgeEntitlement()
     : false
@@ -69,6 +79,7 @@ export function isBridgeEnabled(): boolean {
  */
 export async function isBridgeEnabledBlocking(): Promise<boolean> {
   if (isBridgeCheckBypassed()) return true
+  if (isRemoteControlHardDisabled()) return false
   return feature('BRIDGE_MODE')
     ? !isRunningInRemoteEnvironment() &&
         hasClaudeAIInferenceScope() &&
@@ -94,6 +105,9 @@ export async function getBridgeDisabledReason(): Promise<string | null> {
   if (feature('BRIDGE_MODE')) {
     if (isRunningInRemoteEnvironment()) {
       return 'Remote Control is not available inside a remote session.'
+    }
+    if (isRemoteControlHardDisabled()) {
+      return "Remote Control is disabled by your organization's policy (managed setting `disableRemoteControl`)."
     }
     if (!hasClaudeAIInferenceScope()) {
       return 'Remote Control requires a claude.ai subscription. Run `claude auth login` to sign in with your claude.ai account.'

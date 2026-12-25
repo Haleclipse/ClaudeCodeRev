@@ -196,6 +196,15 @@ async function main(): Promise<void> {
     const { bridgeMain } = await import('../bridge/bridgeMain.js')
     const { exitWithError } = await import('../utils/process.js')
 
+    const { getSettingsWithErrors } = await import(
+      '../utils/settings/settings.js'
+    )
+    if (getSettingsWithErrors().settings.disableRemoteControl === true) {
+      exitWithError(
+        "Error: Remote Control is disabled by your organization's policy (managed setting `disableRemoteControl`).",
+      )
+    }
+
     // Auth check must come before the GrowthBook gate check — without auth,
     // GrowthBook has no user context and would return a stale/default false.
     // getBridgeDisabledReason awaits GB init, so the returned value is fresh
