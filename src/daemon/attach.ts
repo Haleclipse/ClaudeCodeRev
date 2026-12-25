@@ -127,6 +127,7 @@ export async function attachToSession(
         ESU +
           decModeTracker.snapshot().map(decreset).reverse().join('') +
           SHOW_CURSOR +
+          '\x1b[0m' +
           RESET_SCROLL_REGION +
           (holdScreen ? '' : leaveAltScreenSequence()),
       )

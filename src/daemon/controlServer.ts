@@ -586,6 +586,7 @@ async function handleRequest(
         cols: message.cols,
         rows: message.rows,
       })
+      worker.noteActivity()
       cancelRepaint = worker.resizeForRepaint(message.cols, message.rows)
       const unsubscribeSettle = worker.onSettle.subscribe(() => socket.end())
       const decoder = new StringDecoder('utf8')

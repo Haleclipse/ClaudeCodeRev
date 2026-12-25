@@ -1,7 +1,7 @@
 // The supervisor's handle on one background session: the process behind its PTY
 // host, restarts, the rendezvous connection and the clients attached to it.
 
-import { mkdir, unlink, writeFile } from 'fs/promises'
+import { access, mkdir, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import {
   bridgeReattachEnv,
@@ -14,7 +14,7 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
-import { errorMessage, getErrnoCode } from '../utils/errors.js'
+import { errorMessage, getErrnoCode, isENOENT } from '../utils/errors.js'
 import {
   getProcessStartTime,
   getProcessStartTokenSync,
@@ -613,6 +613,7 @@ export class BgWorker {
     worker.attempt = entry.attempt
     worker.procStart = entry.procStart ?? procStart
     worker.workerReady = true
+    worker.lastInputAt = Date.now()
     worker.rvSockPath = entry.rendezvousSock
     worker.ptySockPath = entry.ptySock
     if (entry.ptySock) {
@@ -639,6 +640,11 @@ export class BgWorker {
   write(data: string): void {
     this.lastInputAt = Date.now()
     this.pty?.write(data)
+  }
+
+  /** Count as input, so idle retirement starts over. */
+  noteActivity(): void {
+    this.lastInputAt = Date.now()
   }
 
   resize(cols: number, rows: number): void {
@@ -888,6 +894,23 @@ export class BgWorker {
         ptySock: this.ptySockPath ?? getDaemonPtySockPath(dispatch.short),
       })
     } catch (error) {
+      // A deleted job directory fails the same way every time
+      if (isENOENT(error)) {
+        const cwdExists = await access(dispatch.cwd).then(
+          () => true,
+          () => false,
+        )
+        if (this.record.outcome) return
+        if (!cwdExists) {
+          const detail = `working directory no longer exists: ${dispatch.cwd}`
+          logEvent('tengu_bg_spawn_cwd_gone', { attempt: this.attempt })
+          this.patch({ state: 'crashed', detail })
+          const notice = `\r\n\x1b[2m[${detail} — this job cannot be respawned]\x1b[0m\r\n`
+          this.pushRing(notice)
+          this.onStream.emit(notice)
+          return this.settle('crashed')
+        }
+      }
       return this.scheduleRespawn(errorMessage(error))
     }
     // Windows has no PTY socket directory to find hosts by

@@ -311,7 +311,9 @@ export async function runSupervisor(
   void auth.ready
     .then(() =>
       startBgSupervisor(message => log.write('bg', message), {
-        getAuthSnapshot: () => auth.getAuthSnapshot(),
+        // Only a daemon run as a service passes its credentials on
+        getAuthSnapshot:
+          origin === 'service' ? () => auth.getAuthSnapshot() : undefined,
         onNudge: checkBinary,
         onShutdown: () => {
           shutdownRequested = true

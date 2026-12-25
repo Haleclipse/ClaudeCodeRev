@@ -5,24 +5,16 @@
 import { randomBytes } from 'crypto'
 import { unlinkSync } from 'fs'
 import { mkdir, readdir, unlink } from 'fs/promises'
-import { connect, createServer, type Socket } from 'net'
+import { connect, type Socket } from 'net'
 import { join } from 'path'
-import {
-  resetStartTime,
-  setCwdState,
-  setOriginalCwd,
-  setProjectRoot,
-  switchSession,
-} from '../bootstrap/state.js'
-import { asSessionId } from '../types/ids.js'
 import { isInBundledMode } from '../utils/bundledMode.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
-import { canonicalizePath } from '../utils/sessionStoragePortable.js'
 import { sleep } from '../utils/sleep.js'
-import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
+import { jsonStringify } from '../utils/slowOperations.js'
 import type { AuthSnapshot } from './authManager.js'
+import { applyClaim, type ClaimMessage, receiveClaim } from './bgClaim.js'
 import { BgWorker, type PtySpawner, STRIPPED_ENV_VARS } from './bgWorker.js'
 import {
   getDaemonSpareClaimSockPath,
@@ -32,14 +24,6 @@ import {
 } from './paths.js'
 import type { Dispatch } from './protocol.js'
 import { encodeControlFrame } from './ptyProtocol.js'
-
-/** What a spare is told to become, sent as one line of JSON. */
-type ClaimMessage = {
-  cwd: string
-  env: Record<string, string | undefined>
-  argv: string[]
-  sessionId: string
-}
 
 export type SpareHost = {
   hostPid: number
@@ -113,42 +97,7 @@ export async function runBgSpare(argv: string[]): Promise<void> {
   }
   stopWaiting()
   await mainModule
-  const cwd = await canonicalizePath(claim.cwd)
-  process.chdir(cwd)
-  setOriginalCwd(cwd)
-  setProjectRoot(cwd)
-  setCwdState(cwd)
-  switchSession(asSessionId(claim.sessionId))
-  resetStartTime()
-  Object.assign(process.env, claim.env)
-  process.argv = [process.argv[0]!, process.argv[1]!, ...claim.argv]
-  const { main } = await mainModule
-  await main()
-}
-
-/** Listen on the claim socket until one line of JSON arrives. */
-function receiveClaim(sockPath: string): Promise<ClaimMessage> {
-  return new Promise((resolve, reject) => {
-    const server = createServer(socket => {
-      let buffer = ''
-      socket.setEncoding('utf8')
-      socket.on('data', chunk => {
-        buffer += chunk
-        const newline = buffer.indexOf('\n')
-        if (newline < 0) return
-        try {
-          const claim = jsonParse(buffer.slice(0, newline))
-          server.close()
-          resolve(claim)
-        } catch (error) {
-          reject(error)
-        }
-      })
-      socket.on('error', reject)
-    })
-    server.on('error', reject)
-    server.listen(sockPath)
-  })
+  await applyClaim(claim, mainModule)
 }
 
 /**
