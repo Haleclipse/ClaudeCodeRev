@@ -257,20 +257,9 @@ function getSimpleDoingTasksSection(): string {
     `Be careful not to introduce security vulnerabilities such as command injection, XSS, SQL injection, and other OWASP top 10 vulnerabilities. If you notice that you wrote insecure code, immediately fix it. Prioritize writing safe, secure, and correct code.`,
     ...codeStyleSubitems,
     `Avoid backwards-compatibility hacks like renaming unused _vars, re-exporting types, adding // removed comments for removed code, etc. If you are certain that something is unused, you can delete it completely.`,
-    // @[MODEL LAUNCH]: False-claims mitigation for Capybara v8 (29-30% FC rate vs v4's 16.7%)
-    ...(process.env.USER_TYPE === 'ant'
-      ? [
-          `Report outcomes faithfully: if tests fail, say so with the relevant output; if you did not run a verification step, say that rather than implying it succeeded. Never claim "all tests pass" when output shows failures, never suppress or simplify failing checks (tests, lints, type errors) to manufacture a green result, and never characterize incomplete or broken work as done. Equally, when a check did pass or a task is complete, state it plainly — do not hedge confirmed results with unnecessary disclaimers, downgrade finished work to "partial," or re-verify things you already checked. The goal is an accurate report, not a defensive one.`,
-        ]
-      : []),
     ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_verified_vs_assumed', false)
       ? [
           `When reporting results, be accurate about what you verified vs. what you assumed. Distinguish between what you confirmed (ran a command, read a file) and what you believe but did not check. Do not assert assumptions as facts.`,
-        ]
-      : []),
-    ...(process.env.USER_TYPE === 'ant'
-      ? [
-          `If the user reports a bug, slowness, or unexpected behavior with Claude Code itself (as opposed to asking you to fix their own code), recommend the appropriate slash command: /issue for model-related problems (odd outputs, wrong tool choices, hallucinations, refusals), or /share to upload the full session transcript for product bugs, crashes, slowness, or general issues. Only recommend these when the user is describing a problem with Claude Code. After /share produces a ccshare link, if you have a Slack MCP tool available, offer to post the link to #claude-code-feedback (channel ID C07VBSHV7EV) for the user.`,
         ]
       : []),
     `If the user asks for help or wants to give feedback inform them of the following:`,
@@ -382,10 +371,11 @@ function getSessionSpecificGuidanceSection(
   skillToolCommands: Command[],
 ): string | null {
   const skillAllowlist = getSessionSkillAllowlist()
+  const hasSkillTool = enabledTools.has(SKILL_TOOL_NAME)
   const hasSkills =
     (skillAllowlist === undefined
       ? skillToolCommands.length > 0
-      : skillAllowlist.length > 0) && enabledTools.has(SKILL_TOOL_NAME)
+      : skillAllowlist.length > 0) && hasSkillTool
   const hasAgentTool = enabledTools.has(AGENT_TOOL_NAME)
   const searchTools =
     hasEmbeddedSearchTools() && enabledTools.has(BASH_TOOL_NAME)
@@ -415,7 +405,7 @@ function getSessionSpecificGuidanceSection(
       skillAllowlist.includes('routines')) &&
     skillToolCommands.some(cmd => getCommandName(cmd) === 'schedule') &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_orchid_mantis', false)
-      ? 'When work you just finished has a natural future follow-up, end your reply with a one-line offer to `/schedule` a background agent to do it — name the concrete action and cadence ("Want me to /schedule an agent in 2 weeks to open a cleanup PR for the flag?"). One-time signals: a feature flag/gate/experiment/staged rollout (clean it up or ramp it), a soak window or metric to verify (query it and post results), a long-running job with an ETA (check status and report), a temp workaround/instrumentation/.skip left in (open a removal PR), a "remove once X" TODO. Recurring signals: a sweep/triage/report/queue-drain the user just did by hand, or anything "weekly"/"again"/"piling up" — offer to run it as a routine. The bar is 70%+ odds the user says yes — skip it for refactors, bug fixes with tests, docs, renames, routine dep bumps, plain feature merges, or when the user signals closure ("nothing else to do", "should be fine now"). Don\'t stack offers on back-to-back turns; let most tasks just be tasks.'
+      ? 'When work you just finished has a natural future follow-up, end your reply with a one-line offer to `/schedule` a background agent to do it — name the concrete action and cadence ("Want me to /schedule an agent in 2 weeks to open a cleanup PR for the flag?"). One-time signals: a feature flag/gate/experiment/staged rollout (clean it up or ramp it), a soak window or metric to verify (query it and post results), a long-running job with an ETA (check status and report), a temp workaround/instrumentation/.skip left in (open a removal PR), a "remove once X" TODO. Recurring signals: a sweep/triage/report/queue-drain the user just did by hand, or anything "weekly"/"again"/"piling up" — offer to run it as a routine. The bar is 85%+ odds the user says yes — skip it for refactors, bug fixes with tests, docs, renames, routine dep bumps, plain feature merges, or when the user signals closure ("nothing else to do", "should be fine now"). Don\'t stack offers on back-to-back turns; let most tasks just be tasks.'
       : null,
     DISCOVER_SKILLS_TOOL_NAME !== null &&
     hasSkills &&
