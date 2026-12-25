@@ -1971,12 +1971,13 @@ export function useTypeahead({
     ) {
       if (suggestion) {
         // For a command argument (e.g., /add-dir), Enter submits the command
-        // rather than applying the directory suggestion. Just clear
-        // suggestions and let the submit handler process the current input.
+        // rather than applying the directory suggestion: clear the suggestions
+        // and submit the current input.
         if (directorySourceRef.current === 'command-arg') {
           debouncedFetchFileSuggestions.cancel()
           debouncedFetchSlashTemplateSuggestions.cancel()
           clearSuggestions()
+          onSubmit(input, true)
           return
         }
 
