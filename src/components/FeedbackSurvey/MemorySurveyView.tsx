@@ -6,7 +6,7 @@ import { FeedbackSurveyView } from './FeedbackSurveyView.js'
 import type { MemoryEvaluation } from './useMemorySurvey.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
-const PROMPT = 'Did this help? (optional)'
+const PROMPT = 'Did this memory help? (optional)'
 // Summary lines shown when not verbose
 const SUMMARY_MAX_LINES = 4
 
@@ -20,7 +20,7 @@ type Props = {
 
 /**
  * Memory survey backed by a judge's evaluation: the evaluation's
- * memory_impact_summary followed by a dim "Did this help? (optional)".
+ * memory_impact_summary followed by a dim "Did this memory help? (optional)".
  */
 export function MemorySurveyView({
   evaluation,
