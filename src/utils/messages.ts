@@ -4600,6 +4600,12 @@ export function truncateOriginalFileForTranscript(
   return toolUseResult
 }
 
+export function transformAttachmentForTranscript(
+  attachment: Attachment,
+): Attachment {
+  return attachment
+}
+
 /**
  * Trim toolUseResult payloads of messages older than the most recent
  * `keepRecent` via each tool's stripForStorage, to bound memory in long

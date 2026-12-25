@@ -94,6 +94,7 @@ import { logError } from './log.js'
 import {
   extractTag,
   isCompactBoundaryMessage,
+  transformAttachmentForTranscript,
   truncateOriginalFileForTranscript,
 } from './messages.js'
 import { sanitizePath } from './path.js'
@@ -1434,6 +1435,11 @@ class Project {
         ) {
           transcriptMessage.toolUseResult = truncateOriginalFileForTranscript(
             transcriptMessage.toolUseResult,
+          )
+        }
+        if (transcriptMessage.type === 'attachment') {
+          transcriptMessage.attachment = transformAttachmentForTranscript(
+            transcriptMessage.attachment,
           )
         }
         await this.appendEntry(transcriptMessage)
