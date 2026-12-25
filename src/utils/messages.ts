@@ -3101,12 +3101,16 @@ export function getAssistantMessageText(message: Message): string | null {
     return null
   }
 
-  // For content blocks array, extract and concatenate text blocks
+  // For content blocks array, extract and concatenate text blocks, leaving out
+  // the empty ones
   if (Array.isArray(message.message.content)) {
     return (
       message.message.content
-        .filter(block => block.type === 'text')
-        .map(block => (block.type === 'text' ? block.text : ''))
+        .map(block => {
+          if (block.type === 'text') return block.text
+          return ''
+        })
+        .filter(text => text !== '')
         .join('\n')
         .trim() || null
     )
