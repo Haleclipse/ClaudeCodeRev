@@ -51,13 +51,13 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
     [mcpClients],
   )
 
-  const toolCountsByServer: Record<string, number> = {}
-  for (const client of filteredClients) {
-    toolCountsByServer[client.name] = filterToolsByServer(
-      mcp.tools,
-      client.name,
-    ).length
-  }
+  const toolCountsByServer = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const client of filteredClients) {
+      counts[client.name] = filterToolsByServer(mcp.tools, client.name).length
+    }
+    return counts
+  }, [filteredClients, mcp.tools])
 
   useEffect(() => {
     let cancelled = false
