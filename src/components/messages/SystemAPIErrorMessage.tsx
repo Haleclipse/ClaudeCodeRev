@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useState } from 'react'
+import { useReducer } from 'react'
 import { Box, Text } from 'src/ink.js'
 import {
   extractConnectionErrorDetails,
@@ -26,7 +26,7 @@ type Props = {
 }
 
 export function SystemAPIErrorMessage({
-  message: { retryAttempt, error, retryInMs, maxRetries },
+  message: { retryAttempt, error, retryInMs, maxRetries, timestamp },
   verbose,
 }: Props): React.ReactNode {
   const rateLimit = getRateLimitsFromErrorHeaders(error)
@@ -43,14 +43,15 @@ export function SystemAPIErrorMessage({
     !extractConnectionErrorDetails(error)?.isSSLError &&
     !rateLimit
 
-  const [elapsedMs, setElapsedMs] = useState(0)
-  const remainingMs = Math.max(0, retryInMs - elapsedMs)
+  // Count down to the absolute retry time, so a later retry that reuses this
+  // component instance starts from its own message
+  const retryAt = Date.parse(timestamp) + retryInMs
+  const [, rerender] = useReducer((x: number) => x + 1, 0)
+  const remainingMs =
+    Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) * 1000
   // Tick once a minute while more than a minute remains, then every second.
   const tickMs = remainingMs > 60_000 ? 60_000 : 1000
-  useInterval(
-    () => setElapsedMs(ms => ms + tickMs),
-    remainingMs === 0 ? null : tickMs,
-  )
+  useInterval(rerender, remainingMs > 0 ? tickMs : null)
 
   const retryIn = formatDuration(remainingMs, { mostSignificantOnly: true })
   const resetSuffix = resetTime ? ` (${resetTime})` : ''
