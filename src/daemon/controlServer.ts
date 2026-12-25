@@ -4,6 +4,7 @@ import { rm, unlink } from 'fs/promises'
 import { createServer, type Socket } from 'net'
 import { join } from 'path'
 import { StringDecoder } from 'string_decoder'
+import type { AttacherCaps } from '../bootstrap/state.js'
 import { bgSupervisorNoun } from '../cli/fleetGate.js'
 import { CURSOR_HOME, ERASE_LINE, ERASE_SCREEN } from '../ink/termio/csi.js'
 import { getJobDir, readJobState } from '../jobs/state.js'
@@ -48,7 +49,7 @@ export type ControlServer = {
 
 /** How long an attached session may stay silent; 0 turns the check off. */
 function getAttachStallTimeoutMs(): number {
-  const timeoutMs = getFeatureValue_CACHED_MAY_BE_STALE(
+  const timeoutMs = getFeatureValue_CACHED_MAY_BE_STALE<number>(
     'tengu_bg_attach_stall_ms',
     DEFAULT_ATTACH_STALL_MS,
   )
@@ -768,11 +769,13 @@ async function handleRequest(
       worker.attachers.set(attacherKey, {
         cols: message.cols,
         rows: message.rows,
-        caps: message.caps,
+        caps: message.caps as AttacherCaps | undefined,
       })
       worker.noteActivity()
       worker.seedFocus(true)
-      worker.sendAttacherCaps(message.caps ?? null)
+      worker.sendAttacherCaps(
+        (message.caps as AttacherCaps | undefined) ?? null,
+      )
       cancelRepaint = worker.resizeForRepaint(message.cols, message.rows)
       const unsubscribeSettle = worker.onSettle.subscribe(() => socket.end())
       const decoder = new StringDecoder('utf8')
