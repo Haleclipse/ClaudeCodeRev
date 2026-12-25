@@ -3209,19 +3209,31 @@ export function handleMessageFromStream(
     | StreamEvent
     | RequestStartEvent
     | ToolUseSummaryMessage,
-  onMessage: (message: Message) => void,
-  onUpdateLength: (length: number) => void,
-  onSetStreamMode: (mode: SpinnerMode) => void,
-  onStreamingToolUses: (
-    f: (streamingToolUse: StreamingToolUse[]) => StreamingToolUse[],
-  ) => void,
-  onTombstone?: (message: Message) => void,
-  onStreamingThinking?: (
-    f: (current: StreamingThinking | null) => StreamingThinking | null,
-  ) => void,
-  onApiMetrics?: (metrics: ApiMetricsEvent) => void,
-  onStreamingText?: (f: (current: string | null) => string | null) => void,
+  handlers: {
+    onMessage: (message: Message) => void
+    onUpdateLength: (length: number) => void
+    onSetStreamMode: (mode: SpinnerMode) => void
+    onStreamingToolUses: (
+      f: (streamingToolUse: StreamingToolUse[]) => StreamingToolUse[],
+    ) => void
+    onTombstone?: (message: Message) => void
+    onStreamingThinking?: (
+      f: (current: StreamingThinking | null) => StreamingThinking | null,
+    ) => void
+    onApiMetrics?: (metrics: ApiMetricsEvent) => void
+    onStreamingText?: (f: (current: string | null) => string | null) => void
+  },
 ): void {
+  const {
+    onMessage,
+    onUpdateLength,
+    onSetStreamMode,
+    onStreamingToolUses,
+    onTombstone,
+    onStreamingThinking,
+    onApiMetrics,
+    onStreamingText,
+  } = handlers
   if (
     message.type !== 'stream_event' &&
     message.type !== 'stream_request_start'
