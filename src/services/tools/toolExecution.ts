@@ -263,10 +263,9 @@ function decisionReasonToOTelSource(
     case 'safetyCheck':
     case 'other':
       return 'config'
-    default: {
-      const _exhaustive: never = reason
+    default:
+      reason satisfies never
       return 'config'
-    }
   }
 }
 
