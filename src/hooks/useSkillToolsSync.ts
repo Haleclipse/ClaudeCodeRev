@@ -5,6 +5,7 @@ import {
   getMcpSkillCommands,
   getSkillToolCommands,
 } from '../commands.js'
+import type { AppState } from '../state/AppStateStore.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import type { Tools } from '../Tool.js'
 import { isSkillsAsToolsEnabled } from '../tools/utils.js'
@@ -43,7 +44,7 @@ export function useSkillToolsSync(): void {
             ...prev,
             skillTools: skillToolsModule.buildSkillTools(skills, {
               emitTelemetry: prev.skillTools.length === 0,
-            }),
+            }) as AppState['skillTools'],
           }
         })
       })
