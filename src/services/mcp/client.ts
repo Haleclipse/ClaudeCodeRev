@@ -76,6 +76,7 @@ import {
   getClaudeAIOAuthTokens,
   handleOAuth401Error,
 } from '../../utils/auth.js'
+import { quote } from '../../utils/bash/shellQuote.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { detectCodeIndexingFromMcpServerName } from '../../utils/codeIndexing.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -834,7 +835,6 @@ export const connectToServer = memoize(
         logMCPDebug(name, `Setting up SSE-IDE transport to ${serverRef.url}`)
         // IDE servers don't need authentication
         // TODO: Use the auth token provided in the lockfile
-        const proxyOptions = getProxyFetchOptions({ url: serverRef.url })
         const transportOptions: SSEClientTransportOptions = {
           requestInit: {
             headers: {
@@ -842,22 +842,6 @@ export const connectToServer = memoize(
               'Accept-Encoding': 'identity',
             },
           },
-          ...(proxyOptions.dispatcher && {
-            eventSourceInit: {
-              fetch: async (url: string | URL, init?: RequestInit) => {
-                // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-                return fetch(url, {
-                  ...init,
-                  ...proxyOptions,
-                  headers: {
-                    'User-Agent': getMCPUserAgent(),
-                    'Accept-Encoding': 'identity',
-                    ...init?.headers,
-                  },
-                })
-              },
-            },
-          }),
         }
 
         transport = new SSEClientTransport(
@@ -972,10 +956,6 @@ export const connectToServer = memoize(
 
         // Use the auth provider with StreamableHTTPClientTransport
         const proxyOptions = getProxyFetchOptions({ url: serverRef.url })
-        logMCPDebug(
-          name,
-          `Proxy options: ${proxyOptions.dispatcher ? 'custom dispatcher' : 'default'}`,
-        )
 
         const transportOptions: StreamableHTTPClientTransportOptions = {
           authProvider,
@@ -1107,8 +1087,10 @@ export const connectToServer = memoize(
       } else if (serverRef.type === 'stdio' || !serverRef.type) {
         const finalCommand =
           process.env.CLAUDE_CODE_SHELL_PREFIX || serverRef.command
+        // The prefix receives the whole command line as one argument, each
+        // word shell-quoted
         const finalArgs = process.env.CLAUDE_CODE_SHELL_PREFIX
-          ? [[serverRef.command, ...serverRef.args].join(' ')]
+          ? [quote([serverRef.command, ...serverRef.args])]
           : serverRef.args
         const baseEnv = shouldUseMcpAllowlistEnv()
           ? { ...getDefaultEnvironment(), ...egressGatewayEnv() }
@@ -3150,10 +3132,43 @@ export async function transformMCPResult(
       'structuredContent' in result &&
       result.structuredContent !== undefined
     ) {
+      const structuredJson = jsonStringify(result.structuredContent)
+      const schema = inferCompactSchema(result.structuredContent)
+      // Non-text content blocks (images and the like) are kept alongside the
+      // structured JSON
+      if ('content' in result && Array.isArray(result.content)) {
+        const nonTextItems = result.content.filter(
+          item =>
+            item &&
+            typeof item === 'object' &&
+            'type' in item &&
+            item.type !== 'text',
+        )
+        if (nonTextItems.length > 0) {
+          const blocks = (
+            await Promise.all(
+              nonTextItems.map(item =>
+                transformResultContent(item, name, imageLimits, true),
+              ),
+            )
+          ).flat()
+          if (blocks.length > 0) {
+            const content = [
+              ...blocks,
+              { type: 'text' as const, text: structuredJson },
+            ]
+            return {
+              content,
+              type: 'contentArray',
+              schema: inferCompactSchema(stripTextMeta(content)),
+            }
+          }
+        }
+      }
       return {
-        content: jsonStringify(result.structuredContent),
+        content: structuredJson,
         type: 'structuredContent',
-        schema: inferCompactSchema(result.structuredContent),
+        schema,
       }
     }
 
