@@ -51,8 +51,8 @@ export function urlMatchesPattern(url: string, pattern: string): boolean {
     return false
   }
   const hostname = parsedUrl.hostname.replace(/\.$/, '')
-  const hostnameRegex = parsedPattern.hostname
-    .replace(/\.$/, '')
+  const patternHostname = parsedPattern.hostname.replace(/\.$/, '')
+  const hostnameRegex = patternHostname
     .replaceAll(WILDCARD_PLACEHOLDER, '*')
     .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
     .replaceAll('*', '[^/]*')

@@ -31,7 +31,8 @@ export type EnvironmentListResponse = {
  * @throws Error if the API request fails or no access token is available
  */
 export async function fetchEnvironments(): Promise<EnvironmentResource[]> {
-  if (!getClaudeAIOAuthTokens()?.accessToken) {
+  const accessToken = getClaudeAIOAuthTokens()?.accessToken
+  if (!accessToken) {
     throw new Error(
       'Claude Code web sessions require authentication with a Claude.ai account. API key authentication is not sufficient. Please run /login to authenticate, or check your authentication status with /status.',
     )

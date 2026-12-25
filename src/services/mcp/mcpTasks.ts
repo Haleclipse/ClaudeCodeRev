@@ -119,7 +119,8 @@ function buildMcpTaskNotification(task: {
   resultText?: string
   statusMessage?: string
 }): string {
-  const summary = `MCP task ${task.mcpTaskId.slice(0, 8)} (${task.serverName}/${task.toolName}) ${task.status}.`
+  const shortId = task.mcpTaskId.slice(0, 8)
+  const summary = `MCP task ${shortId} (${task.serverName}/${task.toolName}) ${task.status}.`
   const result =
     task.status === 'completed'
       ? (task.resultText ?? '')
