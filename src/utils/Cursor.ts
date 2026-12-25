@@ -32,6 +32,13 @@ export const WHITESPACE_REGEX = /\s/
 // Segments with a number character count as words for word movement, even
 // when the segmenter does not mark them word-like.
 const NUMERIC_SEGMENT_REGEX = /\p{N}/u
+// Placeholders standing in for pasted text, images and truncated text; the
+// cursor treats each one as a single unit
+const PLACEHOLDER_PATTERN =
+  '\\[(?:Pasted text|Image|\\.\\.\\.Truncated text) #\\d+(?: \\+\\d+ lines)?\\.*\\]'
+const PLACEHOLDER_END_REGEX = new RegExp(PLACEHOLDER_PATTERN + '$')
+const PLACEHOLDER_START_REGEX = new RegExp('^' + PLACEHOLDER_PATTERN)
+const PLACEHOLDER_GLOBAL_REGEX = new RegExp(PLACEHOLDER_PATTERN, 'g')
 
 // Exported helper functions for Vim character classification
 export const isVimWordChar = (ch: string): boolean =>
@@ -248,7 +255,7 @@ export class Cursor {
   left(): Cursor {
     if (this.offset === 0) return this
 
-    const chip = this.imageRefEndingAt(this.offset)
+    const chip = this.placeholderEndingAt(this.offset)
     if (chip) return new Cursor(this.measuredText, chip.start)
 
     const prevOffset = this.measuredText.prevOffset(this.offset)
@@ -258,7 +265,7 @@ export class Cursor {
   right(): Cursor {
     if (this.offset >= this.text.length) return this
 
-    const chip = this.imageRefStartingAt(this.offset)
+    const chip = this.placeholderStartingAt(this.offset)
     if (chip) return new Cursor(this.measuredText, chip.end)
 
     const nextOffset = this.measuredText.nextOffset(this.offset)
@@ -266,35 +273,41 @@ export class Cursor {
   }
 
   /**
-   * If an [Image #N] chip ends at `offset`, return its bounds. Used by left()
+   * If a placeholder chip ends at `offset`, return its bounds. Used by left()
    * to hop the cursor over the chip instead of stepping into it.
    */
-  imageRefEndingAt(offset: number): { start: number; end: number } | null {
-    const m = this.text.slice(0, offset).match(/\[Image #\d+\]$/)
+  placeholderEndingAt(offset: number): { start: number; end: number } | null {
+    const m = this.text.slice(0, offset).match(PLACEHOLDER_END_REGEX)
     return m ? { start: offset - m[0].length, end: offset } : null
   }
 
-  imageRefStartingAt(offset: number): { start: number; end: number } | null {
-    const m = this.text.slice(offset).match(/^\[Image #\d+\]/)
+  placeholderStartingAt(offset: number): { start: number; end: number } | null {
+    const m = this.text.slice(offset).match(PLACEHOLDER_START_REGEX)
     return m ? { start: offset, end: offset + m[0].length } : null
   }
 
   /**
-   * If offset lands strictly inside an [Image #N] chip, snap it to the given
+   * The placeholder chip that `offset` lands strictly inside, if any.
+   */
+  placeholderContaining(offset: number): { start: number; end: number } | null {
+    for (const m of this.text.matchAll(PLACEHOLDER_GLOBAL_REGEX)) {
+      const start = m.index!
+      const end = start + m[0].length
+      if (offset > start && offset < end) return { start, end }
+      if (start >= offset) break
+    }
+    return null
+  }
+
+  /**
+   * If offset lands strictly inside a placeholder chip, snap it to the given
    * boundary. Used by word-movement methods so Ctrl+W / Alt+D never leave a
    * partial chip.
    */
-  snapOutOfImageRef(offset: number, toward: 'start' | 'end'): number {
-    const re = /\[Image #\d+\]/g
-    let m
-    while ((m = re.exec(this.text)) !== null) {
-      const start = m.index
-      const end = start + m[0].length
-      if (offset > start && offset < end) {
-        return toward === 'start' ? start : end
-      }
-    }
-    return offset
+  snapOutOfPlaceholder(offset: number, toward: 'start' | 'end'): number {
+    const chip = this.placeholderContaining(offset)
+    if (!chip) return offset
+    return toward === 'start' ? chip.start : chip.end
   }
 
   up(): Cursor {
@@ -519,13 +532,19 @@ export class Cursor {
       return this
     }
 
+    const chip =
+      this.placeholderStartingAt(this.offset) ??
+      this.placeholderContaining(this.offset)
+    if (chip) return new Cursor(this.measuredText, chip.end)
+
     // Use Intl.Segmenter for proper word boundary detection (including CJK)
     const wordBoundaries = this.measuredText.getWordBoundaries()
 
     // Find the next word start boundary after current position
     for (const boundary of wordBoundaries) {
       if (boundary.isWordLike && boundary.start > this.offset) {
-        return new Cursor(this.measuredText, boundary.start)
+        const target = this.snapOutOfPlaceholder(boundary.start, 'end')
+        return new Cursor(this.measuredText, target)
       }
     }
 
@@ -540,6 +559,11 @@ export class Cursor {
 
     // Use Intl.Segmenter for proper word boundary detection (including CJK)
     const wordBoundaries = this.measuredText.getWordBoundaries()
+    // A position inside a placeholder counts as the chip's last character
+    const snapToWordEnd = (pos: number): number => {
+      const chip = this.placeholderContaining(pos)
+      return chip ? chip.end - 1 : pos
+    }
 
     // Find the current word boundary we're in
     for (const boundary of wordBoundaries) {
@@ -548,7 +572,7 @@ export class Cursor {
       // If we're inside this word but NOT at the last character
       if (this.offset >= boundary.start && this.offset < boundary.end - 1) {
         // Move to end of this word (last character position)
-        return new Cursor(this.measuredText, boundary.end - 1)
+        return new Cursor(this.measuredText, snapToWordEnd(boundary.end - 1))
       }
 
       // If we're at the last character of a word (end - 1), find the next word's end
@@ -556,7 +580,10 @@ export class Cursor {
         // Find next word
         for (const nextBoundary of wordBoundaries) {
           if (nextBoundary.isWordLike && nextBoundary.start > this.offset) {
-            return new Cursor(this.measuredText, nextBoundary.end - 1)
+            return new Cursor(
+              this.measuredText,
+              snapToWordEnd(nextBoundary.end - 1),
+            )
           }
         }
         return this
@@ -566,7 +593,7 @@ export class Cursor {
     // If not in a word, find the next word and go to its end
     for (const boundary of wordBoundaries) {
       if (boundary.isWordLike && boundary.start > this.offset) {
-        return new Cursor(this.measuredText, boundary.end - 1)
+        return new Cursor(this.measuredText, snapToWordEnd(boundary.end - 1))
       }
     }
 
@@ -577,6 +604,11 @@ export class Cursor {
     if (this.isAtStart()) {
       return this
     }
+
+    const chipEnding = this.placeholderEndingAt(this.offset)
+    if (chipEnding) return new Cursor(this.measuredText, chipEnding.start)
+    const chipAround = this.placeholderContaining(this.offset)
+    if (chipAround) return new Cursor(this.measuredText, chipAround.start)
 
     // Use Intl.Segmenter for proper word boundary detection (including CJK)
     const wordBoundaries = this.measuredText.getWordBoundaries()
@@ -592,7 +624,8 @@ export class Cursor {
       if (boundary.start < this.offset) {
         // If we're inside this word (not at the start), go to its start
         if (this.offset > boundary.start && this.offset <= boundary.end) {
-          return new Cursor(this.measuredText, boundary.start)
+          const target = this.snapOutOfPlaceholder(boundary.start, 'start')
+          return new Cursor(this.measuredText, target)
         }
         // Otherwise, remember this as a candidate for previous word
         prevWordStart = boundary.start
@@ -600,7 +633,8 @@ export class Cursor {
     }
 
     if (prevWordStart !== null) {
-      return new Cursor(this.measuredText, prevWordStart)
+      const target = this.snapOutOfPlaceholder(prevWordStart, 'start')
+      return new Cursor(this.measuredText, target)
     }
 
     return new Cursor(this.measuredText, 0)
@@ -614,6 +648,20 @@ export class Cursor {
   nextVimWord(): Cursor {
     if (this.isAtEnd()) {
       return this
+    }
+
+    const chip =
+      this.placeholderStartingAt(this.offset) ??
+      this.placeholderContaining(this.offset)
+    if (chip) {
+      let pos = chip.end
+      while (
+        pos < this.text.length &&
+        WHITESPACE_REGEX.test(this.graphemeAt(pos))
+      ) {
+        pos = this.measuredText.nextOffset(pos)
+      }
+      return new Cursor(this.measuredText, pos)
     }
 
     let pos = this.offset
@@ -641,12 +689,19 @@ export class Cursor {
       pos = advance(pos)
     }
 
-    return new Cursor(this.measuredText, pos)
+    return new Cursor(this.measuredText, this.snapOutOfPlaceholder(pos, 'end'))
   }
 
   endOfVimWord(): Cursor {
     if (this.isAtEnd()) {
       return this
+    }
+
+    const chip =
+      this.placeholderStartingAt(this.offset) ??
+      this.placeholderContaining(this.offset)
+    if (chip && this.offset < chip.end - 1) {
+      return new Cursor(this.measuredText, chip.end - 1)
     }
 
     const text = this.text
@@ -687,6 +742,10 @@ export class Cursor {
       }
     }
 
+    const landed =
+      this.placeholderStartingAt(pos) ?? this.placeholderContaining(pos)
+    if (landed) pos = landed.end - 1
+
     return new Cursor(this.measuredText, pos)
   }
 
@@ -694,6 +753,11 @@ export class Cursor {
     if (this.isAtStart()) {
       return this
     }
+
+    const chipEnding = this.placeholderEndingAt(this.offset)
+    if (chipEnding) return new Cursor(this.measuredText, chipEnding.start)
+    const chipAround = this.placeholderContaining(this.offset)
+    if (chipAround) return new Cursor(this.measuredText, chipAround.start)
 
     let pos = this.offset
     const retreat = (p: number): number => this.measuredText.prevOffset(p)
@@ -724,7 +788,7 @@ export class Cursor {
       }
     }
 
-    return new Cursor(this.measuredText, pos)
+    return new Cursor(this.measuredText, this.snapOutOfPlaceholder(pos, 'start'))
   }
 
   nextWORD(): Cursor {
@@ -746,6 +810,13 @@ export class Cursor {
       return this
     }
 
+    const chip =
+      this.placeholderStartingAt(this.offset) ??
+      this.placeholderContaining(this.offset)
+    if (chip && this.offset < chip.end - 1) {
+      return new Cursor(this.measuredText, chip.end - 1)
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     let cursor: Cursor = this
 
@@ -764,6 +835,8 @@ export class Cursor {
     // If we're on a whitespace character, find the next WORD
     if (cursor.isOverWhitespace()) {
       cursor = cursor.nextWORD()
+      const landed = cursor.placeholderStartingAt(cursor.offset)
+      if (landed) return new Cursor(this.measuredText, landed.end - 1)
     }
 
     // Now move to the end of the current WORD
@@ -873,7 +946,7 @@ export class Cursor {
     if (this.isAtStart()) {
       return { cursor: this, killed: '' }
     }
-    const target = this.snapOutOfImageRef(this.prevWord().offset, 'start')
+    const target = this.snapOutOfPlaceholder(this.prevWord().offset, 'start')
     const prevWordCursor = new Cursor(this.measuredText, target)
     const killed = this.text.slice(prevWordCursor.offset, this.offset)
     return { cursor: prevWordCursor.modifyText(this), killed }
@@ -893,7 +966,7 @@ export class Cursor {
   deleteTokenBefore(): Cursor | null {
     // Cursor at chip.start is the "selected" state — backspace deletes the
     // chip forward, not the char before it.
-    const chipAfter = this.imageRefStartingAt(this.offset)
+    const chipAfter = this.placeholderStartingAt(this.offset)
     if (chipAfter) {
       const end =
         this.text[chipAfter.end] === ' ' ? chipAfter.end + 1 : chipAfter.end
@@ -929,7 +1002,7 @@ export class Cursor {
       return this
     }
 
-    const target = this.snapOutOfImageRef(this.nextWord().offset, 'end')
+    const target = this.snapOutOfPlaceholder(this.nextWord().offset, 'end')
     return this.modifyText(new Cursor(this.measuredText, target))
   }
 
