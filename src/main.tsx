@@ -2851,8 +2851,8 @@ async function run(): Promise<CommanderCommand> {
             `Error: --sdk-url requires both --input-format=stream-json and --output-format=stream-json.`,
           )
         }
-        // Only approved hosts, and only when organization policy allows
-        // Remote Control
+        // Only approved hosts. Outside remote environments, organization policy
+        // and the disableRemoteControl setting must also allow Remote Control
         const rejection = validateSdkUrlHost(sdkUrl)
         if (rejection !== null) {
           logEvent('tengu_sdk_url_host_rejected', {})
@@ -2864,11 +2864,18 @@ async function run(): Promise<CommanderCommand> {
             `Error: --sdk-url rejected: ${rejection}. This flag is reserved for Remote Control worker processes connecting to Anthropic's backend.`,
           )
         }
-        await waitForPolicyLimitsToLoad()
-        if (!isPolicyAllowed('allow_remote_control')) {
-          return cliError(
-            "Error: Remote Control is disabled by your organization's policy.",
-          )
+        if (!isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
+          await waitForPolicyLimitsToLoad()
+          if (!isPolicyAllowed('allow_remote_control')) {
+            return cliError(
+              "Error: Remote Control is disabled by your organization's policy.",
+            )
+          }
+          if (getSettingsWithErrors().settings.disableRemoteControl === true) {
+            return cliError(
+              "Error: Remote Control is disabled by your organization's policy (managed setting `disableRemoteControl`).",
+            )
+          }
         }
       }
 
