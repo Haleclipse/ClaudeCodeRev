@@ -21,7 +21,7 @@ import { loadPluginLspServers } from '../utils/plugins/lspPluginIntegration.js'
 import { loadPluginMcpServers } from '../utils/plugins/mcpPluginIntegration.js'
 import { detectAndUninstallDelistedPlugins } from '../utils/plugins/pluginBlocklist.js'
 import { getFlaggedPlugins } from '../utils/plugins/pluginFlagging.js'
-import { loadAllPlugins } from '../utils/plugins/pluginLoader.js'
+import { loadAllPluginsCacheOnly } from '../utils/plugins/pluginLoader.js'
 
 /**
  * Hook to manage plugin state and synchronize with AppState.
@@ -51,11 +51,21 @@ export function useManagePlugins({
   // mcp.pluginReconnectKey (MCP effects fire on their own mount).
   const initialPluginLoad = useCallback(async () => {
     try {
-      // Load all plugins - capture errors array
-      const { enabled, disabled, errors } = await loadAllPlugins()
+      // Load all plugins from the local cache - capture errors array
+      const {
+        enabled,
+        disabled,
+        errors: loadErrors,
+      } = await loadAllPluginsCacheOnly()
+      // A copy, so that the errors appended below stay out of the cached result
+      const errors = [...loadErrors]
 
       // Detect delisted plugins, auto-uninstall them, and record as flagged.
-      await detectAndUninstallDelistedPlugins()
+      // The LSP servers are reloaded only when something was uninstalled.
+      const delisted = await detectAndUninstallDelistedPlugins()
+      if (delisted.length > 0) {
+        reinitializeLspServerManager()
+      }
 
       // Notify if there are flagged plugins pending dismissal
       const flagged = getFlaggedPlugins()
@@ -130,10 +140,7 @@ export function useManagePlugins({
 
       // LSP: the primary fix for issue #15521 is in refresh.ts (via
       // performBackgroundPluginInstallations → refreshActivePlugins, which
-      // clears caches first). This reinit is defensive — it reads the same
-      // memoized loadAllPlugins() result as the original init unless a cache
-      // invalidation happened between main.tsx:3203 and REPL mount (e.g.
-      // seed marketplace registration or policySettings hot-reload).
+      // clears caches first).
       const lspServerCounts = await Promise.all(
         enabled.map(async p => {
           if (p.lspServers) return Object.keys(p.lspServers).length
@@ -143,7 +150,6 @@ export function useManagePlugins({
         }),
       )
       const lsp_count = lspServerCounts.reduce((sum, n) => sum + n, 0)
-      reinitializeLspServerManager()
       const theme_count = (await loadPluginThemes(enabled)).length
 
       // Update AppState - merge errors to preserve LSP errors
