@@ -2204,11 +2204,6 @@ function commandWritesToGitInternalPaths(command: string): boolean {
 // Input redirections read but never write
 const INPUT_REDIRECT_OPS = new Set(['<', '<<', '<&', '<<<'])
 
-// `command`, `builtin` and `noglob` prefixes in front of the command that runs;
-// the query forms of `command` (-v / -V) do not match
-const COMMAND_PREFIX_RE =
-  /^(?:(?:command(?:[ \t]+-p+)*|builtin)(?:[ \t]+--)?|noglob)[ \t]+(?!-)/
-
 /** argv without its leading `command`, `builtin` and `noglob` words */
 function stripCommandPrefixesFromArgv(argv: string[]): string[] {
   let a = argv.slice()
@@ -2231,6 +2226,11 @@ function stripCommandPrefixesFromArgv(argv: string[]): string[] {
     }
   }
 }
+
+// `command`, `builtin` and `noglob` prefixes in front of the command that runs;
+// the query forms of `command` (-v / -V) do not match
+const COMMAND_PREFIX_RE =
+  /^(?:(?:command(?:[ \t]+-p+)*|builtin)(?:[ \t]+--)?|noglob)[ \t]+(?!-)/
 
 /** The command text without its leading `command`, `builtin` and `noglob` */
 function stripCommandPrefixes(command: string): string {
