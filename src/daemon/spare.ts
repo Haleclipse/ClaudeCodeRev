@@ -28,6 +28,7 @@ import {
 } from './paths.js'
 import type { Dispatch } from './protocol.js'
 import { encodeControlFrame } from './ptyProtocol.js'
+import { writeExitCause } from './workerExitCause.js'
 
 export type SpareHost = {
   hostPid: number
@@ -63,6 +64,7 @@ export async function runBgSpare(argv: string[]): Promise<void> {
       process.stderr.write(
         `[bg-spare] uncaughtException: ${errorMessage(error)}\n`,
       )
+      writeExitCause('spare_uncaught')
       process.exit(1)
     },
     parentPid = process.ppid,
@@ -97,11 +99,22 @@ export async function runBgSpare(argv: string[]): Promise<void> {
     process.stderr.write(
       `[bg-spare] claim recv failed: ${errorMessage(error)}\n`,
     )
+    writeExitCause('spare_claim_recv')
     process.exit(1)
   }
   stopWaiting()
-  await mainModule
-  await applyClaim(claim, mainModule)
+  try {
+    await mainModule
+    await applyClaim(claim, mainModule)
+  } catch (error) {
+    const name = error instanceof Error ? error.name : 'Error'
+    // Into the job directory of the claimed session
+    writeExitCause('spare_postclaim:' + name, claim.env.CLAUDE_JOB_DIR)
+    process.stderr.write(
+      `[bg-spare] post-claim init failed: ${errorMessage(error)}\n`,
+    )
+    throw error
+  }
 }
 
 /**
