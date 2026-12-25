@@ -130,6 +130,9 @@ function isBlockedDevicePath(filePath: string): boolean {
       filePath.endsWith('/fd/2'))
   )
     return true
+  // Per-process environment and memory files under /proc
+  if (/^\/proc\/[^/]+\/(environ|cmdline|auxv|maps|mem|stat)$/.test(filePath))
+    return true
   return false
 }
 
