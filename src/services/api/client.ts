@@ -569,6 +569,17 @@ export class StreamIdleTimeoutError extends Error {
 }
 
 /**
+ * Idle timeout for streamed responses, from CLAUDE_STREAM_IDLE_TIMEOUT_MS
+ * (parsed as a whole string by Number); never below 300000 ms.
+ */
+export function getStreamIdleTimeoutMs(): number {
+  return Math.max(
+    Number(process.env.CLAUDE_STREAM_IDLE_TIMEOUT_MS) || 0,
+    300_000,
+  )
+}
+
+/**
  * Errors the stream with StreamIdleTimeoutError when no bytes arrive for
  * idleMs (the timer re-arms on every chunk). While bytes are missing it logs a
  * [Stall] line at each threshold.
@@ -741,10 +752,7 @@ function buildFetch(
       response.headers.get('content-type')?.includes('text/event-stream') &&
       isByteWatchdogEnabled()
     ) {
-      const idleMs = Math.max(
-        parseInt(process.env.CLAUDE_STREAM_IDLE_TIMEOUT_MS || '', 10) || 90_000,
-        300_000,
-      )
+      const idleMs = getStreamIdleTimeoutMs()
       // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
       const wrapped = new Response(
         withStreamIdleTimeout(response.body, idleMs),
