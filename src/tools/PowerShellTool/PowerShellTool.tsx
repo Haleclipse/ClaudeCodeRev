@@ -82,7 +82,10 @@ import {
 } from '../BashTool/utils.js'
 import { isMonitorToolEnabled } from '../MonitorTool/prompt.js'
 import { trackGitOperations } from '../shared/gitOperationTracking.js'
-import { interpretCommandResult } from './commandSemantics.js'
+import {
+  classifyPowerShellError,
+  interpretCommandResult,
+} from './commandSemantics.js'
 import { powershellToolHasPermission } from './powershellPermissions.js'
 import { getDefaultTimeoutMs, getMaxTimeoutMs, getPrompt } from './prompt.js'
 import {
@@ -694,6 +697,10 @@ export const PowerShellTool = buildTool({
       // Matches BashTool's isInterrupt.
       const isInterrupt =
         result.interrupted && abortController.signal.reason === 'interrupt'
+      const isUserInterrupt =
+        result.interrupted &&
+        (abortController.signal.reason === 'interrupt' ||
+          abortController.signal.reason === 'user-cancel')
 
       // Only the main thread tracks/resets cwd; agents have their own cwd
       // isolation. Matches BashTool's !preventCwdChanges guard.
@@ -778,11 +785,25 @@ export const PowerShellTool = buildTool({
         throw new Error(result.preSpawnError)
       }
       if (interpretation.isError && !isInterrupt) {
+        const classifierInput =
+          processedStdout.length <= 8192
+            ? processedStdout
+            : processedStdout.slice(0, 4096) + processedStdout.slice(-4096)
+        logEvent('tengu_powershell_tool_command_failed', {
+          command_type: getCommandTypeForLogging(input.command),
+          exit_code: result.code,
+          stdout_length: processedStdout.length,
+          error_class: classifyPowerShellError(
+            classifierInput,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          powershell_edition: ((await getPowerShellEdition()) ??
+            'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
         throw new ShellError(
           stdout,
           result.stderr || '',
           result.code,
-          result.interrupted,
+          isUserInterrupt,
         )
       }
 

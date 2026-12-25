@@ -119,9 +119,57 @@ function extractBaseCommand(segment: string): string {
  * for exit-code interpretation (false negatives just fall back to default).
  */
 function heuristicallyExtractBaseCommand(command: string): string {
-  const segments = command.split(/[;|]/).filter(s => s.trim())
-  const last = segments[segments.length - 1] || command
+  const last =
+    command
+      .split(/[;|]/)
+      .filter(s => s.trim())
+      .at(-1) || command
   return extractBaseCommand(last)
+}
+
+/**
+ * Error classes reported for a failed command. The first pattern that matches
+ * the output wins.
+ */
+const POWERSHELL_ERROR_PATTERNS: [string, RegExp][] = [
+  ['ps5_chain_op', /token '(&&|\|\||\?\?)' is not a valid|InvalidEndOfLine/i],
+  [
+    'parser_error',
+    /ParserError:|ParseException|TerminatorExpectedAtEndOfString/,
+  ],
+  [
+    'not_recognized',
+    /is not recognized as (a name of a cmdlet|the name of a cmdlet|an? internal)/i,
+  ],
+  ['command_not_found', /CommandNotFoundException/],
+  ['native_command_error', /NativeCommandError|RemoteException/],
+  ['path_not_found', /ItemNotFoundException|PathNotFound,Microsoft\.PowerShell/],
+  [
+    'access_denied',
+    /UnauthorizedAccessException|PermissionDenied,Microsoft\.PowerShell/,
+  ],
+  [
+    'parameter_binding',
+    /ParameterBindingException|ParameterArgumentValidationError/,
+  ],
+  ['object_not_found', /ObjectNotFound: \(|DriveNotFoundException/],
+  [
+    'execution_policy',
+    /running scripts is disabled on this system|PSSecurityException/i,
+  ],
+  ['native_npm', /^npm (ERR!|error)/m],
+  ['native_dotnet', /: error [A-Z]{2,}\d{4}:|^Build FAILED\./m],
+]
+
+/**
+ * Classify the output of a failed command for telemetry.
+ */
+export function classifyPowerShellError(output: string): string {
+  if (!output.trim()) return 'empty'
+  for (const [errorClass, pattern] of POWERSHELL_ERROR_PATTERNS) {
+    if (pattern.test(output)) return errorClass
+  }
+  return 'other'
 }
 
 /**
