@@ -292,13 +292,6 @@ const GHA_SUBPROCESS_SCRUB = [
   'ANTHROPIC_BEDROCK_MANTLE_API_KEY',
   'ANTHROPIC_CUSTOM_HEADERS',
 
-  // OTLP exporter headers — documented to carry Authorization=Bearer tokens
-  // for monitoring backends; read in-process by OTEL SDK, subprocesses never need them
-  'OTEL_EXPORTER_OTLP_HEADERS',
-  'OTEL_EXPORTER_OTLP_LOGS_HEADERS',
-  'OTEL_EXPORTER_OTLP_METRICS_HEADERS',
-  'OTEL_EXPORTER_OTLP_TRACES_HEADERS',
-
   // Cloud provider creds — same pattern (lazy SDK reads)
   'AWS_SECRET_ACCESS_KEY',
   'AWS_SESSION_TOKEN',
@@ -333,8 +326,8 @@ const GHA_SUBPROCESS_SCRUB = [
  * automatically when `allowed_non_write_users` is configured — the flag that
  * exposes a workflow to untrusted content (prompt injection surface).
  *
- * The OAuth token, subscription info and background-session markers are
- * dropped whether or not scrubbing is on.
+ * The OAuth token, subscription info, background-session markers and every
+ * OTEL_* variable are dropped whether or not scrubbing is on.
  */
 // Registered by init.ts after the upstreamproxy module is dynamically imported
 // in CCR sessions. Stays undefined in non-CCR startups so we never pull in the
@@ -385,13 +378,15 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
       process.env.CLAUDE_BG_BACKEND !== undefined ||
       process.env.CLAUDE_CODE_SESSION_NAME !== undefined
   }
+  const hasOtelEnv = Object.keys(process.env).some(k => k.startsWith('OTEL_'))
 
   if (
     !hasProxyEnv &&
     !hasToolchainEnv &&
     !scrub &&
     !hasSessionEnv &&
-    !hasAuthEnv
+    !hasAuthEnv &&
+    !hasOtelEnv
   ) {
     return process.env
   }
@@ -406,6 +401,9 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
     delete env.CLAUDE_BG_BACKEND
     delete env.CLAUDE_CODE_SESSION_NAME
     delete env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN
+  }
+  for (const k of Object.keys(env)) {
+    if (k.startsWith('OTEL_')) delete env[k]
   }
   if (!scrub) return env
   for (const k of GHA_SUBPROCESS_SCRUB) {
