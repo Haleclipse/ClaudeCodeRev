@@ -1392,7 +1392,7 @@ class Project {
           message.sourceToolAssistantUUID
         ) {
           const sourceUuid = message.sourceToolAssistantUUID
-          if (persisted === null || persisted.has(sourceUuid)) {
+          if (persisted === null || persisted.has(sourceUuid as UUID)) {
             effectiveParentUuid = sourceUuid
           } else {
             logEvent('tengu_phantom_parent_write', {})
