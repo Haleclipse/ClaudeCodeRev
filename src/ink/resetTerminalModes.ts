@@ -1,4 +1,5 @@
 import { writeSync } from 'fs'
+import { isProgressReportingAvailable } from './terminal.js'
 import {
   DISABLE_KITTY_KEYBOARD,
   DISABLE_MODIFY_OTHER_KEYS,
@@ -17,6 +18,8 @@ import {
  * Turn off the terminal modes the app turns on, writing synchronously to fd 1.
  * The sequences are sent unconditionally: terminal detection may not work
  * (tmux, screen) and they are no-ops on terminals that don't support them.
+ * The progress clear is the exception: a terminal without progress reporting
+ * may show OSC 9 as a notification.
  */
 export function resetTerminalModes(): void {
   // Disable extended key reporting — always send both since terminals
@@ -35,7 +38,7 @@ export function resetTerminalModes(): void {
   writeSync(1, '\x1b7' + RESET_SCROLL_REGION + '\x1b8')
   // Clear iTerm2 progress bar - prevents lingering progress indicator
   // that can cause bell sounds when returning to the terminal tab
-  writeSync(1, CLEAR_ITERM2_PROGRESS)
+  if (isProgressReportingAvailable()) writeSync(1, CLEAR_ITERM2_PROGRESS)
   // Clear tab status (OSC 21337) so a stale dot doesn't linger
   if (supportsTabStatus()) writeSync(1, wrapForMultiplexer(CLEAR_TAB_STATUS))
 }
