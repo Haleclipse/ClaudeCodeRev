@@ -277,6 +277,34 @@ export async function replyToJob(
       text,
     })
   }
+  // The daemon may be gone: start one and send the text again
+  if (
+    !response.ok &&
+    (response.code === 'ENOCONN' || response.code === 'ETIMEOUT')
+  ) {
+    const daemon = await ensureDaemon({ forceTransient: true })
+    if (daemon.ok) {
+      response = await sendControlRequest({
+        proto: DAEMON_PROTOCOL_VERSION,
+        op: 'reply',
+        short,
+        text,
+      })
+      for (
+        let attempt = 0;
+        !response.ok && response.code === 'ESTARTING' && attempt < 10;
+        attempt++
+      ) {
+        await sleep(200)
+        response = await sendControlRequest({
+          proto: DAEMON_PROTOCOL_VERSION,
+          op: 'reply',
+          short,
+          text,
+        })
+      }
+    }
+  }
   if (response.ok) {
     if (state && !writtenState) {
       // The job may have written its state since it was read

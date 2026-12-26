@@ -248,7 +248,7 @@ export async function ensureDaemon(
       reason: `spawn ${bgSupervisorNoun()}: ${errorMessage(spawnError)}`,
     }
   }
-  const reachable = await waitForPing(5000)
+  const reachable = await waitForPing(10_000)
   logEvent('tengu_bg_daemon_install', {
     outcome_ok: reachable,
     via_service: false,
@@ -266,7 +266,7 @@ export async function ensureDaemon(
   logFeatureBad('daemon_ensure_running', 'daemon_ensure_transient_unreachable')
   return {
     ok: false,
-    reason: `${bgSupervisorNoun()} did not become reachable within 5s`,
+    reason: `${bgSupervisorNoun()} did not become reachable within 10s`,
   }
 }
 
