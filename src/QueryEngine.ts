@@ -450,14 +450,23 @@ export class QueryEngine {
       // call setMessages(fn).  In interactive mode this writes back to
       // AppState; in print mode we write back to mutableMessages so the
       // rest of the query loop (push at :389, snapshot at :392) sees
-      // the result.  The second processUserInputContext below (after
-      // slash-command processing) keeps the no-op — nothing else calls
-      // setMessages past that point.
+      // the result.  The contents are replaced in place, so a caller holding
+      // the same array (see ask()) sees it too.  The second
+      // processUserInputContext below (after slash-command processing) keeps
+      // the no-op — nothing else calls setMessages past that point.
       setMessages: fn => {
-        this.mutableMessages = fn(this.mutableMessages)
+        const next = fn(this.mutableMessages)
+        if (next !== this.mutableMessages) {
+          this.mutableMessages.length = 0
+          this.mutableMessages.push(...next)
+        }
       },
       applyMessageOp: op => {
-        this.mutableMessages = applyMessageOp(this.mutableMessages, op)
+        const next = applyMessageOp(this.mutableMessages, op)
+        if (next !== this.mutableMessages) {
+          this.mutableMessages.length = 0
+          this.mutableMessages.push(...next)
+        }
       },
       onChangeAPIKey: () => {},
       onPermissionDenial: recordPermissionDenial,
