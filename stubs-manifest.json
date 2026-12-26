@@ -1,8 +1,8 @@
 {
   "generatedBy": "scripts/gen-stubs.ts",
-  "version": "2.1.129",
+  "version": "2.1.131",
   "summary": {
-    "sourceFiles": 2310,
+    "sourceFiles": 2318,
     "stubFiles": 144,
     "gatedTargets": 119,
     "gatedTargetsSource": 59,
@@ -767,9 +767,9 @@
         "src/QueryEngine.ts:168",
         "src/components/Message.tsx:216",
         "src/query.ts:157",
-        "src/utils/messages.ts:2494",
-        "src/utils/messages.ts:2600",
-        "src/utils/messages.ts:4555"
+        "src/utils/messages.ts:2497",
+        "src/utils/messages.ts:2603",
+        "src/utils/messages.ts:4557"
       ]
     },
     {
@@ -787,7 +787,7 @@
       "sites": [
         "src/QueryEngine.ts:171",
         "src/components/Message.tsx:214",
-        "src/utils/messages.ts:5127"
+        "src/utils/messages.ts:5129"
       ]
     },
     {
@@ -2558,7 +2558,7 @@
         "src/services/analytics/querySourceCategory.ts:1",
         "src/services/api/claude.ts:152",
         "src/services/api/promptCacheBreakDetection.ts:21",
-        "src/services/api/withRetry.ts:9",
+        "src/services/api/withRetry.ts:8",
         "src/services/compact/autoCompact.ts:6",
         "src/services/compact/compact.ts:12",
         "src/services/compact/contextHint.ts:10",
@@ -2831,7 +2831,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/services/api/claude.ts:1347 (dynamic)",
+        "src/services/api/claude.ts:1348 (dynamic)",
         "src/services/compact/microCompact.ts:102 (dynamic)",
         "src/services/compact/microCompact.ts:113 (dynamic)",
         "src/services/compact/microCompact.ts:126 (dynamic)",
@@ -2856,12 +2856,12 @@
         "src/query.ts:157 (require)",
         "src/utils/attachments.ts:4189 (dynamic)",
         "src/utils/attachments.ts:4189 (require)",
-        "src/utils/messages.ts:2494 (dynamic)",
-        "src/utils/messages.ts:2494 (require)",
-        "src/utils/messages.ts:2600 (dynamic)",
-        "src/utils/messages.ts:2600 (require)",
-        "src/utils/messages.ts:4555 (dynamic)",
-        "src/utils/messages.ts:4555 (require)"
+        "src/utils/messages.ts:2497 (dynamic)",
+        "src/utils/messages.ts:2497 (require)",
+        "src/utils/messages.ts:2603 (dynamic)",
+        "src/utils/messages.ts:2603 (require)",
+        "src/utils/messages.ts:4557 (dynamic)",
+        "src/utils/messages.ts:4557 (require)"
       ]
     },
     {
@@ -2873,8 +2873,8 @@
         "src/QueryEngine.ts:171 (require)",
         "src/components/Message.tsx:214 (dynamic)",
         "src/components/Message.tsx:214 (require)",
-        "src/utils/messages.ts:5127 (dynamic)",
-        "src/utils/messages.ts:5127 (require)"
+        "src/utils/messages.ts:5129 (dynamic)",
+        "src/utils/messages.ts:5129 (require)"
       ]
     },
     {
@@ -3538,7 +3538,7 @@
         "src/services/api/errors.ts:15",
         "src/services/api/logging.ts:18",
         "src/services/api/promptCacheBreakDetection.ts:8",
-        "src/services/api/withRetry.ts:10",
+        "src/services/api/withRetry.ts:9",
         "src/services/autoDream/autoDream.ts:26",
         "src/services/awaySummary.ts:2",
         "src/services/compact/autoCompact.ts:8",
