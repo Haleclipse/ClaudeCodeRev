@@ -3189,8 +3189,8 @@ function parseBacktick(P: ParseState): TsNode | null {
       if (ch === '`') break
       closeIdx++
     }
-    // Bash unescapes \` \$ \\ before parsing the body; emit a node the security
-    // walker rejects instead of parsing the raw text
+    // A body with \` \$ or \\ becomes one backtick_escape_unsupported node,
+    // which the security walker judges too-complex
     if (hasEscape) {
       const bodyStart = P.L.b
       while (P.L.i < closeIdx) advance(P.L)
