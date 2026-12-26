@@ -177,8 +177,8 @@ function handleLine(line: string): void {
 
 /**
  * In a background job, once this process's Ink instance is up, a record still
- * shown as starting, resuming, adopted or crashed, and neither active nor
- * blocked, is set to running and idle. A record still working with the detail
+ * shown as starting, resuming, adopted or crashed, and not blocked, is set to
+ * running and idle. A record still working with the detail
  * it was created with arms the startup watchdog.
  */
 async function settleRespawnedJob(): Promise<void> {
@@ -196,14 +196,13 @@ async function settleRespawnedJob(): Promise<void> {
     armStartupWedgeWatchdog(jobDir)
   }
   if (
-    record.tempo === 'active' ||
-    record.tempo === 'blocked' ||
-    (record.state !== 'starting' &&
-      record.state !== 'resuming' &&
-      record.state !== 'adopted' &&
-      record.state !== 'crashed')
+    record.state !== 'starting' &&
+    record.state !== 'resuming' &&
+    record.state !== 'adopted' &&
+    record.state !== 'crashed'
   )
     return
+  if (record.tempo === 'blocked') return
   await writeJobState(jobDir, {
     ...record,
     state: 'running',

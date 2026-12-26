@@ -113,9 +113,9 @@ export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
 }
 
 /**
- * Send a kill frame to the PTY host on `sockPath`. False when it does not
- * connect within 2s; a socket that cannot be connected is removed along with
- * the host's error file.
+ * Send a kill frame to the PTY host on `sockPath`; true once the host closes
+ * the connection. False after 2s without traffic, or when the socket cannot be
+ * connected, which is then removed along with the host's error file.
  */
 export function sendPtyKill(sockPath: string): Promise<boolean> {
   return new Promise(resolve => {
@@ -139,9 +139,8 @@ export function sendPtyKill(sockPath: string): Promise<boolean> {
     socket.once('connect', () => {
       socket.resume()
       socket.write(encodeControlFrame({ t: 'kill', sig: 'SIGTERM' }))
-      socket.end()
-      finish(true)
     })
+    socket.once('close', () => finish(true))
   })
 }
 

@@ -342,31 +342,7 @@ export async function startBgSupervisor(
             dispatch(entry.dispatch, 0, true)
             return
           }
-          const jobDir = getJobDir(short)
-          readJobState(jobDir)
-            .then(current => {
-              if (
-                !current ||
-                isSettledJob(current) ||
-                current.state === 'blocked'
-              ) {
-                return
-              }
-              const now = new Date().toISOString()
-              return writeJobState(jobDir, {
-                ...current,
-                state: 'failed',
-                detail: (
-                  current.detail || 'process gone while supervisor was down'
-                ).replace(/; respawning$/, ''),
-                tempo: 'idle',
-                inFlight: undefined,
-                needs: undefined,
-                updatedAt: now,
-                firstTerminalAt: current.firstTerminalAt ?? now,
-              })
-            })
-            .catch(error => logError(error))
+          void markJobFailed(short, 'process gone while supervisor was down')
           if (getPlatform() === 'windows') {
             void unlink(getPtyPidPath(short)).catch(() => {})
             void unlink(getPtyErrorPath(getDaemonPtySockPath(short))).catch(
@@ -404,6 +380,7 @@ export async function startBgSupervisor(
         next.workers[short] = worker.rosterEntry()
       }
     }).catch(error => logError(error))
+    const dispatchWatcher = await startDispatchWatcher(dispatch)
     adopted = true
     onKeepAliveChange()
     if (workers.size > 0) spareWanted = true
@@ -418,7 +395,6 @@ export async function startBgSupervisor(
       workers,
     )
     retireTimer.unref()
-    const dispatchWatcher = await startDispatchWatcher(dispatch)
     return {
       handles: workers,
       dispatch: (entry: Dispatch) => dispatch(entry),
@@ -597,8 +573,35 @@ function watchWorker(
 }
 
 /**
+ * Record a session whose process is gone as failed, unless its job has already
+ * settled or is blocked. `reason` is used when the job has no detail.
+ */
+function markJobFailed(short: string, reason: string): Promise<void> {
+  const jobDir = getJobDir(short)
+  return readJobState(jobDir)
+    .then(current => {
+      if (!current || isSettledJob(current) || current.state === 'blocked') {
+        return
+      }
+      const now = new Date().toISOString()
+      return writeJobState(jobDir, {
+        ...current,
+        state: 'failed',
+        detail: (current.detail || reason).replace(/; respawning$/, ''),
+        tempo: 'idle',
+        inFlight: undefined,
+        needs: undefined,
+        updatedAt: now,
+        firstTerminalAt: current.firstTerminalAt ?? now,
+      })
+    })
+    .catch(error => logError(error))
+}
+
+/**
  * Stop the PTY hosts that have no worker, found by their sockets (on Windows by
- * their pid files). Error files without a socket are removed.
+ * their pid files). Error files without a socket are removed. Their jobs are
+ * marked failed.
  */
 async function reapOrphanPtys(
   workers: Map<string, BgWorker>,
@@ -623,9 +626,13 @@ async function reapOrphanPtys(
     reaped++
     const pidPath = getPtyPidPath(short)
     void sendPtyKill(getDaemonPtySockPath(short)).then(sent => {
-      if (!isWindows) return
+      if (!isWindows) {
+        void markJobFailed(short, 'reaped (roster gap)')
+        return
+      }
       const errorPath = getPtyErrorPath(getDaemonPtySockPath(short))
       if (sent) {
+        void markJobFailed(short, 'reaped (roster gap)')
         void unlink(pidPath).catch(() => {})
         void unlink(errorPath).catch(() => {})
         return
@@ -634,6 +641,7 @@ async function reapOrphanPtys(
       void readFile(pidPath, 'utf8')
         .then(pid => {
           if (!isProcessRunning(Number(pid))) {
+            void markJobFailed(short, 'reaped (roster gap)')
             void unlink(pidPath).catch(() => {})
             void unlink(errorPath).catch(() => {})
           }
