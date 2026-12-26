@@ -32,6 +32,17 @@ import { jsonStringify } from '../utils/slowOperations.js'
 
 const TRUSTED_DEVICE_GATE = 'tengu_sessions_elevated_auth_enforcement'
 const REQUIRE_TRUSTED_DEVICES_POLICY = 'require_trusted_devices'
+const DISABLE_PROACTIVE_ENROLLMENT_KEY =
+  'tengu_sessions_elevated_auth_disable_proactive_enrollment'
+export const PROACTIVE_ENROLLMENT_DISABLED_MESSAGE =
+  'Your organization requires Trusted Devices for Remote Control, but enrollment is temporarily disabled. Please try again later, or contact your administrator.'
+
+export function isProactiveEnrollmentDisabled(): boolean {
+  return getFeatureValue_CACHED_MAY_BE_STALE(
+    DISABLE_PROACTIVE_ENROLLMENT_KEY,
+    false,
+  )
+}
 
 // Lazy require of the policy limits module (not a static import).
 function getPolicyLimitsModule(): typeof import('../services/policyLimits/index.js') {
@@ -74,16 +85,29 @@ export function getTrustedDeviceToken(): string | undefined {
 }
 
 /**
- * Why Remote Control cannot start on this device: the trusted device gate is on
- * (isTrustedDeviceGateEnabled) and readStoredTrustedDeviceToken finds no token.
- * null otherwise.
+ * The trusted device gate is on (isTrustedDeviceGateEnabled) and
+ * readStoredTrustedDeviceToken finds no token.
  */
-export function getTrustedDeviceUnenrolledReason(): string | null {
+export function isTrustedDeviceUnenrolled(): boolean {
   if (!isTrustedDeviceGateEnabled()) {
-    return null
+    return false
   }
   if (readStoredTrustedDeviceToken()) {
+    return false
+  }
+  return true
+}
+
+/**
+ * Why Remote Control cannot start on an unenrolled device
+ * (isTrustedDeviceUnenrolled). null otherwise.
+ */
+export function getTrustedDeviceUnenrolledReason(): string | null {
+  if (!isTrustedDeviceUnenrolled()) {
     return null
+  }
+  if (isProactiveEnrollmentDisabled()) {
+    return PROACTIVE_ENROLLMENT_DISABLED_MESSAGE
   }
   return 'Your organization requires Trusted Devices for Remote Control, but this device is not enrolled. Please run `/login` in Claude Code to enroll this device.'
 }
@@ -98,9 +122,13 @@ export function clearTrustedDeviceTokenCache(): void {
  * previous account isn't sent as X-Trusted-Device-Token while enrollment is
  * in-flight (enrollTrustedDevice is async — bridge API calls between login and
  * enrollment completion would otherwise still read the old cached token).
- * Runs whether or not the trusted-device gate is on.
+ * Runs whether or not the trusted-device gate is on. With proactive enrollment
+ * disabled it does nothing and the stored token is kept.
  */
 export function clearTrustedDeviceToken(): void {
+  if (isProactiveEnrollmentDisabled()) {
+    return
+  }
   const secureStorage = getSecureStorage()
   try {
     const data = secureStorage.read()
@@ -131,6 +159,12 @@ export async function enrollTrustedDevice(): Promise<void> {
     if (!(await checkGate_CACHED_OR_BLOCKING(TRUSTED_DEVICE_GATE))) {
       logForDebugging(
         `[trusted-device] Gate ${TRUSTED_DEVICE_GATE} is off, skipping enrollment`,
+      )
+      return
+    }
+    if (isProactiveEnrollmentDisabled()) {
+      logForDebugging(
+        `[trusted-device] Proactive enrollment disabled via ${DISABLE_PROACTIVE_ENROLLMENT_KEY}, skipping`,
       )
       return
     }

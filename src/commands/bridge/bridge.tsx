@@ -4,7 +4,11 @@ import { useEffect, useState } from 'react'
 import { getBridgeAccessToken } from '../../bridge/bridgeConfig.js'
 import { getBridgeDisabledReason } from '../../bridge/bridgeEnabled.js'
 import { checkReplBridgeMinVersion } from '../../bridge/replBridgeConfig.js'
-import { getTrustedDeviceUnenrolledReason } from '../../bridge/trustedDevice.js'
+import {
+  isProactiveEnrollmentDisabled,
+  isTrustedDeviceUnenrolled,
+  PROACTIVE_ENROLLMENT_DISABLED_MESSAGE,
+} from '../../bridge/trustedDevice.js'
 import {
   BRIDGE_LOGIN_INSTRUCTION,
   REMOTE_CONTROL_DISCONNECTED_MSG,
@@ -29,11 +33,17 @@ import type {
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { Login, runPostLoginHooks } from '../login/login.js'
 
 type Props = {
   onDone: LocalJSXCommandOnDone
   name?: string
+  context?: ToolUseContext & LocalJSXCommandContext
 }
+
+type PrerequisiteFailure =
+  | { kind: 'error'; message: string }
+  | { kind: 'unenrolled-trusted-device' }
 
 /**
  * /remote-control command — manages the bidirectional bridge connection.
@@ -47,12 +57,54 @@ type Props = {
  * Running /remote-control when already connected shows a dialog with the session
  * URL and options to disconnect or continue.
  */
-function BridgeToggle({ onDone, name }: Props): React.ReactNode {
+function BridgeToggle({ onDone, name, context }: Props): React.ReactNode {
   const setAppState = useSetAppState()
   const replBridgeConnected = useAppState(s => s.replBridgeConnected)
   const replBridgeEnabled = useAppState(s => s.replBridgeEnabled)
   const replBridgeOutboundOnly = useAppState(s => s.replBridgeOutboundOnly)
   const [showDisconnectDialog, setShowDisconnectDialog] = useState(false)
+  // The device has to be enrolled through a sign-in before connecting
+  const [needsEnrollment, setNeedsEnrollment] = useState(false)
+
+  function enableBridge(): void {
+    markRemoteControlUsed()
+
+    // Show first-time remote dialog if not yet seen.
+    // Store the name now so it's in AppState when the callout handler later
+    // enables the bridge (the handler only sets replBridgeEnabled, not the name).
+    if (shouldShowRemoteCallout()) {
+      setAppState(prev => {
+        if (prev.showRemoteCallout) return prev
+        return {
+          ...prev,
+          showRemoteCallout: true,
+          replBridgeInitialName: name,
+        }
+      })
+      onDone('', { display: 'system' })
+      return
+    }
+
+    // Enable the bridge — useReplBridge in REPL.tsx handles the rest:
+    // registers environment, creates session with conversation, connects WebSocket
+    logEvent('tengu_bridge_command', {
+      action:
+        'connect' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    setAppState(prev => {
+      if (prev.replBridgeEnabled && !prev.replBridgeOutboundOnly) return prev
+      return {
+        ...prev,
+        replBridgeEnabled: true,
+        replBridgeExplicit: true,
+        replBridgeOutboundOnly: false,
+        replBridgeInitialName: name,
+      }
+    })
+    onDone('Remote Control connecting\u2026', {
+      display: 'system',
+    })
+  }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: bridge starts once, should not restart on state changes
   useEffect(() => {
@@ -68,53 +120,25 @@ function BridgeToggle({ onDone, name }: Props): React.ReactNode {
     void (async () => {
       // Pre-flight checks before enabling (awaits GrowthBook init if disk
       // cache is stale — so Max users don't get a false "not enabled" error)
-      const error = await checkBridgePrerequisites()
+      const failure = await checkBridgePrerequisites()
       if (cancelled) return
-      if (error) {
+      if (failure?.kind === 'error') {
         logEvent('tengu_bridge_command', {
           action:
             'preflight_failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
-        onDone(error, { display: 'system' })
+        onDone(failure.message, { display: 'system' })
         return
       }
-      markRemoteControlUsed()
-
-      // Show first-time remote dialog if not yet seen.
-      // Store the name now so it's in AppState when the callout handler later
-      // enables the bridge (the handler only sets replBridgeEnabled, not the name).
-      if (shouldShowRemoteCallout()) {
-        setAppState(prev => {
-          if (prev.showRemoteCallout) return prev
-          return {
-            ...prev,
-            showRemoteCallout: true,
-            replBridgeInitialName: name,
-          }
+      if (failure?.kind === 'unenrolled-trusted-device') {
+        logEvent('tengu_bridge_command', {
+          action:
+            'preflight_login_for_enrollment' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
-        onDone('', { display: 'system' })
+        setNeedsEnrollment(true)
         return
       }
-
-      // Enable the bridge — useReplBridge in REPL.tsx handles the rest:
-      // registers environment, creates session with conversation, connects WebSocket
-      logEvent('tengu_bridge_command', {
-        action:
-          'connect' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-      setAppState(prev => {
-        if (prev.replBridgeEnabled && !prev.replBridgeOutboundOnly) return prev
-        return {
-          ...prev,
-          replBridgeEnabled: true,
-          replBridgeExplicit: true,
-          replBridgeOutboundOnly: false,
-          replBridgeInitialName: name,
-        }
-      })
-      onDone('Remote Control connecting\u2026', {
-        display: 'system',
-      })
+      enableBridge()
     })()
 
     return () => {
@@ -124,6 +148,52 @@ function BridgeToggle({ onDone, name }: Props): React.ReactNode {
 
   if (showDisconnectDialog) {
     return <BridgeDisconnectDialog onDone={onDone} />
+  }
+
+  if (needsEnrollment) {
+    if (!context) {
+      onDone(
+        'Your organization requires Trusted Devices for Remote Control, but this device is not enrolled. Please run `/login` in Claude Code to enroll this device.',
+        { display: 'system' },
+      )
+      return null
+    }
+    return (
+      <Login
+        startingMessage="Sign in to enroll this device for Remote Control."
+        onDone={async success => {
+          await runPostLoginHooks(context, success, { awaitEnrollment: true })
+          if (!success) {
+            logEvent('tengu_bridge_command', {
+              action:
+                'preflight_login_canceled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            })
+            onDone(
+              'Sign-in canceled. Run /remote-control after enrolling this device.',
+              { display: 'system' },
+            )
+            return
+          }
+          const failure = await checkBridgePrerequisites()
+          if (failure?.kind === 'error') {
+            onDone(failure.message, { display: 'system' })
+            return
+          }
+          if (failure?.kind === 'unenrolled-trusted-device') {
+            logEvent('tengu_bridge_command', {
+              action:
+                'preflight_enrollment_did_not_complete' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            })
+            onDone(
+              "Signed in, but device enrollment didn't complete. Run /remote-control again, or check the debug log for [trusted-device] messages.",
+              { display: 'system' },
+            )
+            return
+          }
+          enableBridge()
+        }}
+      />
+    )
   }
 
   return null
@@ -244,38 +314,44 @@ function BridgeDisconnectDialog({ onDone }: Props): React.ReactNode {
 }
 
 /**
- * Check bridge prerequisites. Returns an error message if a precondition
- * fails, or null if all checks pass. Awaits GrowthBook init if the disk
- * cache is stale, so a user who just became entitled (e.g. upgraded to Max,
- * or the flag just launched) gets an accurate result on the first try.
+ * Check bridge prerequisites. Returns null if all checks pass, an error message
+ * if a precondition fails, or `unenrolled-trusted-device` when signing in
+ * would enroll this device. Awaits GrowthBook init if the disk cache is stale,
+ * so a user who just became entitled (e.g. upgraded to Max, or the flag just
+ * launched) gets an accurate result on the first try.
  */
-async function checkBridgePrerequisites(): Promise<string | null> {
+async function checkBridgePrerequisites(): Promise<PrerequisiteFailure | null> {
   // Check organization policy — remote control may be disabled
   const { waitForPolicyLimitsToLoad, isPolicyAllowed } = await import(
     '../../services/policyLimits/index.js'
   )
   await waitForPolicyLimitsToLoad()
   if (!isPolicyAllowed('allow_remote_control')) {
-    return "Remote Control is disabled by your organization's policy."
+    return {
+      kind: 'error',
+      message: "Remote Control is disabled by your organization's policy.",
+    }
   }
 
   const disabledReason = await getBridgeDisabledReason()
   if (disabledReason) {
-    return disabledReason
+    return { kind: 'error', message: disabledReason }
   }
 
   const versionError = await checkReplBridgeMinVersion()
   if (versionError) {
-    return versionError
+    return { kind: 'error', message: versionError }
   }
 
   if (!getBridgeAccessToken()) {
-    return BRIDGE_LOGIN_INSTRUCTION
+    return { kind: 'error', message: BRIDGE_LOGIN_INSTRUCTION }
   }
 
-  const unenrolledReason = getTrustedDeviceUnenrolledReason()
-  if (unenrolledReason) {
-    return unenrolledReason
+  if (isTrustedDeviceUnenrolled()) {
+    if (isProactiveEnrollmentDisabled()) {
+      return { kind: 'error', message: PROACTIVE_ENROLLMENT_DISABLED_MESSAGE }
+    }
+    return { kind: 'unenrolled-trusted-device' }
   }
 
   logForDebugging('[bridge] Prerequisites passed, enabling bridge')
@@ -284,9 +360,9 @@ async function checkBridgePrerequisites(): Promise<string | null> {
 
 export async function call(
   onDone: LocalJSXCommandOnDone,
-  _context: ToolUseContext & LocalJSXCommandContext,
+  context: ToolUseContext & LocalJSXCommandContext,
   args: string,
 ): Promise<React.ReactNode> {
   const name = args.trim() || undefined
-  return <BridgeToggle onDone={onDone} name={name} />
+  return <BridgeToggle onDone={onDone} name={name} context={context} />
 }

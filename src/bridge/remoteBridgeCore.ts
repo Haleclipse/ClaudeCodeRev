@@ -81,7 +81,9 @@ import { toCompatSessionId } from './sessionIdCompat.js'
 import {
   clearTrustedDeviceTokenCache,
   getTrustedDeviceToken,
+  isProactiveEnrollmentDisabled,
   isTrustedDeviceGateEnabled,
+  PROACTIVE_ENROLLMENT_DISABLED_MESSAGE,
 } from './trustedDevice.js'
 import { buildCCRv2SdkUrl } from './workSecret.js'
 import type {
@@ -1362,6 +1364,9 @@ function getCredentialsFailureMessage(
 ): string | undefined {
   switch (failure.reason) {
     case 'untrusted_device':
+      if (isProactiveEnrollmentDisabled()) {
+        return PROACTIVE_ENROLLMENT_DISABLED_MESSAGE
+      }
       return 'run /login to enroll this device'
     case 'session_stale_relogin':
       return 'session expired for trusted-device check — run /login to re-authenticate'
