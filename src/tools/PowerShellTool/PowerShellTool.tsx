@@ -700,7 +700,8 @@ export const PowerShellTool = buildTool({
       const isUserInterrupt =
         result.interrupted &&
         (abortController.signal.reason === 'interrupt' ||
-          abortController.signal.reason === 'user-cancel')
+          abortController.signal.reason === 'user-cancel' ||
+          abortController.signal.reason === 'remote-cancel')
 
       // Only the main thread tracks/resets cwd; agents have their own cwd
       // isolation. Matches BashTool's !preventCwdChanges guard.

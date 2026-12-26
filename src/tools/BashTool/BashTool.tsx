@@ -1024,7 +1024,8 @@ export const BashTool = buildTool({
       const isUserInterrupt =
         result.interrupted &&
         (abortController.signal.reason === 'interrupt' ||
-          abortController.signal.reason === 'user-cancel')
+          abortController.signal.reason === 'user-cancel' ||
+          abortController.signal.reason === 'remote-cancel')
 
       // stderr is interleaved in stdout (merged fd) — result.stdout has both
       stdoutAccumulator.append((result.stdout || '').trimEnd() + EOL)
