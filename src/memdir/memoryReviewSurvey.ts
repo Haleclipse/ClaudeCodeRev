@@ -82,13 +82,12 @@ export function getMemoryWriteSurveyConfig(): typeof DEFAULT_CONFIG {
   return { ...DEFAULT_CONFIG, ...(parsed.success ? parsed.data : {}) }
 }
 
-// Constant false: when true, the survey skips its gates and its throttle.
+// Constant false: when true, the survey skips its throttle.
 export function isMemoryWriteSurveyForced(): boolean {
   return false
 }
 
 export function isMemoryWriteSurveyEnabled(): boolean {
-  if (isMemoryWriteSurveyForced()) return true
   return (
     getMemoryWriteSurveyConfig().enabled &&
     isAutoMemoryEnabled() &&
