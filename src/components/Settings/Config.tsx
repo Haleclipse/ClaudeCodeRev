@@ -2621,8 +2621,7 @@ function NotifChannelLabel({ value }: { value: string }): React.ReactNode {
 }
 
 // Rendered after the push-notification rows.
-const PushNotifSettingExtra = function () {
-  'use no memo'
+function PushNotifSettingExtra() {
   const reachability = useSyncExternalStore(
     subscribeToPushReachability,
     getPushReachability,

@@ -300,7 +300,6 @@ import {
   type StreamingThinking,
   isCompactBoundaryMessage,
   getMessagesAfterCompactBoundary,
-  upsertMessageByUuid,
   getContentText,
   isChannelOrigin,
   createUserMessage,
@@ -332,11 +331,11 @@ import {
 import { useQueueProcessor } from '../hooks/useQueueProcessor.js'
 import { useAgentWakeRouter } from '../hooks/useAgentWakeRouter.js'
 import { useMailboxBridge } from '../hooks/useMailboxBridge.js'
-import { applyMessageOp, type MessageOp } from '../utils/messageOps.js'
 import {
   queryCheckpoint,
   logQueryProfileReport,
 } from '../utils/queryProfiler.js'
+import { applyMessageOp, type MessageOp } from '../utils/messageOps.js'
 import type {
   Message as MessageType,
   UserMessage,
@@ -3952,16 +3951,9 @@ export function REPL({
             // boundary to keep n bounded across multi-day sessions.
             if (isFullscreenEnvEnabled()) {
               dispatchMessageOp({
-                type: 'update',
-                updater: old => [
-                  ...getMessagesAfterCompactBoundary(
-                    old,
-                    feature('HISTORY_SNIP')
-                      ? { includeSnipped: true }
-                      : undefined,
-                  ),
-                  newMessage,
-                ],
+                type: 'trim-to-last-boundary-and-append',
+                message: newMessage,
+                includeSnipped: feature('HISTORY_SNIP') ? true : undefined,
               })
             } else {
               dispatchMessageOp({
@@ -3987,27 +3979,14 @@ export function REPL({
             // history). Replacing those leaves the AgentTool UI stuck at
             // "Initializing…" because it renders the full progress trail.
             dispatchMessageOp({
-              type: 'update',
-              updater: oldMessages => {
-                const last = oldMessages.at(-1)
-                if (
-                  last?.type === 'progress' &&
-                  last.parentToolUseID === newMessage.parentToolUseID &&
-                  last.data.type === newMessage.data.type
-                ) {
-                  const copy = oldMessages.slice()
-                  copy[copy.length - 1] = newMessage
-                  return copy
-                }
-                return [...oldMessages, newMessage]
-              },
+              type: 'replace-last-ephemeral-progress',
+              message: newMessage,
             })
           } else if (isFullscreenEnvEnabled()) {
             // Upsert by uuid only in fullscreen; the inline renderer appends.
             dispatchMessageOp({
-              type: 'update',
-              updater: oldMessages =>
-                upsertMessageByUuid(oldMessages, newMessage),
+              type: 'append-or-move-by-uuid',
+              message: newMessage,
             })
           } else {
             dispatchMessageOp({ type: 'append', messages: [newMessage] })

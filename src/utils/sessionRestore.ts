@@ -629,6 +629,7 @@ export async function processResumedConversation(
     initialMessage = { message: result.turnInterruptionState.message }
   }
 
+  const initialState = context.initialState
   return {
     messages: result.messages,
     fileHistorySnapshots: result.fileHistorySnapshots,
@@ -639,7 +640,7 @@ export async function processResumedConversation(
       : result.agentColor) as AgentColorName | undefined,
     restoredAgentDef: restoredAgent,
     initialState: {
-      ...context.initialState,
+      ...initialState,
       initialMessage,
       ...(resumedAgentType && { agent: resumedAgentType }),
       ...(restoredAttribution && { attribution: restoredAttribution }),

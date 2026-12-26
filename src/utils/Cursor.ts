@@ -552,54 +552,6 @@ export class Cursor {
     return new Cursor(this.measuredText, this.text.length)
   }
 
-  endOfWord(): Cursor {
-    if (this.isAtEnd()) {
-      return this
-    }
-
-    // Use Intl.Segmenter for proper word boundary detection (including CJK)
-    const wordBoundaries = this.measuredText.getWordBoundaries()
-    // A position inside a placeholder counts as the chip's last character
-    const snapToWordEnd = (pos: number): number => {
-      const chip = this.placeholderContaining(pos)
-      return chip ? chip.end - 1 : pos
-    }
-
-    // Find the current word boundary we're in
-    for (const boundary of wordBoundaries) {
-      if (!boundary.isWordLike) continue
-
-      // If we're inside this word but NOT at the last character
-      if (this.offset >= boundary.start && this.offset < boundary.end - 1) {
-        // Move to end of this word (last character position)
-        return new Cursor(this.measuredText, snapToWordEnd(boundary.end - 1))
-      }
-
-      // If we're at the last character of a word (end - 1), find the next word's end
-      if (this.offset === boundary.end - 1) {
-        // Find next word
-        for (const nextBoundary of wordBoundaries) {
-          if (nextBoundary.isWordLike && nextBoundary.start > this.offset) {
-            return new Cursor(
-              this.measuredText,
-              snapToWordEnd(nextBoundary.end - 1),
-            )
-          }
-        }
-        return this
-      }
-    }
-
-    // If not in a word, find the next word and go to its end
-    for (const boundary of wordBoundaries) {
-      if (boundary.isWordLike && boundary.start > this.offset) {
-        return new Cursor(this.measuredText, snapToWordEnd(boundary.end - 1))
-      }
-    }
-
-    return this
-  }
-
   prevWord(): Cursor {
     if (this.isAtStart()) {
       return this

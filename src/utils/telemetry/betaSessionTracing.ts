@@ -157,17 +157,16 @@ function hashMessage(message: APIMessage): string {
   return `msg_${shortHash(content)}`
 }
 
-// Regex to detect content wrapped in <system-reminder> tags
-const SYSTEM_REMINDER_REGEX =
-  /^<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>$/
-
 /**
  * Check if text is entirely a system reminder (wrapped in <system-reminder> tags).
  * Returns the inner content if it is, null otherwise.
  */
 function extractSystemReminderContent(text: string): string | null {
-  const match = text.trim().match(SYSTEM_REMINDER_REGEX)
-  return match && match[1] ? match[1].trim() : null
+  return (
+    /^<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>$/
+      .exec(text.trim())?.[1]
+      ?.trim() || null
+  )
 }
 
 /**
