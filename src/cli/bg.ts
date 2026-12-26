@@ -655,7 +655,7 @@ export async function attachHandler(id: string | undefined): Promise<void> {
   let short = await resolveJobShort(
     id,
     'claude attach <id>',
-    'Open the background session in this terminal. Detach with Ctrl+Q; the session keeps running.',
+    'Open the background session in this terminal. Detach with Ctrl+Z; the session keeps running.',
   )
   const daemon = await ensureDaemonOrOfferInstall()
   if (!daemon.ok) {

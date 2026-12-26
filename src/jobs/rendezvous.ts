@@ -146,7 +146,7 @@ function handleLine(line: string): void {
       process.stdout.write(
         ERASE_SCREEN +
           CURSOR_HOME +
-          "\n  \x1B[2mSession can't redraw right now — Ctrl+B then d to detach\x1B[0m\n",
+          "\n  \x1B[2mSession can't redraw right now — Ctrl+Z to detach\x1B[0m\n",
       )
     }
     return

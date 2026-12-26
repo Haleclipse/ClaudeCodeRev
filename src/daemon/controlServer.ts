@@ -667,8 +667,8 @@ async function handleRequest(
             state === 'resuming' ||
             state === 'adopted' ||
             state === 'crashed'
-              ? 'Session is starting — it will appear once ready. Ctrl+B then d to detach'
-              : 'Waiting for session to redraw… Ctrl+B then d to detach'
+              ? 'Session is starting — it will appear once ready. Ctrl+Z to detach'
+              : 'Waiting for session to redraw… Ctrl+Z to detach'
           socket.write(noticeScreen(notice))
           repaintTimer = setInterval(() => {
             repaints++
@@ -696,7 +696,13 @@ async function handleRequest(
                       `ESTALLED: Session ${message.short} keeps stalling at startup — check ${getJobDir(message.short)} for logs.`,
                     ),
                 )
-                if (!worker.isKilling) worker.kill('SIGKILL')
+                if (!worker.isKilling) {
+                  worker.kill(
+                    'SIGKILL',
+                    'failed',
+                    'session keeps stalling at startup',
+                  )
+                }
                 return
               }
               logEvent('tengu_bg_attach_stall_respawn', details)
