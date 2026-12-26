@@ -6,12 +6,14 @@ import { type DiffData, useDiffData } from '../../hooks/useDiffData.js'
 import { type TurnDiff, useTurnDiffs } from '../../hooks/useTurnDiffs.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
-import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import type { Message } from '../../types/message.js'
 import { plural } from '../../utils/stringUtils.js'
+import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { DiffStat } from '../design-system/DiffStat.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { LoadingState } from '../design-system/LoadingState.js'
 import { Tab, Tabs } from '../design-system/Tabs.js'
 import { DiffDetailView } from './DiffDetailView.js'
 import { DiffFileList } from './DiffFileList.js'
@@ -115,7 +117,7 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
   // built-in useKeybinding('confirm:no', handleCancel) already handles it.
   // Having both would be dead code since Dialog's child effect registers first
   // and calls stopImmediatePropagation(). The diff:dismiss binding in
-  // defaultBindings.ts is kept for useShortcutDisplay to show the "esc close" hint.
+  // defaultBindings.ts is kept for the input guide's shortcut hint.
   useKeybindings(
     {
       // Left arrow: in detail mode goes back, in list mode switches source
@@ -178,16 +180,8 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
       : ''
     : '(git diff HEAD)'
 
-  const dismissShortcut = useShortcutDisplay(
-    'diff:dismiss',
-    'DiffDialog',
-    'esc',
-  )
   // Determine the appropriate message when no files are shown
   const emptyMessage = (() => {
-    if (diffData.loading) {
-      return 'Loading diff…'
-    }
     if (currentTurn) {
       return 'No file changes in this turn'
     }
@@ -220,18 +214,20 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
   }
 
   const body = (
-    <Box flexDirection="column">
+    <Box flexDirection="column" gap={1}>
       {subtitle}
       {diffData.files.length === 0 ? (
-        <Box marginTop={1}>
+        diffData.loading ? (
+          <LoadingState message="Loading diff…" dimColor />
+        ) : (
           <Text dimColor>{emptyMessage}</Text>
-        </Box>
+        )
       ) : viewMode === 'list' ? (
-        <Box flexDirection="column" marginTop={1}>
+        <Box flexDirection="column">
           <DiffFileList files={diffData.files} selectedIndex={selectedIndex} />
         </Box>
       ) : (
-        <Box flexDirection="column" marginTop={1}>
+        <Box flexDirection="column">
           <DiffDetailView
             filePath={selectedFile?.path || ''}
             hunks={selectedHunks}
@@ -253,15 +249,30 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
       inputGuide={
         viewMode === 'list' ? (
           <Byline>
-            {sources.length > 1 && <Text>←/→ source</Text>}
-            <Text>↑/↓ select</Text>
-            <Text>Enter view</Text>
-            <Text>{dismissShortcut} close</Text>
+            {sources.length > 1 && (
+              <KeyboardShortcutHint
+                chord={['left', 'right']}
+                action="switch source"
+              />
+            )}
+            <KeyboardShortcutHint chord={['up', 'down']} action="select" />
+            <KeyboardShortcutHint chord="enter" action="view" />
+            <ConfigurableShortcutHint
+              action="diff:dismiss"
+              context="DiffDialog"
+              fallback="Esc"
+              description="close"
+            />
           </Byline>
         ) : (
           <Byline>
-            <Text>← back</Text>
-            <Text>{dismissShortcut} close</Text>
+            <KeyboardShortcutHint chord="left" action="back" />
+            <ConfigurableShortcutHint
+              action="diff:dismiss"
+              context="DiffDialog"
+              fallback="Esc"
+              description="back"
+            />
           </Byline>
         )
       }
