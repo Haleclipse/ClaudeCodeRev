@@ -1724,14 +1724,12 @@ async function* queryModel(
       betasParams.push(CONTEXT_1M_BETA_HEADER)
     }
 
-    // Bedrock: model-based betas, the tool search header, and the 1h cache TTL beta
-    const retryProvider = getAPIProviderForModel(retryContext.model)
+    // Bedrock: model-based betas and the tool search header
     const bedrockBetas =
-      retryProvider === 'bedrock'
+      getAPIProviderForModel(retryContext.model) === 'bedrock'
         ? [
             ...getBedrockExtraBodyParamsBetas(retryContext.model),
             ...(toolSearchHeader ? [toolSearchHeader] : []),
-            ...(cacheTtl === '1h' ? [EXTENDED_CACHE_TTL_BETA_HEADER] : []),
           ]
         : []
     const extraBodyParams = getExtraBodyParams(bedrockBetas)
@@ -1882,10 +1880,10 @@ async function* queryModel(
       )
     }
 
-    // 1h cache TTL beta; Bedrock gets it in the request body (bedrockBetas)
+    // 1h cache TTL beta
     if (
       cacheTtl === '1h' &&
-      retryProvider !== 'bedrock' &&
+      shouldIncludeFirstPartyOnlyBetas() &&
       !betasParams.includes(EXTENDED_CACHE_TTL_BETA_HEADER)
     ) {
       betasParams.push(EXTENDED_CACHE_TTL_BETA_HEADER)

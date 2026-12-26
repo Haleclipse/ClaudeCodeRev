@@ -21,6 +21,7 @@ import {
   getModelBetas,
   modelSupportsStructuredOutputs,
   modelSupportsTemperature,
+  shouldIncludeFirstPartyOnlyBetas,
 } from './betas.js'
 import { computeFingerprint } from './fingerprint.js'
 import {
@@ -60,6 +61,8 @@ export type SideQueryOptions = {
   max_tokens?: number
   /** Max retries (default: 2) */
   maxRetries?: number
+  /** Timeout for each request attempt, in milliseconds */
+  timeout?: number
   /** Abort signal */
   signal?: AbortSignal
   /** Skip CLI system prompt prefix (keeps attribution header for OAuth). For internal classifiers that provide their own prompt. */
@@ -74,6 +77,8 @@ export type SideQueryOptions = {
   extraBodyParams?: Record<string, unknown>
   /** Attributes this call in tengu_api_success for COGS joining against reporting.sampling_calls. */
   querySource: QuerySource
+  /** Called before every HTTP request the client sends */
+  onFetchAttempt?: () => void
 }
 
 /**
@@ -127,18 +132,26 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     output_format,
     max_tokens = 1024,
     maxRetries = 2,
+    timeout,
     signal,
     skipSystemPromptPrefix,
     temperature,
     thinking,
     stop_sequences,
     extraBodyParams,
+    onFetchAttempt,
   } = opts
 
   const client = await getAnthropicClient({
     maxRetries,
     model,
     source: 'side_query',
+    ...(onFetchAttempt && {
+      fetchOverride: (input, init) => {
+        onFetchAttempt()
+        return globalThis.fetch(input, init)
+      },
+    }),
   })
   const betas = [...getModelBetas(model)]
   // output_format is only sent to models and providers that support structured
@@ -193,9 +206,14 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
   }
 
   // Sources on the 1h cache allowlist ask for 1h on the cache breakpoints
-  // that set no ttl, and send the beta header for it
+  // that set no ttl, and send the beta header for it when first-party-only
+  // betas are included
   const cacheTtl = should1hCacheTTL(opts.querySource) ? '1h' : undefined
-  if (cacheTtl === '1h' && !betas.includes(EXTENDED_CACHE_TTL_BETA_HEADER)) {
+  if (
+    cacheTtl === '1h' &&
+    shouldIncludeFirstPartyOnlyBetas() &&
+    !betas.includes(EXTENDED_CACHE_TTL_BETA_HEADER)
+  ) {
     betas.push(EXTENDED_CACHE_TTL_BETA_HEADER)
   }
   const requestSystem = cacheTtl
@@ -235,7 +253,7 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
       metadata: getAPIMetadata(),
       ...extraBodyParams,
     },
-    { signal },
+    { signal, ...(timeout !== undefined && { timeout }) },
   )
 
   const requestId =
