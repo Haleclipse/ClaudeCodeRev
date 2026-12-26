@@ -13,7 +13,6 @@ import type {
 import { getSessionId } from 'src/bootstrap/state.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
-import { djb2Hash } from 'src/utils/hash.js'
 import { lazySchema } from 'src/utils/lazySchema.js'
 import { logError } from 'src/utils/log.js'
 import { getClaudeTempDir } from 'src/utils/permissions/filesystem.js'
@@ -295,14 +294,9 @@ function isBillingHeaderBlock(block: unknown): boolean {
 }
 
 function computeHash(data: unknown): number {
-  const str = jsonStringify(data)
-  if (typeof Bun !== 'undefined') {
-    const hash = Bun.hash(str)
-    // Bun.hash can return bigint for large inputs; convert to number safely
-    return typeof hash === 'bigint' ? Number(hash & 0xffffffffn) : hash
-  }
-  // Fallback for non-Bun runtimes (e.g. Node.js via npm global install)
-  return djb2Hash(str)
+  const hash = Bun.hash(jsonStringify(data))
+  // Bun.hash can return bigint for large inputs; convert to number safely
+  return typeof hash === 'bigint' ? Number(hash & 0xffffffffn) : hash
 }
 
 /** MCP tool names are user-controlled (server config) and may leak filepaths.

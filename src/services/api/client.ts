@@ -1,5 +1,6 @@
 import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
+import memoize from 'lodash-es/memoize.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getAnthropicApiKey,
@@ -43,6 +44,7 @@ import {
 } from '../../utils/envUtils.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { textBefore } from '../../utils/stringUtils.js'
+import { logFeatureOk } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import {
@@ -161,6 +163,7 @@ export async function getAnthropicClient({
   const resolvedFetch = buildFetch(fetchOverride, source)
 
   const provider = getAPIProviderForModel(model)
+  logProviderRouteOnce()
   const ARGS = {
     defaultHeaders,
     maxRetries,
@@ -556,6 +559,9 @@ function getCustomHeaders(): Record<string, string> {
 
   return customHeaders
 }
+
+// Reports the provider route once per process
+const logProviderRouteOnce = memoize(() => logFeatureOk('provider_route'))
 
 export const CLIENT_REQUEST_ID_HEADER = 'x-client-request-id'
 

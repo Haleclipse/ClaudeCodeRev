@@ -44,6 +44,11 @@ import {
 } from '../../utils/proxy.js'
 import { sleep } from '../../utils/sleep.js'
 import type { ThinkingConfig } from '../../utils/thinking.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -317,6 +322,10 @@ export async function* withRetry<T>(
                   ++unchangedOAuthTokenRetries >=
                     MAX_UNCHANGED_OAUTH_TOKEN_RETRIES)
               ) {
+                logFeatureBad(
+                  'api_request',
+                  'api_request_oauth_refresh_exhausted',
+                )
                 throw new CannotRetryError(lastError, retryContext)
               }
             } else {
@@ -327,7 +336,9 @@ export async function* withRetry<T>(
         client = await getClient()
       }
 
-      return await operation(client, attempt, retryContext)
+      const result = await operation(client, attempt, retryContext)
+      logFeatureOk('api_request')
+      return result
     } catch (error) {
       if (error instanceof CannotRetryError) {
         throw error
@@ -407,6 +418,7 @@ export async function* withRetry<T>(
           query_source:
             options.querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
+        logFeatureBad('api_request', 'api_request_overload_background_dropped')
         throw new CannotRetryError(error, retryContext)
       }
 
@@ -431,6 +443,7 @@ export async function* withRetry<T>(
             })
 
             // Throw special error to indicate fallback was triggered
+            logFeatureSad('api_request', 'api_request_fallback_triggered')
             throw new FallbackTriggeredError(
               options.model,
               options.fallbackModel,
@@ -443,6 +456,7 @@ export async function* withRetry<T>(
             !isPersistentRetryEnabled()
           ) {
             logEvent('tengu_api_custom_529_overloaded_error', {})
+            logFeatureBad('api_request', 'api_request_overload_repeated')
             throw new CannotRetryError(
               new Error(REPEATED_529_ERROR_MESSAGE),
               retryContext,
@@ -455,11 +469,13 @@ export async function* withRetry<T>(
       const persistent =
         isPersistentRetryEnabled() && isTransientCapacityError(error)
       if (attempt > maxRetries && !persistent) {
+        logFeatureBad('api_request', 'api_request_retry_exhausted')
         throw new CannotRetryError(error, retryContext)
       }
 
       if (isRemoteAuthError(error)) {
         if (remoteAuthRetries >= MAX_REMOTE_AUTH_RETRIES) {
+          logFeatureBad('api_request', 'api_request_ccr_auth_exhausted')
           throw new CannotRetryError(error, retryContext)
         }
         remoteAuthRetries++
@@ -475,6 +491,7 @@ export async function* withRetry<T>(
         !handledCloudAuthError &&
         (!(error instanceof APIError) || !shouldRetry(error))
       ) {
+        logFeatureBad('api_request', 'api_request_non_retryable')
         throw new CannotRetryError(error, retryContext)
       }
 
@@ -565,6 +582,7 @@ export async function* withRetry<T>(
             status: (error as APIError).status,
             provider: getAPIProviderForStatsig(),
           })
+          logFeatureBad('api_request', 'api_request_retry_after_too_long')
           throw new CannotRetryError(error, retryContext)
         }
       }
@@ -627,6 +645,7 @@ export async function* withRetry<T>(
     }
   }
 
+  logFeatureBad('api_request', 'api_request_retry_exhausted')
   throw new CannotRetryError(lastError, retryContext)
 }
 
