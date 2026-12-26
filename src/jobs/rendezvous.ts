@@ -233,6 +233,33 @@ export function disarmStartupWedgeWatchdog(): void {
 }
 
 /**
+ * Mark the job as blocked on a startup dialog now, unless it is already blocked
+ * or the watchdog is off. `suffix` is added to the detail in parentheses.
+ */
+export async function markStartupDialogBlocked(
+  suffix?: string,
+): Promise<void> {
+  const jobDir = process.env.CLAUDE_JOB_DIR
+  if (!jobDir || startupWedgeDisarmed) return
+  const record = await readJobState(jobDir)
+  if (!record || record.tempo === 'blocked') return
+  const detail = suffix
+    ? `${STARTUP_WEDGE_DETAIL} (${suffix})`
+    : STARTUP_WEDGE_DETAIL
+  await writeJobState(jobDir, {
+    ...record,
+    tempo: 'blocked',
+    detail,
+    needs: STARTUP_WEDGE_NEEDS,
+    updatedAt: new Date().toISOString(),
+  })
+  sendRv({
+    type: 'state',
+    patch: { tempo: 'blocked', detail, needs: STARTUP_WEDGE_NEEDS },
+  })
+}
+
+/**
  * Mark a job that is still working with the detail it was created with as
  * blocked on a startup dialog.
  */
@@ -242,7 +269,8 @@ function markStartupWedged(jobDir: string): void {
       if (
         startupWedgeDisarmed ||
         record?.state !== 'working' ||
-        record.detail !== STARTING_DETAIL
+        record.detail !== STARTING_DETAIL ||
+        record.tempo === 'blocked'
       )
         return
       await writeJobState(jobDir, {

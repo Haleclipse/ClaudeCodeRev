@@ -142,6 +142,12 @@ export function showSetupDialog<T = void>(
   renderer: (done: (result: T) => void) => React.ReactNode,
   options?: { onChangeAppState?: typeof onChangeAppState },
 ): Promise<T> {
+  // A background job shows as blocked while a setup dialog waits
+  if (process.env.CLAUDE_JOB_DIR) {
+    void import('./jobs/rendezvous.js')
+      .then(rendezvous => rendezvous.markStartupDialogBlocked())
+      .catch(() => {})
+  }
   return showDialog<T>(root, done => (
     <AppStateProvider onChangeAppState={options?.onChangeAppState}>
       <KeybindingSetup>{renderer(done)}</KeybindingSetup>
