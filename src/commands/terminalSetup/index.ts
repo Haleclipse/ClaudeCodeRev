@@ -6,6 +6,7 @@ const NATIVE_CSIU_TERMINALS: Record<string, string> = {
   ghostty: 'Ghostty',
   kitty: 'Kitty',
   WezTerm: 'WezTerm',
+  'windows-terminal': 'Windows Terminal',
 }
 
 const terminalSetup = {
