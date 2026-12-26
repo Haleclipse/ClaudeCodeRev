@@ -13,7 +13,7 @@ import { flushDebugLogs, getDebugLogPath } from '../utils/debug.js'
 import { env } from '../utils/env.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { tailFile } from '../utils/fsOperations.js'
-import { getIsGit } from '../utils/git.js'
+import { getHead, getIsGit } from '../utils/git.js'
 import { getAuthHeaders, getUserAgent } from '../utils/http.js'
 import { getInMemoryErrors, logError } from '../utils/log.js'
 import {
@@ -68,6 +68,7 @@ type FeedbackData = {
   surface: FeedbackSurface
   platform: string
   gitRepo: boolean
+  commitSha: string | null
   version: string | null
   transcript: Message[]
   subagentTranscripts?: { [agentId: string]: Message[] }
@@ -183,12 +184,13 @@ async function buildFeedbackData({
   const lastAssistantMessage = getLastAssistantMessage(messages)
   const lastAssistantMessageId = lastAssistantMessage?.requestId ?? null
 
-  const [diskTranscripts, rawTranscriptJsonl, debugLog, isGit] =
+  const [diskTranscripts, rawTranscriptJsonl, debugLog, isGit, head] =
     await Promise.all([
       loadAllSubagentTranscriptsFromDisk(),
       loadRawTranscriptJsonl(),
       loadDebugLogTail(),
       getIsGit(),
+      getHead(),
     ])
   const teammateTranscripts =
     extractTeammateTranscriptsFromTasks(backgroundTasks)
@@ -202,6 +204,7 @@ async function buildFeedbackData({
     surface,
     platform: env.platform,
     gitRepo: isGit,
+    commitSha: head || null,
     terminal: env.terminal,
     version: MACRO.VERSION,
     transcript: normalizeMessagesForAPI(messages),
