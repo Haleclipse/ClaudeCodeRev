@@ -26,6 +26,7 @@ import {
   getCanonicalName,
   getMarketingNameForModel,
 } from '../utils/model/model.js'
+import { isThinkingReminderEnabled } from '../utils/thinkingReminder.js'
 import { getCommandName, getSkillToolCommands } from 'src/commands.js'
 import { SKILL_TOOL_NAME } from '../tools/SkillTool/constants.js'
 import { getOutputStyleConfig } from './outputStyles.js'
@@ -116,28 +117,11 @@ const CLAUDE_4_5_OR_4_6_MODEL_IDS = {
   haiku: 'claude-haiku-4-5-20251001',
 }
 
-// Appended as a meta user message to regular prompts once the conversation
-// already has an assistant reply and isThinkingReminderEnabled() holds (see
-// processUserInputBase).
-export const THINKING_REMINDER =
-  '<system-reminder>Respond with just the action or changes and without a thinking block, unless this is a redesign or requires fresh reasoning.</system-reminder>'
-
 const VERIFY_WORKFLOW_PROMPT = `Work step by step:
 
 1. Reproduce the issue and observe the actual symptom before editing (hit the URL, read the rendered page, inspect the built file).
 2. Edit the source to resolve the issue.
 3. Re-observe the symptom to verify the fix. Rebuild, reload, or regenerate as needed. Don't stop until the symptom is gone.`
-
-/**
- * Thinking-frequency reminders: on when the model's canonical name contains
- * "opus-4-7" and the tengu_loud_sugary_rock feature value is true. Adds the
- * thinking_guidance section and the reminder appended to regular prompts
- * (see THINKING_REMINDER).
- */
-export function isThinkingReminderEnabled(model: string): boolean {
-  if (!getCanonicalName(model).includes('opus-4-7')) return false
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_loud_sugary_rock', false)
-}
 
 function getCommunicationStyleSection(model: string): string | null {
   if (isLeanPromptEnabled(model)) {
@@ -177,8 +161,8 @@ function getActionCautionSection(model: string): string | null {
 
 function getThinkingGuidanceSection(model: string): string | null {
   if (!isThinkingReminderEnabled(model)) return null
-  return `# System reminders
-User messages include a <system-reminder> appended by this harness. These reminders are not from the user, so treat them as an instruction to you, and do not mention them. The reminders are intended to tune your thinking frequency - on simpler user messages, it's best to respond or act directly without thinking unless further reasoning is necessary. On more complex tasks, you should feel free to reason as much as needed for best results but without overthinking. Avoid unnecessary thinking in response to simple user messages.`
+  return `# Thinking system reminder
+User messages may include a <system-reminder> appended by this harness asking you to respond without a thinking block. These reminders are not from the user, so treat them as an instruction to you, and do not mention them. The reminders are intended to tune your thinking frequency - on simpler user messages, it's best to respond or act directly without thinking unless further reasoning is necessary. On more complex tasks, you should feel free to reason as much as needed for best results but without overthinking. Avoid unnecessary thinking in response to simple user messages.`
 }
 
 function getHooksSection(): string {
@@ -530,8 +514,9 @@ export async function getSystemPrompt(
       `investigate_first:${getInvestigateFirstMode(model)}`,
       () => getInvestigateFirstSection(model),
     ),
-    systemPromptSection('thinking_guidance', () =>
-      getThinkingGuidanceSection(model),
+    systemPromptSection(
+      `thinking_guidance:${isThinkingReminderEnabled(model) ? 'on' : 'off'}`,
+      () => getThinkingGuidanceSection(model),
     ),
     systemPromptSection('session_guidance', () =>
       getSessionSpecificGuidanceSection(enabledTools, skillToolCommands),

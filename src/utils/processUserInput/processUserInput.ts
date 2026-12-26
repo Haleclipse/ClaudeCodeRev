@@ -12,10 +12,6 @@ import {
   isBridgeSafeCommand,
   type LocalJSXCommandContext,
 } from '../../commands.js'
-import {
-  isThinkingReminderEnabled,
-  THINKING_REMINDER,
-} from '../../constants/prompts.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import type { IDESelection } from '../../hooks/useIdeSelection.js'
 import type { SetToolJSXFn, ToolUseContext } from '../../Tool.js'
@@ -572,6 +568,8 @@ async function processUserInputBase(
   // carry this turn's prompt.id
   const promptId = randomUUID()
   setPromptId(promptId)
+  // Lets the thinking_reminder attachment through
+  const isRegularUserPrompt = mode === 'prompt' && !isMeta
 
   queryCheckpoint('query_attachment_loading_start')
   const attachmentMessages = shouldExtractAttachments
@@ -583,6 +581,7 @@ async function processUserInputBase(
           [], // queuedCommands - handled by query.ts for mid-turn attachments
           messages,
           querySource,
+          { isRegularUserPrompt },
         ),
       )
     : []
@@ -634,7 +633,7 @@ async function processUserInputBase(
   }
 
   // Regular user prompt
-  const result = addImageMetadataMessage(
+  return addImageMetadataMessage(
     processTextPrompt(
       normalizedInput,
       imageContentBlocks,
@@ -647,21 +646,6 @@ async function processUserInputBase(
     ),
     imageMetadataTexts,
   )
-  // Once the conversation has an assistant reply, append the thinking-frequency
-  // reminder
-  if (
-    mode === 'prompt' &&
-    !isMeta &&
-    context.options.customSystemPrompt === undefined &&
-    context.options.thinkingConfig?.type !== 'disabled' &&
-    isThinkingReminderEnabled(context.options.mainLoopModel) &&
-    messages?.some(m => m.type === 'assistant')
-  ) {
-    result.messages.push(
-      createUserMessage({ content: THINKING_REMINDER, isMeta: true }),
-    )
-  }
-  return result
 }
 
 // Adds image metadata texts as isMeta message to result

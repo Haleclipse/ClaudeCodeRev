@@ -246,6 +246,7 @@ import {
   isAutoCompactEnabled,
 } from '../services/compact/autoCompact.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import { isThinkingReminderEnabled } from './thinkingReminder.js'
 import {
   hasInstructionsLoadedHook,
   executeInstructionsLoadedHooks,
@@ -744,6 +745,9 @@ export type Attachment =
       type: 'ultrathink_effort'
     }
   | {
+      type: 'thinking_reminder'
+    }
+  | {
       type: 'deferred_tools_delta'
       addedNames: string[]
       addedLines: string[]
@@ -813,7 +817,11 @@ export async function getAttachments(
   queuedCommands: QueuedCommand[],
   messages?: Message[],
   querySource?: QuerySource,
-  options?: { skipSkillDiscovery?: boolean; planSlugSeed?: string },
+  options?: {
+    skipSkillDiscovery?: boolean
+    planSlugSeed?: string
+    isRegularUserPrompt?: boolean
+  },
 ): Promise<Attachment[]> {
   const imageLimits = getImageLimits(toolUseContext.options.mainLoopModel)
   if (
@@ -1052,6 +1060,11 @@ export async function getAttachments(
         ),
         // Gated; contents not visible.
         ...[],
+        maybe('thinking_reminder', () =>
+          Promise.resolve(
+            getThinkingReminderAttachment(messages, toolUseContext, options),
+          ),
+        ),
       ]
     : []
 
@@ -1545,6 +1558,25 @@ function getUltrathinkEffortAttachment(input: string | null): Attachment[] {
   }
   logEvent('tengu_ultrathink', {})
   return [{ type: 'ultrathink_effort' }]
+}
+
+// The thinking-frequency reminder for a regular prompt, once the conversation
+// has an assistant reply
+function getThinkingReminderAttachment(
+  messages: Message[] | undefined,
+  toolUseContext: ToolUseContext,
+  options?: { isRegularUserPrompt?: boolean },
+): Attachment[] {
+  if (
+    !options?.isRegularUserPrompt ||
+    toolUseContext.options.customSystemPrompt !== undefined ||
+    toolUseContext.options.thinkingConfig?.type === 'disabled' ||
+    !isThinkingReminderEnabled(toolUseContext.options.mainLoopModel) ||
+    !messages?.some(m => m.type === 'assistant')
+  ) {
+    return []
+  }
+  return [{ type: 'thinking_reminder' }]
 }
 
 // Exported for compact.ts — the gate must be identical at both call sites.
@@ -3133,7 +3165,11 @@ export async function* getAttachmentMessages(
   queuedCommands: QueuedCommand[],
   messages?: Message[],
   querySource?: QuerySource,
-  options?: { skipSkillDiscovery?: boolean; planSlugSeed?: string },
+  options?: {
+    skipSkillDiscovery?: boolean
+    planSlugSeed?: string
+    isRegularUserPrompt?: boolean
+  },
 ): AsyncGenerator<AttachmentMessage, void> {
   // TODO: Compute this upstream
   const attachments = await getAttachments(

@@ -87,6 +87,7 @@ import { quote } from './bash/shellQuote.js'
 import { isMidConversationSystemEnabled } from './betas.js'
 import { formatNumber, formatTokens } from './format.js'
 import { jsonStringify } from './slowOperations.js'
+import { THINKING_REMINDER } from './thinkingReminder.js'
 
 // Hook attachments that have a hookName field (excludes HookPermissionDecisionAttachment)
 type HookAttachmentWithName = Exclude<
@@ -4183,6 +4184,12 @@ You have exited auto mode. The user may now want to interact more directly. You 
         isMeta: true,
       }),
     ]),
+  thinking_reminder: () => [
+    createUserMessage({
+      content: wrapInSystemReminder(THINKING_REMINDER),
+      isMeta: true,
+    }),
+  ],
   // Dynamic skills are informational for the UI only - the skills themselves
   // are loaded separately and available via the Skill tool
   dynamic_skill: () => [],
