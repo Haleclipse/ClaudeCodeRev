@@ -4820,7 +4820,7 @@ async function run(): Promise<CommanderCommand> {
                       'archived' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                   })
                   throw new Error(
-                    `Remote session ${attachSessionId} is archived and cannot accept new messages.\nView it at ${getRemoteSessionUrl(attachSessionId)}?m=0`,
+                    `Remote session ${attachSessionId} is archived and cannot accept new messages.\nView it at ${getRemoteSessionUrl(attachSessionId, undefined, { from: 'cli', m: '0' })}`,
                   )
                 }
                 if (session.session_context.cwd) {
@@ -4873,7 +4873,7 @@ async function run(): Promise<CommanderCommand> {
                 `Created remote session: ${createdSession.title}\n`,
               )
               process.stdout.write(
-                `View: ${getRemoteSessionUrl(createdSession.id)}?m=0\n`,
+                `View: ${getRemoteSessionUrl(createdSession.id, undefined, { from: 'cli', m: '0' })}\n`,
               )
               process.stdout.write(
                 `Resume with: claude --teleport ${createdSession.id}\n`,
@@ -4908,7 +4908,11 @@ async function run(): Promise<CommanderCommand> {
           )
 
           // Add remote session info as initial system message
-          const remoteSessionUrl = `${getRemoteSessionUrl(remoteSessionId)}?m=0`
+          const remoteSessionUrl = getRemoteSessionUrl(
+            remoteSessionId,
+            undefined,
+            { from: 'cli', m: '0' },
+          )
           const remoteInfoMessage = createSystemMessage(
             attachSessionId
               ? `Attached to remote session · code here or at ${remoteSessionUrl}`
