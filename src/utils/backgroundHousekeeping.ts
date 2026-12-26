@@ -1,10 +1,9 @@
 import { feature } from 'bun:bundle'
 import { stat, writeFile } from 'fs/promises'
 import { join } from 'path'
+import { getIsInteractive, getLastInteractionTime } from '../bootstrap/state.js'
 import { enableMemoryLastReadStamps } from '../memdir/memoryStamps.js'
 import { initAutoDream } from '../services/autoDream/autoDream.js'
-
-import { getIsInteractive, getLastInteractionTime } from '../bootstrap/state.js'
 import {
   cleanupNpmCacheForAnthropicPackages,
   cleanupOldMessageFilesInBackground,

@@ -685,7 +685,7 @@ function streamedCheckPermissionsAndCallTool(
     progress => {
       // A notification goes to the host and SDK stream, not the transcript
       if (progress.type === 'notification') {
-        const { notification } = progress
+        const notification = progress.notification
         toolUseContext.addNotification?.(notification)
         if ('text' in notification) {
           enqueueSdkEvent({
