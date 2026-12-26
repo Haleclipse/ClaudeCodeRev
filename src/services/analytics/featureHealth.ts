@@ -49,3 +49,23 @@ export function logFeatureSad(featureName: string, errorCode: string): void {
       errorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 }
+
+/**
+ * Runs `fn` and reports the outcome under `featureName`: ok when it resolves,
+ * bad with `classify(error)` (default `'error'`) when it throws. The result or
+ * the error passes through.
+ */
+export async function withFeatureHealth<T>(
+  featureName: string,
+  fn: () => Promise<T> | T,
+  classify?: (error: unknown) => string,
+): Promise<T> {
+  try {
+    const result = await fn()
+    logFeatureOk(featureName)
+    return result
+  } catch (error) {
+    logFeatureBad(featureName, classify?.(error) ?? 'error')
+    throw error
+  }
+}
