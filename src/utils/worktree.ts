@@ -423,10 +423,10 @@ async function getOrCreateWorktree(
 
   let baseBranch: string
   let baseSha: string | null = null
-  if (
+  const fromHead =
     options?.fromHead ??
     (!options?.prNumber && getInitialSettings().worktree?.baseRef === 'head')
-  ) {
+  if (fromHead) {
     // Branch off the current checkout — no fetch, no default-branch lookup.
     baseBranch = 'HEAD'
   } else if (options?.prNumber) {
