@@ -992,6 +992,7 @@ const RESPAWN_VALUE_FLAGS = new Set([
   '--task-budget',
   '--plan-mode-instructions',
   '--plugin-dir',
+  '--plugin-url',
   '--resume-session-at',
   '--rewind-files',
   '--thinking',
