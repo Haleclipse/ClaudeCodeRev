@@ -1632,6 +1632,16 @@ export async function getClaudeAIOAuthTokensAsync(): Promise<OAuthTokens | null>
   }
 }
 
+/** Lock options for the OAuth token refresh: a file inside the config dir. */
+export function oauthRefreshLockOptions(configDir: string) {
+  return {
+    lockfilePath: join(configDir, '.oauth_refresh.lock'),
+    realpath: false,
+    stale: 10000,
+    onCompromised: (error: Error) => logError(error),
+  }
+}
+
 // In-flight promise for deduplicating concurrent calls
 let pendingRefreshCheck: Promise<boolean> | null = null
 
@@ -1712,9 +1722,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
   let release
   try {
     logEvent('tengu_oauth_token_refresh_lock_acquiring', {})
-    release = await lockfile.lock(claudeDir, {
-      onCompromised: error => logError(error),
-    })
+    release = await lockfile.lock(claudeDir, oauthRefreshLockOptions(claudeDir))
     logEvent('tengu_oauth_token_refresh_lock_acquired', {})
   } catch (err) {
     if ((err as { code?: string }).code === 'ELOCKED') {
