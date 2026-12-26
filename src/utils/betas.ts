@@ -184,10 +184,29 @@ export function modelSupportsStructuredOutputs(model: string): boolean {
 
 /**
  * Whether the model accepts the `temperature` sampling parameter.
- * Opus 4.7 rejects requests that include it with a 400.
+ * A third-party capability override wins; otherwise only the models listed
+ * here take it. Opus 4.7 rejects requests that include it with a 400.
  */
 export function modelSupportsTemperature(model: string): boolean {
-  return !getCanonicalName(model).includes('claude-opus-4-7')
+  const supported3P = get3PModelCapabilityOverride(model, 'temperature')
+  if (supported3P !== undefined) {
+    return supported3P
+  }
+  const canonical = getCanonicalName(model)
+  if (
+    canonical.includes('claude-3-') ||
+    canonical === 'claude-opus-4-0' ||
+    canonical === 'claude-opus-4-1' ||
+    canonical === 'claude-opus-4-5' ||
+    canonical === 'claude-opus-4-6' ||
+    canonical === 'claude-sonnet-4-0' ||
+    canonical === 'claude-sonnet-4-5' ||
+    canonical === 'claude-sonnet-4-6' ||
+    canonical === 'claude-haiku-4-5'
+  ) {
+    return true
+  }
+  return false
 }
 
 // @[MODEL LAUNCH]: Add the new model if it supports auto mode (specifically PI probes) — ask in #proj-claude-code-safety-research.
