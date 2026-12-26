@@ -22,6 +22,7 @@ import {
 import {
   addToToolDuration,
   getCodeEditToolDecisionCounter,
+  getMcpClientsFromAccessor,
   getStatsStore,
 } from '../../bootstrap/state.js'
 import { ALL_AGENT_DISALLOWED_TOOLS } from '../../constants/tools.js'
@@ -49,6 +50,8 @@ import type {
 } from '../../tools/FileReadTool/FileReadTool.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
+import { isWaitForMcpServersEnabled } from '../../tools/McpWaitForServersTool/McpWaitForServersTool.js'
+import { WAIT_FOR_MCP_SERVERS_TOOL_NAME } from '../../tools/McpWaitForServersTool/prompt.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../../tools/NotebookEditTool/constants.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/PowerShellTool/toolName.js'
 import {
@@ -303,13 +306,16 @@ function decisionReasonToOTelSource(
  * model calls one of them directly, point it at the REPL instead of a bare
  * "No such tool" error. Otherwise, for a tool that exists in the base tool set
  * but not in this context, say it is unavailable inside subagents (agentId set
- * and the tool is in ALL_AGENT_DISALLOWED_TOOLS) or not enabled here.
+ * and the tool is in ALL_AGENT_DISALLOWED_TOOLS) or not enabled here. On the
+ * main thread, an mcp__ name whose server is still connecting is pointed at
+ * WaitForMcpServers.
  * Returns '' when not applicable.
  */
 export function getReplOnlyToolHint(
   toolName: string,
   tools: Tools,
-  agentId?: string,
+  agentId: string | undefined,
+  model: string,
 ): string {
   if (
     isReplModeEnabled() &&
@@ -325,7 +331,26 @@ export function getReplOnlyToolHint(
   if (baseTool) {
     return `. ${toolName} exists but is not enabled in this context. Use one of the available tools instead.`
   }
+  const pendingServerHint = agentId
+    ? ''
+    : getPendingMcpServerHint(toolName, model)
+  if (pendingServerHint) return pendingServerHint
   return ''
+}
+
+function getPendingMcpServerHint(toolName: string, model: string): string {
+  const serverName = /^mcp__(.+?)__/.exec(toolName)?.[1]
+  if (!serverName) return ''
+  if (!isWaitForMcpServersEnabled(model)) return ''
+  const normalizedName = normalizeNameForMCP(serverName)
+  const pendingServer = (getMcpClientsFromAccessor() ?? []).find(
+    client =>
+      client.type === 'pending' &&
+      (client.name === serverName ||
+        normalizeNameForMCP(client.name) === normalizedName),
+  )
+  if (!pendingServer) return ''
+  return `. The MCP server '${pendingServer.name}' is still connecting. Call ${WAIT_FOR_MCP_SERVERS_TOOL_NAME} to wait for it, then try again.`
 }
 
 function getNextImagePasteId(messages: Message[]): number {
@@ -451,6 +476,7 @@ export async function* runToolUse(
       toolName,
       toolUseContext.options.tools,
       toolUseContext.agentId,
+      toolUseContext.options.mainLoopModel,
     )
     logForDebugging(`Unknown tool ${toolName}: ${toolUse.id}`)
     logFeatureBad(getToolFeatureName(toolName), 'tool_not_found')

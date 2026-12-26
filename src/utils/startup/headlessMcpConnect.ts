@@ -6,6 +6,7 @@
  */
 import pickBy from 'lodash-es/pickBy.js'
 import uniqBy from 'lodash-es/uniqBy.js'
+import { setMcpConnectNonBlocking } from '../../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   areMcpConfigsEqual,
@@ -33,7 +34,7 @@ import type { AppState } from '../../state/AppStateStore.js'
 import type { Command } from '../../commands.js'
 import type { Tool } from '../../Tool.js'
 import { logForDebugging } from '../debug.js'
-import { isEnvTruthy } from '../envUtils.js'
+import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
 import { sleep } from '../sleep.js'
 
 export type HeadlessMcpState = {
@@ -50,12 +51,20 @@ export function createHeadlessMcpConnector(opts: {
   regularMcpConfigs: Record<string, ScopedMcpServerConfig>
   claudeaiConfigPromise: Promise<Record<string, ScopedMcpServerConfig>>
   state: HeadlessMcpState
+  nonBlocking?: boolean
 }): { connect: () => Promise<void> } {
   const { regularMcpConfigs, claudeaiConfigPromise, state } = opts
-  // MCP_CONNECTION_NONBLOCKING: don't wait for MCP; servers keep connecting
-  // in the background and show up on a later turn. `alwaysLoad` servers are
-  // waited for anyway.
-  const mcpNonBlocking = isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING)
+  // Non-blocking: don't wait for MCP; servers keep connecting in the
+  // background and show up on a later turn. `alwaysLoad` servers are waited
+  // for anyway. A false MCP_CONNECTION_NONBLOCKING always blocks; otherwise
+  // the env var or the caller's `nonBlocking` turns it on.
+  const mcpNonBlocking = isEnvDefinedFalsy(
+    process.env.MCP_CONNECTION_NONBLOCKING,
+  )
+    ? false
+    : isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING) ||
+      (opts.nonBlocking ?? false)
+  setMcpConnectNonBlocking(mcpNonBlocking)
   const midTurnRefresh = getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_ashen_kelp',
     false,
@@ -265,9 +274,7 @@ async function awaitMcpConnect(
         startConnect,
       )
     }
-    logForDebugging(
-      `[MCP] ${label} running fully async (MCP_CONNECTION_NONBLOCKING)`,
-    )
+    logForDebugging(`[MCP] ${label} running fully async (nonblocking)`)
     return
   }
   const connect = startConnect()

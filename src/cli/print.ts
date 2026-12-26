@@ -373,6 +373,7 @@ import {
   setSdkOAuthTokenRefreshCallback,
   setSessionSkillAllowlist,
   getTotalAPIDuration,
+  getMcpConnectNonBlocking,
   type ChannelEntry,
 } from 'src/bootstrap/state.js'
 import {
@@ -727,7 +728,7 @@ export async function runHeadless(
     event:
       'startup' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     durationMs: Math.round(process.uptime() * 1000),
-    mcpNonBlocking: isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING),
+    mcpNonBlocking: getMcpConnectNonBlocking(),
     mcpClientCount: options.configuredMcpServerCount,
   })
 
@@ -5349,7 +5350,7 @@ export async function waitForPendingMcpBeforeFirstCommand(
     pendingAfter: count(mcpAfter.clients, client => client.type === 'pending'),
     pendingWaitedAfter: count(mcpAfter.clients, isWaitedFor),
     toolsAfter: mcpAfter.tools.length,
-    mcpNonBlocking: isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING),
+    mcpNonBlocking: getMcpConnectNonBlocking(),
   })
 }
 
@@ -5740,7 +5741,7 @@ async function handleInitializeRequest(
       mcpState.clients,
       client => client.type === 'pending',
     ),
-    mcpNonBlocking: isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING),
+    mcpNonBlocking: getMcpConnectNonBlocking(),
   })
 
   // After the initialize message, check the auth status-

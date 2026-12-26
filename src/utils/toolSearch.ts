@@ -7,6 +7,7 @@
  */
 
 import memoize from 'lodash-es/memoize.js'
+import { getMcpConnectNonBlocking } from '../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -327,6 +328,17 @@ export function isToolSearchEnabledOptimistic(): boolean {
   return true
 }
 
+// Whether print-mode MCP startup goes non-blocking through the tengu_ashen_kelp
+// / tengu_ladder_mq7 flags; an explicitly false MCP_CONNECTION_NONBLOCKING
+// always blocks
+export function isMcpLadderNonblockingEnabled(): boolean {
+  if (isEnvDefinedFalsy(process.env.MCP_CONNECTION_NONBLOCKING)) return false
+  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)) {
+    return false
+  }
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_ladder_mq7', false)
+}
+
 /**
  * Check if ToolSearchTool is available in the provided tools list.
  * If ToolSearchTool is not available (e.g., disallowed via disallowedTools),
@@ -419,7 +431,7 @@ export async function isToolSearchEnabled(
       checkedModel:
         model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       mcpToolCount,
-      mcpNonBlocking: isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING),
+      mcpNonBlocking: getMcpConnectNonBlocking(),
       userType: (process.env.USER_TYPE ??
         'external') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...extraProps,

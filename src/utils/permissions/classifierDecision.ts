@@ -7,6 +7,7 @@ import { GLOB_TOOL_NAME } from '../../tools/GlobTool/prompt.js'
 import { GREP_TOOL_NAME } from '../../tools/GrepTool/prompt.js'
 import { LIST_MCP_RESOURCES_TOOL_NAME } from '../../tools/ListMcpResourcesTool/prompt.js'
 import { LSP_TOOL_NAME } from '../../tools/LSPTool/prompt.js'
+import { WAIT_FOR_MCP_SERVERS_TOOL_NAME } from '../../tools/McpWaitForServersTool/prompt.js'
 import { SEND_MESSAGE_TOOL_NAME } from '../../tools/SendMessageTool/constants.js'
 import { TASK_CREATE_TOOL_NAME } from '../../tools/TaskCreateTool/constants.js'
 import { TASK_GET_TOOL_NAME } from '../../tools/TaskGetTool/constants.js'
@@ -56,6 +57,7 @@ const SAFE_YOLO_ALLOWLISTED_TOOLS = new Set([
   TOOL_SEARCH_TOOL_NAME,
   LIST_MCP_RESOURCES_TOOL_NAME,
   'ReadMcpResourceTool', // no exported constant
+  WAIT_FOR_MCP_SERVERS_TOOL_NAME,
   // Task management (metadata only)
   TODO_WRITE_TOOL_NAME,
   TASK_CREATE_TOOL_NAME,

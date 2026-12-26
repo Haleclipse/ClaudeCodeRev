@@ -80,6 +80,7 @@ export class StreamingToolExecutor {
         block.name,
         this.toolDefinitions,
         this.toolUseContext.agentId,
+        this.toolUseContext.options.mainLoopModel,
       )
       this.tools.push({
         id: block.id,

@@ -243,6 +243,8 @@ type State = {
   replBridgeActive?: boolean
   // Direct connect server URL (for display in header)
   directConnectServerUrl: string | undefined
+  // Whether print-mode MCP startup did not wait for the servers
+  mcpConnectNonBlocking: boolean
   activeRoutine: string | undefined
   // System prompt section cache state
   systemPromptSectionCache: Map<string, string | null>
@@ -451,6 +453,7 @@ function getInitialState(): State {
     replBridgeActive: false,
     // Direct connect server URL
     directConnectServerUrl: undefined,
+    mcpConnectNonBlocking: false,
     activeRoutine: undefined,
     // System prompt section cache state
     systemPromptSectionCache: new Map(),
@@ -610,6 +613,14 @@ export function getDirectConnectServerUrl(): string | undefined {
 
 export function setDirectConnectServerUrl(url: string): void {
   STATE.directConnectServerUrl = url
+}
+
+export function getMcpConnectNonBlocking(): boolean {
+  return STATE.mcpConnectNonBlocking
+}
+
+export function setMcpConnectNonBlocking(nonBlocking: boolean): void {
+  STATE.mcpConnectNonBlocking = nonBlocking
 }
 
 export function getActiveRoutine(): string | undefined {
