@@ -1,6 +1,7 @@
 import { coerce } from 'semver'
 import type { Writable } from 'stream'
 import { env } from '../utils/env.js'
+import { isEnvTruthy } from '../utils/envUtils.js'
 import { gte } from '../utils/semver.js'
 import {
   eraseViewportInPlace,
@@ -103,6 +104,8 @@ export function isSynchronizedOutputSupported(): boolean {
   // BSU/ESU pass through to the outer terminal but tmux has already
   // broken atomicity by chunking. Skip to save 16 bytes/frame + parser work.
   if (process.env.TMUX) return false
+
+  if (isEnvTruthy(process.env.CLAUDE_CODE_FORCE_SYNC_OUTPUT)) return true
 
   const termProgram = process.env.TERM_PROGRAM
   const term = process.env.TERM
