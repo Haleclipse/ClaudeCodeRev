@@ -8,10 +8,10 @@ import { formatDuration } from '../../utils/format.js'
 import { useResolvedTheme } from '../design-system/ThemeProvider.js'
 import { parseRGB, toRGBColor } from '../Spinner/utils.js'
 
-/** One breath of the indicator, its depth and its frame count. */
+/** Frames in one breath of the indicator, its period and its depth. */
+const PULSE_FRAMES = 20
 const PULSE_PERIOD_MS = 4000
 const PULSE_DEPTH = 0.18
-const PULSE_FRAMES = 20
 
 type Props = {
   /** Whether something precedes it in the footer */

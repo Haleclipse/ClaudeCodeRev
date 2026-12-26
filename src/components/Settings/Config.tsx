@@ -2583,6 +2583,26 @@ const THEME_LABELS: Record<string, string> = {
   'light-ansi': 'Light mode (ANSI colors only)',
 }
 
+// Rendered after the push-notification rows.
+function PushNotifSettingExtra() {
+  const reachability = useSyncExternalStore(
+    subscribeToPushReachability,
+    getPushReachability,
+    (() => {
+      return
+    }) as () => undefined,
+  )
+  if (reachability?.has_active_channel !== false) return null
+  return (
+    <Text color="warning" wrap="truncate-end">
+      {'  '}
+      {WARNING_SIGN} No mobile registered ·{' '}
+      <Link url="https://claude.com/download#mobile">get the app</Link> and turn
+      on notif
+    </Text>
+  )
+}
+
 function NotifChannelLabel({ value }: { value: string }): React.ReactNode {
   switch (value) {
     case 'auto':
@@ -2618,24 +2638,4 @@ function NotifChannelLabel({ value }: { value: string }): React.ReactNode {
     default:
       return value
   }
-}
-
-// Rendered after the push-notification rows.
-function PushNotifSettingExtra() {
-  const reachability = useSyncExternalStore(
-    subscribeToPushReachability,
-    getPushReachability,
-    (() => {
-      return
-    }) as () => undefined,
-  )
-  if (reachability?.has_active_channel !== false) return null
-  return (
-    <Text color="warning" wrap="truncate-end">
-      {'  '}
-      {WARNING_SIGN} No mobile registered ·{' '}
-      <Link url="https://claude.com/download#mobile">get the app</Link> and turn
-      on notif
-    </Text>
-  )
 }
