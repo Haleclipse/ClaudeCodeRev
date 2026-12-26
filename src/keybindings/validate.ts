@@ -6,10 +6,7 @@ import {
   getReservedShortcuts,
   normalizeKeyForComparison,
 } from './reservedShortcuts.js'
-import {
-  KEYBINDING_CONTEXTS,
-  MESSAGE_ACTION_BINDING_PATTERN,
-} from './schema.js'
+import { KEYBINDING_CONTEXTS } from './schema.js'
 import type {
   KeybindingBlock,
   KeybindingContextName,
@@ -210,34 +207,6 @@ function validateBlock(
           context: contextName,
           action,
           suggestion: 'Move this binding to a block with "context": "Chat"',
-        })
-      }
-    } else if (
-      typeof action === 'string' &&
-      action.startsWith('messageActions:')
-    ) {
-      // Validate message action binding format
-      if (!MESSAGE_ACTION_BINDING_PATTERN.test(action)) {
-        warnings.push({
-          type: 'invalid_action',
-          severity: 'warning',
-          message: `Invalid messageActions binding "${action}" for "${key}": action name may only contain alphanumeric characters, colons, hyphens, and underscores`,
-          key,
-          context: contextName,
-          action,
-        })
-      }
-      // Message action bindings must be in MessageActions context
-      if (contextName && contextName !== 'MessageActions') {
-        warnings.push({
-          type: 'invalid_action',
-          severity: 'warning',
-          message: `messageActions binding "${action}" must be in "MessageActions" context, not "${contextName}"`,
-          key,
-          context: contextName,
-          action,
-          suggestion:
-            'Move this binding to a block with "context": "MessageActions"',
         })
       }
     } else if (action === 'voice:pushToTalk') {

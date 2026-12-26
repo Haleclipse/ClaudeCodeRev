@@ -24,16 +24,9 @@ const HEADROOM = 3
 
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
+import { stripSystemReminders } from '../utils/messages.js'
 import { sleep } from '../utils/sleep.js'
 import { renderableSearchText } from '../utils/transcriptSearch.js'
-import {
-  isNavigableMessage,
-  type MessageActionsNav,
-  type MessageActionsState,
-  type NavigableMessage,
-  stripSystemReminders,
-  toolCallOf,
-} from './messageActions.js'
 
 // Fallback extractor: lower + cache here for callers without the
 // Messages.tsx tool-lookup path (tests, static contexts). Messages.tsx
@@ -107,10 +100,6 @@ type Props = {
    *  ScrollChromeContext (not a callback prop) so state lives in
    *  FullscreenLayout instead of REPL. */
   trackStickyPrompt?: boolean
-  selectedIndex?: number
-  /** Nav handle lives here because height measurement lives here. */
-  cursorNavRef?: React.Ref<MessageActionsNav>
-  setCursor?: (c: MessageActionsState | null) => void
   jumpRef?: RefObject<JumpHandle | null>
   /** Fires when search matches change (query edit, n/N). current is
    *  1-based for "3/47" display; 0 means no matches. */
@@ -271,9 +260,6 @@ export function VirtualMessageList({
   isItemExpanded,
   extractSearchText = defaultExtractSearchText,
   trackStickyPrompt,
-  selectedIndex,
-  cursorNavRef,
-  setCursor,
   jumpRef,
   onSearchMatchesChange,
   scanElement,
@@ -298,62 +284,10 @@ export function VirtualMessageList({
     offsets,
     getItemTop,
     getItemElement,
-    getItemHeight,
     scrollToIndex,
   } = useVirtualScroll(scrollRef, keys, columns)
   const [start, end] = range
 
-  // Unmeasured (undefined height) falls through — assume visible.
-  const isVisible = useCallback(
-    (i: number) => {
-      const h = getItemHeight(i)
-      if (h === 0) return false
-      return isNavigableMessage(messages[i]!)
-    },
-    [getItemHeight, messages],
-  )
-  useImperativeHandle(cursorNavRef, (): MessageActionsNav => {
-    const select = (m: NavigableMessage) =>
-      setCursor?.({
-        uuid: m.uuid,
-        msgType: m.type,
-        expanded: false,
-        toolName: toolCallOf(m)?.name,
-      })
-    const selIdx = selectedIndex ?? -1
-    const scan = (
-      from: number,
-      dir: 1 | -1,
-      pred: (i: number) => boolean = isVisible,
-    ) => {
-      for (let i = from; i >= 0 && i < messages.length; i += dir) {
-        if (pred(i)) {
-          select(messages[i]!)
-          return true
-        }
-      }
-      return false
-    }
-    const isUser = (i: number) => isVisible(i) && messages[i]!.type === 'user'
-    return {
-      // Entry via shift+↑ = same semantic as in-cursor shift+↑ (prevUser).
-      enterCursor: () => scan(messages.length - 1, -1, isUser),
-      navigatePrev: () => scan(selIdx - 1, -1),
-      navigateNext: () => {
-        if (scan(selIdx + 1, 1)) return
-        // Past last visible → exit + repin. Last message's TOP is at viewport
-        // top (selection-scroll effect); its BOTTOM may be below the fold.
-        scrollRef.current?.scrollToBottom()
-        setCursor?.(null)
-      },
-      // type:'user' only — queued_command attachments look like prompts but have no raw UserMessage to rewind to.
-      navigatePrevUser: () => scan(selIdx - 1, -1, isUser),
-      navigateNextUser: () => scan(selIdx + 1, 1, isUser),
-      navigateTop: () => scan(0, 1),
-      navigateBottom: () => scan(messages.length - 1, -1),
-      getSelected: () => (selIdx >= 0 ? (messages[selIdx] ?? null) : null),
-    }
-  }, [messages, selectedIndex, setCursor, isVisible])
   // Two-phase jump + search engine. Read-through-ref so the handle stays
   // stable across renders — offsets/messages identity changes every render,
   // can't go in useImperativeHandle deps without recreating the handle.
@@ -373,21 +307,6 @@ export function VirtualMessageList({
     messages,
     scrollToIndex,
   }
-
-  // Keep cursor-selected message visible. offsets rebuilds every render
-  // — as a bare dep this re-pinned on every mousewheel tick. Read through
-  // jumpState instead; past-overscan jumps land via scrollToIndex, next
-  // nav is precise.
-  useEffect(() => {
-    if (selectedIndex === undefined) return
-    const s = jumpState.current
-    const el = s.getItemElement(selectedIndex)
-    if (el) {
-      scrollRef.current?.scrollToElement(el, 1)
-    } else {
-      s.scrollToIndex(selectedIndex)
-    }
-  }, [selectedIndex, scrollRef])
 
   // Pending seek request. jump() sets this + bumps seekGen. The seek
   // effect fires post-paint (passive effect — after resetAfterCommit),

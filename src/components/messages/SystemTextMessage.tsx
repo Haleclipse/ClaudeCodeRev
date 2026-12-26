@@ -44,7 +44,6 @@ import { MoreLines } from '../design-system/MoreLines.js'
 import { useAppStateStore } from '../../state/appStoreContext.js'
 import { isBackgroundTask, type TaskState } from '../../tasks/types.js'
 import { getPillLabel } from '../../tasks/pillLabel.js'
-import { useSelectedMessageBg } from '../messageActions.js'
 
 type Props = {
   message: SystemMessage
@@ -59,7 +58,6 @@ export function SystemTextMessage({
   verbose,
   isTranscriptMode,
 }: Props): React.ReactNode {
-  const bg = useSelectedMessageBg()
   // Turn duration messages are always shown in grey
   if (message.subtype === 'turn_duration') {
     return <TurnDurationMessage message={message} addMargin={addMargin} />
@@ -80,7 +78,6 @@ export function SystemTextMessage({
       <Box
         flexDirection="row"
         marginTop={addMargin ? 1 : 0}
-        backgroundColor={bg}
         width="100%"
       >
         <Box minWidth={2}>
@@ -104,7 +101,6 @@ export function SystemTextMessage({
       <Box
         flexDirection="row"
         marginTop={addMargin ? 1 : 0}
-        backgroundColor={bg}
         width="100%"
       >
         <Box minWidth={2}>
@@ -130,7 +126,7 @@ export function SystemTextMessage({
 
   if (message.subtype === 'scheduled_task_fire') {
     return (
-      <Box marginTop={addMargin ? 1 : 0} backgroundColor={bg} width="100%">
+      <Box marginTop={addMargin ? 1 : 0} width="100%">
         <Text dimColor>
           {TEARDROP_ASTERISK} {message.content}
         </Text>
@@ -140,7 +136,7 @@ export function SystemTextMessage({
 
   if (message.subtype === 'permission_retry') {
     return (
-      <Box marginTop={addMargin ? 1 : 0} backgroundColor={bg} width="100%">
+      <Box marginTop={addMargin ? 1 : 0} width="100%">
         <Text dimColor>{TEARDROP_ASTERISK} </Text>
         <Text>Allowed </Text>
         <Text bold>{message.commands.join(', ')}</Text>
@@ -200,7 +196,6 @@ function StopHookSummaryMessage({
   verbose: boolean
   isTranscriptMode?: boolean
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   const {
     hookCount,
     hookInfos,
@@ -262,7 +257,6 @@ function StopHookSummaryMessage({
     <Box
       flexDirection="row"
       marginTop={addMargin ? 1 : 0}
-      backgroundColor={bg}
       width="100%"
     >
       <Box minWidth={2}>
@@ -329,13 +323,11 @@ function SystemTextMessageInner({
   dimColor?: boolean
 }): React.ReactNode {
   const { columns } = useTerminalSize()
-  const bg = useSelectedMessageBg()
 
   return (
     <Box
       flexDirection="row"
       marginTop={addMargin ? 1 : 0}
-      backgroundColor={bg}
       width="100%"
     >
       {dot && (
@@ -361,7 +353,6 @@ function TurnDurationMessage({
   message: SystemTurnDurationMessage
   addMargin: boolean
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   const [verb] = useState(() => sample(TURN_COMPLETION_VERBS) ?? 'Worked')
   const store = useAppStateStore()
   const [backgroundTaskSummary] = useState(() => {
@@ -404,7 +395,6 @@ function TurnDurationMessage({
     <Box
       flexDirection="row"
       marginTop={addMargin ? 1 : 0}
-      backgroundColor={bg}
       width="100%"
     >
       <Box minWidth={2}>
@@ -430,7 +420,6 @@ function MemorySavedMessage({
   addMargin: boolean
   verbose: boolean
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   const { writtenPaths } = message
   const team = feature('TEAMMEM')
     ? teamMemSaved!.teamMemSavedPart(message)
@@ -451,7 +440,6 @@ function MemorySavedMessage({
     <Box
       flexDirection="column"
       marginTop={addMargin ? 1 : 0}
-      backgroundColor={bg}
     >
       <Box flexDirection="row">
         <Box minWidth={2}>
@@ -497,12 +485,10 @@ function ThinkingMessage({
   message: SystemThinkingMessage
   addMargin: boolean
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   return (
     <Box
       flexDirection="row"
       marginTop={addMargin ? 1 : 0}
-      backgroundColor={bg}
       width="100%"
     >
       <Box minWidth={2}>
@@ -520,12 +506,10 @@ function BridgeStatusMessage({
   message: SystemBridgeStatusMessage
   addMargin: boolean
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   return (
     <Box
       flexDirection="row"
       marginTop={addMargin ? 1 : 0}
-      backgroundColor={bg}
       width={999}
     >
       <Box minWidth={2} />

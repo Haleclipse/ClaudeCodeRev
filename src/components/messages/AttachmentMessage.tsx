@@ -20,7 +20,6 @@ import { CtrlOToExpand } from '../CtrlOToExpand.js'
 import { DiagnosticsDisplay } from '../DiagnosticsDisplay.js'
 import { FilePathLink } from '../FilePathLink.js'
 import { MessageResponse } from '../MessageResponse.js'
-import { useSelectedMessageBg } from '../messageActions.js'
 import type { NullRenderingAttachmentType } from './nullRenderingAttachments.js'
 import {
   formatTeammateMessageContent,
@@ -50,7 +49,6 @@ export function AttachmentMessage({
   isTranscriptMode,
   messageUuid,
 }: Props): React.ReactNode {
-  const bg = useSelectedMessageBg()
   // Handle teammate_mailbox BEFORE switch
   if (isAgentSwarmsEnabled() && attachment.type === 'teammate_mailbox') {
     // Filter out idle notifications BEFORE counting - they are hidden in the UI
@@ -230,7 +228,6 @@ export function AttachmentMessage({
             memories={attachment.memories}
             messageUuid={messageUuid}
             addMargin={addMargin}
-            bg={bg}
             isTranscriptMode={isTranscriptMode}
           />
         )
@@ -243,7 +240,6 @@ export function AttachmentMessage({
         <Box
           flexDirection="column"
           marginTop={addMargin ? 1 : 0}
-          backgroundColor={bg}
         >
           <Box flexDirection="row">
             <Box minWidth={2} />
@@ -477,7 +473,6 @@ export function AttachmentMessage({
           flexDirection="row"
           width="100%"
           marginTop={1}
-          backgroundColor={bg}
         >
           <Text dimColor>{BLACK_CIRCLE} </Text>
           <Text dimColor>
@@ -532,7 +527,6 @@ function GenericTaskStatus({
 }: {
   attachment: TaskStatusAttachment
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   const statusText =
     attachment.status === 'completed'
       ? 'completed in background'
@@ -542,7 +536,7 @@ function GenericTaskStatus({
           ? 'still running in background'
           : attachment.status
   return (
-    <Box flexDirection="row" width="100%" marginTop={1} backgroundColor={bg}>
+    <Box flexDirection="row" width="100%" marginTop={1}>
       <Text dimColor>{BLACK_CIRCLE} </Text>
       <Text dimColor>
         Task &quot;<Text bold>{attachment.description}</Text>&quot; {statusText}
@@ -556,7 +550,6 @@ function TeammateTaskStatus({
 }: {
   attachment: TaskStatusAttachment
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   // Narrow selector: only re-render when this specific task changes.
   const task = useAppState(s => s.tasks[attachment.taskId])
   if (task?.type !== 'in_process_teammate') {
@@ -569,7 +562,7 @@ function TeammateTaskStatus({
       ? 'shut down gracefully'
       : attachment.status
   return (
-    <Box flexDirection="row" width="100%" marginTop={1} backgroundColor={bg}>
+    <Box flexDirection="row" width="100%" marginTop={1}>
       <Text dimColor>{BLACK_CIRCLE} </Text>
       <Text dimColor>
         Teammate{' '}
@@ -618,9 +611,8 @@ function Line({
   children: React.ReactNode
   color?: keyof Theme
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   return (
-    <Box backgroundColor={bg}>
+    <Box>
       <MessageResponse>
         <Text color={color} dimColor={dimColor} wrap="wrap">
           {children}

@@ -1,6 +1,5 @@
 import figures from 'figures'
 import * as React from 'react'
-import { useContext } from 'react'
 import { useQueuedMessage } from '../../context/QueuedMessageContext.js'
 import { Box, Text } from '../../ink.js'
 import { formatBriefTimestamp } from '../../utils/formatBriefTimestamp.js'
@@ -10,7 +9,6 @@ import {
   isUltrathinkEnabled,
 } from '../../utils/thinking.js'
 import { Divider } from '../design-system/Divider.js'
-import { MessageActionsSelectedContext } from '../messageActions.js'
 
 type Props = {
   text: string | { head: string; hiddenLines: number; tail: string }
@@ -28,8 +26,6 @@ export function HighlightedThinkingText({
   // through. No manual wrap needed — Ink wraps inside the parent Box.
   const queuedMessage = useQueuedMessage()
   const isQueued = queuedMessage?.isQueued ?? false
-  const isSelected = useContext(MessageActionsSelectedContext)
-  const pointerColor = isSelected ? 'suggestion' : 'subtle'
   const truncated = typeof text === 'object'
   if (useBriefLayout) {
     const ts = timestamp ? formatBriefTimestamp(timestamp) : ''
@@ -57,7 +53,7 @@ export function HighlightedThinkingText({
   return (
     <Box flexDirection="row">
       <Box flexShrink={0}>
-        <Text color={pointerColor}>{figures.pointer} </Text>
+        <Text color="subtle">{figures.pointer} </Text>
       </Box>
       {truncated ? (
         <Box flexDirection="column">

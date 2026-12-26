@@ -439,7 +439,6 @@ import {
   type FileHistorySnapshot,
   copyFileHistoryForResume,
   fileHistoryEnabled,
-  fileHistoryHasAnyChanges,
   applyFileHistoryOpToState,
 } from '../utils/fileHistory.js'
 import {
@@ -642,15 +641,6 @@ import {
 } from '../utils/fullscreen.js'
 import { AlternateScreen } from '../ink/components/AlternateScreen.js'
 import { ScrollKeybindingHandler } from '../components/ScrollKeybindingHandler.js'
-import {
-  useMessageActions,
-  MessageActionsKeybindings,
-  MessageActionsBar,
-  type MessageActionsState,
-  type MessageActionsNav,
-  type MessageActionCaps,
-} from '../components/messageActions.js'
-import { setClipboard } from '../ink/termio/osc.js'
 import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import {
   createAttachmentMessage,
@@ -1053,14 +1043,6 @@ export function REPL({
     () => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL),
     [],
   )
-  const disableMessageActions = feature('MESSAGE_ACTIONS')
-    ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-      useMemo(
-        () => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_MESSAGE_ACTIONS),
-        [],
-      )
-    : false
-
   // Log REPL mount/unmount lifecycle
   useEffect(() => {
     logForDebugging(`[REPL:mount] REPL mounted, disabled=${disabled}`)
@@ -1948,11 +1930,6 @@ export function REPL({
       !isRemoteSession,
     )
   }
-  const [cursor, setCursor] = useState<MessageActionsState | null>(null)
-  // Ref mirror so repinScroll can skip the setState when there's no cursor
-  const cursorRef = useRef(cursor)
-  cursorRef.current = cursor
-  const cursorNavRef = useRef<MessageActionsNav | null>(null)
   // Memoized so Messages' React.memo holds.
   const unseenDivider = useMemo(
     () => computeUnseenDivider(messages, dividerIndex),
@@ -1975,7 +1952,6 @@ export function REPL({
       box?.scrollToBottom()
       onRepin()
       userScrolledAwayRef.current = false
-      if (cursorRef.current !== null) setCursor(null)
     },
     [onRepin],
   )
@@ -5629,70 +5605,6 @@ export function REPL({
     [restoreMessageSync],
   )
 
-  // Not memoized — hook stores caps via ref, reads latest closure at dispatch.
-  // 24-char prefix: deriveUUID preserves first 24, renderable uuid prefix-matches raw source.
-  const findRawIndex = (uuid: string) => {
-    const prefix = uuid.slice(0, 24)
-    return messages.findIndex(m => m.uuid.slice(0, 24) === prefix)
-  }
-  const messageActionCaps: MessageActionCaps = {
-    copy: text =>
-      // setClipboard RETURNS OSC 52 — caller must stdout.write (tmux side-effects load-buffer, but that's tmux-only).
-      void setClipboard(text).then(raw => {
-        if (raw) process.stdout.write(raw)
-        addNotification({
-          // Same key as text-selection copy — repeated copies replace toast, don't queue.
-          key: 'selection-copied',
-          text: 'copied',
-          color: 'success',
-          priority: 'immediate',
-          timeoutMs: 2000,
-        })
-      }),
-    edit: async msg => {
-      if (isRemoteSession) {
-        addNotification({
-          key: 'remote-rewind-unavailable',
-          text: 'Rewind is not yet available in remote sessions',
-          priority: 'medium',
-        })
-        return
-      }
-      // Same skip-confirm check as /rewind: lossless → direct, else confirm dialog.
-      const rawIdx = findRawIndex(msg.uuid)
-      const raw = rawIdx >= 0 ? messages[rawIdx] : undefined
-      if (!raw || !selectableUserMessagesFilter(raw)) return
-      const noFileChanges = !(await fileHistoryHasAnyChanges(
-        store.getState().fileHistory,
-        raw.uuid,
-      ))
-      const onlySynthetic = messagesAfterAreOnlySynthetic(messages, rawIdx)
-      if (noFileChanges && onlySynthetic) {
-        // rewindConversationTo's setMessages races stream appends — cancel first (idempotent).
-        onCancel()
-        // handleRestoreMessage also restores pasted images.
-        void handleRestoreMessage(raw, 'jump_to_message')
-      } else {
-        // Dialog path: onPreRestore (= onCancel) fires when user CONFIRMS, not on nevermind.
-        setMessageSelectorPreselect(raw)
-        setIsMessageSelectorVisible(true)
-      }
-    },
-  }
-  const { enter: enterMessageActions, handlers: messageActionHandlers } =
-    useMessageActions(cursor, setCursor, cursorNavRef, messageActionCaps)
-  // Works during isLoading — edit cancels first; uuid selection survives
-  // appends.
-  const onMessageActionsEnter = useMemo(
-    () =>
-      feature('MESSAGE_ACTIONS') &&
-      isFullscreenEnvEnabled() &&
-      !disableMessageActions
-        ? enterMessageActions
-        : undefined,
-    [disableMessageActions, enterMessageActions],
-  )
-
   async function onInit() {
     // Always verify API key on startup, so we can show the user an error in the
     // bottom right corner of the screen if the API key is invalid.
@@ -6790,14 +6702,6 @@ export function REPL({
             : composedOnScroll
         }
       />
-      {feature('MESSAGE_ACTIONS') &&
-      isFullscreenEnvEnabled() &&
-      !disableMessageActions ? (
-        <MessageActionsKeybindings
-          handlers={messageActionHandlers}
-          isActive={cursor !== null}
-        />
-      ) : null}
       <CancelRequestHandler {...cancelRequestProps} />
       <MCPConnectionManager
         key={remountKey}
@@ -6813,10 +6717,7 @@ export function REPL({
           hidePill={!!viewedAgentTask}
           hideSticky={!!viewedTeammateTask}
           newMessageCount={unseenDivider?.count ?? 0}
-          onPillClick={() => {
-            setCursor(null)
-            jumpToNew(scrollRef.current)
-          }}
+          onPillClick={() => jumpToNew(scrollRef.current)}
           scrollable={
             <>
               <TeammateViewHeader />
@@ -6876,9 +6777,6 @@ export function REPL({
                     : undefined
                 }
                 trackStickyPrompt={isFullscreenEnvEnabled() ? true : undefined}
-                cursor={cursor}
-                setCursor={setCursor}
-                cursorNavRef={cursorNavRef}
               />
               {isTinyMemoryEnabled() && isFullscreenEnvEnabled() && (
                 <TinyMemoryRatingListener
@@ -7428,8 +7326,7 @@ export function REPL({
                 {!toolJSX?.shouldHidePromptInput &&
                   !focusedInputDialog &&
                   !isExiting &&
-                  !disabled &&
-                  !cursor && (
+                  !disabled && (
                     <>
                       {autoRunIssueReason && (
                         <AutoRunIssueNotification
@@ -7492,7 +7389,6 @@ export function REPL({
                         setStashedPrompt={setStashedPrompt}
                         submitCount={submitCount}
                         onShowMessageSelector={handleShowMessageSelector}
-                        onMessageActionsEnter={onMessageActionsEnter}
                         mcpClients={mcpClients}
                         pastedContents={pastedContents}
                         setPastedContents={setPastedContents}
@@ -7515,10 +7411,6 @@ export function REPL({
                       />
                     </>
                   )}
-                {cursor && (
-                  // inputValue lives in the input value store; typed text survives the round-trip.
-                  <MessageActionsBar cursor={cursor} />
-                )}
                 {focusedInputDialog === 'message-selector' &&
                   !isRemoteSession && (
                     <MessageSelector

@@ -38,7 +38,6 @@ import { CtrlOToExpand } from '../CtrlOToExpand.js'
 import { InterruptedByUser } from '../InterruptedByUser.js'
 import { Markdown } from '../Markdown.js'
 import { MessageResponse } from '../MessageResponse.js'
-import { MessageActionsSelectedContext } from '../messageActions.js'
 import {
   RateMessageContext,
   useHoveredMessage,
@@ -85,7 +84,6 @@ export function AssistantTextMessage({
   onOpenRateLimitOptions,
   messageUuid,
 }: Props): React.ReactNode {
-  const isSelected = useContext(MessageActionsSelectedContext)
   const rateMessage = useContext(RateMessageContext)
   const hoveredMessage = useHoveredMessage()
   const setHoveredMessage = useSetHoveredMessage()
@@ -239,7 +237,6 @@ export function AssistantTextMessage({
           flexDirection="row"
           marginTop={addMargin ? 1 : 0}
           width="100%"
-          backgroundColor={isSelected ? 'messageActionsBackground' : undefined}
           onMouseEnter={
             ratingVisible
               ? () => setHoveredMessage?.(messageUuid ?? null)
@@ -256,7 +253,7 @@ export function AssistantTextMessage({
         >
           {shouldShowDot && (
             <NoSelect fromLeftEdge minWidth={2}>
-              <Text color={isSelected ? 'suggestion' : 'text'}>
+              <Text color="text">
                 {BLACK_CIRCLE}
               </Text>
             </NoSelect>

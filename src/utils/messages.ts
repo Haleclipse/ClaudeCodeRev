@@ -341,6 +341,17 @@ export function isSyntheticMessage(message: Message): boolean {
   )
 }
 
+export function stripSystemReminders(text: string): string {
+  const CLOSE = '</system-reminder>'
+  let t = text.trimStart()
+  while (t.startsWith('<system-reminder>')) {
+    const end = t.indexOf(CLOSE)
+    if (end < 0) break
+    t = t.slice(end + CLOSE.length).trimStart()
+  }
+  return t
+}
+
 export function isVirtualMessage(message: Message): boolean {
   return (
     (message.type === 'user' || message.type === 'assistant') &&

@@ -1,6 +1,6 @@
 import { feature } from 'bun:bundle'
 import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
-import React, { useContext, useMemo } from 'react'
+import React, { useMemo } from 'react'
 import { getKairosActive, getUserMsgOptIn } from '../../bootstrap/state.js'
 import { Box } from '../../ink.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
@@ -8,7 +8,6 @@ import { useAppState } from '../../state/appStoreContext.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { logError } from '../../utils/log.js'
 import { countCharInString } from '../../utils/stringUtils.js'
-import { MessageActionsSelectedContext } from '../messageActions.js'
 import { HighlightedThinkingText } from './HighlightedThinkingText.js'
 
 type Props = {
@@ -89,8 +88,6 @@ export function UserPromptMessage({
     return { head, hiddenLines, tail }
   }, [text])
 
-  const isSelected = useContext(MessageActionsSelectedContext)
-
   if (!text) {
     logError(new Error('No content found in user prompt message'))
     return null
@@ -100,13 +97,7 @@ export function UserPromptMessage({
     <Box
       flexDirection="column"
       marginTop={addMargin ? 1 : 0}
-      backgroundColor={
-        isSelected
-          ? 'messageActionsBackground'
-          : useBriefLayout
-            ? undefined
-            : 'userMessageBackground'
-      }
+      backgroundColor={useBriefLayout ? undefined : 'userMessageBackground'}
       paddingRight={useBriefLayout ? 0 : 1}
     >
       <HighlightedThinkingText

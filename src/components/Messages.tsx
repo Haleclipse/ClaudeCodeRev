@@ -70,17 +70,12 @@ import { LogoV2 } from './LogoV2/LogoV2.js'
 import { WarmResumeHint } from './LogoV2/WarmResumeHint.js'
 import { StreamingMarkdown } from './Markdown.js'
 import { hasContentAfterIndex, MessageRow } from './MessageRow.js'
-import {
-  InVirtualListContext,
-  type MessageActionsNav,
-  MessageActionsSelectedContext,
-  type MessageActionsState,
-} from './messageActions.js'
 import { AssistantThinkingMessage } from './messages/AssistantThinkingMessage.js'
 import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.js'
 import { OffscreenFreeze } from './OffscreenFreeze.js'
 import type { ToolUseConfirm } from './permissions/PermissionRequest.js'
 import { StatusNotices } from './StatusNotices.js'
+import { InVirtualListContext } from './messageActions.js'
 import type { JumpHandle } from './VirtualMessageList.js'
 
 // Memoed logo header: this box is the FIRST sibling before all MessageRows
@@ -369,11 +364,6 @@ type Props = {
    *  (e.g. /export via renderToString) where the memory concern doesn't apply
    *  and the "already in scrollback" justification doesn't hold. */
   disableRenderCap?: boolean
-  /** In-transcript cursor; expanded overrides verbose for selected message. */
-  cursor?: MessageActionsState | null
-  setCursor?: (cursor: MessageActionsState | null) => void
-  /** Passed through to VirtualMessageList (heightCache owns visibility). */
-  cursorNavRef?: React.Ref<MessageActionsNav>
   /** Render only collapsed.slice(start, end). For chunked headless export
    *  (streamRenderedMessages in exportRenderer.tsx): prep runs on the FULL
    *  messages array so grouping/lookups are correct, but only this slice
@@ -496,9 +486,6 @@ const MessagesImpl = ({
   scanElement,
   setPositions,
   disableRenderCap = false,
-  cursor = null,
-  setCursor,
-  cursorNavRef,
   renderRange,
 }: Props): React.ReactNode => {
   // A brief view preference left over while Brief is unavailable is ignored
@@ -578,14 +565,11 @@ const MessagesImpl = ({
   }, [messages, rawSliceStart, normalizeCache])
 
   // Check if streaming thinking should be visible (streaming or within 30s timeout)
-  const isStreamingThinkingVisible = useMemo(() => {
-    if (!streamingThinking) return false
-    if (streamingThinking.isStreaming) return true
-    if (streamingThinking.streamingEndedAt) {
-      return Date.now() - streamingThinking.streamingEndedAt < 30000
-    }
-    return false
-  }, [streamingThinking])
+  const isStreamingThinkingVisible =
+    !!streamingThinking &&
+    (streamingThinking.isStreaming ||
+      (!!streamingThinking.streamingEndedAt &&
+        Date.now() - streamingThinking.streamingEndedAt < 30000))
 
   // Find the last thinking block (message UUID + content index) for hiding past thinking in transcript mode
   // When streaming thinking is visible, use a special ID that won't match any completed thinking block
@@ -865,11 +849,6 @@ const MessagesImpl = ({
     return renderableMessages.findIndex(m => m.uuid.slice(0, 24) === prefix)
   }, [unseenDivider, renderableMessages])
 
-  const selectedIdx = useMemo(() => {
-    if (!cursor) return -1
-    return renderableMessages.findIndex(m => m.uuid === cursor.uuid)
-  }, [cursor, renderableMessages])
-
   // Fullscreen: click a message to toggle verbose rendering for it. Keyed by
   // tool_use_id where available so a tool_use and its tool_result (separate
   // rows) expand together; falls back to uuid for groups/thinking. Stale keys
@@ -992,11 +971,7 @@ const MessagesImpl = ({
         hasContentAfter={hasContentAfter}
         tools={tools}
         commands={commands}
-        verbose={
-          verbose ||
-          isItemExpanded(msg) ||
-          (cursor?.expanded === true && index === selectedIdx)
-        }
+        verbose={verbose || isItemExpanded(msg)}
         showMessageTimestamps={showMessageTimestamps}
         inProgressToolUseIDs={inProgressToolUseIDs}
         streamingToolUseIDs={streamingToolUseIDs}
@@ -1011,16 +986,6 @@ const MessagesImpl = ({
       />
     )
 
-    // Per-row Provider — only 2 rows re-render on selection change.
-    // Wrapped BEFORE divider branch so both return paths get it.
-    // The bundle inlines this local; its name slot remains
-    const selectionContext = MessageActionsSelectedContext
-    const wrapped = (
-      <selectionContext.Provider key={k} value={index === selectedIdx}>
-        {row}
-      </selectionContext.Provider>
-    )
-
     if (unseenDivider && index === dividerBeforeIndex) {
       return [
         <Box key="unseen-divider" marginTop={1}>
@@ -1030,10 +995,10 @@ const MessagesImpl = ({
             color="inactive"
           />
         </Box>,
-        wrapped,
+        row,
       ]
     }
-    return wrapped
+    return row
   }
 
   // Search indexing: for tool_result messages, look up the Tool and use
@@ -1139,9 +1104,6 @@ const MessagesImpl = ({
             isItemClickable={isItemClickable}
             isItemExpanded={isItemExpanded}
             trackStickyPrompt={trackStickyPrompt}
-            selectedIndex={selectedIdx >= 0 ? selectedIdx : undefined}
-            cursorNavRef={cursorNavRef}
-            setCursor={setCursor}
             jumpRef={jumpRef}
             onSearchMatchesChange={onSearchMatchesChange}
             scanElement={scanElement}
@@ -1219,8 +1181,6 @@ const MessagesMemo = React.memo(MessagesImpl, (prev, next) => {
       key === 'onOpenRateLimitOptions' ||
       key === 'scrollRef' ||
       key === 'trackStickyPrompt' ||
-      key === 'setCursor' ||
-      key === 'cursorNavRef' ||
       key === 'jumpRef' ||
       key === 'onSearchMatchesChange' ||
       key === 'scanElement' ||

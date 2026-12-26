@@ -23,7 +23,6 @@ import { logError } from '../../utils/log.js'
 import type { buildMessageLookups } from '../../utils/messages.js'
 import { Badge } from '../design-system/Badge.js'
 import { MessageResponse } from '../MessageResponse.js'
-import { useSelectedMessageBg } from '../messageActions.js'
 import { SentryErrorBoundary } from '../SentryErrorBoundary.js'
 import { ToolUseLoader } from '../ToolUseLoader.js'
 import { HookProgressMessage } from './HookProgressMessage.js'
@@ -74,7 +73,6 @@ export function AssistantToolUseMessage({
   const [isArrowHovered, setIsArrowHovered] = useState(false)
   const terminalSize = useTerminalSize()
   const [theme] = useTheme()
-  const bg = useSelectedMessageBg()
   const pendingWorkerRequest = useAppStateMaybeOutsideOfProvider(
     state => state.pendingWorkerRequest,
   )
@@ -144,7 +142,7 @@ export function AssistantToolUseMessage({
   if (isTransparentWrapper) {
     if (isResolved) return null
     return (
-      <Box flexDirection="column" width="100%" backgroundColor={bg}>
+      <Box flexDirection="column" width="100%">
         {renderToolUseProgressMessage(
           tool,
           tools,
@@ -175,7 +173,6 @@ export function AssistantToolUseMessage({
       justifyContent="space-between"
       marginTop={addMargin ? 1 : 0}
       width="100%"
-      backgroundColor={bg}
       onMouseEnter={
         feature('MESSAGE_ACTIONS')
           ? () => setHoveredToolUseId?.(param.id)

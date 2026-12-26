@@ -71,7 +71,6 @@ type Props = {
   memories: RelevantMemory[]
   messageUuid: string | undefined
   addMargin: boolean
-  bg: React.ComponentProps<typeof Box>['backgroundColor']
   isTranscriptMode?: boolean
 }
 
@@ -84,7 +83,6 @@ export function RecalledMemorySynthesis({
   memories,
   messageUuid,
   addMargin,
-  bg,
   isTranscriptMode,
 }: Props): React.ReactNode {
   const rateMessage = useContext(RateMessageContext)
@@ -101,7 +99,6 @@ export function RecalledMemorySynthesis({
     <Box
       flexDirection="column"
       marginTop={addMargin ? 1 : 0}
-      backgroundColor={bg}
     >
       {memories.map((memory, i) => {
         const { synthesis } = splitSynthesis(memory.content)

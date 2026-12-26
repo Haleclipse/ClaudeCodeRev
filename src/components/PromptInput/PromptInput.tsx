@@ -66,7 +66,6 @@ import { usePromptSuggestion } from '../../hooks/usePromptSuggestion.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { useTypeahead } from '../../hooks/useTypeahead.js'
 import type { DOMElement } from '../../ink/dom.js'
-import { useSelection } from '../../ink/hooks/use-selection.js'
 import instances from '../../ink/instances.js'
 import { nodeCache } from '../../ink/node-cache.js'
 import type { BorderTextOptions } from '../../ink/render-border.js'
@@ -296,8 +295,6 @@ type Props = {
   ) => void
   submitCount: number
   onShowMessageSelector: () => void
-  /** Fullscreen message actions: shift+↑ enters cursor. */
-  onMessageActionsEnter?: () => void
   mcpClients: MCPServerConnection[]
   pastedContents: Record<number, PastedContent>
   setPastedContents: React.Dispatch<
@@ -380,7 +377,6 @@ function PromptInput({
   setStashedPrompt,
   submitCount,
   onShowMessageSelector,
-  onMessageActionsEnter,
   mcpClients,
   pastedContents,
   setPastedContents,
@@ -2651,22 +2647,6 @@ function PromptInput({
     context: 'Chat',
     isActive: !isModalOverlayActive && !isSearchingHistory,
   })
-
-  // Shift+↑ enters message-actions cursor. Separate isActive so ctrl+r search
-  // doesn't leave stale isSearchingHistory on cursor-exit remount. With a text
-  // selection the key is not consumed, leaving it to selection extension.
-  const selection = useSelection()
-  useKeybinding(
-    'chat:messageActions',
-    () => {
-      if (selection.hasSelection()) return false
-      onMessageActionsEnter?.()
-    },
-    {
-      context: 'Chat',
-      isActive: !isModalOverlayActive && !isSearchingHistory,
-    },
-  )
 
   // Fast mode keybinding is only active when fast mode is enabled and available
   useKeybinding('chat:fastMode', handleFastModePicker, {

@@ -19,7 +19,6 @@ import type { buildMessageLookups } from '../../utils/messages.js'
 import type { ThemeName } from '../../utils/theme.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
 import { DiffStat } from '../design-system/DiffStat.js'
-import { useSelectedMessageBg } from '../messageActions.js'
 import { PrBadge } from '../PrBadge.js'
 import { ToolUseLoader } from '../ToolUseLoader.js'
 
@@ -61,7 +60,6 @@ function VerboseToolUse({
   shouldAnimate: boolean
   theme: ThemeName
 }): React.ReactNode {
-  const bg = useSelectedMessageBg()
   // Same REPL-primitive fallback as getToolSearchOrReadInfo — REPL mode strips
   // these from the execution tools list, but virtual messages still need them
   // to render in verbose mode.
@@ -92,7 +90,6 @@ function VerboseToolUse({
       key={content.id}
       flexDirection="column"
       marginTop={1}
-      backgroundColor={bg}
     >
       <Box flexDirection="row">
         <ToolUseLoader
@@ -128,7 +125,6 @@ export function CollapsedReadSearchContent({
   lookups,
   isActiveGroup,
 }: Props): React.ReactNode {
-  const bg = useSelectedMessageBg()
   const {
     searchCount: rawSearchCount,
     readCount: rawReadCount,
@@ -613,7 +609,7 @@ export function CollapsedReadSearchContent({
   }
 
   return (
-    <Box flexDirection="column" marginTop={1} backgroundColor={bg}>
+    <Box flexDirection="column" marginTop={1}>
       <Box flexDirection="row">
         {isActiveGroup ? (
           <ToolUseLoader shouldAnimate isUnresolved isError={anyError} />
