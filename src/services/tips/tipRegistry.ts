@@ -818,10 +818,11 @@ export async function getRelevantTips(context?: TipContext): Promise<Tip[]> {
 
   // Otherwise, filter built-in tips as before and combine with custom
   const builtInTips = [...externalTips, ...internalOnlyTips]
-  const tips =
+  const isThirdParty =
     getAPIProvider() !== 'firstParty' || !isFirstPartyAnthropicBaseUrl()
-      ? builtInTips.filter(_ => _.providerAgnostic)
-      : builtInTips
+  const tips = isThirdParty
+    ? builtInTips.filter(_ => _.providerAgnostic)
+    : builtInTips
   const isRelevant = await Promise.all(tips.map(_ => _.isRelevant(context)))
   const filtered = tips
     .filter((_, index) => isRelevant[index])
