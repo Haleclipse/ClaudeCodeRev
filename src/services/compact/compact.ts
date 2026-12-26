@@ -97,6 +97,10 @@ import {
   extractDiscoveredToolNames,
   isToolSearchEnabled,
 } from '../../utils/toolSearch.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -532,6 +536,7 @@ export async function compactConversation(
   // Line the spinner shows while this compaction runs
   hintText?: string | null,
 ): Promise<CompactionResult> {
+  const featureName = isAutoCompact ? 'compact_auto' : 'compact_manual'
   // For the compaction OTel event and SDK status in finally
   let compactError: string | undefined
   let preCompactTokenCount: number | undefined
@@ -539,6 +544,7 @@ export async function compactConversation(
   const startTime = performance.now()
   try {
     if (messages.length === 0) {
+      logFeatureBad(featureName, 'compact_not_enough_messages')
       throw new Error(ERROR_MESSAGE_NOT_ENOUGH_MESSAGES)
     }
 
@@ -622,6 +628,7 @@ export async function compactConversation(
           promptCacheSharingEnabled,
           ptlAttempts,
         })
+        logFeatureBad(featureName, 'compact_prompt_too_long')
         throw new Error(ERROR_MESSAGE_PROMPT_TOO_LONG)
       }
       logEvent('tengu_compact_ptl_retry', {
@@ -649,6 +656,7 @@ export async function compactConversation(
         preCompactTokenCount,
         promptCacheSharingEnabled,
       })
+      logFeatureBad(featureName, 'compact_no_summary')
       throw new Error(
         `Failed to generate conversation summary - response did not contain valid text content`,
       )
@@ -659,6 +667,7 @@ export async function compactConversation(
         preCompactTokenCount,
         promptCacheSharingEnabled,
       })
+      logFeatureBad(featureName, 'compact_api_error')
       throw new Error(summary)
     }
 
@@ -899,6 +908,7 @@ export async function compactConversation(
       .filter(Boolean)
       .join('\n')
 
+    logFeatureOk(featureName)
     return {
       boundaryMarker,
       summaryMessages,
@@ -1067,6 +1077,7 @@ export async function partialCompactConversation(
           ...failureMetadata,
           ptlAttempts,
         })
+        logFeatureBad('compact_partial', 'compact_partial_prompt_too_long')
         throw new Error(ERROR_MESSAGE_PROMPT_TOO_LONG)
       }
       logEvent('tengu_compact_ptl_retry', {
@@ -1087,6 +1098,7 @@ export async function partialCompactConversation(
           'no_summary' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         ...failureMetadata,
       })
+      logFeatureBad('compact_partial', 'compact_partial_no_summary')
       throw new Error(
         'Failed to generate conversation summary - response did not contain valid text content',
       )
@@ -1096,6 +1108,7 @@ export async function partialCompactConversation(
           'api_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         ...failureMetadata,
       })
+      logFeatureBad('compact_partial', 'compact_partial_api_error')
       throw new Error(summary)
     }
 
@@ -1287,6 +1300,7 @@ export async function partialCompactConversation(
       direction === 'up_to'
         ? (summaryMessages.at(-1)?.uuid ?? boundaryMarker.uuid)
         : boundaryMarker.uuid
+    logFeatureOk('compact_partial')
     return {
       boundaryMarker: annotateBoundaryWithPreservedSegment(
         boundaryMarker,

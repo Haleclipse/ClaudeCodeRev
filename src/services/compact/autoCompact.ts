@@ -17,6 +17,7 @@ import { logError } from '../../utils/log.js'
 import { getCanonicalName } from '../../utils/model/model.js'
 import { getConfigSetting } from '../../utils/settings/configSettings.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
+import { logFeatureSad } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
@@ -420,6 +421,7 @@ export async function autoCompactIfNeeded(
       `autocompact: rapid-refill breaker tripped — ${consecutiveRapidRefills} consecutive refills within <${RAPID_REFILL_TURN_THRESHOLD} turns each (last was ${tracking?.turnCounter} turns)`,
       { level: 'warn' },
     )
+    logFeatureSad('compact_auto', 'compact_auto_rapid_refill_breaker')
     return { wasCompacted: false, rapidRefillBreakerTripped: true }
   }
 

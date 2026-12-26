@@ -9,6 +9,7 @@ import {
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import type { QuerySource } from '../../constants/querySource.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
+import { logFeatureOk } from '../analytics/featureHealth.js'
 import {
   CONTEXT_HINT_BETA_HEADER,
   getContextHintTargetTokens,
@@ -102,6 +103,7 @@ export async function handleHintReject(params: {
   requestId: string | undefined
 }): Promise<HintRejectResult> {
   const edits = await applyHintEdits(params.messages, params.querySource)
+  logFeatureOk('compact_hint_reject')
   logContextHintReject({
     requestId: params.requestId,
     preCompactTokenEstimate: edits.preCompactTokenEstimate,

@@ -49,6 +49,11 @@ import { reAppendSessionMetadata } from '../../utils/sessionStorage.js'
 import { logCompactionOtelEvent } from '../../utils/telemetry/events.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { extractDiscoveredToolNames } from '../../utils/toolSearch.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -254,6 +259,11 @@ export async function reactiveCompactOnPromptTooLong(
       totalGroups: summary.totalGroups,
       durationMs: Math.round(performance.now() - startTime),
     })
+    if (summary.reason === 'aborted') {
+      logFeatureSad('compact_reactive', `compact_reactive_${summary.reason}`)
+    } else {
+      logFeatureBad('compact_reactive', `compact_reactive_${summary.reason}`)
+    }
     return { ok: false, reason: summary.reason, detail: summary.detail }
   }
 
@@ -351,6 +361,7 @@ export async function reactiveCompactOnPromptTooLong(
     usage.input_tokens +
     usage.cache_creation_input_tokens +
     usage.cache_read_input_tokens
+  logFeatureOk('compact_reactive')
   logEvent('tengu_reactive_compact_succeeded', {
     attempts: result.attempt,
     groupsPreserved: result.groupsPreserved,
