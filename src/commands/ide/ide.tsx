@@ -18,6 +18,10 @@ import {
   shouldShowDisableAutoConnectDialog,
 } from '../../components/IdeAutoConnectDialog.js'
 import { Box, Text } from '../../ink.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { clearServerCache } from '../../services/mcp/client.js'
 import type { ScopedMcpServerConfig } from '../../services/mcp/types.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
@@ -365,10 +369,12 @@ export async function call(
             // VS Code-based IDEs
             const { code } = await execFileNoThrow('code', [targetPath])
             if (code === 0) {
+              logFeatureOk('ide_open_project')
               onDone(
                 `Opened ${worktreeSession ? 'worktree' : 'project'} in ${chalk.bold(selectedIDE.name)}`,
               )
             } else {
+              logFeatureBad('ide_open_project', 'ide_open_project_failed')
               onDone(
                 `Failed to open in ${selectedIDE.name}. Try opening manually: ${targetPath}`,
               )
@@ -492,8 +498,10 @@ function IDECommandFlow({
     }
     if (!ideClient || ideClient.type === 'pending') return
     if (ideClient.type === 'connected') {
+      logFeatureOk('ide_connect')
       onDone(`Connected to ${connectingIDE.name}.`)
     } else if (ideClient.type === 'failed') {
+      logFeatureBad('ide_connect', 'ide_connect_failed')
       onDone(`Failed to connect to ${connectingIDE.name}.`)
     }
   }, [ideClient, connectingIDE, onDone])
@@ -502,9 +510,13 @@ function IDECommandFlow({
   useEffect(() => {
     if (!connectingIDE) return
     const timer = setTimeout(
-      onDone,
+      (done: IDECommandFlowProps['onDone'], ide: DetectedIDEInfo) => {
+        logFeatureBad('ide_connect', 'ide_connect_timeout')
+        done(`Connection to ${ide.name} timed out.`)
+      },
       IDE_CONNECTION_TIMEOUT_MS,
-      `Connection to ${connectingIDE.name} timed out.`,
+      onDone,
+      connectingIDE,
     )
     return () => clearTimeout(timer)
   }, [connectingIDE, onDone])
@@ -540,6 +552,7 @@ function IDECommandFlow({
           }))
         }
         onChangeDynamicMcpConfig(newConfig)
+        if (currentIDE) logFeatureOk('ide_disconnect')
         onDone(
           currentIDE
             ? `Disconnected from ${currentIDE.name}.`

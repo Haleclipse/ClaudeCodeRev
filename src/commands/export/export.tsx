@@ -1,5 +1,9 @@
 import React from 'react'
 import { ExportDialog } from '../../components/ExportDialog.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
@@ -75,8 +79,10 @@ export async function call(
   if (filename) {
     try {
       const filepath = await writeExportFile(filename, content)
+      logFeatureOk('export_file')
       onDone(`Conversation exported to: ${filepath}`)
     } catch (error) {
+      logFeatureBad('export_file', 'write_failed')
       onDone(
         `Failed to export conversation: ${error instanceof Error ? error.message : 'Unknown error'}`,
       )

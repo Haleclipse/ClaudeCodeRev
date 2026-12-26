@@ -16,6 +16,10 @@ import {
   isWritableRemoteSession,
 } from '../../remote/remoteSessionHandle.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
@@ -137,6 +141,7 @@ function ModelPickerWrapper({
       mainLoopModelForSession: null,
       ...(effort !== undefined && { effortValue: effort }),
     }))
+    logFeatureOk('model_switch')
 
     const deprecationWarning = getModelDeprecationWarning(model)
     if (deprecationWarning) {
@@ -256,12 +261,14 @@ function SetModelAndClose({
             mainLoopModel: model,
             mainLoopModelForSession: null,
           }))
+          logFeatureOk('model_switch')
           onDone(`Set model to ${chalk.bold(renderModelLabel(model))}`)
         })
         .catch(error => {
           logForDebugging(
             `[remote] set_model rejected: ${errorMessage(error)}`,
           )
+          logFeatureBad('model_switch', 'remote_rejected')
           onDone(`Remote session couldn't switch to ${args}`, {
             display: 'system',
           })

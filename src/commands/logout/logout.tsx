@@ -3,6 +3,7 @@ import { setOauthTokenFromFd } from '../../bootstrap/state.js'
 import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js'
 import { getUserContext } from '../../context.js'
 import { Text } from '../../ink.js'
+import { logFeatureOk } from '../../services/analytics/featureHealth.js'
 import { refreshGrowthBookAfterAuthChange } from '../../services/analytics/growthbook.js'
 import {
   getGroveNoticeConfig,
@@ -72,6 +73,7 @@ export async function performLogout({
     updated.oauthAccount = undefined
     return updated
   })
+  logFeatureOk('oauth_logout')
 }
 
 // clearing anything memoized that must be invalidated when user/session/auth changes

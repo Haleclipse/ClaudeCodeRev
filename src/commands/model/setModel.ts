@@ -1,4 +1,8 @@
 import chalk from 'chalk'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import { errorMessage } from '../../utils/errors.js'
 import { isBilledAsExtraUsage } from '../../utils/extraUsage.js'
@@ -40,6 +44,7 @@ export async function setModelFromArg(
 ): Promise<{ ok: boolean; message: string }> {
   const model = arg === 'default' ? null : arg
   if (model && !isModelAllowed(model)) {
+    logFeatureBad('model_switch', 'not_allowed')
     return {
       ok: false,
       message: `Model '${model}' is not available. Your organization restricts model selection.`,
@@ -48,6 +53,7 @@ export async function setModelFromArg(
 
   // @[MODEL LAUNCH]: Update check for 1M access.
   if (model && isOpus1mUnavailable(model)) {
+    logFeatureBad('model_switch', 'opus_1m_unavailable')
     return {
       ok: false,
       message: `Opus with 1M context is not available for your account. Learn more: https://code.claude.com/docs/en/model-config#extended-context-with-1m`,
@@ -55,6 +61,7 @@ export async function setModelFromArg(
   }
 
   if (model && isSonnet1mUnavailable(model)) {
+    logFeatureBad('model_switch', 'sonnet_1m_unavailable')
     return {
       ok: false,
       message: `Sonnet 4.6 with 1M context is not available for your account. Learn more: https://code.claude.com/docs/en/model-config#extended-context-with-1m`,
@@ -73,10 +80,12 @@ export async function setModelFromArg(
     // and model names are case-sensitive
     const validation = await validateModel(model)
     if (!validation.valid) {
+      logFeatureBad('model_switch', 'invalid_model')
       return { ok: false, message: validation.error! }
     }
     return { ok: true, message: applyModel(model, getAppState, setAppState) }
   } catch (error) {
+    logFeatureBad('model_switch', 'validate_exception')
     return {
       ok: false,
       message: `Failed to validate model: ${errorMessage(error)}`,
@@ -100,6 +109,7 @@ function applyModel(
     mainLoopModel: model,
     mainLoopModelForSession: null,
   }))
+  logFeatureOk('model_switch')
   let message = `Set model to ${chalk.bold(renderModelLabel(model))}`
 
   let wasFastModeToggledOn = undefined
