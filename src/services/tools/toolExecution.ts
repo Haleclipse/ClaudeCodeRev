@@ -130,6 +130,12 @@ import {
   isToolSearchToolAvailable,
 } from '../../utils/toolSearch.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+  toolFeatureName,
+} from '../analytics/featureHealth.js'
+import {
   markMcpServerNeedsAuth,
   McpAuthError,
   McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -189,6 +195,21 @@ export function classifyToolError(error: unknown): string {
     return 'Error'
   }
   return 'UnknownError'
+}
+
+/** Health feature name of a tool call: MCP tools report as `tool_mcp_tool`. */
+function getToolFeatureName(toolName: string): string {
+  return toolFeatureName(String(sanitizeToolNameForAnalytics(toolName)))
+}
+
+/** Health error code of a tool call that threw. */
+function getToolErrorCode(error: unknown): string {
+  if (error instanceof McpAuthError) return 'tool_mcp_auth_error'
+  if (error instanceof ShellError) return 'tool_shell_error'
+  if (error instanceof McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) {
+    return 'tool_mcp_call_error'
+  }
+  return 'tool_call_threw'
 }
 
 /**
@@ -424,6 +445,7 @@ export async function* runToolUse(
       toolUseContext.agentId,
     )
     logForDebugging(`Unknown tool ${toolName}: ${toolUse.id}`)
+    logFeatureBad(getToolFeatureName(toolName), 'tool_not_found')
     logEvent('tengu_tool_use_error', {
       error:
         `No such tool available: ${sanitizedToolName}` as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -469,6 +491,7 @@ export async function* runToolUse(
     return
   }
 
+  const featureName = getToolFeatureName(tool.name)
   const toolInput = toolUse.input as { [key: string]: string }
   try {
     if (toolUseContext.abortController.signal.aborted) {
@@ -513,6 +536,7 @@ export async function* runToolUse(
 
     const isolation = checkToolIsolationLatch(tool, toolUseContext)
     if (isolation.denyMessage) {
+      logFeatureSad(featureName, 'tool_isolation_denied')
       logEvent('tengu_tool_use_isolation_latch_denied', {
         toolName: sanitizeToolNameForAnalytics(tool.name),
         toolUseID:
@@ -576,6 +600,7 @@ export async function* runToolUse(
     }
   } catch (error) {
     logError(error)
+    logFeatureBad(featureName, 'tool_unexpected_error')
     const errorMessage = error instanceof Error ? error.message : String(error)
     const toolInfo = tool ? ` (${tool.name})` : ''
     const detailedError = `Error calling tool${toolInfo}: ${errorMessage}`
@@ -719,6 +744,7 @@ async function checkPermissionsAndCallTool(
     progress: ToolProgress<ToolProgressData> | ProgressMessage<HookProgress>,
   ) => void,
 ): Promise<MessageUpdateLazy[]> {
+  const featureName = getToolFeatureName(tool.name)
   const toolInputSizeBytes = jsonStringify(input).length
 
   // Validate input types with zod (surprisingly, the model is not great at generating valid input)
@@ -742,6 +768,7 @@ async function checkPermissionsAndCallTool(
     logForDebugging(
       `${tool.name} tool input error: ${errorContent.slice(0, 200)}`,
     )
+    logFeatureBad(featureName, 'tool_input_validation_failed')
     logEvent('tengu_tool_use_error', {
       error:
         'InputValidationError' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -802,6 +829,7 @@ async function checkPermissionsAndCallTool(
     logForDebugging(
       `${tool.name} tool validation error: ${isValidCall.message?.slice(0, 200)}`,
     )
+    logFeatureBad(featureName, 'tool_validate_input_rejected')
     logEvent('tengu_tool_use_error', {
       messageID:
         messageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1625,6 +1653,7 @@ async function checkPermissionsAndCallTool(
       }
     }
 
+    logFeatureOk(featureName)
     logEvent('tengu_tool_use_success', {
       messageID:
         messageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1976,6 +2005,11 @@ async function checkPermissionsAndCallTool(
       )
       if (!(error instanceof ShellError)) {
         logError(error)
+      }
+      if (error instanceof ShellError) {
+        logFeatureSad(featureName, getToolErrorCode(error))
+      } else {
+        logFeatureBad(featureName, getToolErrorCode(error))
       }
       logEvent('tengu_tool_use_error', {
         messageID:
