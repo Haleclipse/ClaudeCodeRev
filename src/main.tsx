@@ -903,28 +903,8 @@ function loadSettingsFromFlag(settingsFile: string): void {
   }
 }
 
-// Entrypoints of SDK parent processes, the only ones --managed-settings is
-// honored from
-const MANAGED_SETTINGS_ENTRYPOINTS = new Set([
-  'sdk-ts',
-  'sdk-py',
-  'claude-desktop',
-  'claude-desktop-3p',
-  'local-agent',
-  'claude-vscode',
-])
-
 // Policy-tier settings handed down by the parent process
 function loadManagedSettingsFromFlag(managedSettingsArg: string): void {
-  if (
-    !MANAGED_SETTINGS_ENTRYPOINTS.has(process.env.CLAUDE_CODE_ENTRYPOINT ?? '')
-  ) {
-    logForDebugging(
-      '--managed-settings ignored: only honored when spawned by an SDK parent',
-      { level: 'warn' },
-    )
-    return
-  }
   const parsedJson = safeParseJSON(managedSettingsArg.trim())
   if (
     !parsedJson ||
