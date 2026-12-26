@@ -9,6 +9,11 @@ import { toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import { queryHaiku } from '../api/claude.js'
 
 const TOOL_USE_SUMMARY_SYSTEM_PROMPT = `Write a short summary label describing what these tool calls accomplished. It appears as a single-line row in a mobile app and truncates around 30 characters, so think git-commit-subject, not sentence.
@@ -85,12 +90,20 @@ export async function generateToolUseSummary({
       .join('')
       .trim()
 
-    return summary || null
+    if (!summary) {
+      logFeatureSad('summary_tool_use_generate', 'empty_response')
+      return null
+    }
+    logFeatureOk('summary_tool_use_generate')
+    return summary
   } catch (error) {
     // Log but don't fail - summaries are non-critical
     const err = toError(error)
     err.cause = { errorId: 'tool_use_summary_generation_failed' }
     logError(err)
+    if (!signal.aborted) {
+      logFeatureBad('summary_tool_use_generate', 'api_failed')
+    }
     return null
   }
 }

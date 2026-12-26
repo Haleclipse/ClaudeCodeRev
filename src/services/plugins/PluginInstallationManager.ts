@@ -20,6 +20,11 @@ import {
   reconcileMarketplaces,
 } from '../../utils/plugins/reconciler.js'
 import { refreshActivePlugins } from '../../utils/plugins/refresh.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import { logEvent } from '../analytics/index.js'
 
 type SetAppState = (f: (prevState: AppState) => AppState) => void
@@ -91,6 +96,7 @@ export async function performBackgroundPluginInstallations(
     }))
 
     if (pendingNames.length === 0) {
+      logFeatureOk('plugin_marketplace_bg_install')
       return
     }
 
@@ -162,6 +168,8 @@ export async function performBackgroundPluginInstallations(
             plugins: { ...prev.plugins, needsRefresh: true },
           }
         })
+        logFeatureSad('plugin_marketplace_bg_install', 'auto_refresh_failed')
+        return
       }
     } else if (result.updated.length > 0) {
       // Existing marketplaces updated — notify user to run /reload-plugins.
@@ -178,7 +186,17 @@ export async function performBackgroundPluginInstallations(
         }
       })
     }
+
+    if (result.failed.length > 0) {
+      logFeatureSad(
+        'plugin_marketplace_bg_install',
+        'reconcile_partial_failure',
+      )
+    } else {
+      logFeatureOk('plugin_marketplace_bg_install')
+    }
   } catch (error) {
     logError(error)
+    logFeatureBad('plugin_marketplace_bg_install', 'reconcile_error')
   }
 }
