@@ -29,6 +29,7 @@ import {
   buildPluginIdAttributionFields,
   classifyPluginCommandError,
 } from '../../utils/telemetry/pluginTelemetry.js'
+import { logFeatureOk } from '../analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -370,6 +371,7 @@ export async function updatePluginCli(
       })
     }
 
+    logFeatureOk('cli_plugin_update')
     await gracefulShutdown(0)
   } catch (error) {
     handlePluginCommandError(error, 'update', plugin)

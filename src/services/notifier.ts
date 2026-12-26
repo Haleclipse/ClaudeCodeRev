@@ -6,6 +6,10 @@ import { executeNotificationHooks } from '../utils/hooks.js'
 import { logError } from '../utils/log.js'
 import { getConfigSetting } from '../utils/settings/configSettings.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from './analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from './analytics/index.js'
@@ -26,6 +30,11 @@ export async function sendNotification(
 
   const methodUsed = await sendToChannel(channel, notif, terminal)
 
+  if (methodUsed === 'error') {
+    logFeatureBad('notification_show', 'send_failed')
+  } else {
+    logFeatureOk('notification_show')
+  }
   logEvent('tengu_notification_method_used', {
     configured_channel:
       channel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

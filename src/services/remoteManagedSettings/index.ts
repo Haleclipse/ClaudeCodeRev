@@ -35,6 +35,10 @@ import { filterInvalidSettingsEntries } from '../../utils/settings/validation.js
 import { sleep } from '../../utils/sleep.js'
 import { clone, jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../analytics/featureHealth.js'
 import { getRetryDelay } from '../api/withRetry.js'
 import {
   checkManagedSettingsSecurity,
@@ -483,6 +487,10 @@ async function fetchAndLoadRemoteManagedSettings(): Promise<{
     const result = await fetchWithRetry(cachedChecksum)
 
     if (!result.success) {
+      logFeatureBad(
+        'remote_managed_settings_pull',
+        'remote_managed_settings_fetch_failed',
+      )
       // On fetch failure, use stale file if available (graceful degradation)
       if (cachedSettings) {
         logForDebugging(
@@ -499,6 +507,7 @@ async function fetchAndLoadRemoteManagedSettings(): Promise<{
     if (result.settings === null && cachedSettings) {
       logForDebugging('Remote settings: Cache still valid (304 Not Modified)')
       setSessionCache(cachedSettings)
+      logFeatureOk('remote_managed_settings_pull')
       return { settings: cachedSettings, fetchSucceeded: true }
     }
 
@@ -523,6 +532,7 @@ async function fetchAndLoadRemoteManagedSettings(): Promise<{
       setSessionCache(newSettings)
       await saveSettings(newSettings)
       logForDebugging('Remote settings: Applied new settings successfully')
+      logFeatureOk('remote_managed_settings_pull')
       return { settings: newSettings, fetchSucceeded: true }
     }
 
@@ -541,8 +551,13 @@ async function fetchAndLoadRemoteManagedSettings(): Promise<{
         )
       }
     }
+    logFeatureOk('remote_managed_settings_pull')
     return { settings: newSettings, fetchSucceeded: true }
   } catch {
+    logFeatureBad(
+      'remote_managed_settings_pull',
+      'remote_managed_settings_unexpected',
+    )
     // On any error, use stale file if available (graceful degradation)
     if (cachedSettings) {
       logForDebugging('Remote settings: Using stale cache after error')

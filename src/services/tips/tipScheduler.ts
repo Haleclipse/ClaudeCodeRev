@@ -1,4 +1,5 @@
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
+import { logFeatureOk } from '../analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -50,6 +51,7 @@ export function recordShownTip(tip: Tip): void {
   recordTipShown(tip.id)
 
   // Log event for analytics
+  logFeatureOk('tips_spinner_show')
   logEvent('tengu_tip_shown', {
     tipIdLength:
       tip.id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

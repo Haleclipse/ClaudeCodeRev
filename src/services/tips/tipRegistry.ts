@@ -57,6 +57,7 @@ import {
 } from '../../utils/sessionStorage.js'
 import { withTimeout } from '../../utils/sleep.js'
 import { isVoiceModeEnabled } from '../../voice/voiceModeEnabled.js'
+import { logFeatureSad } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   formatGrantAmount,
@@ -146,7 +147,15 @@ const externalTips: Tip[] = [
         getUnseenTeamArtifacts(),
         50,
         'team-artifact scan',
-      ).catch(() => null)
+      ).catch(error => {
+        logFeatureSad(
+          'tips_team_artifact_show',
+          error instanceof Error && error.message.includes('team-artifact scan')
+            ? 'is_relevant_timeout'
+            : 'is_relevant_error',
+        )
+        return null
+      })
       return unseen !== null && unseen.length > 0
     },
   },

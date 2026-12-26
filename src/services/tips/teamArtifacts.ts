@@ -7,6 +7,7 @@ import { getCwd } from '../../utils/cwd.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
 import { findGitRoot, gitExe } from '../../utils/git.js'
 import { getGitEmail } from '../../utils/user.js'
+import { logFeatureOk } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 
@@ -149,6 +150,7 @@ export async function markTeamArtifactsSeen(): Promise<void> {
 export function logTeamArtifactTipShown(artifacts: TeamArtifact[]): void {
   const counts = { skill: 0, command: 0 }
   for (const artifact of artifacts) counts[artifact.kind]++
+  logFeatureOk('tips_team_artifact_show')
   logEvent('tengu_team_artifact_tip_shown', {
     skill_count: counts.skill,
     command_count: counts.command,
