@@ -5,8 +5,9 @@ import {
   setLastApiCompletionTimestamp,
 } from '../bootstrap/state.js'
 import {
-  EXTENDED_CACHE_TTL_BETA_HEADER,
-  STRUCTURED_OUTPUTS_BETA_HEADER,
+  extendedCacheTtlBeta,
+  structuredOutputsBeta,
+  toHeaderStrings,
 } from '../constants/betas.js'
 import type { QuerySource } from '../constants/querySource.js'
 import {
@@ -160,9 +161,9 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     Boolean(output_format) && modelSupportsStructuredOutputs(model)
   if (
     useStructuredOutput &&
-    !betas.includes(STRUCTURED_OUTPUTS_BETA_HEADER)
+    !betas.includes(structuredOutputsBeta)
   ) {
-    betas.push(STRUCTURED_OUTPUTS_BETA_HEADER)
+    betas.push(structuredOutputsBeta)
   }
 
   // Extract first user message text for fingerprint
@@ -212,9 +213,9 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
   if (
     cacheTtl === '1h' &&
     shouldIncludeFirstPartyOnlyBetas() &&
-    !betas.includes(EXTENDED_CACHE_TTL_BETA_HEADER)
+    !betas.includes(extendedCacheTtlBeta)
   ) {
-    betas.push(EXTENDED_CACHE_TTL_BETA_HEADER)
+    betas.push(extendedCacheTtlBeta)
   }
   const requestSystem = cacheTtl
     ? systemBlocks.map(block => withCacheTtl(block, cacheTtl))
@@ -249,7 +250,7 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
         modelSupportsTemperature(normalizedModel) && { temperature }),
       ...(stop_sequences && { stop_sequences }),
       ...(thinkingConfig && { thinking: thinkingConfig }),
-      ...(betas.length > 0 && { betas }),
+      ...(betas.length > 0 && { betas: toHeaderStrings(betas) }),
       metadata: getAPIMetadata(),
       ...extraBodyParams,
     },

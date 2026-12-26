@@ -1,4 +1,5 @@
 import axios, { type AxiosResponse } from 'axios'
+import { environmentsBeta } from '../constants/betas.js'
 
 import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import { redactGitRemoteCredentials } from '../utils/git.js'
@@ -41,8 +42,6 @@ type BridgeApiDeps = {
   getTrustedDeviceToken?: () => string | undefined
 }
 
-const BETA_HEADER = 'environments-2025-11-01'
-
 /** Allowlist pattern for server-provided IDs used in URL path segments. */
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]+$/
 
@@ -84,7 +83,7 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
       'anthropic-version': '2023-06-01',
-      'anthropic-beta': BETA_HEADER,
+      'anthropic-beta': environmentsBeta.header,
       'x-environment-runner-version': deps.runnerVersion,
     }
     const deviceToken = deps.getTrustedDeviceToken?.()

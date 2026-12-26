@@ -134,21 +134,20 @@ import {
   setThinkingTypeOverride,
 } from 'src/bootstrap/state.js'
 import {
-  AFK_MODE_BETA_HEADER,
+  advisorToolBeta,
   afkModeBeta,
   type BetaHeader,
-  CACHE_DIAGNOSIS_BETA_HEADER,
   cacheDiagnosisBeta,
-  CONTEXT_1M_BETA_HEADER,
-  CONTEXT_MANAGEMENT_BETA_HEADER,
-  EFFORT_BETA_HEADER,
-  EXTENDED_CACHE_TTL_BETA_HEADER,
-  FAST_MODE_BETA_HEADER,
-  PROMPT_CACHING_SCOPE_BETA_HEADER,
-  REDACT_THINKING_BETA_HEADER,
+  contextManagementBeta,
+  effortBeta,
+  extendedCacheTtlBeta,
+  longContextBeta,
+  promptCachingScopeBeta,
+  redactThinkingBeta,
   speedBeta,
-  STRUCTURED_OUTPUTS_BETA_HEADER,
-  TASK_BUDGETS_BETA_HEADER,
+  structuredOutputsBeta,
+  taskBudgetsBeta,
+  toHeaderStrings,
 } from 'src/constants/betas.js'
 import type { QuerySource } from 'src/constants/querySource.js'
 import type { Notification } from 'src/context/notifications.js'
@@ -207,7 +206,6 @@ import {
   API_MAX_MEDIA_PER_REQUEST_1M,
   MEDIA_STRIP_HEADROOM,
 } from '../../constants/apiLimits.js'
-import { ADVISOR_BETA_HEADER } from '../../constants/betas.js'
 import {
   isDeferredTool,
   TOOL_SEARCH_TOOL_NAME,
@@ -300,7 +298,7 @@ type JsonArray = JsonValue[]
  * @param betaHeaders - An array of beta headers to include in the request.
  * @returns A JSON object representing the extra body parameters.
  */
-export function getExtraBodyParams(betaHeaders?: string[]): JsonObject {
+export function getExtraBodyParams(betaHeaders?: BetaHeader[]): JsonObject {
   // Parse user's extra body parameters first
   const extraBodyStr = process.env.CLAUDE_CODE_EXTRA_BODY
   let result: JsonObject = {}
@@ -345,16 +343,17 @@ export function getExtraBodyParams(betaHeaders?: string[]): JsonObject {
 
   // Handle beta headers if provided
   if (betaHeaders && betaHeaders.length > 0) {
+    const headers = toHeaderStrings(betaHeaders)
     if (result.anthropic_beta && Array.isArray(result.anthropic_beta)) {
       // Add to existing array, avoiding duplicates
       const existingHeaders = result.anthropic_beta as string[]
-      const newHeaders = betaHeaders.filter(
+      const newHeaders = headers.filter(
         header => !existingHeaders.includes(header),
       )
       result.anthropic_beta = [...existingHeaders, ...newHeaders]
     } else {
       // Create new array with the beta headers
-      result.anthropic_beta = betaHeaders
+      result.anthropic_beta = headers
     }
   }
 
@@ -476,7 +475,7 @@ function configureEffortParams(
   effortValue: EffortValue | undefined,
   outputConfig: BetaOutputConfig,
   extraBodyParams: Record<string, unknown>,
-  betas: string[],
+  betas: BetaHeader[],
   model: string,
 ): void {
   if (!modelSupportsEffort(model)) {
@@ -489,11 +488,11 @@ function configureEffortParams(
   }
 
   if (effortValue === undefined) {
-    betas.push(EFFORT_BETA_HEADER)
+    betas.push(effortBeta)
   } else if (typeof effortValue === 'string') {
     // Send string effort level as is
     outputConfig.effort = effortValue as BetaOutputConfig['effort']
-    betas.push(EFFORT_BETA_HEADER)
+    betas.push(effortBeta)
   } else if (process.env.USER_TYPE === 'ant') {
     // Numeric effort override - ant-only (uses anthropic_internal)
     const existingInternal =
@@ -519,7 +518,7 @@ type TaskBudgetParam = {
 export function configureTaskBudgetParams(
   taskBudget: Options['taskBudget'],
   outputConfig: BetaOutputConfig & { task_budget?: TaskBudgetParam },
-  betas: string[],
+  betas: BetaHeader[],
 ): void {
   if (
     !taskBudget ||
@@ -535,8 +534,8 @@ export function configureTaskBudgetParams(
       remaining: taskBudget.remaining,
     }),
   }
-  if (!betas.includes(TASK_BUDGETS_BETA_HEADER)) {
-    betas.push(TASK_BUDGETS_BETA_HEADER)
+  if (!betas.includes(taskBudgetsBeta)) {
+    betas.push(taskBudgetsBeta)
   }
 }
 
@@ -546,7 +545,7 @@ export function configureTaskBudgetParams(
 function configureStructuredOutputParams(
   outputFormat: BetaJSONOutputFormat | undefined,
   outputConfig: BetaOutputConfig,
-  betas: string[],
+  betas: BetaHeader[],
   model: string,
 ): void {
   if (
@@ -558,8 +557,8 @@ function configureStructuredOutputParams(
   }
   outputConfig.format = outputFormat
   // Add beta header if not already present
-  if (!betas.includes(STRUCTURED_OUTPUTS_BETA_HEADER)) {
-    betas.push(STRUCTURED_OUTPUTS_BETA_HEADER)
+  if (!betas.includes(structuredOutputsBeta)) {
+    betas.push(structuredOutputsBeta)
   }
 }
 
@@ -620,7 +619,7 @@ export async function verifyApiKey(
             max_tokens: 1,
             messages,
             temperature: 1,
-            ...(betas.length > 0 && { betas }),
+            ...(betas.length > 0 && { betas: toHeaderStrings(betas) }),
             metadata: getAPIMetadata(),
             ...getExtraBodyParams(),
           })
@@ -1262,7 +1261,7 @@ async function* queryModel(
   // non-agentic queries (compact, side_question, extract_memories, etc.)
   // can parse advisor server_tool_use blocks already in the conversation history.
   if (isAdvisorEnabled() && shouldIncludeFirstPartyOnlyBetas()) {
-    betas.push(ADVISOR_BETA_HEADER)
+    betas.push(advisorToolBeta)
   }
 
   const advisorModel = isAgenticQuery
@@ -1372,9 +1371,9 @@ async function* queryModel(
   // Ensure prompt_caching_scope beta header is present when global cache is enabled.
   if (
     useGlobalCacheFeature &&
-    !betas.includes(PROMPT_CACHING_SCOPE_BETA_HEADER)
+    !betas.includes(promptCachingScopeBeta)
   ) {
-    betas.push(PROMPT_CACHING_SCOPE_BETA_HEADER)
+    betas.push(promptCachingScopeBeta)
   }
 
   // Determine global cache strategy for logging
@@ -1473,7 +1472,7 @@ async function* queryModel(
   messagesForAPI = ensureToolResultPairing(messagesForAPI)
 
   // Strip advisor blocks — the API rejects them without the beta header.
-  if (!betas.includes(ADVISOR_BETA_HEADER)) {
+  if (!betas.includes(advisorToolBeta)) {
     messagesForAPI = stripAdvisorBlocks(messagesForAPI)
   }
 
@@ -1485,7 +1484,7 @@ async function* queryModel(
   const uses1mContext =
     has1mContext(options.model) ||
     hasNative1MContext(options.model) ||
-    betas.includes(CONTEXT_1M_BETA_HEADER) ||
+    betas.includes(longContextBeta) ||
     getSonnetContextWindowOverride(options.model) !== null
   messagesForAPI = stripExcessMediaItems(
     messagesForAPI,
@@ -1644,7 +1643,7 @@ async function* queryModel(
       agentId: options.agentId,
       fastMode: fastModeHeaderLatched,
       globalCacheStrategy,
-      betas,
+      betas: toHeaderStrings(betas),
       autoModeActive: afkHeaderLatched,
       isUsingOverage: currentLimits.isUsingOverage ?? false,
       is1hCacheTTL: cacheTtl === '1h',
@@ -1725,10 +1724,10 @@ async function* queryModel(
 
     // Append 1M beta dynamically when a Sonnet context window is served.
     if (
-      !betasParams.includes(CONTEXT_1M_BETA_HEADER) &&
+      !betasParams.includes(longContextBeta) &&
       getSonnetContextWindowOverride(retryContext.model) !== null
     ) {
-      betasParams.push(CONTEXT_1M_BETA_HEADER)
+      betasParams.push(longContextBeta)
     }
 
     // Bedrock: model-based betas and the tool search header
@@ -1826,7 +1825,7 @@ async function* queryModel(
     }
     // An explicit thinking display replaces the redact-thinking beta
     if (thinking && thinkingDisplay) {
-      const redactIndex = betasParams.indexOf(REDACT_THINKING_BETA_HEADER)
+      const redactIndex = betasParams.indexOf(redactThinkingBeta)
       if (redactIndex !== -1) betasParams.splice(redactIndex, 1)
     }
 
@@ -1851,20 +1850,21 @@ async function* queryModel(
     if (isFastModeForRetry) {
       speed = 'fast'
     }
-    if (fastModeHeaderLatched && !betasParams.includes(FAST_MODE_BETA_HEADER)) {
-      betasParams.push(FAST_MODE_BETA_HEADER)
+    if (fastModeHeaderLatched && !betasParams.includes(speedBeta)) {
+      betasParams.push(speedBeta)
     }
 
     // AFK mode beta: latched once auto mode is first activated. Still gated
     // by isAgenticQuery per-call so classifiers/compaction don't get it.
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       if (
+        afkModeBeta &&
         afkHeaderLatched &&
         shouldIncludeFirstPartyOnlyBetas() &&
         isAgenticQuery &&
-        !betasParams.includes(AFK_MODE_BETA_HEADER)
+        !betasParams.includes(afkModeBeta)
       ) {
-        betasParams.push(AFK_MODE_BETA_HEADER)
+        betasParams.push(afkModeBeta)
       }
     }
 
@@ -1880,9 +1880,9 @@ async function* queryModel(
       cacheEditingHeaderLatched &&
       getAPIProvider() === 'firstParty' &&
       options.querySource === 'repl_main_thread' &&
-      !betasParams.includes(cacheEditingBetaHeader.header)
+      !betasParams.includes(cacheEditingBetaHeader)
     ) {
-      betasParams.push(cacheEditingBetaHeader.header)
+      betasParams.push(cacheEditingBetaHeader)
       logForDebugging(
         'Cache editing beta header enabled for cached microcompact',
       )
@@ -1892,29 +1892,29 @@ async function* queryModel(
     if (
       cacheTtl === '1h' &&
       shouldIncludeFirstPartyOnlyBetas() &&
-      !betasParams.includes(EXTENDED_CACHE_TTL_BETA_HEADER)
+      !betasParams.includes(extendedCacheTtlBeta)
     ) {
-      betasParams.push(EXTENDED_CACHE_TTL_BETA_HEADER)
+      betasParams.push(extendedCacheTtlBeta)
     }
 
     let contextHintBody: Record<string, unknown> | null = null
     const contextHintParams = contextHint?.buildRequestParams(messagesForAPI)
     if (contextHintParams) {
-      betasParams.push(contextHintParams.betaHeader)
+      betasParams.push(contextHintParams.beta)
       contextHintBody = contextHintParams.body
     }
     if (
       cacheDiagnosisHeaderLatched &&
-      !betasParams.includes(CACHE_DIAGNOSIS_BETA_HEADER)
+      !betasParams.includes(cacheDiagnosisBeta)
     ) {
-      betasParams.push(CACHE_DIAGNOSIS_BETA_HEADER)
+      betasParams.push(cacheDiagnosisBeta)
     }
     const simulateProxyUsage = isEnvTruthy(
       process.env.CLAUDE_CODE_SIMULATE_PROXY_USAGE,
     )
     if (simulateProxyUsage) {
       logForDebugging(
-        `[API:client] SIMULATE_PROXY_USAGE: stripping ${betasParams.length} beta headers from request: ${betasParams.join(', ')}`,
+        `[API:client] SIMULATE_PROXY_USAGE: stripping ${betasParams.length} beta headers from request: ${toHeaderStrings(betasParams).join(', ')}`,
       )
     }
 
@@ -1926,7 +1926,7 @@ async function* queryModel(
         ? (options.temperatureOverride ?? 1)
         : undefined
 
-    lastRequestBetas = simulateProxyUsage ? [] : betasParams
+    lastRequestBetas = simulateProxyUsage ? [] : toHeaderStrings(betasParams)
 
     return {
       model: normalizeModelStringForAPI(options.model),
@@ -1944,7 +1944,7 @@ async function* queryModel(
       tool_choice: options.toolChoice,
       ...(useBetas &&
         !simulateProxyUsage && {
-          betas: filterBetasForProvider(betasParams),
+          betas: toHeaderStrings(filterBetasForProvider(betasParams)),
         }),
       metadata: getAPIMetadata(),
       max_tokens: maxOutputTokens,
@@ -1952,7 +1952,7 @@ async function* queryModel(
       ...(temperature !== undefined && { temperature }),
       ...(contextManagement &&
         useBetas &&
-        betasParams.includes(CONTEXT_MANAGEMENT_BETA_HEADER) && {
+        betasParams.includes(contextManagementBeta) && {
           context_management: contextManagement,
         }),
       ...(!simulateProxyUsage && contextHintBody ? contextHintBody : {}),

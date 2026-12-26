@@ -1,9 +1,8 @@
 import axios from 'axios'
+import { ccrByocBeta } from '../../constants/betas.js'
 import { getOauthConfig } from '../../constants/oauth.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
-
-const CCR_BYOC_BETA_HEADER = 'ccr-byoc-2025-07-29'
 
 /**
  * Wraps a raw GitHub token so that its string representation is redacted.
@@ -63,7 +62,7 @@ export async function importGithubToken(
   const url = `${getOauthConfig().BASE_API_URL}/v1/code/github/import-token`
   const headers = {
     ...getOAuthHeaders(accessToken),
-    'anthropic-beta': CCR_BYOC_BETA_HEADER,
+    'anthropic-beta': ccrByocBeta.header,
     'x-organization-uuid': orgUUID,
   }
 

@@ -1,5 +1,6 @@
 import axios from 'axios'
 import memoize from 'lodash-es/memoize.js'
+import { mcpServersBeta } from 'src/constants/betas.js'
 import { getOauthConfig } from 'src/constants/oauth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -39,7 +40,6 @@ type ClaudeAIMcpServersResponse = {
 }
 
 const FETCH_TIMEOUT_MS = 5000
-const MCP_SERVERS_BETA_HEADER = 'mcp-servers-2025-12-04'
 
 /**
  * The tools' effective_max_permission values by tool name; other values are
@@ -123,7 +123,7 @@ export const fetchClaudeAIMcpConfigsIfEligible = memoize(
             // Read on each attempt so that a retry sends the refreshed token
             Authorization: `Bearer ${getClaudeAIOAuthTokens()?.accessToken ?? tokens.accessToken}`,
             'Content-Type': 'application/json',
-            'anthropic-beta': MCP_SERVERS_BETA_HEADER,
+            'anthropic-beta': mcpServersBeta.header,
             'anthropic-version': '2023-06-01',
           },
           timeout: FETCH_TIMEOUT_MS,

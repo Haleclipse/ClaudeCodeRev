@@ -8,6 +8,7 @@
 
 import memoize from 'lodash-es/memoize.js'
 import { getMcpConnectNonBlocking } from '../bootstrap/state.js'
+import { toHeaderStrings } from '../constants/betas.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -104,8 +105,10 @@ const CHARS_PER_TOKEN = 2.5
  * Get the token threshold for auto-enabling tool search for a given model.
  */
 function getAutoToolSearchTokenThreshold(model: string): number {
-  const betas = getMergedBetas(model)
-  const contextWindow = getContextWindowForModel(model, betas)
+  const contextWindow = getContextWindowForModel(
+    model,
+    toHeaderStrings(getMergedBetas(model)),
+  )
   const percentage = getAutoToolSearchPercentage() / 100
   return Math.floor(contextWindow * percentage)
 }

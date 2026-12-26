@@ -14,6 +14,7 @@ import {
   getShellName,
 } from '../../utils/env.js'
 import { envDynamic } from '../../utils/envDynamic.js'
+import { toHeaderStrings } from '../../constants/betas.js'
 import { getModelBetas } from '../../utils/betas.js'
 import { getMainLoopModel } from '../../utils/model/model.js'
 import {
@@ -765,7 +766,7 @@ export async function getEventMetadata(
   const betas =
     typeof options.betas === 'string'
       ? options.betas
-      : getModelBetas(model).join(',')
+      : toHeaderStrings(getModelBetas(model)).join(',')
   const [envContext, repoRemoteHash] = await Promise.all([
     buildEnvContext(),
     getRepoRemoteHash(),

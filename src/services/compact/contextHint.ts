@@ -1,3 +1,4 @@
+import { type BetaHeader, contextHintBeta } from '../../constants/betas.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import {
@@ -11,7 +12,6 @@ import type { QuerySource } from '../../constants/querySource.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import { logFeatureOk } from '../analytics/featureHealth.js'
 import {
-  CONTEXT_HINT_BETA_HEADER,
   getContextHintTargetTokens,
   getErrorRequestId,
   isContextHintConflictError,
@@ -122,7 +122,7 @@ export async function handleHintReject(params: {
 export type ContextHintController = {
   active: boolean
   buildRequestParams(messages: APIMessages): {
-    betaHeader: string
+    beta: BetaHeader
     body: {
       context_hint: { enabled: boolean; target_tokens_saved?: number }
     } | null
@@ -163,7 +163,7 @@ export function createContextHintController(params: {
         KEEP_RECENT_MC_MIN_TOKENS_SAVED
       const targetTokens = getContextHintTargetTokens()
       return {
-        betaHeader: CONTEXT_HINT_BETA_HEADER,
+        beta: contextHintBeta,
         body: hasClearable
           ? {
               context_hint: {

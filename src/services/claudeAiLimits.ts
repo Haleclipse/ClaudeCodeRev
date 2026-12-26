@@ -2,6 +2,7 @@ import { APIError } from '@anthropic-ai/sdk'
 import type { MessageParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import isEqual from 'lodash-es/isEqual.js'
 import { getIsNonInteractiveSession } from '../bootstrap/state.js'
+import { toHeaderStrings } from '../constants/betas.js'
 import { getSubscriptionType, isClaudeAISubscriber } from '../utils/auth.js'
 import { getModelBetas } from '../utils/betas.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
@@ -289,7 +290,7 @@ async function makeTestQuery() {
       max_tokens: 1,
       messages,
       metadata: getAPIMetadata(),
-      ...(betas.length > 0 && { betas }),
+      ...(betas.length > 0 && { betas: toHeaderStrings(betas) }),
     })
     .asResponse()
 }

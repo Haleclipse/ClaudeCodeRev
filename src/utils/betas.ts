@@ -4,21 +4,25 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/grow
 import { getIsNonInteractiveSession, getSdkBetas } from '../bootstrap/state.js'
 import {
   BEDROCK_EXTRA_PARAMS_HEADERS,
-  CLAUDE_CODE_20250219_BETA_HEADER,
-  CLI_INTERNAL_BETA_HEADER,
-  CONTEXT_1M_BETA_HEADER,
-  CONTEXT_MANAGEMENT_BETA_HEADER,
-  EFFORT_BETA_HEADER,
-  INTERLEAVED_THINKING_BETA_HEADER,
-  PROMPT_CACHING_SCOPE_BETA_HEADER,
-  REDACT_THINKING_BETA_HEADER,
-  STRUCTURED_OUTPUTS_BETA_HEADER,
-  SUMMARIZE_CONNECTOR_TEXT_BETA_HEADER,
-  TOOL_SEARCH_BETA_HEADER_1P,
-  TOOL_SEARCH_BETA_HEADER_3P,
-  WEB_SEARCH_BETA_HEADER,
+  type BetaHeader,
+  claudeCodeBeta,
+  cliInternalBeta,
+  contextManagementBeta,
+  effortBeta,
+  getBetaByHeader,
+  interleavedThinkingBeta,
+  longContextBeta,
+  oauthAuthBeta,
+  promptCachingScopeBeta,
+  redactThinkingBeta,
+  structuredOutputsBeta,
+  summarizeConnectorTextBeta,
+  toBetaHeader,
+  toHeaderStrings,
+  toolSearchBeta1P,
+  toolSearchBeta3P,
+  webSearchBeta,
 } from '../constants/betas.js'
-import { OAUTH_BETA_HEADER } from '../constants/oauth.js'
 import {
   getAnthropicApiKey,
   isClaudeAISubscriber,
@@ -42,7 +46,7 @@ import { getInitialSettings } from './settings/settings.js'
  * SDK-provided betas that are allowed for API key users.
  * Only betas in this list can be passed via SDK options.
  */
-const ALLOWED_SDK_BETAS = [CONTEXT_1M_BETA_HEADER]
+const ALLOWED_SDK_BETAS = new Set([longContextBeta])
 
 /**
  * Filter betas to only include those in the allowlist.
@@ -55,7 +59,8 @@ function partitionBetasByAllowlist(betas: string[]): {
   const allowed: string[] = []
   const disallowed: string[] = []
   for (const beta of betas) {
-    if (ALLOWED_SDK_BETAS.includes(beta)) {
+    const entry = getBetaByHeader(beta)
+    if (entry && ALLOWED_SDK_BETAS.has(entry)) {
       allowed.push(beta)
     } else {
       disallowed.push(beta)
@@ -88,7 +93,7 @@ export function filterAllowedSdkBetas(
   for (const beta of disallowed) {
     // biome-ignore lint/suspicious/noConsole: intentional warning
     console.warn(
-      `Warning: Beta header '${beta}' is not allowed. Only the following betas are supported: ${ALLOWED_SDK_BETAS.join(', ')}`,
+      `Warning: Beta header '${beta}' is not allowed. Only the following betas are supported: ${toHeaderStrings([...ALLOWED_SDK_BETAS]).join(', ')}`,
     )
   }
   return allowed.length > 0 ? allowed : undefined
@@ -235,16 +240,16 @@ export function modelSupportsAutoMode(model: string): boolean {
  * - Claude API / Foundry: advanced-tool-use-2025-11-20
  * - Vertex AI / Bedrock / Mantle: tool-search-tool-2025-10-19
  */
-export function getToolSearchBetaHeader(): string {
+export function getToolSearchBetaHeader(): BetaHeader {
   const provider = getAPIProvider()
   if (
     provider === 'vertex' ||
     provider === 'bedrock' ||
     provider === 'mantle'
   ) {
-    return TOOL_SEARCH_BETA_HEADER_3P
+    return toolSearchBeta3P
   }
-  return TOOL_SEARCH_BETA_HEADER_1P
+  return toolSearchBeta1P
 }
 
 /**
@@ -291,20 +296,20 @@ export function shouldUseGlobalCacheScope(): boolean {
   return provider === 'firstParty' || provider === 'anthropicAws'
 }
 
-export const getAllModelBetas = memoize((model: string): string[] => {
-  const betaHeaders = []
+export const getAllModelBetas = memoize((model: string): BetaHeader[] => {
+  const betaHeaders: BetaHeader[] = []
   const isHaiku = getCanonicalName(model).includes('haiku')
   const provider = getAPIProvider()
   const includeFirstPartyOnlyBetas = shouldIncludeFirstPartyOnlyBetas()
 
   if (!isHaiku) {
-    betaHeaders.push(CLAUDE_CODE_20250219_BETA_HEADER)
+    betaHeaders.push(claudeCodeBeta)
     if (
       process.env.USER_TYPE === 'ant' &&
       process.env.CLAUDE_CODE_ENTRYPOINT === 'cli'
     ) {
-      if (CLI_INTERNAL_BETA_HEADER) {
-        betaHeaders.push(CLI_INTERNAL_BETA_HEADER)
+      if (cliInternalBeta) {
+        betaHeaders.push(cliInternalBeta)
       }
     }
   }
@@ -312,16 +317,16 @@ export const getAllModelBetas = memoize((model: string): string[] => {
     isClaudeAISubscriber() ||
     (isFirstPartyBetaProvider() && !getAnthropicApiKey() && shouldUseWIFAuth())
   ) {
-    betaHeaders.push(OAUTH_BETA_HEADER)
+    betaHeaders.push(oauthAuthBeta)
   }
   if (has1mContext(model)) {
-    betaHeaders.push(CONTEXT_1M_BETA_HEADER)
+    betaHeaders.push(longContextBeta)
   }
   if (
     !isEnvTruthy(process.env.DISABLE_INTERLEAVED_THINKING) &&
     modelSupportsISP(model)
   ) {
-    betaHeaders.push(INTERLEAVED_THINKING_BETA_HEADER)
+    betaHeaders.push(interleavedThinkingBeta)
   }
 
   // Skip the API-side Haiku thinking summarizer — the summary is only used
@@ -336,7 +341,7 @@ export const getAllModelBetas = memoize((model: string): string[] => {
     !getIsNonInteractiveSession() &&
     getInitialSettings().showThinkingSummaries !== true
   ) {
-    betaHeaders.push(REDACT_THINKING_BETA_HEADER)
+    betaHeaders.push(redactThinkingBeta)
   }
 
   // POC: server-side connector-text summarization (anti-distillation). The
@@ -350,14 +355,14 @@ export const getAllModelBetas = memoize((model: string): string[] => {
   // if GB is off), =0 forces off (opt-out of a GB rollout you were bucketed
   // into), unset defers to GB.
   if (
-    SUMMARIZE_CONNECTOR_TEXT_BETA_HEADER &&
+    summarizeConnectorTextBeta &&
     process.env.USER_TYPE === 'ant' &&
     includeFirstPartyOnlyBetas &&
     !isEnvDefinedFalsy(process.env.USE_CONNECTOR_TEXT_SUMMARIZATION) &&
     (isEnvTruthy(process.env.USE_CONNECTOR_TEXT_SUMMARIZATION) ||
       getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_prism', false))
   ) {
-    betaHeaders.push(SUMMARIZE_CONNECTOR_TEXT_BETA_HEADER)
+    betaHeaders.push(summarizeConnectorTextBeta)
   }
 
   // Add context management beta for tool clearing (ant opt-in) or thinking preservation
@@ -372,7 +377,7 @@ export const getAllModelBetas = memoize((model: string): string[] => {
     !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS) &&
     (antOptedIntoToolClearing || thinkingPreservationEnabled)
   ) {
-    betaHeaders.push(CONTEXT_MANAGEMENT_BETA_HEADER)
+    betaHeaders.push(contextManagementBeta)
   }
   // Add strict tool use beta if experiment is enabled.
   // Gate on includeFirstPartyOnlyBetas: CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS
@@ -390,20 +395,20 @@ export const getAllModelBetas = memoize((model: string): string[] => {
     modelSupportsStructuredOutputs(model) &&
     strictToolsEnabled
   ) {
-    betaHeaders.push(STRUCTURED_OUTPUTS_BETA_HEADER)
+    betaHeaders.push(structuredOutputsBeta)
   }
   // Add web search beta for Vertex Claude 4.0+ models only
   if (provider === 'vertex' && vertexModelSupportsWebSearch(model)) {
-    betaHeaders.push(WEB_SEARCH_BETA_HEADER)
+    betaHeaders.push(webSearchBeta)
   }
   // Foundry only ships models that already support Web Search
   if (provider === 'foundry') {
-    betaHeaders.push(WEB_SEARCH_BETA_HEADER)
+    betaHeaders.push(webSearchBeta)
   }
 
   // Always send the beta header for 1P. The header is a no-op without a scope field.
   if (includeFirstPartyOnlyBetas) {
-    betaHeaders.push(PROMPT_CACHING_SCOPE_BETA_HEADER)
+    betaHeaders.push(promptCachingScopeBeta)
   }
 
   // If ANTHROPIC_BETAS is set, split it by commas and add to betaHeaders.
@@ -412,13 +417,14 @@ export const getAllModelBetas = memoize((model: string): string[] => {
     betaHeaders.push(
       ...process.env.ANTHROPIC_BETAS.split(',')
         .map(_ => _.trim())
-        .filter(Boolean),
+        .filter(Boolean)
+        .map(toBetaHeader),
     )
   }
   return betaHeaders
 })
 
-export const getModelBetas = memoize((model: string): string[] => {
+export const getModelBetas = memoize((model: string): BetaHeader[] => {
   const modelBetas = getAllModelBetas(model)
   if (getAPIProviderForModel(model) === 'bedrock') {
     return modelBetas.filter(b => !BEDROCK_EXTRA_PARAMS_HEADERS.has(b))
@@ -427,7 +433,7 @@ export const getModelBetas = memoize((model: string): string[] => {
 })
 
 export const getBedrockExtraBodyParamsBetas = memoize(
-  (model: string): string[] => {
+  (model: string): BetaHeader[] => {
     const modelBetas = getAllModelBetas(model)
     return modelBetas.filter(b => BEDROCK_EXTRA_PARAMS_HEADERS.has(b))
   },
@@ -447,23 +453,23 @@ export const getBedrockExtraBodyParamsBetas = memoize(
 export function getMergedBetas(
   model: string,
   options?: { isAgenticQuery?: boolean },
-): string[] {
+): BetaHeader[] {
   const baseBetas = [...getModelBetas(model)]
 
   // Agentic queries always need claude-code and cli-internal beta headers.
   // For non-Haiku models these are already in baseBetas; for Haiku they're
   // excluded by getAllModelBetas() since non-agentic Haiku calls don't need them.
   if (options?.isAgenticQuery) {
-    if (!baseBetas.includes(CLAUDE_CODE_20250219_BETA_HEADER)) {
-      baseBetas.push(CLAUDE_CODE_20250219_BETA_HEADER)
+    if (!baseBetas.includes(claudeCodeBeta)) {
+      baseBetas.push(claudeCodeBeta)
     }
     if (
       process.env.USER_TYPE === 'ant' &&
       process.env.CLAUDE_CODE_ENTRYPOINT === 'cli' &&
-      CLI_INTERNAL_BETA_HEADER &&
-      !baseBetas.includes(CLI_INTERNAL_BETA_HEADER)
+      cliInternalBeta &&
+      !baseBetas.includes(cliInternalBeta)
     ) {
-      baseBetas.push(CLI_INTERNAL_BETA_HEADER)
+      baseBetas.push(cliInternalBeta)
     }
   }
 
@@ -476,11 +482,13 @@ export function getMergedBetas(
   // Without first-party-only betas (3P providers or
   // CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS), only SDK betas on the third-party
   // allowlist are kept
-  let allowedSdkBetas = sdkBetas
+  let allowedSdkBetas = sdkBetas.map(toBetaHeader)
   if (!shouldIncludeFirstPartyOnlyBetas()) {
-    allowedSdkBetas = sdkBetas.filter(beta => {
+    allowedSdkBetas = allowedSdkBetas.filter(beta => {
       if (THIRD_PARTY_BETA_ALLOWLIST.has(beta)) return true
-      logForDebugging(`SDK beta '${beta}' dropped on 3P`, { level: 'debug' })
+      logForDebugging(`SDK beta '${beta.header}' dropped on 3P`, {
+        level: 'debug',
+      })
       return false
     })
   }
@@ -499,18 +507,18 @@ export function clearBetasCaches(): void {
 // Betas that stay on a request to other providers (filterBetasForProvider), and
 // the SDK betas kept when first-party-only betas are not included
 // (getMergedBetas)
-const THIRD_PARTY_BETA_ALLOWLIST = new Set<string>([
-  CLAUDE_CODE_20250219_BETA_HEADER,
-  INTERLEAVED_THINKING_BETA_HEADER,
-  CONTEXT_1M_BETA_HEADER,
-  CONTEXT_MANAGEMENT_BETA_HEADER,
-  STRUCTURED_OUTPUTS_BETA_HEADER,
-  WEB_SEARCH_BETA_HEADER,
-  EFFORT_BETA_HEADER,
-  TOOL_SEARCH_BETA_HEADER_3P,
+const THIRD_PARTY_BETA_ALLOWLIST = new Set<BetaHeader>([
+  claudeCodeBeta,
+  interleavedThinkingBeta,
+  longContextBeta,
+  contextManagementBeta,
+  structuredOutputsBeta,
+  webSearchBeta,
+  effortBeta,
+  toolSearchBeta3P,
 ])
 
-export function filterBetasForProvider(betas: string[]): string[] {
+export function filterBetasForProvider(betas: BetaHeader[]): BetaHeader[] {
   if (isFirstPartyBetaProvider()) return betas
   return betas.filter(beta => THIRD_PARTY_BETA_ALLOWLIST.has(beta))
 }

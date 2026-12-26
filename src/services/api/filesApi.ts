@@ -11,6 +11,7 @@ import axios from 'axios'
 import { randomUUID } from 'crypto'
 import * as fs from 'fs/promises'
 import * as path from 'path'
+import { filesApiBeta, oauthAuthBeta } from '../../constants/betas.js'
 import { count } from '../../utils/array.js'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -29,7 +30,7 @@ import {
 
 // Files API is currently in beta. oauth-2025-04-20 enables Bearer OAuth
 // on public-api routes (auth.py: "oauth_auth" not in beta_versions → 404).
-const FILES_API_BETA_HEADER = 'files-api-2025-04-14,oauth-2025-04-20'
+const FILES_API_BETA_HEADER = `${filesApiBeta.header},${oauthAuthBeta.header}`
 const ANTHROPIC_VERSION = '2023-06-01'
 
 // API base URL - uses ANTHROPIC_BASE_URL set by env-manager for the appropriate environment

@@ -8,8 +8,8 @@ import type {
   BetaStopReason,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import {
-  AFK_MODE_BETA_HEADER,
-  CACHE_DIAGNOSIS_BETA_HEADER,
+  afkModeBeta,
+  cacheDiagnosisBeta,
 } from 'src/constants/betas.js'
 import type { SDKAssistantMessageError } from 'src/entrypoints/agentSdkTypes.js'
 import type {
@@ -494,15 +494,15 @@ export function extractUnknownErrorFormat(value: unknown): string | undefined {
 
 /**
  * Server rejected the afk-mode beta header (plan does not include auto
- * mode). AFK_MODE_BETA_HEADER is '' in non-TRANSCRIPT_CLASSIFIER builds,
- * so the truthy guard keeps this inert there.
+ * mode). afkModeBeta is null in non-TRANSCRIPT_CLASSIFIER builds, so the
+ * truthy guard keeps this inert there.
  */
 export function isAfkModeBetaRejected(error: unknown): boolean {
   return (
-    !!AFK_MODE_BETA_HEADER &&
+    !!afkModeBeta &&
     error instanceof APIError &&
     error.status === 400 &&
-    error.message.includes(AFK_MODE_BETA_HEADER) &&
+    error.message.includes(afkModeBeta.header) &&
     error.message.includes('anthropic-beta')
   )
 }
@@ -521,7 +521,7 @@ export function isCacheDiagnosisBetaRejected(error: unknown): boolean {
   return (
     error instanceof APIError &&
     error.status === 400 &&
-    error.message.includes(CACHE_DIAGNOSIS_BETA_HEADER) &&
+    error.message.includes(cacheDiagnosisBeta.header) &&
     error.message.includes('anthropic-beta')
   )
 }

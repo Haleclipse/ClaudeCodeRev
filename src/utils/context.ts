@@ -1,5 +1,5 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
-import { CONTEXT_1M_BETA_HEADER } from '../constants/betas.js'
+import { longContextBeta } from '../constants/betas.js'
 import { getGlobalConfig } from './config.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getCanonicalName } from './model/model.js'
@@ -93,7 +93,7 @@ export function getContextWindowForModel(
     return 1_000_000
   }
 
-  if (betas?.includes(CONTEXT_1M_BETA_HEADER) && modelSupports1M(model)) {
+  if (betas?.includes(longContextBeta.header) && modelSupports1M(model)) {
     return 1_000_000
   }
   if (hasNative1MContext(model)) {

@@ -4,7 +4,11 @@ import type { BetaMessageParam as MessageParam } from '@anthropic-ai/sdk/resourc
 // to defer ~279KB of AWS SDK code until a Bedrock call is actually made
 import type { CountTokensCommandInput } from '@aws-sdk/client-bedrock-runtime'
 import { getAPIProviderForModel } from 'src/utils/model/providers.js'
-import { VERTEX_COUNT_TOKENS_ALLOWED_BETAS } from '../constants/betas.js'
+import {
+  type BetaHeader,
+  toHeaderStrings,
+  VERTEX_COUNT_TOKENS_ALLOWED_BETAS,
+} from '../constants/betas.js'
 import type { Attachment } from '../utils/attachments.js'
 import { getModelBetas } from '../utils/betas.js'
 import { getVertexRegionForModel, isEnvTruthy } from '../utils/envUtils.js'
@@ -177,7 +181,9 @@ export async function countMessagesTokensWithAPI(
           // to get an accurate tool token count.
           messages.length > 0 ? messages : [{ role: 'user', content: 'foo' }],
         tools,
-        ...(filteredBetas.length > 0 && { betas: filteredBetas }),
+        ...(filteredBetas.length > 0 && {
+          betas: toHeaderStrings(filteredBetas),
+        }),
         // Enable thinking if messages contain thinking blocks
         ...(containsThinking && {
           thinking: {
@@ -264,7 +270,9 @@ export async function countTokensViaHaikuFallback(
       max_tokens: containsThinking ? TOKEN_COUNT_MAX_TOKENS : 1,
       messages: messagesToSend,
       tools: tools.length > 0 ? tools : undefined,
-      ...(filteredBetas.length > 0 && { betas: filteredBetas }),
+      ...(filteredBetas.length > 0 && {
+        betas: toHeaderStrings(filteredBetas),
+      }),
       metadata: getAPIMetadata(),
       ...getExtraBodyParams(),
       // Enable thinking if messages contain thinking blocks
@@ -341,7 +349,7 @@ async function countTokensWithBedrock({
   model: string
   messages: Anthropic.Beta.Messages.BetaMessageParam[]
   tools: Anthropic.Beta.Messages.BetaToolUnion[]
-  betas: string[]
+  betas: BetaHeader[]
   containsThinking: boolean
 }): Promise<number | null> {
   try {
@@ -362,7 +370,7 @@ async function countTokensWithBedrock({
         messages.length > 0 ? messages : [{ role: 'user', content: 'foo' }],
       max_tokens: containsThinking ? TOKEN_COUNT_MAX_TOKENS : 1,
       ...(tools.length > 0 && { tools }),
-      ...(betas.length > 0 && { anthropic_beta: betas }),
+      ...(betas.length > 0 && { anthropic_beta: toHeaderStrings(betas) }),
       ...(containsThinking && {
         thinking: {
           type: 'enabled',

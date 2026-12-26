@@ -83,6 +83,4 @@ export function logContextHintBusyFallback(
   })
 }
 
-export const CONTEXT_HINT_BETA_HEADER = 'context-hint-2026-04-09'
-
 const CONTEXT_HINT_DEFAULT_TARGET_TOKENS = 75_000
