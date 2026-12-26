@@ -21,6 +21,7 @@ import { errorMessage } from '../utils/errors.js'
 import { truncateToWidth } from '../utils/format.js'
 import { logError } from '../utils/log.js'
 import { lockCurrentVersion } from '../utils/nativeInstaller/index.js'
+import { safeSetRawMode } from '../utils/setRawMode.js'
 import { sleep } from '../utils/sleep.js'
 import { plural } from '../utils/stringUtils.js'
 import { getTempDir, getUserTempDir } from '../utils/tempfile.js'
@@ -2600,7 +2601,7 @@ export async function bridgeMain(args: string[]): Promise<void> {
     }
   }
   if (process.stdin.isTTY) {
-    process.stdin.setRawMode(true)
+    safeSetRawMode(process.stdin, true)
     process.stdin.resume()
     process.stdin.on('data', onStdinData)
   }
@@ -2714,7 +2715,7 @@ export async function bridgeMain(args: string[]): Promise<void> {
     process.off('SIGTERM', onSigterm)
     process.stdin.off('data', onStdinData)
     if (process.stdin.isTTY) {
-      process.stdin.setRawMode(false)
+      safeSetRawMode(process.stdin, false)
     }
     process.stdin.pause()
   }
