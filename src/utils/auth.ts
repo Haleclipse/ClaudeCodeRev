@@ -1308,6 +1308,10 @@ async function maybeRemoveApiKeyFromMacOSKeychain(): Promise<void> {
   }
 }
 
+// Refresh tokens the server rejected with invalid_grant; this process does not
+// send them again
+const knownDeadRefreshTokens = new Set<string>()
+
 // Function to store OAuth tokens in secure storage
 export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
   success: boolean
@@ -1425,23 +1429,8 @@ export const getClaudeAIOAuthTokens = memoize((): OAuthTokens | null => {
   }
 })
 
-// Blank the stored refresh token after the server rejected it with
-// invalid_grant, unless the stored one has changed since
-function clearInvalidatedRefreshToken(refreshToken: string): void {
-  try {
-    const secureStorage = getSecureStorage()
-    // Read the entry fresh: the whole of it is written back
-    clearKeychainCache()
-    const storageData = secureStorage.read() || {}
-    const oauthData = storageData.claudeAiOauth as OAuthTokens | undefined
-    if (!oauthData || oauthData.refreshToken !== refreshToken) return
-    storageData.claudeAiOauth = { ...oauthData, refreshToken: '' }
-    secureStorage.update(storageData)
-    getClaudeAIOAuthTokens.cache?.clear?.()
-    logEvent('tengu_oauth_refresh_token_cleared_invalid_grant', {})
-  } catch (error) {
-    logError(error)
-  }
+export function __resetKnownDeadRefreshTokensForTest(): void {
+  knownDeadRefreshTokens.clear()
 }
 
 /**
@@ -1688,7 +1677,10 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     }
   }
 
-  if (!tokens?.refreshToken) {
+  if (
+    !tokens?.refreshToken ||
+    knownDeadRefreshTokens.has(tokens.refreshToken)
+  ) {
     return false
   }
 
@@ -1754,7 +1746,8 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     logFeatureBad('oauth_token_refresh', 'oauth_refresh_lock_error')
     return false
   }
-  // The refresh token this call sends; on invalid_grant only this one is cleared
+  // The refresh token this call sends; on invalid_grant only this one is marked
+  // dead
   let sentRefreshToken: string | null = null
   try {
     // Check one more time after acquiring lock
@@ -1805,7 +1798,8 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     }
 
     if (isInvalidGrantError(error) && sentRefreshToken) {
-      clearInvalidatedRefreshToken(sentRefreshToken)
+      knownDeadRefreshTokens.add(sentRefreshToken)
+      logEvent('tengu_oauth_refresh_token_marked_dead_invalid_grant', {})
     }
 
     return false
