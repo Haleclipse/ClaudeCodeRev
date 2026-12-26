@@ -293,6 +293,9 @@ type State = {
   // Updated after each successful API response for main-session queries.
   // Read at shutdown to send cache eviction hints to inference.
   lastMainRequestId: string | undefined
+  // Prompt cache TTL (ms) asked for by the last main-thread request (querySource
+  // repl_main_thread* or sdk, outside an agent context); read by useAwaySummary.
+  lastMainThreadCacheTtlMs: number | null
   // Timestamp (Date.now()) of the last successful API call completion.
   // Used to compute timeSinceLastApiCallMs in tengu_api_success for
   // correlating cache misses with idle time (cache TTL is ~5min).
@@ -479,6 +482,7 @@ function getInitialState(): State {
     promptId: null,
     promptIndex: 0,
     lastMainRequestId: undefined,
+    lastMainThreadCacheTtlMs: null,
     lastApiCompletionTimestamp: null,
     pendingPostCompaction: false,
   }
@@ -816,6 +820,14 @@ export function getLastMainRequestId(): string | undefined {
 
 export function setLastMainRequestId(requestId: string): void {
   STATE.lastMainRequestId = requestId
+}
+
+export function getLastMainThreadCacheTtlMs(): number | null {
+  return STATE.lastMainThreadCacheTtlMs
+}
+
+export function setLastMainThreadCacheTtlMs(ttlMs: number): void {
+  STATE.lastMainThreadCacheTtlMs = ttlMs
 }
 
 export function getLastApiCompletionTimestamp(): number | null {

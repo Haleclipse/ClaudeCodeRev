@@ -2,6 +2,7 @@ import { feature } from 'bun:bundle'
 import { unlink } from 'fs/promises'
 import { join } from 'path'
 import { type RefObject, useEffect, useRef } from 'react'
+import { getLastMainThreadCacheTtlMs } from '../bootstrap/state.js'
 import { getInputValue } from '../components/PromptInput/promptInputValueStore.js'
 import {
   getTerminalFocusState,
@@ -14,8 +15,8 @@ import {
 } from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { logEvent } from '../services/analytics/index.js'
-import { should1hCacheTTL } from '../services/api/claude.js'
 import { generateAwaySummary } from '../services/awaySummary.js'
+import { currentLimits } from '../services/claudeAiLimits.js'
 import { useAppState } from '../state/appStoreContext.js'
 import type { Message } from '../types/message.js'
 import { isBgSession } from '../utils/concurrentSessions.js'
@@ -92,7 +93,8 @@ async function consumeRecapTrigger(
  * Appends a "while you were away" summary message after the terminal has been
  * blurred for the recap delay. Fires only when (a) the delay (capped at 0.8×
  * the prompt-cache TTL) has passed since the last turn ended, (b) no turn in
- * progress, (c) the last turn ended no more than 0.9× the TTL ago, (d) the
+ * progress, (c) the last turn ended no more than 0.9× the TTL ago (the TTL
+ * recorded for the last main-thread request), (d) the
  * session has at least MIN_REAL_USER_TURNS real user turns and, after a
  * previous away_summary, at least MIN_REAL_USER_TURNS_SINCE_SUMMARY more
  * (skipped with { force: true }), (e) the latest message is not already
@@ -127,9 +129,7 @@ export function useAwaySummary(
   messagesRef.current = messages
   if (isLoadingRef.current && !isLoading) {
     turnEndedAtRef.current = Date.now()
-    cacheTtlMsRef.current = should1hCacheTTL('repl_main_thread')
-      ? 3_600_000
-      : 300_000
+    cacheTtlMsRef.current = getLastMainThreadCacheTtlMs()
   }
   isLoadingRef.current = isLoading
 
@@ -160,6 +160,10 @@ export function useAwaySummary(
       }
       if (Date.now() - turnEndedAt > cacheTtlMs * 0.9) {
         logForDebugging('[awaySummary] skipped: cache stale')
+        return
+      }
+      if (!opts?.force && !0 && currentLimits.status !== 'allowed') {
+        logForDebugging('[awaySummary] skipped: at or near rate limit')
         return
       }
       if (!opts?.force && getInputValue() !== '') {

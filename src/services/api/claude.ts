@@ -130,6 +130,7 @@ import {
   getStickyBetas,
   getThinkingTypeOverride,
   setLastMainRequestId,
+  setLastMainThreadCacheTtlMs,
   setPromptCache1hAllowlist,
   setThinkingTypeOverride,
 } from 'src/bootstrap/state.js'
@@ -1524,6 +1525,13 @@ async function* queryModel(
   const enablePromptCaching =
     options.enablePromptCaching ?? getPromptCachingEnabled(options.model)
   const cacheTtl = should1hCacheTTL(options.querySource) ? '1h' : undefined
+  if (
+    !getAgentContext() &&
+    (options.querySource.startsWith('repl_main_thread') ||
+      options.querySource === 'sdk')
+  ) {
+    setLastMainThreadCacheTtlMs(cacheTtl === '1h' ? 3_600_000 : 300_000)
+  }
   const system = buildSystemPromptBlocks(systemPrompt, enablePromptCaching, {
     skipGlobalCacheForSystemPrompt: needsToolBasedCacheMarker,
     cacheTtl,
