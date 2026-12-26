@@ -41,6 +41,11 @@ import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { getRetryDelay } from '../api/withRetry.js'
 import {
@@ -337,6 +342,7 @@ async function fetchPolicyLimits(
       return {
         success: false,
         error: 'Authentication required for policy limits',
+        errorCode: 'auth_failed',
         skipRetry: true,
       }
     }
@@ -386,6 +392,7 @@ async function fetchPolicyLimits(
       return {
         success: false,
         error: 'Invalid policy limits format',
+        errorCode: 'parse_failed',
       }
     }
 
@@ -402,14 +409,23 @@ async function fetchPolicyLimits(
         return {
           success: false,
           error: 'Not authorized for policy limits',
+          errorCode: 'auth_failed',
           skipRetry: true,
         }
       case 'timeout':
-        return { success: false, error: 'Policy limits request timeout' }
+        return {
+          success: false,
+          error: 'Policy limits request timeout',
+          errorCode: 'timeout',
+        }
       case 'network':
-        return { success: false, error: 'Cannot connect to server' }
+        return {
+          success: false,
+          error: 'Cannot connect to server',
+          errorCode: 'network_error',
+        }
       default:
-        return { success: false, error: message }
+        return { success: false, error: message, errorCode: 'request_failed' }
     }
   }
 }
@@ -458,9 +474,9 @@ async function saveCachedRestrictions(
  * Fetch and load policy limits with file caching
  * Fails open - returns null if fetch fails and no cache exists
  */
-async function fetchAndLoadPolicyLimits(): Promise<
-  PolicyLimitsResponse['restrictions'] | null
-> {
+async function fetchAndLoadPolicyLimits(
+  featureName: string,
+): Promise<PolicyLimitsResponse['restrictions'] | null> {
   if (!isPolicyLimitsEligible()) {
     return null
   }
@@ -478,8 +494,10 @@ async function fetchAndLoadPolicyLimits(): Promise<
       if (cachedRestrictions) {
         logForDebugging('Policy limits: Using stale cache after fetch failure')
         sessionCache = cachedRestrictions
+        logFeatureSad(featureName, 'stale_cache_used')
         return cachedRestrictions
       }
+      logFeatureBad(featureName, result.errorCode ?? 'request_failed')
       return null
     }
 
@@ -487,6 +505,7 @@ async function fetchAndLoadPolicyLimits(): Promise<
     if (result.restrictions === null && cachedRestrictions) {
       logForDebugging('Policy limits: Cache still valid (304 Not Modified)')
       sessionCache = cachedRestrictions
+      logFeatureOk(featureName)
       return cachedRestrictions
     }
 
@@ -497,6 +516,7 @@ async function fetchAndLoadPolicyLimits(): Promise<
       sessionCache = newRestrictions
       await saveCachedRestrictions(newRestrictions)
       logForDebugging('Policy limits: Applied new restrictions successfully')
+      logFeatureOk(featureName)
       return newRestrictions
     }
 
@@ -512,13 +532,16 @@ async function fetchAndLoadPolicyLimits(): Promise<
         )
       }
     }
+    logFeatureOk(featureName)
     return newRestrictions
   } catch {
     if (cachedRestrictions) {
       logForDebugging('Policy limits: Using stale cache after error')
       sessionCache = cachedRestrictions
+      logFeatureSad(featureName, 'stale_cache_used')
       return cachedRestrictions
     }
+    logFeatureBad(featureName, 'unexpected_error')
     return null
   }
 }
@@ -607,7 +630,7 @@ export async function loadPolicyLimits(): Promise<void> {
   const resolveLoading = loadingCompleteResolve
 
   try {
-    await fetchAndLoadPolicyLimits()
+    await fetchAndLoadPolicyLimits('policy_limits_load')
 
     if (isPolicyLimitsEligible()) {
       startBackgroundPolling()
@@ -673,7 +696,7 @@ async function pollPolicyLimits(): Promise<void> {
   const previousCache = sessionCache ? jsonStringify(sessionCache) : null
 
   try {
-    await fetchAndLoadPolicyLimits()
+    await fetchAndLoadPolicyLimits('policy_limits_poll')
 
     const newCache = sessionCache ? jsonStringify(sessionCache) : null
     if (newCache !== previousCache) {

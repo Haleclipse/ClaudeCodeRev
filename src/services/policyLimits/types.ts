@@ -23,5 +23,6 @@ export type PolicyLimitsFetchResult = {
   restrictions?: PolicyLimitsResponse['restrictions'] | null // null means 304 Not Modified (cache is valid)
   etag?: string
   error?: string
+  errorCode?: string
   skipRetry?: boolean // If true, don't retry on failure (e.g., auth errors)
 }
