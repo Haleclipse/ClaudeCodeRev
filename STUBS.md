@@ -74,7 +74,6 @@ Reached only when a build-time gate is on: `feature(…)` flags, or `process.env
 | `src/services/skillSearch/remoteSkillLoader.ts` | stub | `feature('EXPERIMENTAL_SKILL_SEARCH')` | src/tools/SkillTool/SkillTool.ts:136 |
 | `src/services/skillSearch/remoteSkillState.ts` | stub | `feature('EXPERIMENTAL_SKILL_SEARCH')` | src/tools/SkillTool/SkillTool.ts:135 |
 | `src/services/skillSearch/telemetry.ts` | stub | `feature('EXPERIMENTAL_SKILL_SEARCH')` | src/tools/SkillTool/SkillTool.ts:137 |
-| `src/services/teamMemorySync/secretScanner.ts` | source | `feature('TEAMMEM')` | src/services/teamMemorySync/teamMemSecretGuard.ts:24 |
 | `src/services/teamMemorySync/watcher.ts` | source | `feature('TEAMMEM')` | src/utils/sessionFileAccessHooks.ts:36 |
 | `src/skills/bundled/claudeApi.ts` | source | `feature('BUILDING_CLAUDE_APPS') && !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL)` | src/skills/bundled/index.ts:74 |
 | `src/skills/bundled/dream.ts` | source | `feature('KAIROS') \|\| feature('KAIROS_DREAM')` | src/skills/bundled/index.ts:42 |
@@ -128,6 +127,7 @@ Reached only when a build-time gate is on: `feature(…)` flags, or `process.env
 | `src/utils/permissions/classifierDecision.ts` | source | `feature('TRANSCRIPT_CLASSIFIER')` | src/utils/permissions/permissions.ts:61 |
 | `src/utils/permissions/permissionSetup.ts` | source | `feature('TRANSCRIPT_CLASSIFIER')`<br>`mode === 'auto'` | src/tools/ExitPlanModeTool/ExitPlanModeV2Tool.ts:59<br>src/utils/sessionRestore.ts:276 |
 | `src/utils/protectedNamespace.ts` | stub | `process.env.USER_TYPE === 'ant'` | src/utils/envUtils.ts:156 |
+| `src/utils/redact.ts` | source | `feature('TEAMMEM')` | src/services/teamMemorySync/teamMemSecretGuard.ts:24 |
 | `src/utils/sessionStorage.ts` | source | `feature('COORDINATOR_MODE')` | src/commands/clear/conversation.ts:258<br>src/screens/REPL.tsx:2888<br>src/screens/ResumeConversation.tsx:354 |
 | `src/utils/tasks.ts` | source | `("external" === 'ant') && ("external" === 'ant')` | src/main.tsx:6708 |
 | `src/utils/teamMemoryOps.ts` | source | `feature('TEAMMEM')` | src/utils/collapseReadSearch.ts:42 |

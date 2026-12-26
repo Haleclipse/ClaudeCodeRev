@@ -977,21 +977,6 @@
       ]
     },
     {
-      "target": "src/services/teamMemorySync/secretScanner.ts",
-      "status": "source",
-      "gateKind": "build",
-      "gates": [
-        "feature('TEAMMEM')"
-      ],
-      "flags": [
-        "TEAMMEM"
-      ],
-      "env": [],
-      "sites": [
-        "src/services/teamMemorySync/teamMemSecretGuard.ts:24"
-      ]
-    },
-    {
       "target": "src/services/teamMemorySync/watcher.ts",
       "status": "source",
       "gateKind": "build",
@@ -1868,6 +1853,21 @@
       ],
       "sites": [
         "src/utils/envUtils.ts:156"
+      ]
+    },
+    {
+      "target": "src/utils/redact.ts",
+      "status": "source",
+      "gateKind": "build",
+      "gates": [
+        "feature('TEAMMEM')"
+      ],
+      "flags": [
+        "TEAMMEM"
+      ],
+      "env": [],
+      "sites": [
+        "src/services/teamMemorySync/teamMemSecretGuard.ts:24"
       ]
     },
     {
