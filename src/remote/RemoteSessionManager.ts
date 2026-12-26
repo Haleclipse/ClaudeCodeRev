@@ -9,6 +9,7 @@ import type {
 import {
   logFeatureBad,
   logFeatureOk,
+  withFeatureHealth,
 } from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
@@ -381,17 +382,17 @@ export class RemoteSessionManager {
    * Send a control request and resolve with the payload of its response
    */
   sendControlRequest(request: SDKControlRequestInner): Promise<unknown> {
-    logRemoteIO('out', { kind: 'control_request', ...request })
-    const requestId = this.client?.sendControlRequest(request)
-    if (requestId == null) {
-      return Promise.reject(
-        Error('[RemoteSessionManager] Cannot send: not connected'),
-      )
-    }
-    return new Promise((resolve, reject) => {
-      this.pendingControlRequests.set(requestId, {
-        resolve: response => resolve(response),
-        reject,
+    return withFeatureHealth('remote_control_rpc', async () => {
+      logRemoteIO('out', { kind: 'control_request', ...request })
+      const requestId = this.client?.sendControlRequest(request)
+      if (requestId == null) {
+        throw Error('[RemoteSessionManager] Cannot send: not connected')
+      }
+      return new Promise((resolve, reject) => {
+        this.pendingControlRequests.set(requestId, {
+          resolve: response => resolve(response),
+          reject,
+        })
       })
     })
   }
