@@ -1448,7 +1448,10 @@ export const bashToolCheckPermission = (
     astCommand?.redirects,
     astCommand ? [astCommand] : undefined,
   )
-  if (pathResult.behavior !== 'passthrough') {
+  if (
+    pathResult.behavior === 'deny' ||
+    (pathResult.behavior === 'ask' && !pathResult.bashAllowRuleOverridable)
+  ) {
     return pathResult
   }
 
@@ -1467,6 +1470,11 @@ export const bashToolCheckPermission = (
         rule: matchingAllowRules[0],
       },
     }
+  }
+
+  // An overridable path ask applies when no allow rule matched
+  if (pathResult.behavior === 'ask') {
+    return pathResult
   }
 
   // 5b. Check sed constraints (blocks dangerous sed operations before mode auto-allow)
@@ -2492,7 +2500,10 @@ export async function bashToolHasPermission(
         astRedirects,
         astCommands,
       )
-      if (pathResult.behavior !== 'passthrough') {
+      if (
+        pathResult.behavior === 'deny' ||
+        (pathResult.behavior === 'ask' && !pathResult.bashAllowRuleOverridable)
+      ) {
         return pathResult
       }
     }
@@ -2692,8 +2703,13 @@ export async function bashToolHasPermission(
   // the Read rule for the cd target in that path.
   //
   // When no subcommand asked (all allow, or all passthrough like `printf > file`),
-  // pathResult IS the only ask — return it so redirection checks surface.
-  if (pathResult.behavior === 'ask' && askSubresult === undefined) {
+  // pathResult IS the only ask — return it so redirection checks surface. An
+  // ask an allow rule may take over is left to the subcommand results.
+  if (
+    pathResult.behavior === 'ask' &&
+    askSubresult === undefined &&
+    !pathResult.bashAllowRuleOverridable
+  ) {
     return pathResult
   }
 

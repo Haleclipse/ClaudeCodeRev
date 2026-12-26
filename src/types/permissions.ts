@@ -206,6 +206,11 @@ export type PermissionAskDecision<
   blockedPath?: string
   metadata?: PermissionMetadata
   /**
+   * Set on a Bash path-check ask that only reflects a missing permission for a
+   * write inside the working directory; an allow rule may take it over
+   */
+  bashAllowRuleOverridable?: boolean
+  /**
    * If true, this ask decision was triggered by a bashCommandIsSafe_DEPRECATED security check
    * for patterns that splitCommand_DEPRECATED could misparse (e.g. line continuations, shell-quote
    * transformations). Used by bashToolHasPermission to block early before splitCommand_DEPRECATED

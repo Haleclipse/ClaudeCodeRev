@@ -823,13 +823,12 @@ function validateCommandPaths(
     }
   }
 
+  // The first ask that an allow rule may take over, returned once every path
+  // has passed the other checks
+  let overridableAsk: PermissionResult | undefined
   for (const path of paths) {
-    const { allowed, resolvedPath, decisionReason } = validatePath(
-      path,
-      cwd,
-      toolPermissionContext,
-      operationType,
-    )
+    const { allowed, resolvedPath, decisionReason, isInWorkingDir } =
+      validatePath(path, cwd, toolPermissionContext, operationType)
 
     if (!allowed) {
       const workingDirs = Array.from(
@@ -853,14 +852,25 @@ function validateCommandPaths(
         }
       }
 
-      return {
+      // A refusal without a reason for a path inside the working directory is
+      // only the missing write permission
+      const bashAllowRuleOverridable =
+        isInWorkingDir === true && decisionReason === undefined
+      const ask: PermissionResult = {
         behavior: 'ask',
         message,
         blockedPath: resolvedPath,
         decisionReason,
+        bashAllowRuleOverridable,
       }
+      if (bashAllowRuleOverridable) {
+        overridableAsk ??= ask
+        continue
+      }
+      return ask
     }
   }
+  if (overridableAsk) return overridableAsk
 
   // All paths are valid - return passthrough
   return {
@@ -1228,15 +1238,29 @@ export function checkPathConstraints(
       },
     }
   }
+  // A deny, or an ask no allow rule may take over, is returned at once; the
+  // first overridable ask is returned after the remaining checks
+  let overridableAsk: PermissionResult | undefined
+  function collect(result: PermissionResult): PermissionResult | undefined {
+    if (result.behavior === 'deny') return result
+    if (result.behavior === 'ask') {
+      if (result.bashAllowRuleOverridable) {
+        overridableAsk ??= result
+        return
+      }
+      return result
+    }
+    return
+  }
+
   const redirectionResult = validateOutputRedirections(
     redirections,
     cwd,
     toolPermissionContext,
     compoundCommandHasCd,
   )
-  if (redirectionResult.behavior !== 'passthrough') {
-    return redirectionResult
-  }
+  const blockedRedirection = collect(redirectionResult)
+  if (blockedRedirection) return blockedRedirection
 
   // SECURITY: When AST-derived commands are available, iterate them with
   // pre-parsed argv instead of re-parsing via splitCommand_DEPRECATED + shell-quote.
@@ -1245,30 +1269,31 @@ export function checkPathConstraints(
   // (isDangerousRemovalPath etc). The AST already resolved argv correctly.
   if (astCommands) {
     for (const cmd of astCommands) {
-      const result = validateSinglePathCommandArgv(
-        cmd,
-        cwd,
-        toolPermissionContext,
-        compoundCommandHasCd,
+      const blocked = collect(
+        validateSinglePathCommandArgv(
+          cmd,
+          cwd,
+          toolPermissionContext,
+          compoundCommandHasCd,
+        ),
       )
-      if (result.behavior === 'ask' || result.behavior === 'deny') {
-        return result
-      }
+      if (blocked) return blocked
     }
   } else {
     const commands = splitCommand_DEPRECATED(input.command)
     for (const cmd of commands) {
-      const result = validateSinglePathCommand(
-        cmd,
-        cwd,
-        toolPermissionContext,
-        compoundCommandHasCd,
+      const blocked = collect(
+        validateSinglePathCommand(
+          cmd,
+          cwd,
+          toolPermissionContext,
+          compoundCommandHasCd,
+        ),
       )
-      if (result.behavior === 'ask' || result.behavior === 'deny') {
-        return result
-      }
+      if (blocked) return blocked
     }
   }
+  if (overridableAsk) return overridableAsk
 
   // Always return passthrough to let other permission checks handle the command
   return {

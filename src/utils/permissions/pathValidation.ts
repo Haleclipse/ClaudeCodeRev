@@ -29,6 +29,8 @@ export type FileOperationType = 'read' | 'write' | 'create'
 export type PathCheckResult = {
   allowed: boolean
   decisionReason?: PermissionDecisionReason
+  /** Set by the default refusal: the path is in an allowed working directory */
+  isInWorkingDir?: boolean
 }
 
 export type ResolvedPathCheckResult = PathCheckResult & {
@@ -287,7 +289,7 @@ export function isPathAllowed(
   }
 
   // 5. Path is not allowed
-  return { allowed: false }
+  return { allowed: false, isInWorkingDir }
 }
 
 /**
@@ -315,11 +317,7 @@ export function validateGlobPattern(
       operationType,
       isCanonical ? [resolvedPath] : undefined,
     )
-    return {
-      allowed: result.allowed,
-      resolvedPath,
-      decisionReason: result.decisionReason,
-    }
+    return { ...result, resolvedPath }
   }
 
   const basePath = getGlobBaseDirectory(cleanPath)
@@ -336,11 +334,7 @@ export function validateGlobPattern(
     operationType,
     isCanonical ? [resolvedPath] : undefined,
   )
-  return {
-    allowed: result.allowed,
-    resolvedPath,
-    decisionReason: result.decisionReason,
-  }
+  return { ...result, resolvedPath }
 }
 
 const WINDOWS_DRIVE_ROOT_REGEX = /^[A-Za-z]:\/?$/
@@ -552,9 +546,5 @@ export function validatePath(
     operationType,
     isCanonical ? [resolvedPath] : undefined,
   )
-  return {
-    allowed: result.allowed,
-    resolvedPath,
-    decisionReason: result.decisionReason,
-  }
+  return { ...result, resolvedPath }
 }
