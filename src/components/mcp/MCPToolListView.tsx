@@ -79,10 +79,10 @@ export function MCPToolListView({
     }
   })
 
-  const availableCount = serverTools.length - blockedCount
+  const enabledCount = serverTools.length - blockedCount
   const subtitle =
     blockedCount > 0
-      ? `${availableCount} ${plural(availableCount, 'tool')} · ${blockedCount} disabled by your organization`
+      ? `${enabledCount} ${plural(enabledCount, 'tool')} · ${blockedCount} disabled by your organization`
       : `${serverTools.length} ${plural(serverTools.length, 'tool')}`
 
   return (
