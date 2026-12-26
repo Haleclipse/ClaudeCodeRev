@@ -322,6 +322,10 @@ export async function* handleOrphanedPermission(
   const { toolUseID } = permissionResult
 
   if (!toolUseID) {
+    logForDebugging(
+      'handleOrphanedPermission: dropping orphaned permission — permissionResult is missing toolUseID',
+      { level: 'warn' },
+    )
     return
   }
 
@@ -337,6 +341,10 @@ export async function* handleOrphanedPermission(
   }
 
   if (!toolUseBlock) {
+    logForDebugging(
+      `handleOrphanedPermission: dropping orphaned permission for toolUseID=${toolUseID} — assistant message ${assistantMessage.message.id} has no matching tool_use block`,
+      { level: 'warn' },
+    )
     return
   }
 
@@ -345,6 +353,10 @@ export async function* handleOrphanedPermission(
 
   const toolDefinition = findToolByName(tools, toolName)
   if (!toolDefinition) {
+    logForDebugging(
+      `handleOrphanedPermission: dropping orphaned permission for toolUseID=${toolUseID} — tool "${toolName}" not found in active tools (${tools.length} available)`,
+      { level: 'warn' },
+    )
     return
   }
 
