@@ -25,9 +25,12 @@ import sharedManagedAgentsCore from './claude-api/shared/managed-agents-core.md'
 import sharedManagedAgentsEnvironments from './claude-api/shared/managed-agents-environments.md'
 import sharedManagedAgentsEvents from './claude-api/shared/managed-agents-events.md'
 import sharedManagedAgentsMemory from './claude-api/shared/managed-agents-memory.md'
+import sharedManagedAgentsMultiagent from './claude-api/shared/managed-agents-multiagent.md'
 import sharedManagedAgentsOnboarding from './claude-api/shared/managed-agents-onboarding.md'
+import sharedManagedAgentsOutcomes from './claude-api/shared/managed-agents-outcomes.md'
 import sharedManagedAgentsOverview from './claude-api/shared/managed-agents-overview.md'
 import sharedManagedAgentsTools from './claude-api/shared/managed-agents-tools.md'
+import sharedManagedAgentsWebhooks from './claude-api/shared/managed-agents-webhooks.md'
 import sharedModelMigration from './claude-api/shared/model-migration.md'
 import sharedModels from './claude-api/shared/models.md'
 import sharedPromptCaching from './claude-api/shared/prompt-caching.md'
@@ -81,9 +84,12 @@ export const SKILL_FILES: Record<string, string> = {
   'shared/managed-agents-environments.md': sharedManagedAgentsEnvironments,
   'shared/managed-agents-events.md': sharedManagedAgentsEvents,
   'shared/managed-agents-memory.md': sharedManagedAgentsMemory,
+  'shared/managed-agents-multiagent.md': sharedManagedAgentsMultiagent,
   'shared/managed-agents-onboarding.md': sharedManagedAgentsOnboarding,
+  'shared/managed-agents-outcomes.md': sharedManagedAgentsOutcomes,
   'shared/managed-agents-overview.md': sharedManagedAgentsOverview,
   'shared/managed-agents-tools.md': sharedManagedAgentsTools,
+  'shared/managed-agents-webhooks.md': sharedManagedAgentsWebhooks,
   'shared/model-migration.md': sharedModelMigration,
   'shared/models.md': sharedModels,
   'shared/prompt-caching.md': sharedPromptCaching,
