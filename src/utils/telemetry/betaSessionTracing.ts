@@ -42,13 +42,17 @@ import {
   isToolDetailsLoggingEnabled,
   sanitizeToolNameForAnalytics,
 } from '../../services/analytics/metadata.js'
-import type { AssistantMessage, UserMessage } from '../../types/message.js'
+import type {
+  APISystemMessage,
+  AssistantMessage,
+  UserMessage,
+} from '../../types/message.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { logOTelEvent } from './events.js'
 
-// Message type for API calls (UserMessage or AssistantMessage)
-type APIMessage = UserMessage | AssistantMessage
+// Message type for API calls (user, assistant or mid-conversation system)
+type APIMessage = UserMessage | AssistantMessage | APISystemMessage
 
 function isUserPromptLoggingEnabled(): boolean {
   return isEnvTruthy(process.env.OTEL_LOG_USER_PROMPTS)
@@ -179,13 +183,20 @@ interface FormattedMessages {
 
 /**
  * Format user messages for new_context display, separating system reminders.
- * Only handles user messages (assistant messages are filtered out before this is called).
+ * Only handles user and api_system messages (assistant messages are filtered out
+ * before this is called); an api_system message counts as a system reminder.
  */
-function formatMessagesForContext(messages: UserMessage[]): FormattedMessages {
+function formatMessagesForContext(
+  messages: (UserMessage | APISystemMessage)[],
+): FormattedMessages {
   const contextParts: string[] = []
   const systemReminders: string[] = []
 
   for (const message of messages) {
+    if (message.type === 'api_system') {
+      systemReminders.push(message.message.content)
+      continue
+    }
     const content = message.message.content
     if (typeof content === 'string') {
       const reminderContent = extractSystemReminderContent(content)
@@ -392,7 +403,10 @@ export function addBetaLLMRequestAttributes(
     // Get new messages (filter out assistant messages - we only want user input/tool results)
     const newMessages = messagesForAPI
       .slice(startIndex)
-      .filter((m): m is UserMessage => m.type === 'user')
+      .filter(
+        (m): m is UserMessage | APISystemMessage =>
+          m.type === 'user' || m.type === 'api_system',
+      )
 
     if (newMessages.length > 0) {
       // Format new messages, separating system reminders from regular content

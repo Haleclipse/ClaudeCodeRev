@@ -33,6 +33,43 @@ import {
 
 export { isMcpTool }
 
+const RETRYABLE_CONNECTION_TRANSPORTS = new Set([
+  'http',
+  'sse',
+  'claudeai-proxy',
+])
+const TRANSIENT_CONNECT_ERROR_CODES = new Set([
+  '500',
+  '502',
+  '503',
+  '504',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ConnectionRefused',
+  'ConnectionClosed',
+  'FailedToOpenSocket',
+  '23',
+])
+
+/**
+ * Whether a failed connection is retried: remote transports only; an error code
+ * has to be a transient one, and without a code only SSE retries.
+ */
+export function isRetryableConnectionFailure(
+  client: MCPServerConnection,
+): boolean {
+  if (client.type !== 'failed') return false
+  const transport = client.config.type ?? ''
+  if (!RETRYABLE_CONNECTION_TRANSPORTS.has(transport)) return false
+  if (client.errorCode !== undefined) {
+    return TRANSIENT_CONNECT_ERROR_CODES.has(client.errorCode)
+  }
+  return transport === 'sse'
+}
+
 /**
  * Filters tools by MCP server name
  *
