@@ -31,6 +31,7 @@ const DATADOG_ALLOWED_EVENTS = new Set([
   'tengu_api_success',
   'tengu_auto_mode_decision',
   'tengu_auto_mode_denial_limit_exceeded',
+  'tengu_auto_mode_fallback_to_ask',
   'tengu_auto_mode_malformed_tool_input',
   'tengu_auto_mode_opt_in_dialog_accept',
   'tengu_auto_mode_opt_in_dialog_accept_default',

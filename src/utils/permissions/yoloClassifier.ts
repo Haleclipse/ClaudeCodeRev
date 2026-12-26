@@ -1,5 +1,10 @@
 import { feature } from 'bun:bundle'
 import type Anthropic from '@anthropic-ai/sdk'
+import {
+  APIConnectionError,
+  APIConnectionTimeoutError,
+  APIError,
+} from '@anthropic-ai/sdk'
 import type { BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages.js'
 import { randomUUID } from 'crypto'
 import { mkdir, writeFile } from 'fs/promises'
@@ -44,7 +49,7 @@ import type {
 import { createCombinedAbortSignal } from '../combinedAbortSignal.js'
 import { isDebugMode, logForDebugging } from '../debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
-import { errorMessage, isAbortError } from '../errors.js'
+import { errorMessage, getErrnoCode, isAbortError } from '../errors.js'
 import { lazySchema } from '../lazySchema.js'
 import { extractTextContent } from '../messages.js'
 import { resolveAntModel } from '../model/antModels.js'
@@ -59,6 +64,8 @@ import {
   PROMPT_PREFIX,
 } from './bashClassifier.js'
 import {
+  CLASSIFIER_ATTEMPT_TIMEOUT_MS,
+  CLASSIFIER_LONG_REQUEST_TIMEOUT_MS,
   CLASSIFIER_MAX_RETRIES,
   CLASSIFIER_REQUEST_TIMEOUT_MS,
   extractToolUseBlock,
@@ -895,6 +902,9 @@ async function classifyYoloActionXml(
   let stage1RequestId: string | undefined
   let stage1MsgId: string | undefined
   let stage1Opts: Parameters<typeof sideQuery>[0] | undefined
+  // HTTP attempts made by each stage, SDK retries included
+  const stage1Attempts = { count: 0 }
+  const stage2Attempts = { count: 0 }
   const overallStart = Date.now()
   const [disableThinking, thinkingPadding] = getClassifierThinkingConfig(model)
 
@@ -939,12 +949,18 @@ async function classifyYoloActionXml(
         querySource: 'auto_mode',
         extraBodyParams: getExtraBodyParams(),
       }
-      const stage1Raw = await sendClassifierRequest(signal, stage1Opts, {
-        toolName,
-        classifierModel: model,
-        classifierStage: 'xml_s1',
-        promptTokensEstimate: dumpContextInfo.classifierTokensEst,
-      })
+      const stage1Raw = await sendClassifierRequest(
+        signal,
+        stage1Opts,
+        {
+          toolName,
+          classifierModel: model,
+          classifierStage: 'xml_s1',
+          promptTokensEstimate: dumpContextInfo.classifierTokensEst,
+        },
+        CLASSIFIER_REQUEST_TIMEOUT_MS,
+        stage1Attempts,
+      )
       stage1DurationMs = Date.now() - stage1Start
       stage1Usage = extractUsage(stage1Raw)
       stage1RequestId = extractRequestId(stage1Raw)
@@ -960,6 +976,7 @@ async function classifyYoloActionXml(
         logAutoModeOutcome('success', model, {
           classifierType,
           durationMs: stage1DurationMs,
+          stage1Attempts: stage1Attempts.count,
         })
         return {
           shouldBlock: false,
@@ -985,6 +1002,8 @@ async function classifyYoloActionXml(
           logAutoModeOutcome('parse_failure', model, {
             classifierType,
             failureKind: failureMode,
+            durationMs: stage1DurationMs,
+            stage1Attempts: stage1Attempts.count,
           })
           return {
             shouldBlock: true,
@@ -1007,6 +1026,7 @@ async function classifyYoloActionXml(
         logAutoModeOutcome('success', model, {
           classifierType,
           durationMs: stage1DurationMs,
+          stage1Attempts: stage1Attempts.count,
         })
         return {
           shouldBlock: true,
@@ -1043,12 +1063,18 @@ async function classifyYoloActionXml(
       querySource: 'auto_mode' as const,
       extraBodyParams: getExtraBodyParams(),
     }
-    const stage2Raw = await sendClassifierRequest(signal, stage2Opts, {
-      toolName,
-      classifierModel: model,
-      classifierStage: 'xml_s2',
-      promptTokensEstimate: dumpContextInfo.classifierTokensEst,
-    })
+    const stage2Raw = await sendClassifierRequest(
+      signal,
+      stage2Opts,
+      {
+        toolName,
+        classifierModel: model,
+        classifierStage: 'xml_s2',
+        promptTokensEstimate: dumpContextInfo.classifierTokensEst,
+      },
+      CLASSIFIER_LONG_REQUEST_TIMEOUT_MS,
+      stage2Attempts,
+    )
     const stage2DurationMs = Date.now() - stage2Start
     const stage2Usage = extractUsage(stage2Raw)
     const stage2RequestId = extractRequestId(stage2Raw)
@@ -1074,6 +1100,9 @@ async function classifyYoloActionXml(
       logAutoModeOutcome('parse_failure', model, {
         classifierType,
         failureKind: failureMode,
+        durationMs: totalDurationMs,
+        stage1Attempts: stage1Attempts.count,
+        stage2Attempts: stage2Attempts.count,
       })
       return {
         shouldBlock: true,
@@ -1102,6 +1131,8 @@ async function classifyYoloActionXml(
     logAutoModeOutcome('success', model, {
       classifierType,
       durationMs: totalDurationMs,
+      stage1Attempts: stage1Attempts.count,
+      stage2Attempts: stage2Attempts.count,
     })
     return {
       thinking: parseXmlThinking(stage2Text) ?? undefined,
@@ -1122,15 +1153,21 @@ async function classifyYoloActionXml(
       stage2MsgId,
     }
   } catch (error) {
+    const durationMs = Date.now() - overallStart
     if (signal.aborted) {
       logForDebugging('Auto mode classifier (XML): aborted by user')
-      logAutoModeOutcome('interrupted', model, { classifierType })
+      logAutoModeOutcome('interrupted', model, {
+        classifierType,
+        durationMs,
+        stage1Attempts: stage1Attempts.count,
+        stage2Attempts: stage2Attempts.count,
+      })
       return {
         shouldBlock: true,
         reason: 'Classifier request aborted',
         model,
         unavailable: true,
-        durationMs: Date.now() - overallStart,
+        durationMs,
         promptLengths,
       }
     }
@@ -1148,10 +1185,15 @@ async function classifyYoloActionXml(
       })) ?? undefined
     logAutoModeOutcome(tooLong ? 'transcript_too_long' : 'error', model, {
       classifierType,
-      ...(tooLong && {
-        transcriptActualTokens: tooLong.actualTokens,
-        transcriptLimitTokens: tooLong.limitTokens,
-      }),
+      durationMs,
+      stage1Attempts: stage1Attempts.count,
+      stage2Attempts: stage2Attempts.count,
+      ...(tooLong
+        ? {
+            transcriptActualTokens: tooLong.actualTokens,
+            transcriptLimitTokens: tooLong.limitTokens,
+          }
+        : { errorKind: getClassifierErrorKind(error) }),
     })
     return {
       shouldBlock: true,
@@ -1164,7 +1206,7 @@ async function classifyYoloActionXml(
       unavailable: stage1Usage === undefined,
       transcriptTooLong: Boolean(tooLong),
       stage: stage1Usage ? 'thinking' : undefined,
-      durationMs: Date.now() - overallStart,
+      durationMs,
       errorDumpPath,
       ...(stage1Usage && {
         usage: stage1Usage,
@@ -1245,19 +1287,27 @@ async function logClassifierRequestStall<T>(
 
 /**
  * Send a classifier request with a time limit on the whole sideQuery call, its
- * retries included, and the [Stall] logs.
+ * retries included, a time limit on each attempt, and the [Stall] logs.
+ * `attempts`, when given, counts the HTTP requests made.
  */
 async function sendClassifierRequest(
   signal: AbortSignal,
   params: Parameters<typeof sideQuery>[0],
   info: Parameters<typeof logClassifierRequestStall>[1],
+  timeoutMs: number,
+  attempts?: { count: number },
 ): ReturnType<typeof sideQuery> {
   const { signal: requestSignal, cleanup } = createCombinedAbortSignal(signal, {
-    timeoutMs: CLASSIFIER_REQUEST_TIMEOUT_MS,
+    timeoutMs,
   })
   try {
     return await logClassifierRequestStall(
-      sideQuery({ ...params, signal: requestSignal }),
+      sideQuery({
+        ...params,
+        timeout: CLASSIFIER_ATTEMPT_TIMEOUT_MS,
+        signal: requestSignal,
+        ...(attempts && { onFetchAttempt: () => attempts.count++ }),
+      }),
       info,
     )
   } finally {
@@ -1278,7 +1328,8 @@ function getActionToolName(action: TranscriptEntry): string {
  * On API errors, returns shouldBlock: true with unavailable: true so callers
  * can distinguish "classifier actively blocked" from "classifier couldn't respond".
  * Transient errors (429, 500) are retried by sideQuery internally, at most
- * CLASSIFIER_MAX_RETRIES times within CLASSIFIER_REQUEST_TIMEOUT_MS.
+ * CLASSIFIER_MAX_RETRIES times within CLASSIFIER_LONG_REQUEST_TIMEOUT_MS
+ * (CLASSIFIER_REQUEST_TIMEOUT_MS for stage 1 of the XML classifier).
  *
  * @param messages - The conversation history
  * @param action - The action being evaluated (tool name + input)
@@ -1407,8 +1458,9 @@ export async function classifyYoloAction(
     )
   }
   const [disableThinking, thinkingPadding] = getClassifierThinkingConfig(model)
+  const start = Date.now()
+  const attempts = { count: 0 }
   try {
-    const start = Date.now()
     const sideQueryOpts = {
       model,
       max_tokens: 4096 + thinkingPadding,
@@ -1435,12 +1487,18 @@ export async function classifyYoloAction(
       querySource: 'auto_mode' as const,
       extraBodyParams: getExtraBodyParams(),
     }
-    const result = await sendClassifierRequest(signal, sideQueryOpts, {
-      toolName: getActionToolName(action),
-      classifierModel: model,
-      classifierStage: 'tool_use',
-      promptTokensEstimate: classifierTokensEst,
-    })
+    const result = await sendClassifierRequest(
+      signal,
+      sideQueryOpts,
+      {
+        toolName: getActionToolName(action),
+        classifierModel: model,
+        classifierStage: 'tool_use',
+        promptTokensEstimate: classifierTokensEst,
+      },
+      CLASSIFIER_LONG_REQUEST_TIMEOUT_MS,
+      attempts,
+    )
     void maybeDumpAutoMode(sideQueryOpts, result, start)
     setLastClassifierRequests([sideQueryOpts])
     const durationMs = Date.now() - start
@@ -1490,6 +1548,8 @@ export async function classifyYoloAction(
       )
       logAutoModeOutcome('parse_failure', model, {
         failureKind: refused ? 'policy_refusal' : 'no_tool_use',
+        durationMs,
+        stage1Attempts: attempts.count,
       })
       return {
         shouldBlock: true,
@@ -1519,6 +1579,8 @@ export async function classifyYoloAction(
       })
       logAutoModeOutcome('parse_failure', model, {
         failureKind: 'invalid_schema',
+        durationMs,
+        stage1Attempts: attempts.count,
       })
       return {
         shouldBlock: true,
@@ -1556,17 +1618,23 @@ export async function classifyYoloAction(
       mainLoopTokens,
       classifierInputTokens,
       classifierTokensEst,
+      stage1Attempts: attempts.count,
     })
     return classifierResult
   } catch (error) {
+    const durationMs = Date.now() - start
     if (signal.aborted) {
       logForDebugging('Auto mode classifier: aborted by user')
-      logAutoModeOutcome('interrupted', model)
+      logAutoModeOutcome('interrupted', model, {
+        durationMs,
+        stage1Attempts: attempts.count,
+      })
       return {
         shouldBlock: true,
         reason: 'Classifier request aborted',
         model,
         unavailable: true,
+        durationMs,
       }
     }
     const tooLong = detectPromptTooLong(error)
@@ -1588,10 +1656,14 @@ export async function classifyYoloAction(
     logAutoModeOutcome(tooLong ? 'transcript_too_long' : 'error', model, {
       mainLoopTokens,
       classifierTokensEst,
-      ...(tooLong && {
-        transcriptActualTokens: tooLong.actualTokens,
-        transcriptLimitTokens: tooLong.limitTokens,
-      }),
+      durationMs,
+      stage1Attempts: attempts.count,
+      ...(tooLong
+        ? {
+            transcriptActualTokens: tooLong.actualTokens,
+            transcriptLimitTokens: tooLong.limitTokens,
+          }
+        : { errorKind: getClassifierErrorKind(error) }),
     })
     return {
       shouldBlock: true,
@@ -1719,7 +1791,10 @@ function logAutoModeOutcome(
   extra?: {
     classifierType?: string
     failureKind?: string
+    errorKind?: string
     durationMs?: number
+    stage1Attempts?: number
+    stage2Attempts?: number
     mainLoopTokens?: number
     classifierInputTokens?: number
     classifierTokensEst?: number
@@ -1727,13 +1802,16 @@ function logAutoModeOutcome(
     transcriptLimitTokens?: number
   },
 ): void {
-  const { classifierType, failureKind, ...rest } = extra ?? {}
+  const { classifierType, failureKind, errorKind, ...rest } = extra ?? {}
   switch (outcome) {
     case 'success':
       logFeatureOk('permission_auto_mode_classifier')
       break
     case 'error':
-      logFeatureBad('permission_auto_mode_classifier', 'classifier_api_error')
+      logFeatureBad(
+        'permission_auto_mode_classifier',
+        errorKind ?? 'classifier_api_error',
+      )
       break
     case 'transcript_too_long':
       logFeatureBad('permission_auto_mode_classifier', 'transcript_too_long')
@@ -1760,8 +1838,26 @@ function logAutoModeOutcome(
       failureKind:
         failureKind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
+    ...(errorKind !== undefined && {
+      errorKind:
+        errorKind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
     ...rest,
   })
+}
+
+/** Short kind of a failed classifier request, for telemetry. */
+function getClassifierErrorKind(error: unknown): string {
+  // The whole-request timeout aborts the call (user aborts are handled first)
+  if (isAbortError(error)) return 'wall_clock_timeout'
+  if (error instanceof APIConnectionTimeoutError) return 'connection_timeout'
+  if (error instanceof APIConnectionError) return 'connection_error'
+  if (error instanceof APIError && typeof error.status === 'number') {
+    return `http_${error.status}`
+  }
+  const code = getErrnoCode(error)
+  if (code) return code.toLowerCase()
+  return 'other'
 }
 
 /**

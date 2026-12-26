@@ -38,6 +38,10 @@ export function parseClassifierResponse<T extends z.ZodTypeAny>(
   return parseResult.data
 }
 
-// Limit for one classifier request (retries included) and its retry count
+// Limits for one classifier request (retries included): the shorter one for
+// stage 1, the longer one for the tool_use and stage 2 requests; then the
+// limit of each HTTP attempt and the retry count
 export const CLASSIFIER_REQUEST_TIMEOUT_MS = 30000,
+  CLASSIFIER_LONG_REQUEST_TIMEOUT_MS = 120000,
+  CLASSIFIER_ATTEMPT_TIMEOUT_MS = 60000,
   CLASSIFIER_MAX_RETRIES = 2

@@ -630,10 +630,23 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
           }
         }
         if (nonApprovableSafetyCheck || isAskRule || isOrgAsk) {
+          logEvent('tengu_auto_mode_fallback_to_ask', {
+            reason: (nonApprovableSafetyCheck
+              ? 'safety_check'
+              : isAskRule
+                ? 'ask_rule'
+                : 'org_ask_ceiling') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            toolName: sanitizeToolNameForAnalytics(tool.name),
+          })
           return result
         }
       }
       if (tool.requiresUserInteraction?.() && result.behavior === 'ask') {
+        logEvent('tengu_auto_mode_fallback_to_ask', {
+          reason:
+            'requires_user_interaction' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          toolName: sanitizeToolNameForAnalytics(tool.name),
+        })
         return result
       }
 
@@ -738,6 +751,20 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             throw e
           }
           // If the acceptEdits check fails, fall through to the classifier
+          logError(e)
+          logEvent('tengu_auto_mode_decision', {
+            decision:
+              'fastpath_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            toolName: sanitizeToolNameForAnalytics(tool.name),
+            inProtectedNamespace: isInProtectedNamespace(),
+            agentMsgId: assistantMessage.message
+              .id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            fastPath:
+              'acceptEdits' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            error: (e instanceof Error
+              ? e.name
+              : 'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
         }
       }
 
@@ -934,6 +961,11 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             'Auto mode classifier transcript too long, falling back to normal permission handling',
             { level: 'warn' },
           )
+          logEvent('tengu_auto_mode_fallback_to_ask', {
+            reason:
+              'transcript_too_long' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            toolName: sanitizeToolNameForAnalytics(tool.name),
+          })
           return {
             ...result,
             decisionReason: {
@@ -975,6 +1007,11 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             'Auto mode classifier unavailable, falling back to normal permission handling (fail open)',
             { level: 'warn' },
           )
+          logEvent('tengu_auto_mode_fallback_to_ask', {
+            reason:
+              'classifier_unavailable_fail_open' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            toolName: sanitizeToolNameForAnalytics(tool.name),
+          })
           return result
         }
 
