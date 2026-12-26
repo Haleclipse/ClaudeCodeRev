@@ -899,6 +899,9 @@ const PIPELINE_TAIL_CMDLETS = new Set([
  */
 const SAFE_EXTERNAL_EXES = new Set(['where.exe'])
 
+// Vetted by isExternalCommandSafe instead of the cmdlet flag checks
+const EXTERNAL_TOOLS = new Set(['git', 'gh', 'docker', 'dotnet'])
+
 /**
  * Windows PATHEXT extensions that PowerShell resolves via PATH lookup.
  * `git.exe`, `git.cmd`, `git.bat`, `git.com` all invoke git at runtime and
@@ -1392,6 +1395,7 @@ export function isAllowlistedCommand(
   }
 
   const canonical = resolveToCanonical(cmd.name)
+  const isExternalTool = EXTERNAL_TOOLS.has(canonical)
 
   // Windows PowerShell 5.1 re-quotes arguments for native executables by
   // its own rules: an argument containing both `"` and whitespace can be
@@ -1399,11 +1403,7 @@ export function isAllowlistedCommand(
   // the allowlist. Don't auto-allow those for external programs.
   if (
     getPlatform() === 'windows' &&
-    (cmd.nameType === 'application' ||
-      canonical === 'git' ||
-      canonical === 'gh' ||
-      canonical === 'docker' ||
-      canonical === 'dotnet')
+    (cmd.nameType === 'application' || isExternalTool)
   ) {
     for (const arg of cmd.args) {
       if (arg.includes('"') && /\s/.test(arg)) return false
@@ -1411,12 +1411,12 @@ export function isAllowlistedCommand(
   }
 
   // Handle external commands via shared validation
-  if (
-    canonical === 'git' ||
-    canonical === 'gh' ||
-    canonical === 'docker' ||
-    canonical === 'dotnet'
-  ) {
+  if (isExternalTool) {
+    // Every argument has to be a literal or a parameter
+    for (let i = 1; i < cmd.elementTypes.length; i++) {
+      const t = cmd.elementTypes[i]
+      if (t !== 'StringConstant' && t !== 'Parameter') return false
+    }
     return isExternalCommandSafe(canonical, cmd.args)
   }
 
