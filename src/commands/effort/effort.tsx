@@ -1,6 +1,9 @@
 import * as React from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { CacheMissWarningDialog } from '../../components/CacheMissWarningDialog.js'
+import { Byline } from '../../components/design-system/Byline.js'
+import { ExitHint } from '../../components/design-system/ExitHint.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { COMMON_HELP_ARGS } from '../../constants/xml.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
@@ -339,8 +342,15 @@ function EffortSlider({
   const model = useMainLoopModel()
   const setAppState = useSetAppState()
   const initialIndex = useMemo(() => {
-    if (!effortValue) return DEFAULT_SLIDER_INDEX
-    const found = SLIDER_LEVELS.findIndex(level => level.value === effortValue)
+    // The local environment variable does not apply to a remote session
+    const envOverride = getRemoteSessionHandle()
+      ? undefined
+      : getEffortEnvOverride()
+    // `auto` / `unset` (null) puts the slider on the default level
+    const value =
+      envOverride === null ? undefined : (envOverride ?? effortValue)
+    if (!value) return DEFAULT_SLIDER_INDEX
+    const found = SLIDER_LEVELS.findIndex(level => level.value === value)
     return found === -1 ? DEFAULT_SLIDER_INDEX : found
   }, [effortValue])
   const [index, setIndex] = useState(initialIndex)
@@ -369,10 +379,7 @@ function EffortSlider({
         return
       }
       applyEffort(level.value, setAppState, onDone)
-    } else if (
-      e.key === 'escape' ||
-      (e.ctrl && (e.key === 'c' || e.key === 'd'))
-    ) {
+    } else if (e.key === 'escape') {
       e.preventDefault()
       onDone('Cancelled')
     }
@@ -428,7 +435,13 @@ function EffortSlider({
         </Box>
       </Box>
       <Box height={2} />
-      <Text dimColor>←/→ to change effort · Enter to confirm</Text>
+      <ExitHint>
+        <Byline>
+          <KeyboardShortcutHint chord={['left', 'right']} action="adjust" />
+          <KeyboardShortcutHint chord="enter" action="confirm" />
+          <KeyboardShortcutHint chord="escape" action="cancel" />
+        </Byline>
+      </ExitHint>
     </Box>
   )
 }
