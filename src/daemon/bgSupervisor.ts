@@ -573,8 +573,8 @@ function watchWorker(
 }
 
 /**
- * Record a session whose process is gone as failed, unless its job has already
- * settled or is blocked. `reason` is used when the job has no detail.
+ * Record the job of a session left without a worker as failed, unless it has
+ * already settled or is blocked. `reason` is used when the job has no detail.
  */
 function markJobFailed(short: string, reason: string): Promise<void> {
   const jobDir = getJobDir(short)

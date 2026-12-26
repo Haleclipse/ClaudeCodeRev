@@ -499,7 +499,7 @@ export function RemoteSessionDetailDialog({
       .slice(-3)
   }, [session])
 
-  // Ticks every second while the session is running
+  // Ticks every second while the session is running or pending
   const isRunning =
     session.status === 'running' || session.status === 'pending'
   const runtime = useElapsedTime(

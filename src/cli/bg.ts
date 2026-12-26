@@ -439,7 +439,7 @@ export async function handleBgFlag(argv: string[]): Promise<void> {
       result.reason ?? 'spawn_failed',
     )
     process.stderr.write(`${result.error}\n`)
-    // The exit code is left to the entrypoint, so the events get sent first
+    // No exit here: the entrypoint exits with this code once it has wrapped up
     process.exitCode = 1
     return
   }

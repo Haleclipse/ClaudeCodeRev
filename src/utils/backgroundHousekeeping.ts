@@ -30,7 +30,7 @@ const RECURRING_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000
 export const DELAY_VERY_SLOW_OPERATIONS_THAT_HAPPEN_EVERY_SESSION =
   10 * 60 * 1000
 
-// First run: soon after start, so a short session catches up on stale cleanup
+// The first run comes soon after start
 export const STALE_CLEANUP_CATCHUP_DELAY_MS = 5000
 
 /** Whether `.last-cleanup` was written within the last 24 hours. */
