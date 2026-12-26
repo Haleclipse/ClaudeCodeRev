@@ -20,6 +20,7 @@ import { isEnvTruthy } from './envUtils.js'
 import { toError } from './errors.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { jsonParse } from './slowOperations.js'
+import './stringUtils.js'
 
 /**
  * Gets the display title for a log/session with fallback logic.

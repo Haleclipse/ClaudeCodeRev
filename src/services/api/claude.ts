@@ -190,6 +190,7 @@ import {
   markStickyBetaSent,
   rejectStickyBeta,
 } from 'src/utils/stickyBetas.js'
+import 'src/utils/stringUtils.js'
 import {
   modelSupportsAdaptiveThinking,
   modelSupportsThinking,
