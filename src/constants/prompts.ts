@@ -592,7 +592,9 @@ export async function getSystemPrompt(
     ...(feature('KAIROS') || feature('KAIROS_BRIEF')
       ? [systemPromptSection('brief', () => getBriefSection())]
       : []),
-    systemPromptSection('focus_mode', () => getFocusModeSection()),
+    systemPromptSection(`focus_mode${sectionSuffix}`, () =>
+      getFocusModeSection(model),
+    ),
     systemPromptSection('reproduce_verify_workflow', () =>
       isVerifyPromptEnabled() ? VERIFY_WORKFLOW_PROMPT : null,
     ),
@@ -1001,17 +1003,24 @@ function getBriefSection(): string | null {
 const FOCUS_MODE_SECTION = `# Focus mode
 The user has focus mode enabled. In focus mode, the user only sees your final text message in each response. They do not see tool calls, tool results, or any text you emit between tool calls. This overrides earlier guidance about giving short updates between tool calls — skip those updates and put everything the user needs to know in your final message. Do not assume they saw earlier progress updates.`
 
+// The focus-mode section of lean prompts
+const LEAN_FOCUS_MODE_SECTION = `# Focus mode
+The user has focus mode enabled. They only see your final text message in each response — not tool calls, tool results, or any text you write between tool calls. Anything you say mid-turn is not seen, so don't narrate progress between tool calls. Put everything the user needs into your final message: what you investigated, what you found, what you changed, decisions you made, and what's next. Do not assume they saw earlier output.`
+
 /**
  * Focus-mode section for interactive sessions. settings.viewMode decides when
- * set; otherwise globalConfig.briefTranscript.
+ * set; otherwise globalConfig.briefTranscript. Lean prompts get their own text.
  */
-function getFocusModeSection(): string | null {
+function getFocusModeSection(model: string): string | null {
   if (getIsNonInteractiveSession()) return null
   const viewMode = getInitialSettings().viewMode
   const focusMode = viewMode
     ? viewMode === 'focus'
     : (getGlobalConfig().briefTranscript ?? false)
-  return focusMode ? FOCUS_MODE_SECTION : null
+  if (!focusMode) return null
+  return isLeanPromptEnabled(model)
+    ? LEAN_FOCUS_MODE_SECTION
+    : FOCUS_MODE_SECTION
 }
 
 /**

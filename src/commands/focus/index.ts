@@ -30,15 +30,12 @@ const focus = {
             context.getAppState().briefTranscript ||
             getGlobalConfig().briefTranscript
           ) {
-            context.setAppState(prev =>
-              prev.briefTranscript
-                ? { ...prev, briefTranscript: false }
-                : prev,
-            )
+            context.setBriefTranscript(false)
             if (getGlobalConfig().briefTranscript) {
               saveGlobalConfig(prev => ({ ...prev, briefTranscript: false }))
             }
             getSystemPromptSectionCache().delete('focus_mode')
+            getSystemPromptSectionCache().delete('focus_mode:L')
             onDone(`Focus view disabled. ${needsFullscreen}`, {
               display: 'system',
             })
@@ -49,15 +46,12 @@ const focus = {
         }
 
         const enabled = !context.getAppState().briefTranscript
-        context.setAppState(prev =>
-          prev.briefTranscript === enabled
-            ? prev
-            : { ...prev, briefTranscript: enabled },
-        )
+        context.setBriefTranscript(enabled)
         if (getGlobalConfig().briefTranscript !== enabled) {
           saveGlobalConfig(prev => ({ ...prev, briefTranscript: enabled }))
         }
         getSystemPromptSectionCache().delete('focus_mode')
+        getSystemPromptSectionCache().delete('focus_mode:L')
         onDone(enabled ? 'Focus view enabled' : 'Focus view disabled', {
           display: 'system',
         })
