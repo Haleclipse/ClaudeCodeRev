@@ -522,7 +522,8 @@ export default class Ink {
 
   /**
    * Resume Ink after an external TUI handoff with a full repaint.
-   * In non-fullscreen mode this exits the alt screen back to main;
+   * In non-fullscreen mode this exits the alt screen back to main and
+   * redraws the frame without clearing the screen;
    * in fullscreen mode we re-enter alt and clear + repaint.
    *
    * The re-enter matters: terminal editors (vim, nano, less) write
@@ -534,17 +535,21 @@ export default class Ink {
    */
   exitAlternateScreen(): void {
     this.resumeStdin()
-    this.options.stdout.write(
-      (this.altScreenActive ? ENTER_ALT_SCREEN : '') + // re-enter alt — vim's rmcup dropped us to main
-        '\x1b[2J' + // clear screen (now alt if fullscreen)
-        '\x1b[H' + // cursor home
-        (this.altScreenMouseTracking ? ENABLE_MOUSE_TRACKING : '') + // re-enable mouse (skip if CLAUDE_CODE_DISABLE_MOUSE)
-        (this.altScreenActive ? '' : '\x1b[?1049l') + // exit alt (non-fullscreen only)
-        '\x1b[?25l', // hide cursor (Ink manages)
-    )
     if (this.altScreenActive) {
+      this.options.stdout.write(
+        ENTER_ALT_SCREEN + // re-enter alt — vim's rmcup dropped us to main
+          '\x1b[2J' + // clear screen (now alt)
+          '\x1b[H' + // cursor home
+          (this.altScreenMouseTracking ? ENABLE_MOUSE_TRACKING : '') + // re-enable mouse (skip if CLAUDE_CODE_DISABLE_MOUSE)
+          '\x1b[?25l', // hide cursor (Ink manages)
+      )
       this.resetFramesForAltScreen()
     } else {
+      this.options.stdout.write(
+        '\x1b[?1049l' + // exit alt
+          (this.altScreenMouseTracking ? ENABLE_MOUSE_TRACKING : '') +
+          '\x1b[?25l',
+      )
       this.repaint()
     }
     this.resume()
@@ -1087,6 +1092,7 @@ export default class Ink {
     // Clear displayCursor so the cursor preamble doesn't emit a stale
     // relative move from where we last parked it.
     this.displayCursor = null
+    this.prevFrameContaminated = true
   }
 
   /**
