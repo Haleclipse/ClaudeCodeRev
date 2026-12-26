@@ -304,16 +304,28 @@ ${attributionLines}`
 
 // The lean Bash description (lean-prompt models)
 function getLeanPrompt(): string {
-  const backgroundNote = getBackgroundUsageNote()
+  // Only used to tell whether background tasks are available
+  const hasBackgroundNote = getBackgroundUsageNote() !== null
   const gitInstructions = getLeanGitInstructions()
   const sandboxSection = getSimpleSandboxSection()
+  const backgroundItems: string[] = []
+  if (hasBackgroundNote) {
+    let item =
+      '- `run_in_background` runs the command detached: it keeps running across turns and re-invokes you when it exits. No `&` needed.'
+    if (feature('MONITOR_TOOL') && isMonitorToolEnabled()) {
+      item +=
+        ' Foreground `sleep` is blocked; use Monitor with an until-loop to wait on a condition.'
+    }
+    backgroundItems.push(item)
+  }
 
   return [
     'Executes a bash command and returns its output.',
     '',
-    "- Working directory persists between calls; shell state (env vars, functions) does not. The shell is initialized from the user's profile.",
+    "- Working directory persists between calls, but prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; the shell is initialized from the user's profile.",
+    `- Read files with ${FILE_READ_TOOL_NAME}, not \`cat\`/\`head\`/\`tail\` — re-reading an unchanged file via ${FILE_READ_TOOL_NAME} returns a stub; Bash output is never deduplicated.`,
     `- \`timeout\` is in milliseconds: default ${getDefaultTimeoutMs()}, max ${getMaxTimeoutMs()}.`,
-    ...(backgroundNote ? [`- ${backgroundNote}`] : []),
+    ...backgroundItems,
     ...(sandboxSection ? [sandboxSection] : []),
     ...(gitInstructions ? ['', gitInstructions] : []),
   ].join('\n')

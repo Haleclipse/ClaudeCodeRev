@@ -303,7 +303,7 @@ const fullInputSchema = lazySchema(() =>
         'Clear, concise description of what this command does in active voice.',
       ),
     run_in_background: semanticBoolean(z.boolean().optional()).describe(
-      `Set to true to run this command in the background. Use Read to read the output later.`,
+      `Set to true to run this command in the background.`,
     ),
     dangerouslyDisableSandbox: semanticBoolean(z.boolean().optional()).describe(
       'Set this to true to dangerously override sandbox mode and run commands without sandboxing.',
