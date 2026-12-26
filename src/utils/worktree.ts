@@ -219,7 +219,10 @@ export function generateTmuxSessionName(
 type WorktreeCreateOptions = {
   /** Fetch and branch from `pull/<n>/head` */
   prNumber?: number
-  /** Branch from the repo's current HEAD instead of the default branch */
+  /**
+   * Branch from the repo's current HEAD instead of the default branch;
+   * overrides the worktree.baseRef setting
+   */
   fromHead?: boolean
   /** Directory used to locate the git repository (defaults to the cwd) */
   fromCwd?: string
@@ -420,9 +423,11 @@ async function getOrCreateWorktree(
 
   let baseBranch: string
   let baseSha: string | null = null
-  if (options?.fromHead) {
-    // Branch off the current checkout (e.g. a bg session forking the user's
-    // in-progress work) — no fetch, no default-branch lookup.
+  if (
+    options?.fromHead ??
+    (!options?.prNumber && getInitialSettings().worktree?.baseRef === 'head')
+  ) {
+    // Branch off the current checkout — no fetch, no default-branch lookup.
     baseBranch = 'HEAD'
   } else if (options?.prNumber) {
     const { code: prFetchCode, stderr: prFetchStderr } =
@@ -1572,8 +1577,9 @@ const EPHEMERAL_WORKTREE_PATTERNS = [
  * - Fail-closed: skips if git status fails or shows any changes, untracked
  *   files included
  * - Fail-closed: skips if any commits aren't reachable from a remote, unless
- *   the branch's upstream is gone and its commits are already in origin's
- *   default branch (isMergedWithUpstreamGone)
+ *   HEAD is still at the commit the worktree was created from, or the
+ *   branch's upstream is gone and its commits are already in origin's default
+ *   branch (isMergedWithUpstreamGone)
  *
  * `git worktree remove --force` handles both the directory and git's internal
  * worktree tracking; removeAgentWorktree then rm-sweeps the directory, so an
@@ -1622,8 +1628,8 @@ export async function cleanupStaleAgentWorktrees(
 
     // Both checks must succeed. Non-zero exit (corrupted worktree, git not
     // recognizing it, etc.) means skip — we don't know what's in there. Any
-    // status output means skip; unpushed commits mean skip unless the branch
-    // is merged with its upstream gone.
+    // status output means skip; unpushed commits mean skip unless HEAD is at
+    // the creation baseline or the branch is merged with its upstream gone.
     const [status, unpushed] = await Promise.all([
       execFileNoThrowWithCwd(
         gitExe(),
@@ -1643,9 +1649,20 @@ export async function cleanupStaleAgentWorktrees(
       continue
     }
     if (unpushed.stdout.trim().length > 0) {
+      const [head, baseline] = await Promise.all([
+        execFileNoThrowWithCwd(gitExe(), ['rev-parse', 'HEAD'], {
+          cwd: worktreePath,
+        }),
+        readWorktreeBaseline(worktreePath),
+      ])
+      const atBaseline =
+        head.code === 0 &&
+        baseline !== null &&
+        head.stdout.trim() === baseline
       if (
-        defaultBranch === null ||
-        !(await isMergedWithUpstreamGone(worktreePath, defaultBranch))
+        !atBaseline &&
+        (defaultBranch === null ||
+          !(await isMergedWithUpstreamGone(worktreePath, defaultBranch)))
       ) {
         continue
       }

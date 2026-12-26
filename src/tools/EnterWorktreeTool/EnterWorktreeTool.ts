@@ -127,13 +127,10 @@ export const EnterWorktreeTool: Tool<InputSchema, Output> = buildTool({
         setCwd(mainRepoRoot)
       }
 
-      // The new branch starts at the local HEAD, so commits that have not
-      // been pushed are part of it
       worktreeSession = await createWorktreeForSession(
         getSessionId(),
         input.name ?? getPlanSlug(),
         undefined,
-        { fromHead: true },
       )
     }
 
