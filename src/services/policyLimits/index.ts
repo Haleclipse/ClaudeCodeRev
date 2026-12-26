@@ -531,7 +531,7 @@ async function fetchAndLoadPolicyLimits(
       return cachedResponse
     }
 
-    // An empty response (404) is cached too
+    // Responses without restrictions are cached too
     const response = result.response ?? EMPTY_POLICY_LIMITS_RESPONSE
     sessionCache = response
     await saveCachedRestrictions(response)
