@@ -448,16 +448,17 @@ export default class Output {
               lines = lines.map(line => {
                 const from = x < clip.x1! ? clip.x1! - x : 0
                 const width = stringWidth(line)
-                const to = x + width > clip.x2! ? clip.x2! - x : width
+                let to = x + width > clip.x2! ? clip.x2! - x : width
+                if (from === 0 && to >= width) return line
                 let sliced = sliceAnsi(line, from, to)
                 // Wide chars (CJK, emoji) occupy 2 cells. When `to` lands
                 // on the first cell of a wide char, sliceAnsi includes the
-                // entire glyph and the result overflows clip.x2 by one cell,
+                // entire glyph and the result overflows clip.x2,
                 // writing a SpacerTail into the adjacent sibling. Re-slice
-                // one cell earlier; wide chars are exactly 2 cells, so a
-                // single retry always fits.
-                if (stringWidth(sliced) > to - from) {
-                  sliced = sliceAnsi(line, from, to - 1)
+                // one cell earlier until the result fits.
+                while (stringWidth(sliced) > to - from && to > from) {
+                  to--
+                  sliced = sliceAnsi(line, from, to)
                 }
                 return sliced
               })

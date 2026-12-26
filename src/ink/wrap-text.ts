@@ -6,10 +6,14 @@ import { wrapAnsi } from './wrapAnsi.js'
 const ELLIPSIS = '…'
 
 // sliceAnsi may include a boundary-spanning wide char (e.g. CJK at position
-// end-1 with width 2 overshoots by 1). Retry with a tighter bound once.
+// end-1 with width 2 overshoots by 1). Retry with tighter bounds until it fits.
 function sliceFit(text: string, start: number, end: number): string {
-  const s = sliceAnsi(text, start, end)
-  return stringWidth(s) > end - start ? sliceAnsi(text, start, end - 1) : s
+  let s = sliceAnsi(text, start, end)
+  while (stringWidth(s) > end - start && end > start) {
+    end--
+    s = sliceAnsi(text, start, end)
+  }
+  return s
 }
 
 function truncate(

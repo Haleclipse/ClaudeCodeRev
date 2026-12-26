@@ -8,6 +8,7 @@ import {
 import { stringWidth } from '../ink/stringWidth.js'
 import { BEL, ESC_TYPE } from '../ink/termio/ansi.js'
 import { createTokenizer } from '../ink/termio/tokenize.js'
+import { getGraphemeSegmenter } from './intl.js'
 
 // String Terminator — the other OSC terminator besides BEL
 const ST = '\x1b\\'
@@ -15,7 +16,7 @@ const HYPERLINK_END_CODE = `\x1b]8;;${BEL}`
 
 /**
  * Split a string into char tokens and ANSI codes with the termio tokenizer.
- * Text becomes one char token per code point; SGR sequences (CSI … m) go
+ * Text becomes one char token per grapheme cluster; SGR sequences (CSI … m) go
  * through ansi-tokenize; OSC 8 hyperlinks (BEL- or ST-terminated) become an
  * ansi token whose code ends in BEL and whose endCode closes the link. Other
  * escape sequences are dropped.
@@ -26,7 +27,9 @@ function tokenizeForSlice(str: string): Array<AnsiCode | { type: 'char'; value: 
   const tokens: Array<AnsiCode | { type: 'char'; value: string }> = []
   for (const token of raw) {
     if (token.type === 'text') {
-      for (const char of token.value) tokens.push({ type: 'char', value: char })
+      for (const { segment } of getGraphemeSegmenter().segment(token.value)) {
+        tokens.push({ type: 'char', value: segment })
+      }
       continue
     }
     const seq = token.value
