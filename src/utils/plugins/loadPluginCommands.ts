@@ -253,22 +253,34 @@ function createPluginCommand(
         isSkill ? 'Plugin skill' : 'Plugin command',
       )
 
-    // Substitute ${CLAUDE_PLUGIN_ROOT} in allowed-tools before parsing
+    const rawSkillDir = dirname(file.filePath)
+    const skillDir =
+      process.platform === 'win32'
+        ? rawSkillDir.replaceAll('\\', '/')
+        : rawSkillDir
+
+    // Substitute ${CLAUDE_PLUGIN_ROOT} (and, for skills, ${CLAUDE_SKILL_DIR})
+    // in allowed-tools before parsing
+    const substituteToolVariables = (value: string): string => {
+      let substituted = substitutePluginVariables(value, {
+        path: pluginPath,
+        source: sourceName,
+      })
+      if (config.isSkillMode) {
+        substituted = substituted.replace(
+          /\$\{CLAUDE_SKILL_DIR\}/g,
+          () => skillDir,
+        )
+      }
+      return substituted
+    }
     const rawAllowedTools = frontmatter['allowed-tools']
     const substitutedAllowedTools =
       typeof rawAllowedTools === 'string'
-        ? substitutePluginVariables(rawAllowedTools, {
-            path: pluginPath,
-            source: sourceName,
-          })
+        ? substituteToolVariables(rawAllowedTools)
         : Array.isArray(rawAllowedTools)
           ? rawAllowedTools.map(tool =>
-              typeof tool === 'string'
-                ? substitutePluginVariables(tool, {
-                    path: pluginPath,
-                    source: sourceName,
-                  })
-                : tool,
+              typeof tool === 'string' ? substituteToolVariables(tool) : tool,
             )
           : rawAllowedTools
     const allowedTools = parseSlashCommandToolsFromFrontmatter(
@@ -404,11 +416,6 @@ function createPluginCommand(
         // skills, so CLAUDE_PLUGIN_ROOT points to the plugin root while
         // CLAUDE_SKILL_DIR points to the individual skill's subdirectory.
         if (config.isSkillMode) {
-          const rawSkillDir = dirname(file.filePath)
-          const skillDir =
-            process.platform === 'win32'
-              ? rawSkillDir.replaceAll('\\', '/')
-              : rawSkillDir
           finalContent = finalContent.replace(
             /\$\{CLAUDE_SKILL_DIR\}/g,
             skillDir,
