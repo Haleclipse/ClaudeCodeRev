@@ -7,12 +7,16 @@
 //     whenever they change, a short tick otherwise.
 // Gated on tengu_kairos_loop_prompt; with the gate off the prompt passes
 // through unchanged.
+// The preamble has a persistent variant (CLAUDE_CODE_LOOP_PERSISTENT or
+// tengu_kairos_loop_persistent).
 
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { getProjectRoot } from '../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import { logEvent } from '../services/analytics/index.js'
 import autonomousLoopMd from '../skills/bundled/loop/autonomous-loop.md'
+import autonomousLoopPersistentMd from '../skills/bundled/loop/autonomous-loop-persistent.md'
 import { MONITOR_TOOL_NAME } from '../tools/MonitorTool/prompt.js'
 import {
   isAgentPushEnabled,
@@ -25,18 +29,42 @@ import {
 } from '../tools/ScheduleWakeupTool/prompt.js'
 import { TASK_LIST_TOOL_NAME } from '../tools/TaskListTool/constants.js'
 import { TASK_STOP_TOOL_NAME } from '../tools/TaskStopTool/prompt.js'
-import { getClaudeConfigHomeDir } from './envUtils.js'
+import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
 import { getErrnoCode, isFsInaccessible } from './errors.js'
 
 export const AUTONOMOUS_LOOP_PREAMBLE: string = autonomousLoopMd
 
-// Suffix appended to every tick text.
-function getTickSuffix(): string {
-  return isAgentPushEnabled()
-    ? `
+export function isLoopPersistentPreambleEnabled(): boolean {
+  if (isEnvTruthy(process.env.CLAUDE_CODE_LOOP_PERSISTENT)) return true
+  return getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_kairos_loop_persistent',
+    false,
+  )
+}
 
-Use ${PUSH_NOTIFICATION_TOOL_NAME} when the loop can't move further without the user, or when something landed that they'd want to act on now: newly blocked on a decision you won't make alone, third straight tick with nothing to do, you're ending the loop, or a major update arrived (CI went red, a review changes the plan). Progress you made yourself isn't a trigger — the transcript covers that. One ping per state, not per tick.`
-    : ''
+export function getAutonomousLoopPreamble(): string {
+  return isLoopPersistentPreambleEnabled()
+    ? autonomousLoopPersistentMd
+    : autonomousLoopMd
+}
+
+export function logAutonomousLoopActivation(): void {
+  logEvent('tengu_kairos_loop_persistent_activated', {
+    variant: isLoopPersistentPreambleEnabled(),
+  })
+}
+
+// Suffix appended to every tick text. In persistent mode an idle streak is not
+// a reason to end the loop, unless keepIdleStop is set (loop.md task ticks).
+function getTickSuffix(keepIdleStop = false): string {
+  if (!isAgentPushEnabled()) return ''
+  const reasons =
+    !keepIdleStop && isLoopPersistentPreambleEnabled()
+      ? "newly blocked on a decision you won't make alone, you're ending the loop"
+      : "newly blocked on a decision you won't make alone, third straight tick with nothing to do, you're ending the loop"
+  return `
+
+Use ${PUSH_NOTIFICATION_TOOL_NAME} when the loop can't move further without the user, or when something landed that they'd want to act on now: ${reasons}, or a major update arrived (CI went red, a review changes the plan). Progress you made yourself isn't a trigger — the transcript covers that. One ping per state, not per tick.`
 }
 
 function getAutonomousTick(): string {
@@ -58,10 +86,13 @@ You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurri
 }
 
 // Whether the autonomous-loop preamble has been delivered, and the last long
-// text (loop.md contents or the preamble) delivered by resolveLoopFileFire.
+// text (loop.md contents, or a marker for the preamble) delivered by
+// resolveLoopFileFire.
 // Reset by resetAutonomousLoopDelivered() after main-thread compaction.
 let autonomousPreambleDelivered = false
 let lastDeliveredLoopContent: string | null = null
+// Stands for the preamble, whose text depends on the persistent setting
+const AUTONOMOUS_PREAMBLE_MARKER = '__autonomous_preamble__'
 
 export function isLoopDefaultPromptEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_kairos_loop_prompt', false)
@@ -77,6 +108,7 @@ export function isAutonomousLoopSentinel(prompt: string): boolean {
 export function resolveAutonomousLoopFire(prompt: string): string | null {
   if (!isAutonomousLoopSentinel(prompt)) return null
   if (!isLoopDefaultPromptEnabled()) return null
+  logAutonomousLoopActivation()
   const tick =
     prompt === AUTONOMOUS_LOOP_DYNAMIC_SENTINEL
       ? getAutonomousTickDynamic()
@@ -85,7 +117,7 @@ export function resolveAutonomousLoopFire(prompt: string): string | null {
     return tick
   }
   autonomousPreambleDelivered = true
-  return `${AUTONOMOUS_LOOP_PREAMBLE}
+  return `${getAutonomousLoopPreamble()}
 
 ---
 
@@ -98,7 +130,7 @@ export const LOOP_FILE_DYNAMIC_SENTINEL = '<<loop.md-dynamic>>'
 function getLoopFileTick(): string {
   return `# /loop tick — loop.md tasks
 
-Work the tasks from the loop.md contents established earlier in this conversation. If you cannot find them, treat this as a no-op tick. The recurring cron will fire the next tick automatically — do not call ${SCHEDULE_WAKEUP_TOOL_NAME} from this tick.${getTickSuffix()}`
+Work the tasks from the loop.md contents established earlier in this conversation. If you cannot find them, treat this as a no-op tick. The recurring cron will fire the next tick automatically — do not call ${SCHEDULE_WAKEUP_TOOL_NAME} from this tick.${getTickSuffix(true)}`
 }
 
 function getLoopFileTickDynamic(): string {
@@ -106,7 +138,7 @@ function getLoopFileTickDynamic(): string {
 
 Work the tasks from the loop.md contents established earlier in this conversation. If you cannot find them, treat this as a no-op tick.
 
-You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurring cron). To keep the loop alive, call ${SCHEDULE_WAKEUP_TOOL_NAME} again at the end of this turn with \`prompt\` set to the literal sentinel \`${LOOP_FILE_DYNAMIC_SENTINEL}\` — otherwise the loop ends after this tick.${DYNAMIC_MONITOR_HINT}${getTickSuffix()}`
+You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurring cron). To keep the loop alive, call ${SCHEDULE_WAKEUP_TOOL_NAME} again at the end of this turn with \`prompt\` set to the literal sentinel \`${LOOP_FILE_DYNAMIC_SENTINEL}\` — otherwise the loop ends after this tick.${DYNAMIC_MONITOR_HINT}${getTickSuffix(true)}`
 }
 
 function getLoopFileAbsentTickDynamic(): string {
@@ -179,16 +211,17 @@ ${loopFile.content}
 ${reminder}`
   }
   // loop.md is absent: fall back to the autonomous default.
+  logAutonomousLoopActivation()
   const tick = dynamic ? getLoopFileAbsentTickDynamic() : getAutonomousTick()
   if (
-    lastDeliveredLoopContent === AUTONOMOUS_LOOP_PREAMBLE ||
+    lastDeliveredLoopContent === AUTONOMOUS_PREAMBLE_MARKER ||
     autonomousPreambleDelivered
   ) {
     return tick
   }
-  lastDeliveredLoopContent = AUTONOMOUS_LOOP_PREAMBLE
+  lastDeliveredLoopContent = AUTONOMOUS_PREAMBLE_MARKER
   autonomousPreambleDelivered = true
-  return `${AUTONOMOUS_LOOP_PREAMBLE}
+  return `${getAutonomousLoopPreamble()}
 
 ---
 

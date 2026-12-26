@@ -305,9 +305,13 @@ export function registerLoopSkill(): void {
               const instructionsHeading = loopFile
                 ? `## Loop tasks (from ${loopFile.path})`
                 : '## Autonomous-loop instructions (for the immediate execution and every fire)'
-              const instructions = loopFile
-                ? loopFile.content
-                : loopFireModule!.AUTONOMOUS_LOOP_PREAMBLE
+              let instructions: string
+              if (loopFile) {
+                instructions = loopFile.content
+              } else {
+                loopFireModule!.logAutonomousLoopActivation()
+                instructions = loopFireModule!.getAutonomousLoopPreamble()
+              }
               const taskLabel = loopFile
                 ? 'the loop.md tasks'
                 : 'the autonomous check'
