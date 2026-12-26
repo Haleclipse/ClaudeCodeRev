@@ -139,7 +139,7 @@ export const FAILED_FOOTER_TEXT = 'Something went wrong, please try again'
 
 /**
  * Wrap text in an OSC 8 terminal hyperlink. Zero visual width for layout purposes.
- * strip-ansi (used by stringWidth) correctly strips these sequences, so
+ * stringWidth (Bun.stringWidth) gives these sequences zero width, so
  * countVisualLines in bridgeUI.ts remains accurate.
  */
 export function wrapWithOsc8Link(text: string, url: string): string {
