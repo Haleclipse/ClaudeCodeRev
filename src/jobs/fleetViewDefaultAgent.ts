@@ -1,9 +1,10 @@
 // FleetView dispatch: the selectable agents and repositories, new jobs, the
 // pre-warmed spare session and respawn.
 import { randomUUID } from 'crypto'
-import { mkdir, readdir, rm, stat } from 'fs/promises'
+import { mkdir, readdir, rm, stat, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { spawnBgSession } from '../cli/bg.js'
+import { parseReferences } from '../history.js'
 import {
   logFeatureBad,
   logFeatureOk,
@@ -19,6 +20,7 @@ import {
   getAgentDefinitionsWithOverrides,
   isCustomAgent,
 } from '../tools/AgentTool/loadAgentsDir.js'
+import type { PastedContent } from '../utils/config.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
@@ -99,6 +101,39 @@ export async function listSubRepos(
       }),
     repos = (await Promise.all(checks)).filter(repo => repo !== null)
   return Object.fromEntries(repos)
+}
+
+/**
+ * `prompt` with each pasted image reference replaced by the image's file path.
+ * An image without one is written into the job's directory.
+ */
+export async function replaceImageRefsWithPaths(
+  prompt: string,
+  pastedContents: Record<number, PastedContent>,
+  short: string,
+): Promise<string> {
+  const refs = parseReferences(prompt).filter(
+    ref => pastedContents[ref.id]?.type === 'image',
+  )
+  if (refs.length === 0) return prompt
+  const jobDir = getJobDir(short)
+  let result = prompt
+  for (let i = refs.length - 1; i >= 0; i--) {
+    const ref = refs[i]!
+    const image = pastedContents[ref.id]!
+    let path = image.sourcePath
+    if (!path) {
+      await mkdir(jobDir, { recursive: true })
+      const extension = (image.mediaType ?? 'image/png').split('/')[1] ?? 'png'
+      path = join(jobDir, `pasted-${ref.id}.${extension}`)
+      await writeFile(path, image.content, { encoding: 'base64' })
+    }
+    result =
+      result.slice(0, ref.index) +
+      path +
+      result.slice(ref.index + ref.match.length)
+  }
+  return result
 }
 
 export type DispatchResult = { ok: boolean; jobId?: string; error?: string }

@@ -50,11 +50,13 @@ import {
 import { holdDaemonLease } from '../daemon/link.js'
 import {
   expandPastedTextRefs,
+  formatImageRef,
   formatPastedTextRef,
   getPastedTextRefNumLines,
 } from '../history.js'
 import { useCopyOnSelect, useSelectionBgColor } from '../hooks/useCopyOnSelect.js'
 import { useDoublePress } from '../hooks/useDoublePress.js'
+import { usePasteHandler } from '../hooks/usePasteHandler.js'
 import { useSearchInput } from '../hooks/useSearchInput.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { AlternateScreen } from '../ink/components/AlternateScreen.js'
@@ -99,6 +101,7 @@ import {
   listSubRepos,
   markSpareSessionReady,
   prewarmSpareSession,
+  replaceImageRefsWithPaths,
   respawnJob,
   type RespawnResult,
 } from '../jobs/fleetViewDefaultAgent.js'
@@ -167,7 +170,7 @@ import {
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
-import { formatDuration, formatRelativeTimeAgo } from '../utils/format.js'
+import { formatDuration } from '../utils/format.js'
 import { tailFile } from '../utils/fsOperations.js'
 import {
   isFleetViewFullscreen,
@@ -565,8 +568,16 @@ export function parsePrRef(input: string): string | null {
   )
 }
 
-export function jobMatchesPr(state: JobState, pr: string): boolean {
-  const pullRe = new RegExp(`/pull/${pr}(?!\\d)`)
+/** Matches a link to pull request `pr`. */
+export function buildPrRefRe(pr: string): RegExp {
+  return new RegExp(`/pull/${pr}(?!\\d)`)
+}
+
+export function jobMatchesPr(
+  state: JobState,
+  pr: string,
+  pullRe = buildPrRefRe(pr),
+): boolean {
   return (
     !!state.children?.some(
       child => child.id === pr || pullRe.test(child.href),
@@ -836,12 +847,6 @@ export function _resetRemountCachesForTesting(): void {
   routineCache.clear()
 }
 
-function timeSince(iso: string): string {
-  return formatDuration(Date.now() - Date.parse(iso), {
-    mostSignificantOnly: true,
-  })
-}
-
 function spinnerChars(): string[] {
   return getDefaultCharacters()
 }
@@ -928,6 +933,8 @@ export function childStatusColor(details: PrDetails): keyof Theme {
 }
 
 const PEEK_CHILD_LIMIT = 8
+// Rows a wrapped text block of the peek panel may take, at least
+const PEEK_TEXT_ROWS = 5
 const CHILD_COLOR_PRIORITY: Partial<Record<keyof Theme, number>> = {
   warning: 2,
   success: 1,
@@ -1120,8 +1127,15 @@ export function summarizeEvent(line: string): string | null {
         text =
           typeof content === 'string'
             ? content
-            : content?.find((block: any) => block.type === 'text')?.text
-      if (text) return `> ${firstLineOf(text)}`
+            : content?.find((block: any) => block.type === 'text')?.text,
+        // The first line that is not blank once system blocks are removed
+        prompt = text
+          ? stripSystemBlocks(text)
+              .split('\n')
+              .find(line => line.trim())
+              ?.trim()
+          : undefined
+      if (prompt) return `> ${prompt}`
       if (Array.isArray(content)) {
         const failed = content.find(
           (block: any) => block.type === 'tool_result' && block.is_error,
@@ -1475,13 +1489,14 @@ function PeekPanel({
   renaming: boolean
 }): React.ReactNode {
   useEffect(() => logAgentAction('peek', job.state), [])
-  const [, setTick] = useState(0)
-  // Redraw every second while the job changed within the last minute, so the
-  // relative times keep moving
-  useInterval(
-    () => setTick(t => t + 1),
-    Date.now() - Date.parse(job.state.updatedAt) < 60000 ? 1000 : null,
-  )
+  // The age keeps moving: redrawn every second while the job changed within the
+  // last minute, then every 30 seconds
+  const updatedAt = Date.parse(job.state.updatedAt)
+  const [now, setNow] = useState(() => Date.now())
+  useInterval(() => setNow(Date.now()), now - updatedAt < 60000 ? 1000 : 30000)
+  const ageLabel = formatDuration(Math.max(0, now - updatedAt), {
+    mostSignificantOnly: true,
+  })
   // Set while a reply is being sent or the view is switching away
   const sendingRef = useRef(false)
   const panelRef = useRef<DOMElement>(null)
@@ -1577,17 +1592,40 @@ function PeekPanel({
   // A blocked job's questions are shown with their choices
   const questions =
     job.state.tempo === 'blocked' ? job.state.block?.questions : undefined
-  const needsRows = questions
+  const questionRows = questions
     ? 2 + (questions[0]?.options.length ?? 0) + 1
-    : job.state.needs
-      ? 1
-      : 0
-  // The link rows get what is left of the terminal after the other lines
-  const { rows } = useTerminalSize()
+    : 0
+  const { rows, columns } = useTerminalSize()
   const replyNewlines = query ? countCharInString(query, '\n') : 0
+  // Text blocks wrap. In fullscreen they may take the rows the terminal has
+  // left, up to what the widest text needs
+  const neededRows = Math.ceil(
+    Math.max(
+      1,
+      stringWidth(flattenDetail(job.state.needs ?? '')),
+      stringWidth(flattenDetail(job.state.detail)),
+      ...outputs.map(([, value]) => stringWidth(flattenDetail(value))),
+    ) / Math.max(40, columns - 6),
+  )
+  const maxRows = isFleetViewFullscreen()
+    ? Math.min(
+        neededRows,
+        Math.max(
+          PEEK_TEXT_ROWS,
+          rows -
+            8 -
+            Math.min(childRows.length, PEEK_CHILD_LIMIT) -
+            questionRows -
+            replyNewlines -
+            (replyError ? 1 : 0) -
+            1,
+        ),
+      )
+    : PEEK_TEXT_ROWS
+  // The link rows get what is left of the terminal after the other lines
   const usedRows =
-    outputs.length +
-    needsRows +
+    outputs.length * maxRows +
+    (questions ? questionRows : job.state.needs ? maxRows : 0) +
     replyNewlines +
     (replyError ? 1 : 0) +
     1
@@ -1651,10 +1689,12 @@ function PeekPanel({
         onPaste={renaming ? undefined : handlePaste}
       >
         {!hasDetails && (
-          <Text wrap="truncate">
-            <Text color={ageColor}>{timeSince(job.state.updatedAt)}</Text>{' '}
-            {flattenDetail(job.state.detail)}
-          </Text>
+          <Box maxHeight={maxRows} overflowY="hidden">
+            <Text wrap="wrap">
+              <Text color={ageColor}>{ageLabel}</Text>{' '}
+              {flattenDetail(job.state.detail)}
+            </Text>
+          </Box>
         )}
         {shownRows.length > 0 && (
           <Box flexDirection="column">
@@ -1711,11 +1751,14 @@ function PeekPanel({
                     <Text dimColor>{key}</Text>
                   </Box>
                 )}
-                <Box flexGrow={1} width={0}>
-                  <Text wrap="truncate">
-                    <Text color={ageColor}>
-                      {timeSince(job.state.updatedAt)}
-                    </Text>{' '}
+                <Box
+                  flexGrow={1}
+                  width={0}
+                  maxHeight={maxRows}
+                  overflowY="hidden"
+                >
+                  <Text wrap="wrap">
+                    <Text color={ageColor}>{ageLabel}</Text>{' '}
                     <InlineMarkdown value={flattenDetail(value)} />
                   </Text>
                 </Box>
@@ -1727,14 +1770,18 @@ function PeekPanel({
           <Box marginTop={childRows.length > 0 ? 1 : 0}>
             <FleetQuestionPreview
               questions={questions}
-              ageLabel={timeSince(job.state.updatedAt)}
+              ageLabel={ageLabel}
               ageColor={ageColor}
             />
           </Box>
         ) : job.state.needs ? (
-          <Box marginTop={childRows.length > 0 ? 1 : 0}>
-            <Text wrap="truncate">
-              <Text color={ageColor}>{timeSince(job.state.updatedAt)}</Text>{' '}
+          <Box
+            marginTop={childRows.length > 0 ? 1 : 0}
+            maxHeight={maxRows}
+            overflowY="hidden"
+          >
+            <Text wrap="wrap">
+              <Text color={ageColor}>{ageLabel}</Text>{' '}
               <InlineMarkdown value={flattenDetail(job.state.needs)} />
             </Text>
           </Box>
@@ -2254,6 +2301,7 @@ export function FleetView({
             name,
           }).catch(error => {
             logForDebugging(`[fleetview] peer rename failed: ${error}`)
+            setError("Couldn't rename — that session isn't responding")
             setPeerJobs(prev =>
               prev.map(job =>
                 job.state.sessionId === sessionId && job.state.name === name
@@ -2310,13 +2358,15 @@ export function FleetView({
     routines =
       routinesByDir.get(targetDir) ?? routinesByDir.get(cwd) ?? NO_SUGGESTIONS,
     queryPr = parsePrRef(query),
+    queryPrRe = queryPr ? buildPrRefRe(queryPr) : undefined,
     queryFrame =
       queryPr || /\s/.test(query.trim())
         ? null
         : parseAntspaceFrameId(query.trim()),
     // The job a lone PR reference or frame link points at
     matchedJobId = queryPr
-      ? (jobs ?? []).find(job => jobMatchesPr(job.state, queryPr))?.id
+      ? (jobs ?? []).find(job => jobMatchesPr(job.state, queryPr, queryPrRe))
+          ?.id
       : queryFrame
         ? (jobs ?? []).find(job => jobMatchesFrame(job.state, queryFrame))?.id
         : undefined,
@@ -2858,6 +2908,7 @@ export function FleetView({
           text: '',
         }
       : parseQuery(query)
+  const prFilterRe = prFilter ? buildPrRefRe(prFilter) : undefined
   const candidateJobs = SHOW_PEER_SESSIONS
     ? [...(jobs ?? []), ...peerJobs]
     : (jobs ?? [])
@@ -2868,7 +2919,9 @@ export function FleetView({
       ) {
         return false
       }
-      if (prFilter && !jobMatchesPr(job.state, prFilter)) return false
+      if (prFilter && !jobMatchesPr(job.state, prFilter, prFilterRe)) {
+        return false
+      }
       if (frameFilter && !jobMatchesFrame(job.state, frameFilter)) return false
       if (
         outputFilter !== undefined &&
@@ -3849,8 +3902,13 @@ export function FleetView({
           const attachAfter = e.shift,
             dispatchCwd = dispatch.cwd ?? focusedDir,
             spare = getSpareSession(),
+            // A prompt with a pasted image is dispatched to a new session
             isShort =
-              intent.length <= PASTE_THRESHOLD && !intent.includes('\n'),
+              !Object.values(pastedContentsRef.current).some(
+                content => content.type === 'image',
+              ) &&
+              intent.length <= PASTE_THRESHOLD &&
+              !intent.includes('\n'),
             useSpare =
               !!spare &&
               spare.ready &&
@@ -3908,12 +3966,14 @@ export function FleetView({
           void (
             useSpare
               ? claimSpareSession(intent)
-              : dispatchFleetViewJob(
-                  dispatch.template,
-                  intent,
-                  sessionId,
-                  dispatchCwd,
-                  dispatch.routine,
+              : replaceImageRefsWithPaths(intent, pasted, short).then(prompt =>
+                  dispatchFleetViewJob(
+                    dispatch.template,
+                    prompt,
+                    sessionId,
+                    dispatchCwd,
+                    dispatch.routine,
+                  ),
                 )
           ).then(
             result => {
@@ -4039,22 +4099,42 @@ export function FleetView({
       }
       handleKeyDown(e)
     },
+    // Long text is folded into a reference; a pasted image becomes one
+    { handleKeyDown: handleBoardKeyDown, handlePaste: handleBoardPaste } =
+      usePasteHandler({
+        handleKeyDown: onKeyDown,
+        onPaste: pasted => {
+          const text = pasted.replace(/\r\n|\r/g, '\n'),
+            lines = getPastedTextRefNumLines(text)
+          if (text.length > PASTE_THRESHOLD || lines > 2) {
+            const id = nextPasteIdRef.current++
+            pastedContentsRef.current[id] = { id, type: 'text', content: text }
+            handlePaste(new PasteEvent(formatPastedTextRef(id, lines)))
+            return
+          }
+          handlePaste(new PasteEvent(text))
+        },
+        onImagePaste: (content, mediaType, filename, dimensions, sourcePath) => {
+          const id = nextPasteIdRef.current++
+          pastedContentsRef.current[id] = {
+            id,
+            type: 'image',
+            content,
+            mediaType: mediaType ?? 'image/png',
+            filename,
+            dimensions,
+            sourcePath,
+          }
+          handlePaste(new PasteEvent(formatImageRef(id)))
+        },
+      }),
     onPaste = (e: PasteEvent) => {
       if (renamingId !== null) {
         handleRenamePaste(e)
         return
       }
       if (showShortcuts) setShowShortcuts(false)
-      const text = e.text.replace(/\r\n|\r/g, '\n'),
-        lines = getPastedTextRefNumLines(text)
-      if (text.length > PASTE_THRESHOLD || lines > 2) {
-        e.preventDefault()
-        const id = nextPasteIdRef.current++
-        pastedContentsRef.current[id] = { id, type: 'text', content: text }
-        handlePaste(new PasteEvent(formatPastedTextRef(id, lines)))
-        return
-      }
-      handlePaste(e)
+      handleBoardPaste(e)
     }
 
   if (jobs === null) {
@@ -4148,7 +4228,7 @@ export function FleetView({
       flexGrow={1}
       tabIndex={0}
       autoFocus
-      onKeyDown={onKeyDown}
+      onKeyDown={handleBoardKeyDown}
       onPaste={onPaste}
       onWheel={(e: WheelEvent) => {
         if (isPeeking) return
@@ -4520,7 +4600,8 @@ export function FleetView({
                   return { ...job, state, activity: deriveActivity(state) }
                 })
               })
-              let failure: Awaited<ReturnType<typeof replyToJob>>
+              let failure: Awaited<ReturnType<typeof replyToJob>>,
+                respawnedForReply = false
               try {
                 failure = await replyToJob(
                   focusedJob.id,
@@ -4536,6 +4617,7 @@ export function FleetView({
                     initialPrompt: message,
                   })
                   failure = respawned.ok ? null : respawned.error
+                  respawnedForReply = respawned.ok
                 }
                 if (failure) replyingRef.current.delete(sessionId)
               } finally {
@@ -4595,6 +4677,13 @@ function ShortcutsPanel({
 
 /** Where a job lives and which version runs it. */
 function JobDetails({ job }: { job: Job | undefined }): React.ReactNode {
+  // The age of the last update is redrawn like the peek panel's
+  const updatedAt = job ? Date.parse(job.state.updatedAt) : 0
+  const [now, setNow] = useState(() => Date.now())
+  useInterval(
+    () => setNow(Date.now()),
+    !job ? null : now - updatedAt < 60000 ? 1000 : 30000,
+  )
   if (!job) {
     return (
       <Box flexShrink={0} paddingX={2}>
@@ -4603,6 +4692,9 @@ function JobDetails({ job }: { job: Job | undefined }): React.ReactNode {
     )
   }
   const state = job.state
+  const ageLabel = formatDuration(Math.max(0, now - updatedAt), {
+    mostSignificantOnly: true,
+  })
   return (
     <Box flexShrink={0} paddingX={2} flexDirection="row" gap={4}>
       <Box flexDirection="column">
@@ -4644,7 +4736,7 @@ function JobDetails({ job }: { job: Job | undefined }): React.ReactNode {
         </Text>
         <Text>
           <Text dimColor>updated </Text>
-          {formatRelativeTimeAgo(new Date(state.updatedAt))}
+          {ageLabel} ago
         </Text>
       </Box>
     </Box>
@@ -4777,14 +4869,18 @@ export async function mountFleetView(root: Root): Promise<void> {
               }
             },
           )
-      let result = await attach(respawned.short ?? action.job.id)
+      let result = await attach(respawned.short ?? action.job.id),
+        recovered = false
       if (result.kind === 'error' && result.orphaned) {
         const forced = await respawnOrError(action.job.id, {
           force: true,
           knownState: action.job.state,
         })
-        if (forced.ok) result = await attach(forced.short)
-        else result = { kind: 'error', msg: forced.error }
+        // A session that turns out to be running can be attached to as well
+        if (forced.ok || forced.alive) {
+          recovered = true
+          result = await attach(forced.short ?? action.job.id)
+        } else result = { kind: 'error', msg: forced.error }
       }
       if (result.kind === 'error') error = result.msg
       logAgentAction('detach', action.job.state, {
