@@ -37,6 +37,9 @@ export type SuggestionType =
   | 'emoji'
   | 'none'
 
+// Runs of whitespace in a description collapse to one space
+const WHITESPACE_RUNS = /\s+/g
+
 export const OVERLAY_MAX_ITEMS = 5
 
 /**
@@ -209,7 +212,7 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
     if (item.description) {
       const maxDescLength = Math.max(0, availableWidth)
       const truncatedDesc = truncateToWidth(
-        item.description.replace(/\s+/g, ' '),
+        item.description.replace(WHITESPACE_RUNS, ' '),
         maxDescLength,
       )
       lineContent = `${icon} ${displayText} – ${truncatedDesc}`
@@ -255,7 +258,7 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
   // the filter narrows past that skill, the overlay shrinks and leaves
   // ghost rows. Flatten to one line before splitting or truncating.
   const description = item.description
-    ? item.description.replace(/\s+/g, ' ').trim()
+    ? item.description.replace(WHITESPACE_RUNS, ' ').trim()
     : ''
   const [firstLine, secondLine] = allowWrap
     ? splitDescription(description, descriptionWidth)
@@ -447,7 +450,7 @@ function getSuggestionRowCount(
   const tagWidth = item.tag ? stringWidth(`[${item.tag}] `) : 0
   const descriptionWidth = Math.max(0, columns - nameWidth - tagWidth - 4)
   if (descriptionWidth <= 0) return 1
-  const description = item.description.replace(/\s+/g, ' ').trim()
+  const description = item.description.replace(WHITESPACE_RUNS, ' ').trim()
   return stringWidth(description) > descriptionWidth ? 2 : 1
 }
 
