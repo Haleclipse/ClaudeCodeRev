@@ -13,6 +13,11 @@ import chokidar, { type FSWatcher } from 'chokidar'
 import { readFileSync } from 'fs'
 import { readFile, stat } from 'fs/promises'
 import { dirname, join } from 'path'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { logEvent } from '../services/analytics/index.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
@@ -169,6 +174,10 @@ export async function loadKeybindings(
       const errorMessage = 'keybindings.json must have a "bindings" array'
       const suggestion = 'Use format: { "bindings": [ ... ] }'
       logForDebugging(`[keybindings] Invalid keybindings.json: ${errorMessage}`)
+      logFeatureBad(
+        'keybinding_load_user_config',
+        'keybinding_config_invalid_format',
+      )
       return {
         bindings: defaultBindings,
         warnings: [
@@ -191,6 +200,10 @@ export async function loadKeybindings(
         ? 'Set "bindings" to an array of keybinding blocks'
         : 'Each block must have "context" (string) and "bindings" (object mapping keys to a string action or null)'
       logForDebugging(`[keybindings] Invalid keybindings.json: ${errorMessage}`)
+      logFeatureBad(
+        'keybinding_load_user_config',
+        'keybinding_config_invalid_structure',
+      )
       return {
         bindings: defaultBindings,
         warnings: [
@@ -228,16 +241,22 @@ export async function loadKeybindings(
       )
     }
 
+    logFeatureOk('keybinding_load_user_config')
     return { bindings: mergedBindings, warnings }
   } catch (error) {
     // File doesn't exist - use defaults (user can run /keybindings to create)
     if (isENOENT(error)) {
+      logFeatureOk('keybinding_load_user_config')
       return { bindings: defaultBindings, warnings: [] }
     }
 
     // Other error - log and return defaults with warning
     logForDebugging(
       `[keybindings] Error loading ${userPath}: ${errorMessage(error)}`,
+    )
+    logFeatureBad(
+      'keybinding_load_user_config',
+      'keybinding_config_parse_error',
     )
     return {
       bindings: defaultBindings,
@@ -302,6 +321,10 @@ export function loadKeybindingsSyncWithWarnings(
       userBlocks = (parsed as { bindings: unknown }).bindings
     } else {
       // Invalid format - missing bindings property
+      logFeatureBad(
+        'keybinding_load_user_config',
+        'keybinding_config_invalid_format',
+      )
       store.bindings = defaultBindings
       store.warnings = [
         {
@@ -322,6 +345,10 @@ export function loadKeybindingsSyncWithWarnings(
       const suggestion = !Array.isArray(userBlocks)
         ? 'Set "bindings" to an array of keybinding blocks'
         : 'Each block must have "context" (string) and "bindings" (object mapping keys to a string action or null)'
+      logFeatureBad(
+        'keybinding_load_user_config',
+        'keybinding_config_invalid_structure',
+      )
       store.bindings = defaultBindings
       store.warnings = [
         {
@@ -354,10 +381,12 @@ export function loadKeybindingsSyncWithWarnings(
       )
     }
 
+    logFeatureOk('keybinding_load_user_config')
     return { bindings: store.bindings, warnings: store.warnings }
   } catch (error) {
     // File doesn't exist - use defaults (user can run /keybindings to create)
     if (isENOENT(error)) {
+      logFeatureOk('keybinding_load_user_config')
       store.bindings = defaultBindings
       store.warnings = []
       return { bindings: store.bindings, warnings: store.warnings }
@@ -367,6 +396,10 @@ export function loadKeybindingsSyncWithWarnings(
     // loader) instead of silently ignoring a broken keybindings.json
     logForDebugging(
       `[keybindings] Error loading ${userPath}: ${errorMessage(error)}`,
+    )
+    logFeatureBad(
+      'keybinding_load_user_config',
+      'keybinding_config_parse_error',
     )
     store.bindings = defaultBindings
     store.warnings = [
@@ -459,8 +492,10 @@ async function handleChange(
 
     // Notify all listeners with the full result
     store.changed.emit(result)
+    logFeatureOk('keybinding_hot_reload')
   } catch (error) {
     logForDebugging(`[keybindings] Error reloading: ${errorMessage(error)}`)
+    logFeatureSad('keybinding_hot_reload', 'keybinding_reload_failed')
   }
 }
 

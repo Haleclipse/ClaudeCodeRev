@@ -35,6 +35,10 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from './services/analytics/featureHealth.js'
+import {
   ImageSizeError,
   validateImagesForAPI,
 } from './utils/imageValidation.js'
@@ -334,6 +338,24 @@ export async function* query(
   // signal as print.ts's drainCommandQueue when the turn fails.
   for (const uuid of consumedCommandUuids) {
     params.toolUseContext.onCommandLifecycle?.(uuid, 'completed')
+  }
+  switch (terminal.reason) {
+    case 'completed':
+    case 'stop_hook_prevented':
+    case 'hook_stopped':
+    case 'tool_deferred':
+    case 'max_turns':
+    case 'aborted_streaming':
+    case 'aborted_tools':
+      logFeatureOk('turn')
+      break
+    case 'blocking_limit':
+    case 'rapid_refill_breaker':
+    case 'prompt_too_long':
+    case 'image_error':
+    case 'model_error':
+      logFeatureBad('turn', terminal.reason)
+      break
   }
   return terminal
 }
@@ -1114,6 +1136,7 @@ async function* queryLoop(
 
             // Update tool use context with new model
             toolUseContext.options.mainLoopModel = fallbackModel
+            logFeatureOk('model_fallback')
 
             // Thinking signatures are model-bound: replaying a protected-thinking
             // block (e.g. capybara) to an unprotected fallback (e.g. opus) 400s.

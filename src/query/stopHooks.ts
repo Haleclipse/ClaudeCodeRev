@@ -2,6 +2,10 @@ import { feature } from 'bun:bundle'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { isExtractModeActive } from '../memdir/paths.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -348,6 +352,7 @@ export async function* handleStopHooks(
 
   // A second injected message, carried along with briefReminder
   let followUpReminder: Message | null = null
+  let handlerFailed = false
 
   try {
     const blockingErrors: Message[] = []
@@ -647,6 +652,7 @@ export async function* handleStopHooks(
 
     return { blockingErrors: [], preventContinuation: false }
   } catch (error) {
+    handlerFailed = true
     const durationMs = Date.now() - hookStartTime
     logEvent('tengu_stop_hook_error', {
       duration: durationMs,
@@ -667,6 +673,12 @@ export async function* handleStopHooks(
     return {
       blockingErrors: injected,
       preventContinuation: false,
+    }
+  } finally {
+    if (handlerFailed) {
+      logFeatureBad('hook_stop_handler', 'hook_stop_handler_failed')
+    } else {
+      logFeatureOk('hook_stop_handler')
     }
   }
 }

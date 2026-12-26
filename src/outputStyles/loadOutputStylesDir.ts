@@ -2,6 +2,10 @@ import memoize from 'lodash-es/memoize.js'
 import { basename } from 'path'
 import type { OutputStyleConfig } from '../constants/outputStyles.js'
 import { shadowValidateFrontmatter } from '../schemas/frontmatter.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
   coerceDescriptionToString,
@@ -85,8 +89,10 @@ export const getOutputStyleDirStyles = memoize(
         })
         .filter(style => style !== null)
 
+      logFeatureOk('output_style_load')
       return styles
     } catch (error) {
+      logFeatureSad('output_style_load', 'output_style_load_failed')
       logError(error)
       return []
     }
