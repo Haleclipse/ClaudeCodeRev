@@ -771,7 +771,10 @@ export type Options = {
   fetchOverride?: ClientOptions['fetch']
   enablePromptCaching?: boolean
   skipCacheWrite?: boolean
-  /** Message a forked context ends at, where the cache breakpoint is pinned */
+  /**
+   * Message a forked context ends at, where the second cache breakpoint goes
+   * when enabled (isForkCachePointEnabled)
+   */
   forkPointUuid?: string
   temperatureOverride?: number
   effortValue?: EffortValue

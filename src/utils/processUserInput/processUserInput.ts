@@ -568,7 +568,7 @@ async function processUserInputBase(
   // carry this turn's prompt.id
   const promptId = randomUUID()
   setPromptId(promptId)
-  // Lets the thinking_reminder attachment through
+  // Only regular prompts get the thinking_reminder attachment
   const isRegularUserPrompt = mode === 'prompt' && !isMeta
 
   queryCheckpoint('query_attachment_loading_start')
