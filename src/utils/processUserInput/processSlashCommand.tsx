@@ -533,14 +533,8 @@ export async function processSlashCommand(
         : `Unknown command: /${commandName}`
       return {
         messages: [
-          createSyntheticUserCaveatMessage(),
           ...attachmentMessages,
-          createUserMessage({
-            content: prepareUserContent({
-              inputString: unknownMessage,
-              precedingInputBlocks,
-            }),
-          }),
+          createSystemMessage(unknownMessage, 'warning'),
           // gh-32591: preserve args so the user can copy/resubmit without
           // retyping. System warning is UI-only (filtered before API).
           ...(parsedArgs

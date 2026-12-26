@@ -1401,7 +1401,7 @@ export class MeasuredText {
       maxOffset = lineEnd + 1
     }
 
-    return Math.min(offset, maxOffset)
+    return this.snapToGraphemeBoundary(Math.min(offset, maxOffset))
   }
 
   public getLineLength(line: number): number {

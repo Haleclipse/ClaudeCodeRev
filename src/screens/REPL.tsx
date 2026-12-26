@@ -6259,9 +6259,8 @@ export function REPL({
       e.preventDefault()
       return
     }
-    // Held-key batching: tokenizer coalesces to 'nnn'. Same uniform-batch
-    // pattern as modalPagerAction in ScrollKeybindingHandler.tsx. Each
-    // repeat is a step (n isn't idempotent like g).
+    // Held-key batching: tokenizer coalesces to 'nnn'. Each repeat is a step
+    // (n isn't idempotent like g).
     const c = e.key[0]
     if (
       !dumpMode &&
