@@ -741,6 +741,8 @@ export async function runAsyncAgentLifecycle({
   let lastAssistantId: string | undefined
   let lastToolUseId: string | undefined
   let lastToolResultId: string | undefined
+  // Tool uses still waiting for their result
+  const toolUsesInFlight = new Set<string>()
   let lastAssistantMessage: MessageType | undefined
   let lastProgressAt = Date.now()
   const logCompletion = (
@@ -776,12 +778,19 @@ export async function runAsyncAgentLifecycle({
     }
   }
   // Fail the agent if the stream yields nothing and reports no query progress
-  // for stallTimeoutMs
+  // for stallTimeoutMs while no tool is running
   const resetStallTimer = () => {
     clearStallTimer()
     stallTimer = setTimeout(() => {
       stallTimer = null
       if (settled) return
+      if (toolUsesInFlight.size > 0) {
+        logForDebugging(
+          `[AsyncAgent ${taskId}] stall watchdog deferred — ${toolUsesInFlight.size} tool(s) in flight (toolUseIds=${[...toolUsesInFlight].join(',')})`,
+        )
+        resetStallTimer()
+        return
+      }
       settled = true
       logForDebugging(
         `[AsyncAgent ${taskId}] stall watchdog fired after ${stallTimeoutMs}ms with no progress (last message: ${lastMessageType}); aborting`,
@@ -857,22 +866,20 @@ export async function runAsyncAgentLifecycle({
           lastAssistantId = message.message.id
         }
         lastAssistantMessage = message
-        const toolUse = message.message.content.findLast(
-          block => block.type === 'tool_use',
-        )
-        if (toolUse?.type === 'tool_use') lastToolUseId = toolUse.id
+        for (const block of message.message.content) {
+          if (block.type === 'tool_use') {
+            lastToolUseId = block.id
+            toolUsesInFlight.add(block.id)
+          }
+        }
       } else if (message.type === 'user') {
         const content = message.message.content
         if (Array.isArray(content)) {
-          const toolResult = content.findLast(
-            block => typeof block === 'object' && block?.type === 'tool_result',
-          )
-          if (
-            toolResult &&
-            typeof toolResult === 'object' &&
-            toolResult.type === 'tool_result'
-          ) {
-            lastToolResultId = toolResult.tool_use_id
+          for (const block of content) {
+            if (typeof block === 'object' && block?.type === 'tool_result') {
+              lastToolResultId = block.tool_use_id
+              toolUsesInFlight.delete(block.tool_use_id)
+            }
           }
         }
       }
