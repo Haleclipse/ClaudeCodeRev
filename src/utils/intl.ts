@@ -53,6 +53,17 @@ export function countGraphemes(text: string): number {
   return count
 }
 
+/**
+ * Split a string into its grapheme clusters.
+ */
+export function splitGraphemes(text: string): string[] {
+  if (!text) return []
+  return Array.from(
+    getGraphemeSegmenter().segment(text),
+    ({ segment }) => segment,
+  )
+}
+
 export function getWordSegmenter(): Intl.Segmenter {
   if (!wordSegmenter) {
     wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' })

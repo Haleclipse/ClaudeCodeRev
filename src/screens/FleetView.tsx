@@ -24,6 +24,7 @@ import {
   getLastInteractionTime,
   resetInteractionBaseline,
 } from '../bootstrap/state.js'
+import { markAgentsFleetUsed } from '../cli/fleetUsage.js'
 import { EXIT_COMMAND_ALIASES } from '../commands/exit/index.js'
 import { resolveLauncher } from '../commands/update/update.js'
 import { getSkillToolCommands } from '../commands.js'
@@ -190,6 +191,7 @@ import {
 } from '../utils/ghPrStatus.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { PASTE_THRESHOLD } from '../utils/imagePaste.js'
+import { countGraphemes, splitGraphemes } from '../utils/intl.js'
 import { logError } from '../utils/log.js'
 import {
   getLogoDisplayData,
@@ -325,9 +327,10 @@ export function pruneMap<K, V>(map: Map<K, V>, keys: ReadonlySet<K>): Map<K, V> 
 }
 
 function jobAge(job: Job): string {
-  return formatDuration(Date.now() - Date.parse(job.state.createdAt), {
-    mostSignificantOnly: true,
-  })
+  return formatDuration(
+    Math.max(0, Date.now() - Date.parse(job.state.createdAt)),
+    { mostSignificantOnly: true },
+  )
 }
 
 /** "in X" before the next loop run, else the job's age. */
@@ -368,7 +371,7 @@ export function jobLabel(state: JobState, isCurrentSession = false): string {
   if (stringWidth(label) <= maxWidth) return label
   let cut = ''
   let width = 0
-  for (const char of label) {
+  for (const char of splitGraphemes(label)) {
     const charWidth = stringWidth(char)
     if (width + charWidth > maxWidth - 1) break
     cut += char
@@ -383,7 +386,7 @@ export function jobLabel(state: JobState, isCurrentSession = false): string {
  */
 function useNameReveal(label: string, named: boolean) {
   const previous = useRef({ label, hasName: named, fired: false })
-  const [reveal, setReveal] = useState<{ old: string; n: number } | null>(null)
+  const [anim, setAnim] = useState<{ old: string; n: number } | null>(null)
   useLayoutEffect(() => {
     if (previous.current.fired || previous.current.hasName || !named) {
       previous.current = {
@@ -395,38 +398,55 @@ function useNameReveal(label: string, named: boolean) {
     }
     const old = previous.current.label
     previous.current = { label, hasName: true, fired: true }
-    const length = Math.max([...old].length, [...label].length)
+    const length = Math.max(countGraphemes(old), countGraphemes(label))
     if (length === 0) return
-    setReveal({ old, n: 1 })
+    setAnim({ old, n: 1 })
     let n = 1
     const step = Math.max(16, Math.floor(360 / length)),
       timer = setInterval(() => {
         n = n + 1
         if (n >= length) {
-          setReveal(null)
+          setAnim(null)
           clearInterval(timer)
         } else {
-          setReveal({ old, n })
+          setAnim({ old, n })
         }
       }, step)
     return () => {
       clearInterval(timer)
-      setReveal(null)
+      setAnim(null)
     }
   }, [label, named])
-  if (!reveal) return null
-  const { old, n } = reveal
-  const oldChars = [...old]
-  const newChars = [...label]
-  const length = Math.max(oldChars.length, newChars.length)
-  const head = newChars.slice(0, Math.min(n, newChars.length)).join('')
-  let tail = ''
-  for (let i = n; i < length; i++) {
-    tail = tail + (i < oldChars.length ? oldChars[i] : ' ')
+  if (!anim) return null
+  return labelReplaceFrame(anim.old, label, anim.n)
+}
+
+/**
+ * One frame of the name reveal: the first `n` graphemes of the new label, then
+ * the old label from its `n`th grapheme as far as the wider of the two allows,
+ * padded to that width.
+ */
+export function labelReplaceFrame(
+  oldLabel: string,
+  newLabel: string,
+  n: number,
+): { display: string; newLen: number } {
+  const oldChars = splitGraphemes(oldLabel),
+    newChars = splitGraphemes(newLabel),
+    head = newChars.slice(0, Math.min(n, newChars.length)).join(''),
+    maxWidth = Math.max(stringWidth(oldLabel), stringWidth(newLabel))
+  let width = stringWidth(head),
+    tail = ''
+  for (const char of oldChars.slice(n)) {
+    const charWidth = stringWidth(char)
+    if (width + charWidth > maxWidth) break
+    tail += char
+    width += charWidth
   }
-  const pad = n > newChars.length ? ' '.repeat(n - newChars.length) : ''
-  const text = head + pad + tail
-  return { display: text, newLen: head.length }
+  return {
+    display: head + tail + ' '.repeat(maxWidth - width),
+    newLen: head.length,
+  }
 }
 
 function columnWidths(
@@ -477,9 +497,11 @@ export function deriveActivity(
   return 'stuck'
 }
 
-export function deriveBand(state: JobState): Band {
+/** The band of a job; the live status of its session comes first. */
+export function deriveBand(state: JobState, status?: SessionStatus): Band {
+  if (status === 'busy') return 'active'
   if (isSettledJob(state)) return 'completed'
-  if (state.tempo === 'blocked') return 'blocked'
+  if (state.tempo === 'blocked' || status === 'waiting') return 'blocked'
   return 'active'
 }
 
@@ -510,7 +532,7 @@ export function stateBucket(
   status?: SessionStatus,
 ): StateBucket {
   if (status === 'busy') return 'working'
-  if (job.activity === 'failure') return 'blocked'
+  if (job.activity === 'failure') return 'done'
   if (job.activity === 'stopped') return 'done'
   if (status === 'waiting') return 'blocked'
   // An open pull request awaits review when it fails, or warns without approval
@@ -1519,6 +1541,11 @@ function PeekPanel({
     setModeValue(next)
   }, [])
   const isBashMode = mode === 'bash'
+  // A blocked job without grouped questions offers its suggested reply
+  const suggestedReply =
+    job.state.tempo === 'blocked' && !job.state.block?.questions
+      ? job.state.suggestedReply
+      : undefined
   const {
     query,
     queryRef,
@@ -1574,6 +1601,18 @@ function PeekPanel({
     },
     onCancel: onBack,
     onSpaceOnEmpty: isBashMode ? undefined : onBack,
+    onTabOnEmpty:
+      suggestedReply && !isBashMode
+        ? () => {
+            setQuery(suggestedReply)
+            logEvent('tengu_prompt_suggestion', {
+              outcome:
+                'accepted' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              source:
+                'fleetview_peek' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            })
+          }
+        : undefined,
   })
   useEffect(() => {
     const draft = prependModeCharacterToInput(query, mode)
@@ -1803,7 +1842,9 @@ function PeekPanel({
             placeholder={
               questions
                 ? `press 1-${questions[0]?.options.length ?? 2} or type your answer`
-                : 'reply'
+                : suggestedReply && !isBashMode
+                  ? suggestedReply
+                  : 'reply'
             }
             prefix={isBashMode ? '!' : figures.pointer}
             prefixColor={isBashMode ? 'bashBorder' : undefined}
@@ -3542,6 +3583,7 @@ export function FleetView({
       if (first.state.backend === 'peer' || second.state.backend === 'peer') {
         return
       }
+      setError(null)
       // State groups keep an order of their own
       const byStateOrder = isStateView && current.group !== 'pinned',
         orderOf = byStateOrder
@@ -3777,6 +3819,7 @@ export function FleetView({
           handleKeyDown(e)
           return
         }
+        setError(null)
         setHoverIndex(null)
         setFocusIndex(index => {
           const next = moveIndex(index, -1),
@@ -3811,6 +3854,7 @@ export function FleetView({
           handleKeyDown(e)
           return
         }
+        setError(null)
         setHoverIndex(null)
         setFocusIndex(index => {
           const next = moveIndex(index, 1),
@@ -4013,6 +4057,7 @@ export function FleetView({
                 return fail(result.error)
               }
               logFeatureOk('fleet_view_dispatch')
+              markAgentsFleetUsed()
               if (useSpare) {
                 replyingRef.current.add(sessionId)
                 setTimeout(
@@ -4291,9 +4336,9 @@ export function FleetView({
             </Text>
             <Text dimColor>
               <Byline>
-                {`${count(jobs ?? [], job => deriveBand(job.state) === 'blocked')} awaiting input`}
-                {`${count(jobs ?? [], job => deriveBand(job.state) === 'active')} working`}
-                {`${count(jobs ?? [], job => deriveBand(job.state) === 'completed')} completed`}
+                {`${count(jobs ?? [], job => deriveBand(job.state, statusOf(job.state)) === 'blocked')} awaiting input`}
+                {`${count(jobs ?? [], job => deriveBand(job.state, statusOf(job.state)) === 'active')} working`}
+                {`${count(jobs ?? [], job => deriveBand(job.state, statusOf(job.state)) === 'completed')} completed`}
               </Byline>
             </Text>
           </Box>
@@ -4325,6 +4370,7 @@ export function FleetView({
                 followIdRef.current = null
                 followGroupRef.current = null
               }
+              setError(null)
               setHoverIndex(i)
               setFocusIndex(i)
             }
@@ -4661,6 +4707,7 @@ export function FleetView({
                 if (respawnedForReply) {
                   logFeatureSad('fleet_view_reply', 'respawned')
                 } else logFeatureOk('fleet_view_reply')
+                markAgentsFleetUsed()
               } else logFeatureBad('fleet_view_reply', 'send_failed')
               void refresh()
               return failure

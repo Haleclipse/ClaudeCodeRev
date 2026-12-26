@@ -8,6 +8,7 @@ import {
   getSessionId,
 } from '../../bootstrap/state.js'
 import { formatBgHints, spawnBgSession } from '../../cli/bg.js'
+import { markAgentsFleetUsed } from '../../cli/fleetUsage.js'
 import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { detachFromBgSession } from '../../daemon/detach.js'
@@ -109,6 +110,7 @@ export async function spawnBackgroundFork(
     logEvent('tengu_background_spawn_failed', {})
     return { ok: false, error: result.error }
   }
+  markAgentsFleetUsed()
   logEvent('tengu_background', {
     via_flag: false,
     via: via as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

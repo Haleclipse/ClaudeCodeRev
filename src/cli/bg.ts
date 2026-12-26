@@ -60,6 +60,7 @@ import {
   bgSupervisorNounCap,
   daemonHint,
 } from './fleetGate.js'
+import { markAgentsFleetUsed } from './fleetUsage.js'
 
 const BG_FLAGS = ['--bg', '--background']
 
@@ -431,8 +432,11 @@ export async function handleBgFlag(argv: string[]): Promise<void> {
   )
   if (!result.ok) {
     process.stderr.write(`${result.error}\n`)
-    process.exit(1)
+    // The exit code is left to the entrypoint, so the events get sent first
+    process.exitCode = 1
+    return
   }
+  markAgentsFleetUsed()
   process.stdout.write(
     formatBgHints(result.short, result.idle ? IDLE_DETAIL : undefined) + '\n',
   )

@@ -3,6 +3,7 @@
 import { randomUUID } from 'crypto'
 import { connect } from 'net'
 import type { AttacherCaps } from '../bootstrap/state.js'
+import { markAgentsFleetUsed } from '../cli/fleetUsage.js'
 import { isBsAsCtrlBackspace } from '../ink/parse-keypress.js'
 import { isWheelFloodTerminal } from '../ink/scrollWheelConfig.js'
 import {
@@ -130,6 +131,7 @@ export async function attachToSession(
   function logFirstFrame(): void {
     if (firstFrameLogged) return
     firstFrameLogged = true
+    markAgentsFleetUsed()
     logEvent('tengu_bg_attach_first_frame', {
       ms: Date.now() - startedAt,
       ack_ms: ackMs,

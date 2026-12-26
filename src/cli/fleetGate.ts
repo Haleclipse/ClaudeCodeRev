@@ -1,7 +1,6 @@
 // Runtime gates for the background-session ("agents fleet") surfaces: the
 // `claude agents` view, `--bg`, the session subcommands, `/background`,
 // `/stop` and left-arrow on an empty prompt.
-import { getIsRemoteMode } from '../bootstrap/state.js'
 import {
   getFeatureValue_CACHED_MAY_BE_STALE,
   hasGrowthBookCachedValue,
@@ -45,14 +44,6 @@ export async function ensureFleetGateHydrated(): Promise<void> {
     1500,
     'gb-before-fleet-gate',
   ).catch(() => {})
-}
-
-export function isFgLeftArrowAgentsAvailable(): boolean {
-  return (
-    isAgentsFleetEnabled() &&
-    !getIsRemoteMode() &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_fg_left_arrow_agents', false)
-  )
 }
 
 export function isDaemonCliEnabled(): boolean {
