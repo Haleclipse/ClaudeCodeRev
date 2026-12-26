@@ -16,6 +16,11 @@ import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  withFeatureHealth,
+} from '../analytics/featureHealth.js'
+import {
   clearWIFPrecedenceSourceCache,
   getWIFPrecedenceSource,
 } from './wifDetect.js'
@@ -53,55 +58,58 @@ const readEnv = (name: string): string | undefined =>
 
 export function getWIFCredentials(): Promise<CredentialResult | null> {
   if (wifCredentialsPromise === undefined) {
-    wifCredentialsPromise = (async () => {
-      const config = await loadWIFConfig()
-      if (config === null) return null
-      const credentialsPath =
-        getWIFPrecedenceSource() === 'env-quad'
-          ? null
-          : await getCredentialsPath(config)
-      const baseURL = process.env.ANTHROPIC_BASE_URL || config.base_url
-      const resolvedConfig = {
-        ...config,
-        base_url: baseURL,
-        ...(config.authentication.credentials_path || credentialsPath === null
-          ? {}
-          : {
-              authentication: {
-                ...config.authentication,
-                credentials_path: credentialsPath,
-              },
+    wifCredentialsPromise = withFeatureHealth(
+      'wif_credentials_resolve',
+      async () => {
+        const config = await loadWIFConfig()
+        if (config === null) return null
+        const credentialsPath =
+          getWIFPrecedenceSource() === 'env-quad'
+            ? null
+            : await getCredentialsPath(config)
+        const baseURL = process.env.ANTHROPIC_BASE_URL || config.base_url
+        const resolvedConfig = {
+          ...config,
+          base_url: baseURL,
+          ...(config.authentication.credentials_path || credentialsPath === null
+            ? {}
+            : {
+                authentication: {
+                  ...config.authentication,
+                  credentials_path: credentialsPath,
+                },
+              }),
+        }
+        const [{ getUserAgent }, { getProxyFetchOptions }] = await Promise.all([
+          import('../../utils/http.js'),
+          import('../../utils/proxy.js'),
+        ])
+        const credentials = resolveCredentialsFromConfig(resolvedConfig, {
+          baseURL: baseURL || 'https://api.anthropic.com',
+          fetch: (url, init) =>
+            fetch(url, {
+              ...init,
+              ...getProxyFetchOptions({
+                forAnthropicAPI: true,
+                url: String(url),
+              }),
+              signal: AbortSignal.timeout(10000),
             }),
-      }
-      const [{ getUserAgent }, { getProxyFetchOptions }] = await Promise.all([
-        import('../../utils/http.js'),
-        import('../../utils/proxy.js'),
-      ])
-      const credentials = resolveCredentialsFromConfig(resolvedConfig, {
-        baseURL: baseURL || 'https://api.anthropic.com',
-        fetch: (url, init) =>
-          fetch(url, {
-            ...init,
-            ...getProxyFetchOptions({
-              forAnthropicAPI: true,
-              url: String(url),
-            }),
-            signal: AbortSignal.timeout(10000),
-          }),
-        userAgent: getUserAgent(),
-        onSafetyWarning: message =>
-          logForDebugging(message, { level: 'warn' }),
-        onCacheWriteError: error =>
-          logForDebugging(String(error), { level: 'warn' }),
-      })
-      if (config.authentication.type === 'user_oauth' && credentialsPath) {
-        credentials.provider = withCredentialsLock(
-          withInvalidGrantCleanup(credentials.provider, credentialsPath),
-          credentialsPath,
-        )
-      }
-      return credentials
-    })().catch(error => {
+          userAgent: getUserAgent(),
+          onSafetyWarning: message =>
+            logForDebugging(message, { level: 'warn' }),
+          onCacheWriteError: error =>
+            logForDebugging(String(error), { level: 'warn' }),
+        })
+        if (config.authentication.type === 'user_oauth' && credentialsPath) {
+          credentials.provider = withCredentialsLock(
+            withInvalidGrantCleanup(credentials.provider, credentialsPath),
+            credentialsPath,
+          )
+        }
+        return credentials
+      },
+    ).catch(error => {
       logError(error)
       throw error instanceof WorkloadIdentityError
         ? error
@@ -116,13 +124,22 @@ export function getWIFTokenCache(): Promise<TokenCache | null> {
     if (credentials === null) return null
     const provider: typeof credentials.provider = async options => {
       try {
-        return await credentials.provider(options)
+        const token = await credentials.provider(options)
+        logFeatureOk('wif_token_exchange')
+        return token
       } catch (error) {
-        if (error instanceof WorkloadIdentityError) throw error
-        throw new WorkloadIdentityError(
-          error instanceof Error ? error.message : String(error),
-          null,
+        const wifError =
+          error instanceof WorkloadIdentityError
+            ? error
+            : new WorkloadIdentityError(
+                error instanceof Error ? error.message : String(error),
+                null,
+              )
+        logFeatureBad(
+          'wif_token_exchange',
+          getTokenExchangeErrorCode(wifError),
         )
+        throw wifError
       }
     }
     return new TokenCache(provider, error =>
@@ -178,6 +195,22 @@ function withInvalidGrantCleanup(
       throw error
     }
   }
+}
+
+// Error code of a failed token exchange
+function getTokenExchangeErrorCode(error: WorkloadIdentityError): string {
+  if (typeof error.body === 'string' && error.body.includes('"invalid_grant"')) {
+    return 'invalid_grant'
+  }
+  if (typeof error.statusCode === 'number') {
+    if (error.statusCode >= 500) return 'http_5xx'
+    if (error.statusCode >= 400) return 'http_4xx'
+  }
+  const message = error.message.toLowerCase()
+  if (message.includes('parse') || message.includes('json')) {
+    return 'parse_failed'
+  }
+  return 'network_error'
 }
 
 export function resetWIFSingletonsForTesting(): void {
