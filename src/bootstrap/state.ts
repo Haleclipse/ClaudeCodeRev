@@ -56,6 +56,8 @@ export type AttacherCaps = {
   terminal: string | null
   mux: 'tmux' | 'screen' | 'zellij' | null
   ssh: boolean
+  // Whether that terminal reports wheel events in bursts
+  wheelFlood?: boolean
 }
 
 export type SessionCaps = {
