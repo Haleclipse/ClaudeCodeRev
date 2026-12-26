@@ -5,6 +5,11 @@ import { mkdir, readdir, rm, stat } from 'fs/promises'
 import { join } from 'path'
 import { spawnBgSession } from '../cli/bg.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -137,6 +142,7 @@ export async function dispatchFleetViewJob(
   } catch (error) {
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
     invalidateJobState(jobDir)
+    logFeatureBad('job_dispatch', 'job_dispatch_state_write_failed')
     return {
       ok: false,
       error: `Couldn't create the job — ${errorMessage(error)}`,
@@ -156,9 +162,11 @@ export async function dispatchFleetViewJob(
     await stopJob(short).catch(() => {})
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
     invalidateJobState(jobDir)
+    logFeatureBad('job_dispatch', 'job_dispatch_spawn_failed')
     return { ok: false, error: spawned.error }
   }
   logForDebugging('[PERF:bg-dispatch-end]')
+  logFeatureOk('job_dispatch')
   return { ok: true, jobId: spawned.short }
 }
 
@@ -253,12 +261,14 @@ export async function claimSpareSession(
     if (spare) {
       const { removed, error } = await deleteJob(spare.jobId)
       if (!removed) {
+        logFeatureBad('job_claim_spare', 'job_claim_spare_delete_failed')
         return {
           ok: false,
           error: error ?? detail ?? 'Background service unreachable',
         }
       }
     }
+    logFeatureSad('job_claim_spare', reason)
     return dispatchFleetViewJob(
       FLEET_VIEW_DEFAULT_AGENT,
       prompt,
@@ -294,6 +304,7 @@ export async function claimSpareSession(
   const current = (await readJobState(jobDir)) ?? state
   await writeJobState(jobDir, { ...current, ...state }).catch(logError)
   logForDebugging('[PERF:bg-claim-end]')
+  logFeatureOk('job_claim_spare')
   return { ok: true, jobId: spare.jobId }
 }
 
@@ -340,6 +351,7 @@ export async function respawnJob(
   const jobDir = getJobDir(short),
     state = opts?.knownState ?? (await readJobState(jobDir))
   if (!state) {
+    logFeatureBad('job_respawn', 'job_respawn_state_missing')
     return {
       ok: false,
       error: "Can't respawn — that job's saved state is missing",
@@ -365,6 +377,7 @@ export async function respawnJob(
   // A worker that was running is not replaced while it may still be up
   if (alive && !stopped.confirmed) {
     logEvent('tengu_bg_respawn_unconfirmed_bail', {})
+    logFeatureBad('job_respawn', 'job_respawn_kill_unconfirmed')
     return {
       ok: false,
       alive,
@@ -412,6 +425,7 @@ export async function respawnJob(
       bridgeReattachEnv(latest.bridgeSessionId, latest.bridgeSessionSeq),
     )
   if (!spawned.ok) {
+    logFeatureBad('job_respawn', 'job_respawn_spawn_failed')
     return {
       ok: false,
       error: spawned.error,
@@ -452,5 +466,6 @@ export async function respawnJob(
     backend: 'daemon' as const,
   }
   await writeJobState(jobDir, respawned).catch(logError)
+  logFeatureOk('job_respawn')
   return { ok: true, short: spawned.short, state: respawned }
 }

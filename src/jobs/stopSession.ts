@@ -2,6 +2,7 @@
 // Remote Control.
 import { getSessionId } from '../bootstrap/state.js'
 import { buildDetachSequence } from '../daemon/protocol.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -49,5 +50,6 @@ export async function stopBackgroundSession(
       process.stdout.write(buildDetachSequence('Session stopped.'))
     }
   }
+  logFeatureOk('job_stop_self')
   return gracefulShutdown(0, 'prompt_input_exit', { suppressResumeHint: true })
 }

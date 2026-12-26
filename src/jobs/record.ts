@@ -18,6 +18,10 @@ import { drainStdin } from '../ink/ink.js'
 import { leaveAltScreenSequence } from '../ink/terminal.js'
 import { cursorPosition } from '../ink/termio/csi.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -234,12 +238,15 @@ export async function replyToJob(
 ): Promise<string | null> {
   if (record?.backend === 'peer') {
     if (!record.sock) {
+      logFeatureBad('job_reply', 'job_reply_peer_no_sock')
       return "Can't send — that session is running in another terminal"
     }
     try {
       await sendToUdsSocket(record.sock, text)
+      logFeatureOk('job_reply')
       return null
     } catch (error) {
+      logFeatureBad('job_reply', 'job_reply_peer_send_failed')
       return `Couldn't send to that session — ${errorMessage(error)}`
     }
   }
@@ -278,12 +285,18 @@ export async function replyToJob(
       wasTerminal: state ? isTerminalJobState(state.state) : false,
       daemon: true,
     })
+    logFeatureOk('job_reply')
     return null
   }
-  if (response.code === 'ENOJOB') return JOB_NOT_RUNNING_MESSAGE
+  if (response.code === 'ENOJOB') {
+    logFeatureBad('job_reply', 'job_reply_not_running')
+    return JOB_NOT_RUNNING_MESSAGE
+  }
   if (response.code === 'ENOCONN' || response.code === 'ETIMEOUT') {
+    logFeatureBad('job_reply', 'job_reply_daemon_unreachable')
     return `Couldn't reach the ${bgSupervisorNoun()} — it may be restarting. Press Enter to retry`
   }
+  logFeatureBad('job_reply', 'job_reply_send_failed')
   return `Couldn't send your message — ${response.error}`
 }
 
@@ -338,6 +351,7 @@ export async function attachToJob(
     const restarted = await ensureDaemon({ forceTransient: true })
     if (!restarted.ok) {
       if (ownsScreen) process.stdout.write(leaveAltScreenSequence())
+      logFeatureBad('job_attach', 'job_attach_daemon_start_failed')
       return {
         kind: 'error',
         msg: `Couldn't restart the ${bgSupervisorNoun()} — ${restarted.reason}`,
@@ -360,6 +374,7 @@ export async function attachToJob(
       invalidateJobState(jobDir)
       let state = await readJobState(jobDir).catch(() => null)
       if (state === null) {
+        logFeatureOk('job_attach')
         return {
           kind: 'error',
           msg: 'That session was removed — back to the list',
@@ -380,6 +395,7 @@ export async function attachToJob(
         state.state === 'stopped' ||
         state.state === 'blocked'
       ) {
+        logFeatureOk('job_attach')
         return {
           kind: 'error',
           msg:
@@ -390,6 +406,7 @@ export async function attachToJob(
                 : 'That session ended — back to the list',
         }
       }
+      logFeatureBad('job_attach', 'job_attach_crashed')
       return {
         kind: 'error',
         orphaned: true,
@@ -407,6 +424,7 @@ export async function attachToJob(
     (ATTACH_GIVE_UP_RE.test(result.msg) || NOT_READY.test(result.msg))
   ) {
     if (ownsScreen) process.stdout.write(leaveAltScreenSequence())
+    logFeatureBad('job_attach', 'job_attach_stalled')
     return {
       kind: 'error',
       msg: result.msg.replace(/^E(STALLED|RESPAWNING|STARTING):\s*/, ''),
@@ -414,6 +432,7 @@ export async function attachToJob(
   }
   if (result.outcome === 'error') {
     if (result.msg?.includes('ENOJOB')) {
+      logFeatureBad('job_attach', 'job_attach_orphaned')
       return {
         kind: 'error',
         orphaned: true,
@@ -421,24 +440,25 @@ export async function attachToJob(
       }
     }
     if (daemon && !daemon.ok) {
+      logFeatureBad('job_attach', 'job_attach_daemon_start_failed')
       return {
         kind: 'error',
         msg: `Couldn't start the ${bgSupervisorNoun()} — ${daemon.reason}`,
       }
     }
-    return {
-      kind: 'error',
-      msg:
-        result.msg && NOT_READY.test(result.msg)
-          ? `${bgSupervisorNounCap()} is still starting — try again in a moment`
-          : result.msg && UNREACHABLE.test(result.msg)
-            ? `${bgSupervisorNounCap()} didn't respond after starting — try again in a moment`
-            : result.msg
-              ? `Couldn't attach — ${result.msg}`
-              : "Couldn't attach to that session",
-    }
+    const msg =
+      result.msg && NOT_READY.test(result.msg)
+        ? `${bgSupervisorNounCap()} is still starting — try again in a moment`
+        : result.msg && UNREACHABLE.test(result.msg)
+          ? `${bgSupervisorNounCap()} didn't respond after starting — try again in a moment`
+          : result.msg
+            ? `Couldn't attach — ${result.msg}`
+            : "Couldn't attach to that session"
+    logFeatureBad('job_attach', 'job_attach_failed')
+    return { kind: 'error', msg }
   }
   logForDebugging('[PERF:bg-attach-end]')
+  logFeatureOk('job_attach')
   return { kind: 'detached' }
 }
 
