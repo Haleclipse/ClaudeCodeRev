@@ -34,7 +34,7 @@ import {
   getMarketingNameForModel,
   getUserSpecifiedModelSetting,
   isOpus1mMergeEnabled,
-  getOpus46PricingSuffix,
+  getOpusPricingSuffix,
   renderDefaultModelSetting,
   type ModelSetting,
 } from './model.js'
@@ -158,7 +158,7 @@ function getOpus46Option(
       ? getModelStrings().opus46
       : 'claude-opus-4-6',
     label: 'Opus 4.6',
-    description: `Opus 4.6 · Most capable for complex work${includePricing ? getOpus46PricingSuffix(fastMode) : ''}`,
+    description: `Opus 4.6 · Most capable for complex work${includePricing ? getOpusPricingSuffix(fastMode) : ''}`,
     descriptionForModel: 'Opus 4.6 - most capable for complex work',
   }
 }
@@ -166,7 +166,7 @@ function getOpus46Option(
 function getOpus47Option(fastMode = false): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   const pricingSuffix = isOpus47FastModeEnabled()
-    ? getOpus46PricingSuffix(fastMode)
+    ? getOpusPricingSuffix(fastMode)
     : ` · ${formatModelPricing(COST_TIER_5_25)}`
   return {
     value: is3P ? getModelStrings().opus47 : 'opus',
@@ -196,7 +196,7 @@ export function getOpus46_1MOption(
       ? getModelStrings().opus46 + '[1m]'
       : 'claude-opus-4-6[1m]',
     label: 'Opus 4.6 (1M context)',
-    description: `Opus 4.6 for long sessions${includePricing ? getOpus46PricingSuffix(fastMode) : ''}`,
+    description: `Opus 4.6 for long sessions${includePricing ? getOpusPricingSuffix(fastMode) : ''}`,
     descriptionForModel:
       'Opus 4.6 with 1M context window - for long sessions with large codebases',
   }
@@ -205,7 +205,7 @@ export function getOpus46_1MOption(
 function getOpus47_1MOption(fastMode = false): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   const pricingSuffix = isOpus47FastModeEnabled()
-    ? getOpus46PricingSuffix(fastMode)
+    ? getOpusPricingSuffix(fastMode)
     : ` · ${formatModelPricing(COST_TIER_5_25)}`
   return {
     value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
@@ -308,7 +308,7 @@ function getMergedOpus1MOption(
 ): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   const pricingSuffix = isOpus47FastModeEnabled()
-    ? getOpus46PricingSuffix(fastMode)
+    ? getOpusPricingSuffix(fastMode)
     : ` · ${formatModelPricing(COST_TIER_5_25)}`
   return {
     value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
