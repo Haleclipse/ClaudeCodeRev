@@ -72,9 +72,8 @@ export function sampleChildProcessRss(): void {
 }
 
 function readChildRssBytes(_pid: number): number | undefined {
-  // Only Linux reads it. The reader itself is not visible in this build; the
-  // page size below belongs to it.
   if (process.platform !== 'linux') return undefined
+  // Linux only; contents not visible.
   getPageSizeBytes()
   return undefined
 }
