@@ -8,6 +8,10 @@ import {
   subscribeTerminalFocus,
 } from '../ink/terminal-focus-state.js'
 import { RECAP_TRIGGER_FILE } from '../jobs/record.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { logEvent } from '../services/analytics/index.js'
 import { should1hCacheTTL } from '../services/api/claude.js'
@@ -174,7 +178,11 @@ export function useAwaySummary(
         const controller = new AbortController()
         abortRef.current = controller
         const result = await generateAwaySummary(controller.signal)
-        if (controller.signal.aborted || result.kind !== 'ok') return
+        if (controller.signal.aborted) return
+        if (result.kind !== 'ok') {
+          logFeatureBad('away_summary_generate', 'generate_failed')
+          return
+        }
         const text = result.text
         const content =
           recapCountRef.current < 3
@@ -190,6 +198,7 @@ export function useAwaySummary(
           }
           return [...prev, summary]
         })
+        logFeatureOk('away_summary_generate')
       }
 
       function onFocusChange(): void {

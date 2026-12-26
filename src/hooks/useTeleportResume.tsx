@@ -4,6 +4,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
+import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import type { TeleportRemoteResponse } from 'src/utils/conversationRecovery.js'
 import type { CodeSession } from 'src/utils/teleport/api.js'
 import { errorMessage, TeleportOperationError } from '../utils/errors.js'
@@ -39,7 +40,9 @@ export function useTeleportResume(source: TeleportSource) {
       })
 
       try {
-        const result = await teleportResumeCodeSession(session.id)
+        const result = await withFeatureHealth('teleport_resume', () =>
+          teleportResumeCodeSession(session.id),
+        )
         // Track teleported session for reliability logging
         setTeleportedSessionInfo({ sessionId: session.id })
         setIsResuming(false)

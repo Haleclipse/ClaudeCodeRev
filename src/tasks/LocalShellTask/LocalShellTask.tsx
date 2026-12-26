@@ -131,6 +131,7 @@ The command is likely blocked on an interactive prompt. Kill this task and re-ru
               priority: 'next',
               agentId,
             })
+            logFeatureOk('task_local_shell_stall_detected')
           },
           () => {},
         )
@@ -481,6 +482,7 @@ export function backgroundAll(
   for (const taskId of foregroundAgentTaskIds) {
     backgroundAgentTask(taskId, taskRegistry)
   }
+  logFeatureOk('task_local_shell_background_all')
 }
 
 /**

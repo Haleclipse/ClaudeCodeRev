@@ -19,6 +19,7 @@ import type {
 import {
   logFeatureBad,
   logFeatureOk,
+  withFeatureHealth,
 } from '../../services/analytics/featureHealth.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { Task, TaskContext, TaskStateBase } from '../../Task.js'
@@ -618,7 +619,9 @@ export async function restoreRemoteAgentTasks(
   context: TaskContext,
 ): Promise<void> {
   try {
-    await restoreRemoteAgentTasksImpl(context)
+    await withFeatureHealth('task_remote_agent_restore', () =>
+      restoreRemoteAgentTasksImpl(context),
+    )
   } catch (e) {
     logForDebugging(`restoreRemoteAgentTasks failed: ${String(e)}`)
   }

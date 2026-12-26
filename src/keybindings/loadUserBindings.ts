@@ -442,10 +442,12 @@ export async function initializeKeybindingWatcher(
       logForDebugging(
         `[keybindings] Not watching: ${watchDir} is not a directory`,
       )
+      logFeatureSad('keybinding_watcher_init', 'watch_dir_inaccessible')
       return
     }
   } catch {
     logForDebugging(`[keybindings] Not watching: ${watchDir} does not exist`)
+    logFeatureSad('keybinding_watcher_init', 'watch_dir_inaccessible')
     return
   }
 
@@ -477,6 +479,7 @@ export async function initializeKeybindingWatcher(
 
   // Register cleanup
   registerCleanup(store)
+  logFeatureOk('keybinding_watcher_init')
 }
 
 async function handleChange(

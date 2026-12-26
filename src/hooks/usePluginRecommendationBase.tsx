@@ -10,6 +10,10 @@ import { getIsRemoteMode } from '../bootstrap/state.js'
 import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import type { useNotifications } from '../context/notifications.js'
 import { Text } from '../ink.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { logError } from '../utils/log.js'
 import { getPluginById } from '../utils/plugins/marketplaceManager.js'
 
@@ -82,6 +86,7 @@ export async function installPluginAndNotify(
       priority: 'immediate',
       timeoutMs: 5000,
     })
+    logFeatureOk('plugin_recommendation_install')
   } catch (error) {
     logError(error)
     addNotification({
@@ -90,5 +95,6 @@ export async function installPluginAndNotify(
       priority: 'immediate',
       timeoutMs: 5000,
     })
+    logFeatureBad('plugin_recommendation_install', 'install_failed')
   }
 }
