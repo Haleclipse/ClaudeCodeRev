@@ -21,6 +21,7 @@ import {
 } from '../services/analytics/index.js'
 import { accumulateUsage, updateUsage } from '../services/api/claude.js'
 import { EMPTY_USAGE, type NonNullableUsage } from '../services/api/logging.js'
+import { isNonMessageEvent } from '../services/api/nonMessageEvents.js'
 import type { ToolPermissionContext, ToolUseContext } from '../Tool.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type { AgentId } from '../types/ids.js'
@@ -664,7 +665,7 @@ export async function runForkedAgent({
         }
         continue
       }
-      if (message.type === 'stream_request_start') {
+      if (isNonMessageEvent(message)) {
         continue
       }
       if (message.type === 'assistant') turnCount++
