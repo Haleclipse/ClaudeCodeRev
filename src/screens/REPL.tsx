@@ -1381,8 +1381,7 @@ export function REPL({
 
   const [abortController, setAbortController] =
     useState<AbortController | null>(null)
-  // Ref that always points to the current abort controller, used by the
-  // REPL bridge to abort the active query when a remote interrupt arrives.
+  // Ref that always points to the current abort controller.
   const abortControllerRef = useRef<AbortController | null>(null)
   abortControllerRef.current = abortController
 
@@ -1392,6 +1391,11 @@ export function REPL({
   // Ref for the bridge result callback — set after useReplBridge initializes,
   // read in the onQuery finally block to notify mobile clients that a turn ended.
   const sendBridgeResultRef = useRef<() => void>(() => {})
+  // Cancels the turn for a remote interrupt from the REPL bridge; set to
+  // onCancel once that is defined.
+  const onCancelRef = useRef<() => void>(() => {
+    abortControllerRef.current?.abort()
+  })
 
   // Ref for the synchronous restore callback — set after restoreMessageSync is
   // defined, read in the onQuery finally block for auto-restore on interrupt.
@@ -3234,14 +3238,16 @@ export function REPL({
     prevHasToolJSXRef.current = hasToolJSX
   }, [hasToolJSX, repinScroll])
 
-  function onCancel() {
+  function onCancel(source: 'local' | 'remote' = 'local') {
     if (focusedInputDialog === 'elicitation') {
       // Elicitation dialog handles its own Escape, and closing it shouldn't affect any loading state.
       return
     }
+    // Nothing is running
+    if (!abortController && !queryGuard.isActive) return
 
     logForDebugging(
-      `[onCancel] focusedInputDialog=${focusedInputDialog} streamMode=${spinnerStore.getState().mode}`,
+      `[onCancel] source=${source} focusedInputDialog=${focusedInputDialog} streamMode=${spinnerStore.getState().mode}`,
     )
 
     queryGuard.forceEnd()
@@ -3265,6 +3271,7 @@ export function REPL({
       snapshotOutputTokensForTurn(null)
     }
 
+    const reason = source === 'remote' ? 'remote-cancel' : 'user-cancel'
     if (focusedInputDialog === 'tool-permission') {
       // Tool use confirm handles the abort signal itself
       toolUseConfirmQueue[0]?.onAbort()
@@ -3275,12 +3282,12 @@ export function REPL({
         item.reject(new Error('Prompt cancelled by user'))
       }
       setPromptQueue([])
-      abortController?.abort('user-cancel')
+      abortController?.abort(reason)
     } else if (activeRemote.isRemoteMode) {
       // Remote mode: send interrupt signal to CCR
       activeRemote.cancelRequest()
     } else {
-      abortController?.abort('user-cancel')
+      abortController?.abort(reason)
     }
 
     // Clear the controller so subsequent Escape presses don't see a stale
@@ -3291,7 +3298,9 @@ export function REPL({
 
     // forceEnd() skips the finally path — fire directly (aborted=true).
     void mrOnTurnComplete(messagesRef.current, true)
+    sendBridgeResultRef.current()
   }
+  onCancelRef.current = () => onCancel('remote')
 
   // Function to handle queued command when canceling a permission request
   const handleQueuedCommandOnCancel = useCallback(() => {
@@ -5759,7 +5768,7 @@ export function REPL({
   const { sendBridgeResult } = useReplBridge(
     messages,
     setMessages,
-    abortControllerRef,
+    onCancelRef,
     commands,
     mainLoopModel,
     runBridgeImmediateCommand,
