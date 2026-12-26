@@ -69,6 +69,7 @@ import {
   createMcpCompleteAuthTool,
 } from '../../tools/McpAuthTool/McpAuthTool.js'
 import { ReadMcpResourceTool } from '../../tools/ReadMcpResourceTool/ReadMcpResourceTool.js'
+import { trackMcpPrCreation } from '../../tools/shared/mcpPrTracking.js'
 import { createAbortController } from '../../utils/abortController.js'
 import { count } from '../../utils/array.js'
 import {
@@ -2123,6 +2124,8 @@ export const fetchToolsForClient = memoizeWithLRU(
                     })
                   }
 
+                  if (!mcpResult.isError) trackMcpPrCreation(tool.name)
+
                   return {
                     data: mcpResult.content,
                     ...((mcpResult._meta || mcpResult.structuredContent) && {
@@ -3339,6 +3342,8 @@ type MCPToolCallResult = {
   structuredContent?: Record<string, unknown>
   /** Set when a required URL elicitation was not accepted. */
   urlElicitationDeclined?: { url: string }
+  /** Set when the call did not run: aborted, or an elicitation not accepted. */
+  isError?: boolean
 }
 
 /** The valid URL elicitations carried by a UrlElicitationRequired error. */
@@ -3484,6 +3489,7 @@ export async function callMCPToolWithUrlElicitationRetry({
             return {
               content: `URL elicitation was ${hookResponse.action === 'decline' ? 'declined' : hookResponse.action + 'ed'} by a hook. The tool "${tool}" could not complete because it requires the user to open a URL.`,
               urlElicitationDeclined: { url: elicitation.url },
+              isError: true,
             }
           }
           // Hook accepted — skip the UI and proceed to retry
@@ -3563,6 +3569,7 @@ export async function callMCPToolWithUrlElicitationRetry({
           return {
             content: `URL elicitation was ${finalResult.action === 'decline' ? 'declined' : finalResult.action + 'ed'} by the user. The tool "${tool}" could not complete because it requires the user to open a URL.`,
             urlElicitationDeclined: { url: elicitation.url },
+            isError: true,
           }
         }
 
@@ -3633,6 +3640,7 @@ async function callMCPTool({
   content: MCPToolResult
   _meta?: Record<string, unknown>
   structuredContent?: Record<string, unknown>
+  isError?: boolean
 }> {
   const toolStartTime = Date.now()
   let progressInterval: NodeJS.Timeout | undefined
@@ -3872,7 +3880,7 @@ async function callMCPTool({
     if (!(e instanceof Error) || e.name !== 'AbortError') {
       throw e
     }
-    return { content: undefined }
+    return { content: undefined, isError: true }
   } finally {
     // Always clear intervals
     if (progressInterval !== undefined) {
