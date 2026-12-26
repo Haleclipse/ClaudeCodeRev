@@ -1212,6 +1212,7 @@ function PromptInput({
   const defaultPlaceholder = usePromptInputPlaceholder({
     input,
     submitCount,
+    hasMessages,
     viewingAgentName,
   })
 
