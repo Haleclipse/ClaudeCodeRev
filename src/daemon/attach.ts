@@ -156,7 +156,13 @@ export async function attachToSession(
   const extendedKeys = reenableExtendedKeysSequence()
   const rewriteBackspace =
     getPlatform() === 'windows' && !isBsAsCtrlBackspace()
-  const wasRaw = 'isRaw' in stdin ? Boolean(stdin.isRaw) : false
+  // With `holdScreenOnDisconnect`, Windows stays in raw mode after the attach
+  const wasRaw =
+    options.holdScreenOnDisconnect && getPlatform() === 'windows'
+      ? true
+      : 'isRaw' in stdin
+        ? Boolean(stdin.isRaw)
+        : false
   // On Windows the cursor stays hidden while attached
   const hideCursor = getPlatform() === 'windows'
   const showCursorBytes = Buffer.from(SHOW_CURSOR, 'ascii')

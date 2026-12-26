@@ -46,6 +46,7 @@ import { getGlobalConfig } from '../utils/config.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
+import { getPlatform } from '../utils/platform.js'
 import { peekForStdinData } from '../utils/process.js'
 import {
   hasAutoModeOptIn,
@@ -670,6 +671,14 @@ export async function attachHandler(id: string | undefined): Promise<void> {
       break
     }
     process.stderr.write(`Reconnecting to ${short}…\n`)
+    if (
+      getPlatform() === 'windows' &&
+      process.stdin.isTTY &&
+      'setRawMode' in process.stdin
+    ) {
+      process.stdin.setRawMode(true)
+      process.stdin.ref()
+    }
     drainStdin()
     result = await attachToSession(short)
     for (

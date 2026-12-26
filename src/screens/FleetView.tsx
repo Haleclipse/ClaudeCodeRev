@@ -201,6 +201,7 @@ import {
 } from '../utils/model/model.js'
 import { shortenHomePath } from '../utils/path.js'
 import { expandTilde } from '../utils/permissions/pathValidation.js'
+import { getPlatform } from '../utils/platform.js'
 import { editPromptInEditor } from '../utils/promptEditor.js'
 import { getPrStatusPollIntervalMs } from '../utils/prStatusPollInterval.js'
 import { redact } from '../utils/redact.js'
@@ -4851,6 +4852,15 @@ export async function mountFleetView(root: Root): Promise<void> {
     currentRoot.unmount()
     error = undefined
     if (action.type === 'done') break
+    // Windows: back to raw mode, with stdin referenced, before the attach
+    if (
+      getPlatform() === 'windows' &&
+      process.stdin.isTTY &&
+      'setRawMode' in process.stdin
+    ) {
+      process.stdin.setRawMode(true)
+      process.stdin.ref()
+    }
     // Leave the alternate screen if the process dies while attached
     const removeExitHandler = fullscreen
       ? onExit(
