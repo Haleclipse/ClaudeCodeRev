@@ -120,10 +120,12 @@ async function nudgeVersionSkew(): Promise<'up' | 'down'> {
 
 /**
  * Make sure the daemon answers. With the service installed, the service is
- * started. Otherwise, or when the service names an executable that is gone,
- * unless the cold start is to ask about installing it, `onStarting` is called,
- * a supervisor that holds the lock but does not answer is stopped, and
- * `claude daemon run --origin transient` is started detached.
+ * started; a transient daemon is started when it does not answer within 5s, or
+ * when it names an executable that is gone. Without the service, when the cold
+ * start is to ask about installing it, that is returned and nothing is started.
+ * A transient daemon is `claude daemon run --origin transient`, started
+ * detached after `onStarting` and after a supervisor that holds the lock but
+ * does not answer has been stopped (both once per call).
  */
 export async function ensureDaemon(
   options: { forceTransient?: boolean; onStarting?: () => void } = {},
@@ -142,7 +144,10 @@ export async function ensureDaemon(
       { level: 'warn' },
     )
   }
+  // Set once the service has been asked to start
+  let usedServicePath = false
   if (usesService && !staleExecutable) {
+    usedServicePath = true
     options.onStarting?.()
     const failure = await restartZombieSupervisor()
     if (failure) {
@@ -167,15 +172,14 @@ export async function ensureDaemon(
       logFeatureOk('daemon_ensure_running')
       return { ok: true }
     }
-    logFeatureBad('daemon_ensure_running', 'daemon_ensure_service_unreachable')
-    return {
-      ok: false,
-      reason: started.ok
-        ? "service is installed but the daemon did not become reachable within 5s — check 'claude daemon logs'"
-        : `service is installed but could not start it (${started.error}) — try 'claude daemon install' to repair`,
-    }
+    logEvent('tengu_bg_daemon_service_poll_fallthrough', { sr_ok: started.ok })
+    logForDebugging(
+      `daemon service did not become reachable within 5s${started.ok ? '' : ` (${started.error})`} — falling back to transient spawn. Run 'claude daemon install' to repair.`,
+      { level: 'warn' },
+    )
   }
   if (
+    !usesService &&
     !options.forceTransient &&
     getDaemonColdStart() === 'ask' &&
     canOfferServiceInstall() &&
@@ -189,11 +193,13 @@ export async function ensureDaemon(
         "No background daemon is running. Run 'claude daemon install' to set it up as a persistent service.",
     }
   }
-  options.onStarting?.()
-  const failure = await restartZombieSupervisor()
-  if (failure) {
-    logFeatureBad('daemon_ensure_running', 'daemon_ensure_zombie_kill_failed')
-    return { ok: false, reason: failure }
+  if (!usedServicePath) {
+    options.onStarting?.()
+    const failure = await restartZombieSupervisor()
+    if (failure) {
+      logFeatureBad('daemon_ensure_running', 'daemon_ensure_zombie_kill_failed')
+      return { ok: false, reason: failure }
+    }
   }
   const { cmd, prefixArgs } = getRelaunchCommand()
   const spawnedBy = jsonStringify({
