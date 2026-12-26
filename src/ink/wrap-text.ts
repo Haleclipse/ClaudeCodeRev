@@ -22,10 +22,10 @@ function truncate(
   position: 'start' | 'middle' | 'end',
 ): string {
   if (columns < 1) return ''
-  if (columns === 1) return ELLIPSIS
 
   const length = stringWidth(text)
   if (length <= columns) return text
+  if (columns === 1) return ELLIPSIS
 
   if (position === 'start') {
     return ELLIPSIS + sliceFit(text, length - columns + 1, length)
