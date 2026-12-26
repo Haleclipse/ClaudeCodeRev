@@ -15,7 +15,9 @@ function isThirdPartyProviderForAnalytics(): boolean {
   return (
     isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY)
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
   )
 }
 
@@ -24,8 +26,8 @@ function isThirdPartyProviderForAnalytics(): boolean {
  *
  * Analytics is disabled in the following cases:
  * - Test environment (NODE_ENV === 'test')
- * - Third-party cloud providers (Bedrock/Vertex/Foundry), unless the host
- *   manages the provider
+ * - Third-party cloud providers (Bedrock/Vertex/Foundry/Anthropic AWS/Mantle),
+ *   unless the host manages the provider
  * - Privacy level is no-telemetry or essential-traffic
  */
 export function isAnalyticsDisabled(): boolean {
@@ -40,8 +42,9 @@ export function isAnalyticsDisabled(): boolean {
  * Check if the feedback survey should be suppressed.
  *
  * Unlike isAnalyticsDisabled(), this does NOT block on 3P providers
- * (Bedrock/Vertex/Foundry). The survey is a local UI prompt with no
- * transcript data — enterprise customers capture responses via OTEL.
+ * (Bedrock/Vertex/Foundry/Anthropic AWS/Mantle). The survey is a local UI
+ * prompt with no transcript data — enterprise customers capture responses via
+ * OTEL.
  */
 export function isFeedbackSurveyDisabled(): boolean {
   return process.env.NODE_ENV === 'test' || isTelemetryDisabled()
