@@ -6,6 +6,11 @@ import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { sleep } from '../../utils/sleep.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import type { createLSPClient as createLSPClientType } from './LSPClient.js'
 import type { LspServerState, ScopedLspServerConfig } from './types.js'
 
@@ -115,6 +120,9 @@ export function createLSPServerInstance(
   let lastError: Error | undefined
   let restartCount = 0
   let crashRecoveryCount = 0
+  // The crash-recovery limit error is built and reported once; later calls
+  // throw it again until a start succeeds
+  let maxRecoveryReported = false
   // Propagate crash state so ensureServerStarted can restart on next use.
   // Without this, state stays 'running' after crash and the server is never
   // restarted (zombie state).
@@ -122,6 +130,7 @@ export function createLSPServerInstance(
     state = 'error'
     lastError = error
     crashRecoveryCount++
+    logFeatureSad('lsp_server_start', 'lsp_server_crashed')
   })
 
   /**
@@ -141,12 +150,15 @@ export function createLSPServerInstance(
     // spawn unbounded child processes on every incoming request.
     const maxRestarts = config.maxRestarts ?? 3
     if (state === 'error' && crashRecoveryCount > maxRestarts) {
-      const error = new Error(
-        `LSP server '${name}' exceeded max crash recovery attempts (${maxRestarts})`,
-      )
-      lastError = error
-      logError(error)
-      throw error
+      if (!maxRecoveryReported) {
+        maxRecoveryReported = true
+        lastError = new Error(
+          `LSP server '${name}' exceeded max crash recovery attempts (${maxRestarts})`,
+        )
+        logError(lastError)
+        logFeatureBad('lsp_server_start', 'lsp_server_max_crash_recovery')
+      }
+      throw lastError
     }
 
     let initPromise: Promise<unknown> | undefined
@@ -254,7 +266,9 @@ export function createLSPServerInstance(
       state = 'running'
       startTime = new Date()
       crashRecoveryCount = 0
+      maxRecoveryReported = false
       logForDebugging(`LSP server instance started: ${name}`)
+      logFeatureOk('lsp_server_start')
     } catch (error) {
       // Clean up the spawned child process on timeout/error
       client.stop().catch(() => {})
@@ -263,6 +277,7 @@ export function createLSPServerInstance(
       state = 'error'
       lastError = error as Error
       logError(error)
+      logFeatureBad('lsp_server_start', 'lsp_server_start_failed')
       throw error
     }
   }
@@ -285,10 +300,12 @@ export function createLSPServerInstance(
       await client.stop()
       state = 'stopped'
       logForDebugging(`LSP server instance stopped: ${name}`)
+      logFeatureOk('lsp_server_stop')
     } catch (error) {
       state = 'error'
       lastError = error as Error
       logError(error)
+      logFeatureSad('lsp_server_stop', 'lsp_server_stop_failed')
       throw error
     }
   }

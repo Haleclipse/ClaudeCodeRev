@@ -4,6 +4,10 @@ import { logForDebugging } from '../../utils/debug.js'
 import { toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import type { DiagnosticFile } from '../diagnosticTracking.js'
 
 /**
@@ -217,11 +221,13 @@ export function checkForLSPDiagnostics(): Array<{
 
   // Deduplicate diagnostics across all files
   let dedupedFiles: DiagnosticFile[]
+  let dedupFailed = false
   try {
     dedupedFiles = deduplicateDiagnosticFiles(allFiles)
   } catch (error: unknown) {
     const err = toError(error)
     logError(new Error(`Failed to deduplicate LSP diagnostics: ${err.message}`))
+    dedupFailed = true
     // Fall back to undedup'd files to avoid losing diagnostics
     dedupedFiles = allFiles
   }
@@ -327,6 +333,12 @@ export function checkForLSPDiagnostics(): Array<{
   logForDebugging(
     `LSP Diagnostics: Delivering ${dedupedFiles.length} file(s) with ${finalCount} diagnostic(s) from ${serverNames.size} server(s)`,
   )
+
+  if (dedupFailed) {
+    logFeatureSad('lsp_diagnostics_deliver', 'lsp_diagnostics_dedup_failed')
+  } else {
+    logFeatureOk('lsp_diagnostics_deliver')
+  }
 
   // Return single result with all deduplicated diagnostics
   return [

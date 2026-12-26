@@ -4,6 +4,10 @@ import { logForDebugging } from '../../utils/debug.js'
 import { toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../analytics/featureHealth.js'
 import type { DiagnosticFile } from '../diagnosticTracking.js'
 import { registerPendingLSPDiagnostic } from './LSPDiagnosticRegistry.js'
 import type { LSPServerManager } from './LSPServerManager.js'
@@ -305,6 +309,10 @@ export function registerLSPNotificationHandlers(
       })
 
       logError(err)
+      logFeatureBad(
+        'lsp_diagnostics_register',
+        'lsp_diagnostics_register_failed',
+      )
       logForDebugging(
         `Failed to register diagnostics handler for ${serverName}: ` +
           `Error: ${err.message}`,
@@ -333,6 +341,7 @@ export function registerLSPNotificationHandlers(
     logForDebugging(
       `LSP notification handlers registered successfully for all ${totalServers} server(s)`,
     )
+    logFeatureOk('lsp_diagnostics_register')
   }
 
   // Return tracking data for monitoring and testing

@@ -3,6 +3,11 @@ import { isBareMode } from '../../utils/envUtils.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
+import {
   createLSPServerManager,
   type LSPServerManager,
 } from './LSPServerManager.js'
@@ -186,6 +191,7 @@ function createLspManagerHolder(): LspManagerHolder {
         if (currentGeneration === initializationGeneration) {
           initializationState = 'success'
           logForDebugging('LSP server manager initialized successfully')
+          logFeatureOk('lsp_init')
 
           // Register passive notification handlers for diagnostics
           if (lspManagerInstance) {
@@ -202,6 +208,7 @@ function createLspManagerHolder(): LspManagerHolder {
           lspManagerInstance = undefined
 
           logError(error as Error)
+          logFeatureBad('lsp_init', 'lsp_init_failed')
           logForDebugging(
             `Failed to initialize LSP server manager: ${errorMessage(error)}`,
           )
@@ -274,8 +281,10 @@ function createLspManagerHolder(): LspManagerHolder {
     try {
       await lspManagerInstance.shutdown()
       logForDebugging('LSP server manager shut down successfully')
+      logFeatureOk('lsp_shutdown')
     } catch (error: unknown) {
       logError(error as Error)
+      logFeatureSad('lsp_shutdown', 'lsp_shutdown_failed')
       logForDebugging(
         `Failed to shutdown LSP server manager: ${errorMessage(error)}`,
       )

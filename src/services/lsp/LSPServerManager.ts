@@ -3,6 +3,11 @@ import { pathToFileURL } from 'url'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import { getAllLspServers } from './config.js'
 import {
   createLSPServerInstance,
@@ -94,10 +99,12 @@ export function createLSPServerManager(): LSPServerManager {
       logError(
         new Error(`Failed to load LSP server configuration: ${err.message}`),
       )
+      logFeatureBad('lsp_config_load', 'lsp_config_load_failed')
       throw error
     }
 
     // Build extension → server mapping
+    let hasInvalidServer = false
     for (const [serverName, config] of Object.entries(serverConfigs)) {
       try {
         // Validate config before using it
@@ -152,11 +159,17 @@ export function createLSPServerManager(): LSPServerManager {
             `Failed to initialize LSP server ${serverName}: ${err.message}`,
           ),
         )
+        hasInvalidServer = true
         // Continue with other servers - don't fail entire initialization
       }
     }
 
     logForDebugging(`LSP manager initialized with ${servers.size} servers`)
+    if (hasInvalidServer) {
+      logFeatureSad('lsp_config_load', 'lsp_server_config_invalid')
+    } else {
+      logFeatureOk('lsp_config_load')
+    }
   }
 
   /**
