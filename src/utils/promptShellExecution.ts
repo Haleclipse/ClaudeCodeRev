@@ -4,6 +4,7 @@ import { BashTool } from '../tools/BashTool/BashTool.js'
 import { logForDebugging } from './debug.js'
 import { errorMessage, MalformedCommandError, ShellError } from './errors.js'
 import type { FrontmatterShell } from './frontmatterParser.js'
+import { maskInlineCode } from './maskInlineCode.js'
 import { createAssistantMessage } from './messages.js'
 import { hasPermissionsToUseTool } from './permissions/permissions.js'
 import { processToolResultBlock } from './toolResultStorage.js'
@@ -101,8 +102,11 @@ export async function executeShellCommandsInPrompt(
   // skill content (265µs vs 2µs @ 17KB). 93% of skills have no !` at all,
   // so gate the expensive scan on a cheap substring check. BLOCK_PATTERN
   // (```!) doesn't require !` in the text, so it's always scanned.
+  // The inline scan runs on text with inline code spans blanked
   const blockMatches = text.matchAll(BLOCK_PATTERN)
-  const inlineMatches = text.includes('!`') ? text.matchAll(INLINE_PATTERN) : []
+  const inlineMatches = text.includes('!`')
+    ? maskInlineCode(text).matchAll(INLINE_PATTERN)
+    : []
 
   await Promise.all(
     [...blockMatches, ...inlineMatches].map(async match => {

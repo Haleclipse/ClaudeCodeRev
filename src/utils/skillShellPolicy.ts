@@ -1,4 +1,5 @@
 import { isEnvTruthy } from './envUtils.js'
+import { maskInlineCode } from './maskInlineCode.js'
 import { getSettings_DEPRECATED, getSettingsForSource } from './settings/settings.js'
 
 // Same block / inline syntax promptShellExecution executes, without the
@@ -27,7 +28,15 @@ export function isSkillShellExecutionDisabled(): boolean {
 export function replaceShellCommandsWithPlaceholder(content: string): string {
   let result = content.replace(BLOCK_PATTERN, SHELL_EXECUTION_DISABLED_PLACEHOLDER)
   if (result.includes('!`')) {
-    result = result.replace(INLINE_PATTERN, SHELL_EXECUTION_DISABLED_PLACEHOLDER)
+    // Matched with inline code spans blanked, replaced from the last match so
+    // that earlier indexes stay valid
+    const masked = maskInlineCode(result)
+    for (const match of [...masked.matchAll(INLINE_PATTERN)].reverse()) {
+      result =
+        result.slice(0, match.index) +
+        SHELL_EXECUTION_DISABLED_PLACEHOLDER +
+        result.slice(match.index + match[0].length)
+    }
   }
   return result
 }
