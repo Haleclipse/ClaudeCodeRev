@@ -1,4 +1,10 @@
-import React, { useContext, useLayoutEffect, useRef, useState } from 'react'
+import React, {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { ModalContext } from '../../context/modalContext.js'
 import {
   type ExitState,
@@ -34,6 +40,13 @@ type DialogProps = {
    * press, delete-forward on ctrl+d with text). Defaults to `true`.
    */
   isCancelActive?: boolean
+}
+
+const InsideDialogContext = createContext(false)
+
+/** Whether the caller renders inside a Dialog's content. */
+export function useIsInsideDialog(): boolean {
+  return useContext(InsideDialogContext)
 }
 
 export function Dialog({
@@ -105,7 +118,9 @@ export function Dialog({
           </Text>
           {subtitle && <Text dimColor>{subtitle}</Text>}
         </Box>
-        <ModalContext value={childModalContext}>{children}</ModalContext>
+        <ModalContext value={childModalContext}>
+          <InsideDialogContext value={true}>{children}</InsideDialogContext>
+        </ModalContext>
       </Box>
       {!hideInputGuide && (
         <Box marginTop={1}>
