@@ -18,10 +18,6 @@ import {
   useIdeAtMentioned,
 } from 'src/hooks/useIdeAtMentioned.js'
 import {
-  logFeatureBad,
-  logFeatureOk,
-} from 'src/services/analytics/featureHealth.js'
-import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
@@ -84,6 +80,10 @@ import {
   getRemoteSessionHandle,
   isWritableRemoteSession,
 } from '../../remote/remoteSessionHandle.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
 import {
   abortPromptSuggestion,
