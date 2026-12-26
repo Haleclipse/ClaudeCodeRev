@@ -12,6 +12,7 @@ import {
 } from 'fs/promises'
 import { homedir } from 'os'
 import * as nodePath from 'path'
+import { isUncPath } from 'src/utils/isInsideDirectory.js'
 import { getErrnoCode } from './errors.js'
 import { slowLogging } from './slowOperations.js'
 
@@ -141,7 +142,7 @@ export function safeResolvePath(
 ): { resolvedPath: string; isSymlink: boolean; isCanonical: boolean } {
   // Block UNC paths before any filesystem access to prevent network
   // requests (DNS/SMB) during validation on Windows
-  if (filePath.startsWith('//') || filePath.startsWith('\\\\')) {
+  if (isUncPath(filePath)) {
     return { resolvedPath: filePath, isSymlink: false, isCanonical: false }
   }
 
@@ -232,6 +233,15 @@ export function resolveDeepestExistingAncestorSync(
       errno = getErrnoCode(e)
     }
     if (target !== undefined) {
+      // A UNC target is returned as is, without resolving it
+      const absLink = nodePath.isAbsolute(target)
+        ? target
+        : nodePath.resolve(nodePath.dirname(dir), target)
+      if (isUncPath(absLink)) {
+        return segments.length === 0
+          ? absLink
+          : nodePath.join(absLink, ...segments)
+      }
       // Found a symlink (live or dangling). Try realpath first (resolves
       // chained symlinks); follow the link chain for dangling ones.
       try {
@@ -254,6 +264,10 @@ export function resolveDeepestExistingAncestorSync(
           const absTarget = nodePath.isAbsolute(linkTarget)
             ? linkTarget
             : nodePath.resolve(nodePath.dirname(current), linkTarget)
+          if (isUncPath(absTarget)) {
+            current = absTarget
+            break
+          }
           let stats
           try {
             stats = fs.lstatSync(absTarget)
@@ -332,7 +346,7 @@ export function getPathsForPermissionCheck(inputPath: string): string[] {
 
   // Block UNC paths before any filesystem access to prevent network
   // requests (DNS/SMB) during validation on Windows
-  if (path.startsWith('//') || path.startsWith('\\\\')) {
+  if (isUncPath(path)) {
     return Array.from(pathSet)
   }
 
@@ -387,6 +401,8 @@ export function getPathsForPermissionCheck(inputPath: string): string[] {
 
       // Add this intermediate target to the set
       pathSet.add(absoluteTarget)
+      // The chain ends at a UNC target: it is listed but not read
+      if (isUncPath(absoluteTarget)) return Array.from(pathSet)
       currentPath = absoluteTarget
     }
   } catch {

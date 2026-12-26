@@ -1,6 +1,11 @@
 import { realpathSync } from 'fs'
 import { dirname, resolve, sep } from 'path'
 
+/** Two leading slashes or backslashes, in any mix, make a UNC path. */
+export function isUncPath(path: string): boolean {
+  return /^[\\/]{2}/.test(path)
+}
+
 /** Drop the `\\?\` long-path prefix from a drive-letter path. */
 function stripLongPathPrefix(path: string): string {
   if (path.startsWith('\\\\?\\') && path.length >= 7 && path[5] === ':') {
