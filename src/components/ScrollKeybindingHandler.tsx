@@ -76,6 +76,9 @@ type Props = {
 const WHEEL_ACCEL_WINDOW_MS = 40
 const WHEEL_ACCEL_STEP = 0.3
 const WHEEL_ACCEL_MAX = 6
+// Wheel-flood terminals (see isWheelFloodTerminal) use the same window ramp
+// with a lower cap and no bounce or wheel-mode handling
+const WHEEL_FLOOD_MAX = 2
 
 // Encoder bounce debounce + wheel-mode decay curve. Worn/cheap optical
 // encoders emit spurious reverse-direction ticks during fast spins — measured
@@ -201,6 +204,8 @@ export type WheelAccelState = {
   burstCount: number
   /** In the JetBrains branch taken while a scroll has spurious arrow keys */
   jbBypass: boolean
+  /** Wheel-flood terminal: capped window ramp on the native path */
+  wheelFlood: boolean
 }
 
 /** Compute rows for one wheel event, mutating accel state. Returns 0 when
@@ -245,6 +250,19 @@ export function computeWheelStep(
   }
 
   if (!state.useDecayCurve) {
+    if (state.wheelFlood) {
+      const gap = now - state.time
+      state.time = now
+      state.dir = dir
+      if (gap > WHEEL_ACCEL_WINDOW_MS) {
+        state.mult = state.base
+      } else {
+        const cap = Math.max(WHEEL_FLOOD_MAX, state.base * 2)
+        state.mult = Math.min(cap, state.mult + WHEEL_ACCEL_STEP)
+      }
+      return Math.floor(state.mult)
+    }
+
     // Device-switch guard ①: idle disengage. Runs BEFORE pendingFlip resolve
     // so a pending bounce (28% of last-mouse-events) doesn't bypass it via
     // the real-reversal early return. state.time is either the last committed
@@ -370,10 +388,12 @@ export function computeWheelStep(
 }
 
 /** Initial wheel accel state. useDecayCurve=true selects the decay curve.
- *  base is the baseline rows/event (default 1). */
+ *  base is the baseline rows/event (default 1). wheelFlood=true selects the
+ *  capped ramp of wheel-flood terminals on the native path. */
 export function initWheelAccel(
   useDecayCurve = false,
   base = 1,
+  wheelFlood = false,
 ): WheelAccelState {
   return {
     time: 0,
@@ -386,6 +406,7 @@ export function initWheelAccel(
     wheelMode: false,
     burstCount: 0,
     jbBypass: false,
+    wheelFlood,
   }
 }
 
@@ -400,7 +421,7 @@ function initAndLogWheelAccel(): WheelAccelState {
   logForDebugging(
     `wheel accel: ${config.useDecayCurve ? 'decay' : 'window (native)'} · base=${config.base} · platform=${config.platform} · TERM_PROGRAM=${config.termProgram}${config.wheelFlood ? ' · wheelFlood' : ''}${config.jediTerm ? ' · jediTerm' : ''}${isWheelCorrectionOn() ? ' · jbBugConfirmed' : ''}`,
   )
-  return initWheelAccel(config.useDecayCurve, config.base)
+  return initWheelAccel(config.useDecayCurve, config.base, config.wheelFlood)
 }
 
 // Drag-to-scroll: when dragging past the viewport edge, scroll by this many
