@@ -1,6 +1,11 @@
 import { mkdir, readFile, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getSessionId } from '../../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
@@ -158,6 +163,7 @@ export async function tryAcquireComputerUseLock(): Promise<AcquireResult> {
   // Fresh acquisition.
   if (await tryCreateExclusive(lock)) {
     registerLockCleanup()
+    logFeatureOk('computeruse_lock_acquire')
     return FRESH
   }
 
@@ -168,16 +174,22 @@ export async function tryAcquireComputerUseLock(): Promise<AcquireResult> {
     await unlink(getLockPath()).catch(() => {})
     if (await tryCreateExclusive(lock)) {
       registerLockCleanup()
+      logFeatureSad('computeruse_lock_acquire', 'stale_recovered')
       return FRESH
     }
+    logFeatureBad('computeruse_lock_acquire', 'lock_held')
     return { kind: 'blocked', by: (await readLock())?.sessionId ?? 'unknown' }
   }
 
   // Already held by this session.
-  if (existing.sessionId === sessionId) return REENTRANT
+  if (existing.sessionId === sessionId) {
+    logFeatureOk('computeruse_lock_acquire')
+    return REENTRANT
+  }
 
   // Another live session holds it — blocked.
   if (isProcessRunning(existing.pid)) {
+    logFeatureBad('computeruse_lock_acquire', 'lock_held')
     return { kind: 'blocked', by: existing.sessionId }
   }
 
@@ -189,8 +201,10 @@ export async function tryAcquireComputerUseLock(): Promise<AcquireResult> {
   await unlink(getLockPath()).catch(() => {})
   if (await tryCreateExclusive(lock)) {
     registerLockCleanup()
+    logFeatureSad('computeruse_lock_acquire', 'stale_recovered')
     return FRESH
   }
+  logFeatureBad('computeruse_lock_acquire', 'lock_held')
   return { kind: 'blocked', by: (await readLock())?.sessionId ?? 'unknown' }
 }
 

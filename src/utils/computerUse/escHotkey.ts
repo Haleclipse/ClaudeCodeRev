@@ -1,3 +1,7 @@
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { logForDebugging } from '../debug.js'
 import { releasePump, retainPump } from './drainRunLoop.js'
 import { requireComputerUseSwift } from './swiftLoader.js'
@@ -29,11 +33,13 @@ export function registerEscHotkey(onEscape: () => void): boolean {
     // CGEvent.tapCreate failed — typically missing Accessibility permission.
     // CU still works, just without ESC abort. Mirrors Cowork's escAbort.ts:81.
     logForDebugging('[cu-esc] registerEscape returned false', { level: 'warn' })
+    logFeatureSad('computeruse_esc_register', 'tap_create_failed')
     return false
   }
   retainPump()
   registered = true
   logForDebugging('[cu-esc] registered')
+  logFeatureOk('computeruse_esc_register')
   return true
 }
 
