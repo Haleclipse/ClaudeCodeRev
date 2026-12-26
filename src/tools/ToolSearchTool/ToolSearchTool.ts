@@ -20,7 +20,10 @@ import { logForDebugging } from '../../utils/debug.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { sleep } from '../../utils/sleep.js'
 import { escapeRegExp } from '../../utils/stringUtils.js'
-import { isToolSearchEnabledOptimistic } from '../../utils/toolSearch.js'
+import {
+  DEFERRED_DELTA_LIST_CAP,
+  isToolSearchEnabledOptimistic,
+} from '../../utils/toolSearch.js'
 // Side-effect import; no visible usage.
 import '../utils.js'
 import { getPrompt, isDeferredTool, TOOL_SEARCH_TOOL_NAME } from './prompt.js'
@@ -726,7 +729,12 @@ export const ToolSearchTool = buildTool({
         content.pending_mcp_servers &&
         content.pending_mcp_servers.length > 0
       ) {
-        text += `. Some MCP servers are still connecting: ${content.pending_mcp_servers.join(', ')}. Their tools will become available shortly — try searching again.`
+        const pending = content.pending_mcp_servers
+        const names =
+          pending.length > DEFERRED_DELTA_LIST_CAP
+            ? `${pending.slice(0, DEFERRED_DELTA_LIST_CAP).join(', ')}, …and ${pending.length - DEFERRED_DELTA_LIST_CAP} more`
+            : pending.join(', ')
+        text += `. Some MCP servers are still connecting: ${names}. Their tools will become available shortly — try searching again.`
         if (
           getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
         ) {

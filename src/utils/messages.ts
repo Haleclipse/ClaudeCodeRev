@@ -4587,8 +4587,12 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
       }
       const pendingMcpServers = attachment.pendingMcpServers ?? []
       if (pendingMcpServers.length > 0) {
+        const names =
+          pendingMcpServers.length > DEFERRED_DELTA_LIST_CAP
+            ? `${pendingMcpServers.slice(0, DEFERRED_DELTA_LIST_CAP).join(', ')}, …and ${pendingMcpServers.length - DEFERRED_DELTA_LIST_CAP} more`
+            : pendingMcpServers.join('\n')
         parts.push(
-          `The following MCP servers are still connecting — their tools (typically named mcp__<server>__*) are not yet available but will appear shortly:\n${pendingMcpServers.join('\n')}\n\nIf the user's request might be served by one of these servers (even if they didn't name it explicitly), call ${TOOL_SEARCH_TOOL_NAME} with a relevant keyword — ${TOOL_SEARCH_TOOL_NAME} will wait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.`,
+          `The following MCP servers are still connecting — their tools (typically named mcp__<server>__*) are not yet available but will appear shortly:\n${names}\n\nIf the user's request might be served by one of these servers (even if they didn't name it explicitly), call ${TOOL_SEARCH_TOOL_NAME} with a relevant keyword — ${TOOL_SEARCH_TOOL_NAME} will wait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.`,
         )
       }
       if (parts.length === 0) return []
