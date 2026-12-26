@@ -7,6 +7,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { loadPluginOutputStyles } from '../utils/plugins/loadPluginOutputStyles.js'
 import type { SettingSource } from '../utils/settings/constants.js'
 import { getSettings_DEPRECATED } from '../utils/settings/settings.js'
+import { logPluginNameCollisions } from '../utils/telemetry/pluginTelemetry.js'
 
 export type OutputStyleConfig = {
   name: string
@@ -157,6 +158,20 @@ export const getAllOutputStyles = memoize(async function getAllOutputStyles(
 
   // Add styles in priority order (lowest to highest): built-in, plugin, managed, user, project
   const styleGroups = [pluginStyles, userStyles, projectStyles, managedStyles]
+
+  // Passed in priority order, so the style in effect comes last
+  logPluginNameCollisions(
+    'outputStyle',
+    [
+      ...Object.values(OUTPUT_STYLE_CONFIG)
+        .filter(style => style !== null)
+        .map(style => ({ name: style.name, source: style.source })),
+      ...styleGroups
+        .flat()
+        .map(style => ({ name: style.name, source: style.source })),
+    ],
+    { resolves: true },
+  )
 
   for (const styles of styleGroups) {
     for (const style of styles) {

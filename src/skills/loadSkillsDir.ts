@@ -74,6 +74,7 @@ import {
   isSkillShellExecutionDisabled,
   replaceShellCommandsWithPlaceholder,
 } from '../utils/skillShellPolicy.js'
+import { logPluginNameCollisions } from '../utils/telemetry/pluginTelemetry.js'
 import { registerMCPSkillBuilders } from './mcpSkillBuilders.js'
 import { internSkillContent } from '../utils/skills/contentIntern.js'
 
@@ -867,6 +868,15 @@ export const getSkillDirCommands = memoize(
       seenFileIds.set(fileId, skill.source)
       deduplicatedSkills.push(skill)
     }
+
+    logPluginNameCollisions(
+      'skill',
+      deduplicatedSkills.map(skill => ({
+        name: skill.name,
+        source: (skill as PromptCommand).source,
+      })),
+      { resolves: false },
+    )
 
     const duplicatesRemoved =
       allSkillsWithPaths.length - deduplicatedSkills.length

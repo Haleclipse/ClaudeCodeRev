@@ -44,6 +44,7 @@ import {
 } from '../../utils/settings/pluginOnlyPolicy.js'
 import { HooksSchema, type HooksSettings } from '../../utils/settings/types.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import { logPluginNameCollisions } from '../../utils/telemetry/pluginTelemetry.js'
 import { FILE_EDIT_TOOL_NAME } from '../FileEditTool/constants.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME } from '../FileWriteTool/prompt.js'
@@ -409,6 +410,16 @@ export const getAgentDefinitionsWithOverrides = memoize(
       ]
 
       const activeAgents = getActiveAgentsFromList(allAgentsList)
+
+      // Active agents come last, so they are reported as the winners
+      logPluginNameCollisions(
+        'agent',
+        [...allAgentsList, ...activeAgents].map(agent => ({
+          name: agent.agentType,
+          source: agent.source,
+        })),
+        { resolves: true },
+      )
 
       // Initialize colors for all active agents
       for (const agent of activeAgents) {

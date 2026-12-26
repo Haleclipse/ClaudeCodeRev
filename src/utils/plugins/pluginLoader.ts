@@ -90,6 +90,7 @@ import type { HooksSettings } from '../settings/types.js'
 import { SettingsSchema } from '../settings/types.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { textBefore } from '../stringUtils.js'
+import { logPluginFolderShadowed } from '../telemetry/pluginTelemetry.js'
 import { getAddDirEnabledPlugins } from './addDirPluginSettings.js'
 import {
   parseDependencyConstraints,
@@ -1592,6 +1593,37 @@ export async function createPluginFromPath(
     // A probe that is always false; what it looked for is not visible
     false,
   ])
+
+  // Report default component directories that the manifest declarations shadow
+  {
+    const declaredDirs = (
+      [
+        [Boolean(manifest.commands), 'commands', 'commands'],
+        [Boolean(manifest.agents), 'agents', 'agents'],
+        [Boolean(manifest.skills), 'skills', 'skills'],
+        [Boolean(manifest.outputStyles), 'output-styles', 'outputStyles'],
+        [Boolean(manifest.themes), 'themes', 'themes'],
+        [
+          manifest.monitors !== undefined,
+          join('monitors', 'monitors.json'),
+          'monitors',
+        ],
+      ] as const
+    ).filter(([declared]) => declared)
+    if (declaredDirs.length > 0) {
+      const existing = await Promise.all(
+        declaredDirs.map(([, defaultPath]) =>
+          pathExists(join(pluginPath, defaultPath)),
+        ),
+      )
+      const { marketplace } = parsePluginIdentifier(source)
+      declaredDirs.forEach(([, , component], index) => {
+        if (existing[index]) {
+          logPluginFolderShadowed(manifest.name, marketplace, component)
+        }
+      })
+    }
+  }
 
   const commandsPath = join(pluginPath, 'commands')
   if (commandsDirExists) {
