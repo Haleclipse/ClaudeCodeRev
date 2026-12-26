@@ -7,6 +7,12 @@ import {
 } from '../hooks/useCopyOnSelect.js'
 import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import { useSelection } from '../ink/hooks/use-selection.js'
+import {
+  isScrollBugInProgress,
+  isWheelCorrectionOn,
+  JEDITERM_SCROLL_GAP_MS,
+  takeSwallowedArrows,
+} from '../ink/jediTermInput.js'
 import { recordScrollInput, recordViewport } from '../ink/scrollProbe.js'
 import {
   getScrollWheelConfig,
@@ -125,6 +131,14 @@ const WHEEL_DECAY_CAP_FAST = 36 // gap < GAP_MS: throughput
 // direction.
 const WHEEL_DECAY_IDLE_MS = 500
 
+// JetBrains terminals, in a scroll that had spurious arrow keys: every wheel
+// event adds JEDITERM_MULT_STEP to mult (plus JEDITERM_SWALLOWED_STEP per
+// dropped arrow), and JEDITERM_ROWS_STEP * mult rows accumulate in frac.
+const JEDITERM_ROWS_STEP = 0.35
+const JEDITERM_MULT_STEP = 0.008
+const JEDITERM_SWALLOWED_STEP = 0.4
+const JEDITERM_MULT_MAX = 4
+
 /**
  * Whether a keypress should clear the virtual text selection. Mimics
  * native terminal selection: any keystroke clears, EXCEPT pageUp/pageDown,
@@ -185,6 +199,8 @@ export type WheelAccelState = {
    *  signature → disengage wheel mode so device-switch doesn't leak mouse
    *  accel to trackpad. */
   burstCount: number
+  /** In the JetBrains branch taken while a scroll has spurious arrow keys */
+  jbBypass: boolean
 }
 
 /** Compute rows for one wheel event, mutating accel state. Returns 0 when
@@ -196,6 +212,38 @@ export function computeWheelStep(
   dir: 1 | -1,
   now: number,
 ): number {
+  if (isScrollBugInProgress()) {
+    const gap = now - state.time
+    if (!state.jbBypass || gap > JEDITERM_SCROLL_GAP_MS) {
+      state.jbBypass = true
+      state.frac = 0
+      state.mult = 1
+    } else if (dir !== state.dir) {
+      state.frac = 0
+    }
+    state.dir = dir
+    state.time = now
+    state.mult = Math.min(
+      JEDITERM_MULT_MAX,
+      state.mult +
+        JEDITERM_MULT_STEP +
+        takeSwallowedArrows() * JEDITERM_SWALLOWED_STEP,
+    )
+    state.frac += JEDITERM_ROWS_STEP * state.mult
+    const rows = Math.floor(state.frac)
+    state.frac -= rows
+    return rows
+  }
+  // Leaving the JetBrains branch starts the other paths over
+  if (state.jbBypass) {
+    state.jbBypass = false
+    state.pendingFlip = false
+    state.wheelMode = false
+    state.burstCount = 0
+    state.frac = 0
+    state.dir = 0
+  }
+
   if (!state.useDecayCurve) {
     // Device-switch guard ①: idle disengage. Runs BEFORE pendingFlip resolve
     // so a pending bounce (28% of last-mouse-events) doesn't bypass it via
@@ -337,6 +385,7 @@ export function initWheelAccel(
     pendingFlip: false,
     wheelMode: false,
     burstCount: 0,
+    jbBypass: false,
   }
 }
 
@@ -349,7 +398,7 @@ export function initWheelAccel(
 function initAndLogWheelAccel(): WheelAccelState {
   const config = getScrollWheelConfig()
   logForDebugging(
-    `wheel accel: ${config.useDecayCurve ? 'decay' : 'window (native)'} · base=${config.base} · platform=${config.platform} · TERM_PROGRAM=${config.termProgram}${config.wheelFlood ? ' · wheelFlood' : ''}`,
+    `wheel accel: ${config.useDecayCurve ? 'decay' : 'window (native)'} · base=${config.base} · platform=${config.platform} · TERM_PROGRAM=${config.termProgram}${config.wheelFlood ? ' · wheelFlood' : ''}${config.jediTerm ? ' · jediTerm' : ''}${isWheelCorrectionOn() ? ' · jbBugConfirmed' : ''}`,
   )
   return initWheelAccel(config.useDecayCurve, config.base)
 }
@@ -1046,7 +1095,8 @@ type ArrowBurst = { count: number; direction: 'up' | 'down' }
 
 // Some terminals report wheel scrolling as arrow key presses. On the stdin
 // emitter's 'arrow-burst' event: log the first one, and point at
-// PgUp/PgDn shortly after.
+// PgUp/PgDn shortly after. On 'jediterm-scroll-bug', log it and recommend a
+// newer JetBrains IDE.
 function useScrollArrowsHint(
   addNotification: ReturnType<typeof useNotifications>['addNotification'],
 ): void {
@@ -1064,9 +1114,21 @@ function useScrollArrowsHint(
       }
       setTimeout(showScrollArrowsHint, 200, addNotification)
     }
+    function onJediTermScrollBug(): void {
+      logEvent('tengu_jediterm_scroll_bug_detected', {})
+      addNotification({
+        key: 'jediterm-scroll-bug',
+        priority: 'immediate',
+        text: 'Scroll support in JetBrains IDE 2025.2 terminals is experimental · upgrade to 2025.3+ for the best experience',
+        color: 'suggestion',
+        timeoutMs: 15000,
+      })
+    }
     internal_eventEmitter.on('arrow-burst', onArrowBurst)
+    internal_eventEmitter.on('jediterm-scroll-bug', onJediTermScrollBug)
     return () => {
       internal_eventEmitter.off('arrow-burst', onArrowBurst)
+      internal_eventEmitter.off('jediterm-scroll-bug', onJediTermScrollBug)
     }
   }, [internal_eventEmitter, addNotification])
 }

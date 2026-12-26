@@ -11,6 +11,10 @@ import { EventEmitter } from '../events/emitter.js'
 import { InputEvent } from '../events/input-event.js'
 import { TerminalFocusEvent } from '../events/terminal-focus-event.js'
 import {
+  createJediTermState,
+  filterJediTermInput,
+} from '../jediTermInput.js'
+import {
   INITIAL_STATE,
   type ParsedInput,
   type ParsedKey,
@@ -208,6 +212,11 @@ export default class App extends PureComponent<Props, State> {
   lastStdinTime = Date.now()
   arrowWindow: { t: number; n: number }[] = []
   arrowWindowDir = ''
+
+  // Per-app state of the JetBrains terminal input filter
+  jediTermInput = createJediTermState()
+  emitJediTermScrollBug = () =>
+    this.internal_eventEmitter.emit('jediterm-scroll-bug')
 
   // Determines if TTY is supported on the provided stdin
   isRawModeSupported(): boolean {
@@ -650,9 +659,16 @@ function processKeysInBatch(
     updateLastInteractionTime()
   }
 
-  detectArrowBurst(app, items)
+  const filtered = filterJediTermInput(
+    app.jediTermInput,
+    items,
+    performance.now(),
+    app.emitJediTermScrollBug,
+  )
 
-  for (const item of items) {
+  detectArrowBurst(app, filtered)
+
+  for (const item of filtered) {
     // Terminal responses (DECRPM, DA1, OSC replies, etc.) are not user
     // input — route them to the querier to resolve pending promises.
     if (item.kind === 'response') {

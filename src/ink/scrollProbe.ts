@@ -16,6 +16,7 @@ type ScrollProbeEvent =
       mult: number
       wheelMode: boolean
       burst: number
+      jbBypass: boolean
     }
   | {
       kind: 'out'
@@ -32,6 +33,7 @@ type WheelSnapshot = {
   mult: number
   wheelMode: boolean
   burstCount: number
+  jbBypass: boolean
 }
 
 let enabled = false
@@ -65,6 +67,7 @@ export function recordScrollInput(
     mult: wheel.mult,
     wheelMode: wheel.wheelMode,
     burst: wheel.burstCount,
+    jbBypass: wheel.jbBypass,
   })
 }
 

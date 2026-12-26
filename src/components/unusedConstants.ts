@@ -3,6 +3,7 @@
 import 'react/compiler-runtime'
 import 'react'
 import 'react'
+import '../ink/jediTermInput.js'
 import '../ink/scrollProbe.js'
 import '../ink/scrollWheelConfig.js'
 import '../ink.js'

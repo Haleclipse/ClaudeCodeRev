@@ -10,6 +10,7 @@ export type ScrollWheelConfig = {
   base: number
   xtermJs: boolean
   wheelFlood: boolean
+  jediTerm: boolean
   termProgram: string
   termProgramVersion: string
   xtversion: string
@@ -36,15 +37,18 @@ export function getScrollWheelConfig(): ScrollWheelConfig {
     return cachedConfig
   }
   const xtermJs = isXtermJs()
+  const jediTerm = isJediTerm()
   const wtSession = !!process.env.WT_SESSION
   const platform = process.platform
   cachedConfig = {
     useDecayCurve:
       !wheelFlood && (xtermJs || platform === 'win32' || wtSession),
     useAdaptiveDrain: xtermJs && !wheelFlood,
-    base: readScrollSpeedBase(xtermJs, wheelFlood),
+    // JetBrains terminals: base 2, CLAUDE_CODE_SCROLL_SPEED is not read
+    base: jediTerm ? 2 : readScrollSpeedBase(xtermJs, wheelFlood),
     xtermJs,
     wheelFlood,
+    jediTerm,
     termProgram: process.env.TERM_PROGRAM ?? 'unset',
     termProgramVersion: process.env.TERM_PROGRAM_VERSION ?? 'unset',
     xtversion: xtversion ?? '(no reply)',
@@ -53,6 +57,10 @@ export function getScrollWheelConfig(): ScrollWheelConfig {
     platform,
   }
   return cachedConfig
+}
+
+export function isJediTerm(): boolean {
+  return process.env.TERMINAL_EMULATOR === 'JetBrains-JediTerm'
 }
 
 // Cursor, and the integrated terminal of VS Code 1.92 through 1.104
