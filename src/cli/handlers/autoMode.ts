@@ -164,7 +164,10 @@ export async function autoModeCritiqueHandler(
         ? textBlock.text
         : 'No critique was generated. Please try again.'
   } catch (error) {
-    logFeatureBad('cli_auto_mode_critique', 'cli_auto_mode_critique_query_failed')
+    logFeatureBad(
+      'cli_auto_mode_critique',
+      'cli_auto_mode_critique_query_failed',
+    )
     root.unmount()
     return cliError('Failed to analyze rules: ' + errorMessage(error))
   }

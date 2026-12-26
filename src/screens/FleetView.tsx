@@ -195,8 +195,8 @@ import { shortenHomePath } from '../utils/path.js'
 import { expandTilde } from '../utils/permissions/pathValidation.js'
 import { editPromptInEditor } from '../utils/promptEditor.js'
 import { getPrStatusPollIntervalMs } from '../utils/prStatusPollInterval.js'
-import { relaunchSession } from '../utils/relaunch.js'
 import { redact } from '../services/teamMemorySync/secretScanner.js'
+import { relaunchSession } from '../utils/relaunch.js'
 import {
   canonicalizePath,
   getProjectDir,
