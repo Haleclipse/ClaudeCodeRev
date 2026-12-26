@@ -601,7 +601,8 @@ function markJobFailed(short: string, reason: string): Promise<void> {
 /**
  * Stop the PTY hosts that have no worker, found by their sockets (on Windows by
  * their pid files). Error files without a socket are removed. Their jobs are
- * marked failed.
+ * marked failed, on Windows only once the kill is answered or the host process
+ * has exited.
  */
 async function reapOrphanPtys(
   workers: Map<string, BgWorker>,
