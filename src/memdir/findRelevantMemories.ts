@@ -1,5 +1,10 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import { feature } from 'bun:bundle'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { getDefaultSonnetModel } from '../utils/model/model.js'
@@ -187,12 +192,14 @@ async function selectRelevantMemories(
       cacheCreationInputTokens: result.usage.cache_creation_input_tokens ?? 0,
       turnCount: (priorMessages.length + 1) / 2,
     }
+    logFeatureOk('memory_recall_select')
     return parsed.selected_memories.filter(f => byFilename.has(f))
   } catch (e) {
     selector.lastUsage = null
     if (signal.aborted) {
       return []
     }
+    logFeatureSad('memory_recall_select', 'memory_recall_select_query_failed')
     logForDebugging(
       `[memdir] selectRelevantMemories failed: ${errorMessage(e)}`,
       { level: 'warn' },
@@ -322,12 +329,17 @@ async function synthesizeRelevantMemories(
     }
     const synthesis = facts.map(fact => `- ${fact}`).join('\n')
     const citedMemories = parsed.cited_memories.filter(f => byFilename.has(f))
+    logFeatureOk('memory_recall_synthesize')
     return { synthesis, citedMemories }
   } catch (e) {
     selector.lastUsage = null
     if (signal.aborted) {
       return null
     }
+    logFeatureBad(
+      'memory_recall_synthesize',
+      'memory_recall_synthesize_query_failed',
+    )
     logForDebugging(
       `[memdir] synthesizeRelevantMemories failed: ${errorMessage(e)}`,
       { level: 'warn' },

@@ -9,6 +9,10 @@ import { z } from 'zod/v4'
 import { countWrappedRows } from '../ink/countWrappedRows.js'
 import { wrapAnsi } from '../ink/wrapAnsi.js'
 import { isFeedbackSurveyDisabled } from '../services/analytics/config.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { isPolicyAllowed } from '../services/policyLimits/index.js'
 import { atomicWriteFile } from '../utils/atomicWrite.js'
@@ -112,6 +116,7 @@ export function captureMemoryWrite(
   if (!isDirectlyInAutoMemDir(write.filePath)) return null
   if (basename(write.filePath) === ENTRYPOINT_NAME) return null
   const { frontmatter, content } = parseFrontmatter(write.afterContent)
+  logFeatureOk('memory_save_capture')
   return {
     id: randomUUID(),
     filePath: write.filePath,
@@ -304,12 +309,15 @@ export async function undoMemoryWrite(
     }
     if (record.isEdit && record.beforeContent !== null) {
       await atomicWriteFile(record.filePath, record.beforeContent)
+      logFeatureOk('memory_save_reject')
       return
     }
     await unlink(record.filePath)
     await removeMemoryIndexEntry(record.filePath)
+    logFeatureOk('memory_save_reject')
   } catch (error) {
     if (!isENOENT(error)) {
+      logFeatureBad('memory_save_reject', 'memory_save_reject_undo_failed')
       logForDebugging(
         `[memoryWriteSurvey] undo failed for ${record.filePath}: ${errorMessage(error)}`,
       )

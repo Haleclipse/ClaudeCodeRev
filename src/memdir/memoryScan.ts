@@ -6,6 +6,10 @@
 
 import { readdir } from 'fs/promises'
 import { basename, join } from 'path'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { parseFrontmatter } from '../utils/frontmatterParser.js'
 import { readFileInRange } from '../utils/readFileInRange.js'
 import { type MemoryType, parseMemoryType } from './memoryTypes.js'
@@ -102,7 +106,7 @@ export async function scanMemoryFiles(
       }),
     )
 
-    return headerResults
+    const headers = headerResults
       .filter(
         (r): r is PromiseFulfilledResult<MemoryHeader> =>
           r.status === 'fulfilled',
@@ -110,7 +114,10 @@ export async function scanMemoryFiles(
       .map(r => r.value)
       .sort((a, b) => b.mtimeMs - a.mtimeMs)
       .slice(0, tinyMemory ? TINY_MAX_MEMORY_FILES : MAX_MEMORY_FILES)
+    logFeatureOk('memory_scan')
+    return headers
   } catch {
+    logFeatureSad('memory_scan', 'memory_scan_readdir_failed')
     return []
   }
 }

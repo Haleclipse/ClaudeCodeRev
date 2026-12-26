@@ -13,6 +13,7 @@ const teamMemPaths = feature('TEAMMEM')
   : null
 
 import { getKairosActive, getOriginalCwd } from '../bootstrap/state.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import {
@@ -459,6 +460,7 @@ export async function loadMemoryPrompt(
       memory_type:
         'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    logFeatureOk('memory_load_prompt')
     return `# auto memory
 ${coworkGuidelines.trim()}`
   }
@@ -506,6 +508,7 @@ ${coworkGuidelines.trim()}`
           'team' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
     }
+    logFeatureOk('memory_load_prompt')
     return buildLeanMemoryPrompt(
       autoDir,
       teamDir,
@@ -532,6 +535,7 @@ ${coworkGuidelines.trim()}`
         memory_type:
           'team' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureOk('memory_load_prompt')
       return buildTinyCombinedMemoryPrompt(
         autoDir,
         teamDir,
@@ -544,6 +548,7 @@ ${coworkGuidelines.trim()}`
       memory_type:
         'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    logFeatureOk('memory_load_prompt')
     return buildTinyMemoryLines(
       'auto memory',
       autoDir,
@@ -572,6 +577,7 @@ ${coworkGuidelines.trim()}`
         memory_type:
           'team' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureOk('memory_load_prompt')
       return teamMemPrompts!.buildCombinedMemoryPrompt(
         extraGuidelines,
         skipIndex,
@@ -588,6 +594,7 @@ ${coworkGuidelines.trim()}`
       memory_type:
         'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    logFeatureOk('memory_load_prompt')
     return buildMemoryLines(
       'auto memory',
       autoDir,
