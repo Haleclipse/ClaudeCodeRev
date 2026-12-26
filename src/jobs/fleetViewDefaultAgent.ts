@@ -216,17 +216,17 @@ export async function prewarmSpareSession(
         spareCwd,
       )
       if (!spawned.ok) {
-        await deleteJob(short).catch(() => {})
+        await deleteJob(short, { internal: true }).catch(() => {})
         return
       }
       if (spareDisabled) {
-        await deleteJob(short)
+        await deleteJob(short, { internal: true })
         return
       }
       spareSession = { jobId: short, sessionId, cwd: spareCwd, ready: false }
       logForDebugging(`[PERF:bg-spare-spawned] ${short}`)
     } catch {
-      await deleteJob(short).catch(() => {})
+      await deleteJob(short, { internal: true }).catch(() => {})
     }
   })()
   try {
@@ -259,7 +259,9 @@ export async function claimSpareSession(
         reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     if (spare) {
-      const { removed, error } = await deleteJob(spare.jobId)
+      const { removed, error } = await deleteJob(spare.jobId, {
+        internal: true,
+      })
       if (!removed) {
         logFeatureBad('job_claim_spare', 'job_claim_spare_delete_failed')
         return {
@@ -314,7 +316,7 @@ export async function discardSpareSession(): Promise<void> {
   if (sparePrewarm) await sparePrewarm.catch(() => {})
   const spare = spareSession
   spareSession = null
-  if (spare) await deleteJob(spare.jobId)
+  if (spare) await deleteJob(spare.jobId, { internal: true })
 }
 
 export type RespawnResult = {

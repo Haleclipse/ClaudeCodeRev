@@ -703,14 +703,6 @@ function rowActions(
       label: 'stop',
       bands: ['active', 'blocked'],
       run: async job => {
-        logEvent('tengu_bg_agent_action', {
-          action:
-            'stop' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          source:
-            'fleet' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          jobSessionId:
-            job.state.sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
         follow(job.id)
         const now = new Date().toISOString()
         const release = updateJobs(
@@ -739,6 +731,14 @@ function rowActions(
           if (!result.confirmed) {
             throw new Error(result.error ?? 'worker may still be running')
           }
+          logEvent('tengu_bg_agent_action', {
+            action:
+              'stop' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            source:
+              'fleet' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            jobSessionId:
+              job.state.sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
           const dir = getJobDir(job.id),
             state = await readJobState(dir)
           if (state && !isSettledJob(state)) {
@@ -769,7 +769,7 @@ function rowActions(
         let removed = false,
           keptWorktree: string | undefined
         try {
-          const result = await deleteJob(job.id)
+          const result = await deleteJob(job.id, { force: true })
           removed = result.removed
           keptWorktree = result.keptWorktree
           if (!removed) {
@@ -790,7 +790,7 @@ function rowActions(
           })
         }
         if (keptWorktree) {
-          return `Worktree has uncommitted changes — kept at ${keptWorktree}`
+          return `Worktree is on a different branch — kept at ${keptWorktree}`
         }
       },
     },

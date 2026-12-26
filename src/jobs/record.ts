@@ -464,12 +464,13 @@ export async function attachToJob(
 
 /**
  * End the job, remove its worktree and delete its directory. Nothing is removed
- * unless the worker is confirmed gone; a worktree with uncommitted changes is
- * kept and returned as `keptWorktree`, and one that git has on another branch
- * than the job's is left in place.
+ * unless the worker is confirmed gone. A worktree with uncommitted changes is
+ * kept and returned as `keptWorktree` unless `force` is set; one that git has on
+ * another branch than the job's is left in place and returned too.
  */
 export async function deleteJob(
   short: string,
+  options: { force?: boolean; internal?: boolean } = {},
 ): Promise<{ removed: boolean; error?: string; keptWorktree?: string }> {
   const state = await readJobState(getJobDir(short))
   const stopped = await stopJob(short, state ?? undefined).catch(error => ({
@@ -484,12 +485,18 @@ export async function deleteJob(
     return { removed: false, error: stopped.error }
   }
   let keptWorktree: string | undefined
+  // Why the worktree was kept
+  let keptReason:
+    | 'worktree_kept_dirty'
+    | 'worktree_kept_branch_mismatch'
+    | undefined
   if (state?.worktreePath) {
-    const { dirty, gitError } = await getAgentWorktreeChanges(
-      state.worktreePath,
-    )
+    const { dirty, gitError } = options.force
+      ? { dirty: false, gitError: false }
+      : await getAgentWorktreeChanges(state.worktreePath)
     if (dirty && !gitError) {
       keptWorktree = state.worktreePath
+      keptReason = 'worktree_kept_dirty'
       logForDebugging(
         `deleteJob: worktree has uncommitted changes, kept ${state.worktreePath}`,
         { level: 'warn' },
@@ -517,6 +524,8 @@ export async function deleteJob(
         }
       }
       if (registered && registered.worktreeBranch !== state.worktreeBranch) {
+        keptWorktree = state.worktreePath
+        keptReason = 'worktree_kept_branch_mismatch'
         logForDebugging(
           `deleteJob: ${state.worktreePath} is on branch ${registered.worktreeBranch ?? '(detached)'}, expected ${state.worktreeBranch} — not ours to remove`,
           { level: 'warn' },
@@ -527,7 +536,7 @@ export async function deleteJob(
           state.worktreeBranch,
           gitRoot,
           state.worktreeHookBased,
-          'job_delete',
+          options.force ? 'job_delete_force' : 'job_delete',
         ).catch(() => {})
       }
     }

@@ -1340,7 +1340,8 @@ export async function getAgentWorktreeChanges(
 /**
  * Remove a worktree created by createAgentWorktree.
  * For git-based worktrees, removes the worktree directory and deletes the temporary branch,
- * unless the worktree has uncommitted changes and `source` is not an exit (returns false then).
+ * unless the worktree has uncommitted changes and `source` is not an exit or a forced job
+ * delete (returns false then).
  * For hook-based worktrees, delegates to the WorktreeRemove hook.
  * Must be called with the main repo's git root (for git worktrees), not the worktree path,
  * since the worktree directory is deleted during this operation.
@@ -1388,8 +1389,14 @@ export async function removeAgentWorktree(
     status.code === 0 && status.stdout.trim()
       ? countCharInString(status.stdout.trim(), '\n') + 1
       : 0
-  // Uncommitted changes keep the worktree, except for the exit sources
-  if (changedFiles > 0 && source !== 'exit_tool' && source !== 'exit_dialog') {
+  // Uncommitted changes keep the worktree, except for the exit sources and a
+  // forced job delete
+  if (
+    changedFiles > 0 &&
+    source !== 'exit_tool' &&
+    source !== 'exit_dialog' &&
+    source !== 'job_delete_force'
+  ) {
     logForDebugging(
       `removeAgentWorktree: aborted ${source} removal — ${changedFiles} changed file(s) would be lost, kept ${worktreePath}`,
       { level: 'warn' },
