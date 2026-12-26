@@ -6,7 +6,7 @@
  */
 import { Buffer } from 'buffer'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
-import { PASTE_END, PASTE_START } from './termio/csi.js'
+import { FOCUS_IN, FOCUS_OUT, PASTE_END, PASTE_START } from './termio/csi.js'
 import { createTokenizer, type Tokenizer } from './termio/tokenize.js'
 
 // eslint-disable-next-line no-control-regex
@@ -274,7 +274,9 @@ export function parseMultipleKeypresses(
         pasteBuffer = ''
       } else if (inPaste) {
         // Sequences inside paste are treated as literal text; CSI u and
-        // modifyOtherKeys sequences become the characters they stand for
+        // modifyOtherKeys sequences become the characters they stand for.
+        // Focus and mouse reports are left out of the paste.
+        if (isTerminalReportSequence(token.value)) continue
         pasteBuffer += decodeKeySequenceToText(token.value)
       } else {
         const response = parseTerminalResponse(token.value)
@@ -631,6 +633,21 @@ function decodeKeySequenceToText(sequence: string): string {
     return String.fromCodePoint(codepoint)
   }
   return sequence
+}
+
+// X10 mouse report: ESC [ M Cb Cx Cy, with the button byte in 0x60-0x7f
+// (wheel reports)
+// eslint-disable-next-line no-control-regex
+const X10_MOUSE_RE = /^\x1b\[M[\x60-\x7f][\x20-\uffff]{2}$/
+
+/** Focus reports and SGR / X10 mouse reports. */
+function isTerminalReportSequence(sequence: string): boolean {
+  return (
+    sequence === FOCUS_IN ||
+    sequence === FOCUS_OUT ||
+    SGR_MOUSE_RE.test(sequence) ||
+    X10_MOUSE_RE.test(sequence)
+  )
 }
 
 /**
