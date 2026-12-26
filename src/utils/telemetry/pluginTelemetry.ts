@@ -261,6 +261,62 @@ export function buildPluginAttributionFields(
   }
 }
 
+/**
+ * tengu_plugin_folder_shadowed, for a component that the plugin manifest
+ * declares while its default folder also exists.
+ */
+export function logPluginFolderShadowed(
+  name: string,
+  marketplace: string | undefined,
+  component: string,
+): void {
+  logEvent('tengu_plugin_folder_shadowed', {
+    component:
+      component as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...buildPluginAttributionFields(name, marketplace),
+  })
+}
+
+/**
+ * tengu_plugin_name_collision, once per name that two or more different
+ * sources provide. With `resolves`, the source of the last item is reported
+ * as the winner.
+ */
+export function logPluginNameCollisions(
+  itemType: 'agent' | 'command' | 'outputStyle' | 'skill',
+  items: ReadonlyArray<{ name: string; source: string }>,
+  options: { resolves: boolean },
+): void {
+  const sourcesByName = new Map<string, string[]>()
+  for (const { name, source } of items) {
+    const sources = sourcesByName.get(name)
+    if (sources === undefined) sourcesByName.set(name, [source])
+    else sources.push(source)
+  }
+  for (const [name, sources] of sourcesByName) {
+    const uniqueSources = Array.from(new Set(sources))
+    if (uniqueSources.length < 2) continue
+    logEvent('tengu_plugin_name_collision', {
+      item_type:
+        itemType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      _PROTO_skill_name:
+        name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+      item_name_hash: hashPluginId(
+        name,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      source_count: uniqueSources.length,
+      sources: uniqueSources
+        .sort()
+        .join(',') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...(options.resolves && {
+        winner_source: sources[
+          sources.length - 1
+        ] as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+    })
+  }
+}
+
 /** buildPluginAttributionFields for a plugin id (name@marketplace). */
 export function buildPluginIdAttributionFields(
   pluginId: string,
