@@ -321,7 +321,13 @@ export async function getAnthropicClient({
         : null
     return new AnthropicBedrockMantle({
       ...ARGS,
-      defaultHeaders: { ...defaultHeaderParts.rest, Authorization: null },
+      // AWS_BEARER_TOKEN_BEDROCK also goes out as a Bearer Authorization header
+      defaultHeaders: process.env.AWS_BEARER_TOKEN_BEDROCK
+        ? {
+            ...defaultHeaderParts.rest,
+            Authorization: `Bearer ${process.env.AWS_BEARER_TOKEN_BEDROCK}`,
+          }
+        : { ...defaultHeaderParts.rest, Authorization: null },
       awsRegion: getAWSRegionForModel(model),
       ...(skipAuth && !bearer && { skipAuth: true }),
       ...(bearer && {
