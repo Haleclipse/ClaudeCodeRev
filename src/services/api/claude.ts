@@ -1723,7 +1723,7 @@ async function* queryModel(
       betasParams.push(CONTEXT_1M_BETA_HEADER)
     }
 
-    // For Bedrock, include model-based betas, the dynamically-added tool search header and, with a 1h cache TTL, the extended cache TTL beta header
+    // Bedrock: model-based betas, the tool search header, and the 1h cache TTL beta
     const retryProvider = getAPIProviderForModel(retryContext.model)
     const bedrockBetas =
       retryProvider === 'bedrock'
