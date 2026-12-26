@@ -1,10 +1,10 @@
-import {
-  logFeatureBad,
-  logFeatureOk,
-} from 'src/services/analytics/featureHealth.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import { openBrowser } from '../../utils/browser.js'
 import { logAuthEvent } from '../../utils/telemetry/events.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../analytics/featureHealth.js'
 import { AuthCodeListener } from './auth-code-listener.js'
 import * as client from './client.js'
 import * as crypto from './crypto.js'
