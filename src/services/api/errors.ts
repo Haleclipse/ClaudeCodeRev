@@ -49,6 +49,7 @@ import { ImageSizeError } from '../../utils/imageValidation.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
 import {
@@ -503,12 +504,20 @@ export function getAssistantMessageFromErrorWithStatus(
   options?: {
     messages?: Message[]
     messagesForAPI?: (UserMessage | AssistantMessage)[]
+    requestId?: string | null
   },
 ): AssistantMessage {
   const message = getAssistantMessageFromError(error, model, options)
   if (error instanceof APIError && typeof error.status === 'number') {
     message.apiErrorStatus = error.status
   }
+  const requestId =
+    options?.requestId ||
+    (error instanceof APIError
+      ? error.requestID ||
+        (error.error as { request_id?: string })?.request_id
+      : undefined)
+  if (requestId) message.requestId = requestId
   return message
 }
 
@@ -1303,6 +1312,7 @@ export function getErrorMessageIfRefusal(
   stopReason: BetaStopReason | null,
   model: string,
   stopDetails?: RefusalStopDetails | null,
+  requestId?: string | null,
 ): AssistantMessage | undefined {
   if (stopReason !== 'refusal') {
     return
@@ -1315,6 +1325,9 @@ export function getErrorMessageIfRefusal(
 
   logEvent('tengu_refusal_api_response', {
     has_explanation: Boolean(explanation),
+    request_id:
+      (requestId ||
+        undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 
   // Truncate the API's explanation and make sure it ends with punctuation
@@ -1336,9 +1349,12 @@ export function getErrorMessageIfRefusal(
     model !== 'claude-sonnet-4-20250514'
       ? ' If you are seeing this refusal repeatedly, try running /model claude-sonnet-4-20250514 to switch models.'
       : ''
+  const requestIdSuffix = requestId ? `\n\nRequest ID: ${requestId}` : ''
 
-  return createAssistantAPIErrorMessage({
-    content: baseMessage + modelSuggestion,
+  const message = createAssistantAPIErrorMessage({
+    content: baseMessage + modelSuggestion + requestIdSuffix,
     error: 'invalid_request',
   })
+  message.requestId = requestId ?? undefined
+  return message
 }
