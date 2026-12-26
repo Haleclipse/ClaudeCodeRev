@@ -136,7 +136,13 @@ export async function replaceImageRefsWithPaths(
   return result
 }
 
-export type DispatchResult = { ok: boolean; jobId?: string; error?: string }
+export type DispatchResult = {
+  ok: boolean
+  jobId?: string
+  error?: string
+  /** A short code for why the session did not start. */
+  reason?: string
+}
 
 /**
  * Create a job record and start its session. With a routine and no prompt the
@@ -177,7 +183,7 @@ export async function dispatchFleetViewJob(
   } catch (error) {
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
     invalidateJobState(jobDir)
-    logFeatureBad('job_dispatch', 'job_dispatch_state_write_failed')
+    logFeatureBad('fleet_view_dispatch', 'state_write_failed')
     return {
       ok: false,
       error: `Couldn't create the job — ${errorMessage(error)}`,
@@ -193,18 +199,19 @@ export async function dispatchFleetViewJob(
   if (!spawned.ok) {
     // A session already running under this id keeps its job
     if (spawned.alive) {
-      logFeatureSad('job_dispatch', 'alive_collision')
+      logFeatureSad('fleet_view_dispatch', 'alive_collision')
       return { ok: false, error: spawned.error }
     }
     // deleteJob keeps the directory of a job it cannot confirm stopped
     await stopJob(short).catch(() => {})
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
     invalidateJobState(jobDir)
-    logFeatureBad('job_dispatch', 'job_dispatch_spawn_failed')
-    return { ok: false, error: spawned.error }
+    logFeatureBad('fleet_view_dispatch', spawned.reason ?? 'spawn_failed')
+    return { ok: false, error: spawned.error, reason: spawned.reason }
   }
   logForDebugging('[PERF:bg-dispatch-end]')
-  logFeatureOk('job_dispatch')
+  if (spawned.rescued) logFeatureSad('fleet_view_dispatch', 'rescued')
+  else logFeatureOk('fleet_view_dispatch')
   return { ok: true, jobId: spawned.short }
 }
 
@@ -384,6 +391,7 @@ export async function respawnJob(
     return {
       ok: false,
       alive: true,
+      short: opts.knownState.daemonShort ?? short,
       state: opts.knownState,
       error: `Session ${short} is already running`,
     }
@@ -398,11 +406,14 @@ export async function respawnJob(
       alive: false,
     }
   }
-  const alive = await isJobAlive(short)
+  // The daemon may run the job under another short id than its own
+  const daemonShort = state.daemonShort ?? short,
+    alive = await isJobAlive(daemonShort)
   if (!opts?.force && alive) {
     return {
       ok: false,
       alive: true,
+      short: daemonShort,
       state,
       error: `Session ${short} is already running`,
     }
@@ -413,7 +424,8 @@ export async function respawnJob(
   const latest = opts?.knownState
       ? ((await readJobState(jobDir)) ?? state)
       : state,
-    stopped = await stopJob(short, state)
+    latestShort = latest.daemonShort ?? short,
+    stopped = await stopJob(latestShort, state)
   // A worker that was running is not replaced while it may still be up
   if (alive && !stopped.confirmed) {
     logEvent('tengu_bg_respawn_unconfirmed_bail', {})
@@ -421,6 +433,7 @@ export async function respawnJob(
     return {
       ok: false,
       alive,
+      short: latestShort,
       state,
       error:
         stopped.error ??
@@ -429,7 +442,7 @@ export async function respawnJob(
   }
   const deadline = Date.now() + 3000
   while (Date.now() < deadline) {
-    if (!(await isJobPresent(short))) break
+    if (!(await isJobPresent(latestShort))) break
     await sleep(100)
   }
   const sessionId = latest.resumeSessionId ?? state.sessionId,
@@ -497,6 +510,7 @@ export async function respawnJob(
           inFlight: { tasks: 0, queued: 0, kinds: [] },
         }),
     ...(hasConversation ? {} : { firstTerminalAt: null }),
+    daemonShort: spawned.short,
     updatedAt: new Date().toISOString(),
     backend: 'daemon' as const,
   }

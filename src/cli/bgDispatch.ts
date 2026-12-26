@@ -73,7 +73,7 @@ export async function dispatchBgSession(
   let detail = 'no ack'
   // One nonce for every attempt, so a retry is answered by the same worker
   const nonce = randomBytes(4).toString('hex')
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     if (viaSocket) {
       const response = await sendControlRequest(
         {
@@ -110,9 +110,9 @@ export async function dispatchBgSession(
       if ('code' in response && response.code === 'ESTALE') {
         reason = 'stale-short'
         detail = response.error
-        if (attempt === 0) {
+        if (attempt < 2) {
           logForDebugging(
-            `bg: stale handle for ${dispatch.short}, retrying dispatch once`,
+            `bg: stale handle for ${dispatch.short}, retrying dispatch (${attempt + 1}/2)`,
           )
           continue
         }
@@ -175,13 +175,13 @@ export async function dispatchBgSession(
     else reason = 'ack-timeout'
     detail = 'error' in ack ? ack.error : 'no ack'
     if (
-      attempt === 1 ||
+      attempt === 2 ||
       (reason !== 'stale-short' && reason !== 'ack-timeout')
     ) {
       break
     }
     logForDebugging(
-      `bg: ${reason} for ${dispatch.short}, retrying dispatch once`,
+      `bg: ${reason} for ${dispatch.short}, retrying dispatch (${attempt + 1}/2)`,
     )
   }
   // The daemon is gone: start over once, ensuring it first

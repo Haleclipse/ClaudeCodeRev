@@ -83,10 +83,28 @@ export type BgSpawnExtra = {
 }
 
 export type BgSpawnResult =
-  /** `idle`: no agent, prompt or detail was given to start on. */
-  | { ok: true; short: string; sessionId: string; idle: boolean }
-  /** `alive`: the session `short` is already running. */
-  | { ok: false; error: string; alive?: boolean; short?: string }
+  /**
+   * `idle`: no agent, prompt or detail was given to start on. `rescued`: the
+   * ack was missed and the worker was found or started after all.
+   */
+  | {
+      ok: true
+      short: string
+      sessionId: string
+      idle: boolean
+      rescued?: boolean
+    }
+  /**
+   * `alive`: the session `short` is already running. `reason`: a short code for
+   * the failure.
+   */
+  | {
+      ok: false
+      error: string
+      alive?: boolean
+      short?: string
+      reason?: string
+    }
 
 /** Create the job record of an interactive session before backgrounding it. */
 export async function preSeedReplBgJob(
@@ -131,7 +149,7 @@ export async function spawnBgSession(
   reattachEnv?: Record<string, string>,
 ): Promise<BgSpawnResult> {
   const rejected = checkBgPermissionMode(argv)
-  if (rejected) return { ok: false, error: rejected }
+  if (rejected) return { ok: false, error: rejected, reason: 'gate_blocked' }
   const id = sessionId ?? randomUUID()
   const short = id.slice(0, 8)
   const jobDir = getJobDir(short)
@@ -151,6 +169,7 @@ export async function spawnBgSession(
     return {
       ok: false,
       error: `Couldn't start the session — ${errorMessage(error)}`,
+      reason: 'spawn_failed',
     }
   }
 }
@@ -342,7 +361,36 @@ async function assembleAndDispatch(
         reason_ack_timeout: result.reason === 'ack-timeout',
         reason_enoconn: result.reason === 'enoconn',
       })
-      return { ok: true, short, sessionId, idle }
+      return { ok: true, short, sessionId, idle, rescued: true }
+    }
+    // The daemon has nothing under this id: send the dispatch once more, with
+    // the same nonce
+    if (
+      result.reason === 'ack-timeout' &&
+      list.ok &&
+      list.op === 'list' &&
+      !list.jobs.some((entry: { short: string }) => entry.short === short)
+    ) {
+      const retry = await sendControlRequest(
+        {
+          proto: DAEMON_PROTOCOL_VERSION,
+          op: 'dispatch',
+          d: { ...dispatch, nonce: result.nonce },
+          timeoutMs: 5000,
+        },
+        { timeoutMs: 6000 },
+      )
+      if (retry.ok && retry.op === 'dispatch') {
+        logForDebugging(`bg: ack-timeout recovered via redispatch (${short})`, {
+          level: 'warn',
+        })
+        await logEventAsync('tengu_bg_dispatch_rescued', {
+          reason_ack_timeout: true,
+          reason_enoconn: false,
+          via_redispatch: true,
+        })
+        return { ok: true, short, sessionId, idle, rescued: true }
+      }
     }
   }
   if (seeded) await rm(jobDir, { recursive: true, force: true }).catch(() => {})
@@ -352,6 +400,7 @@ async function assembleAndDispatch(
       alive: true,
       short,
       error: `Session ${short} is already running — \`claude attach ${short}\` to join it`,
+      reason: 'short_alive',
     }
   }
   if (result.reason === 'stale-short') {
@@ -359,11 +408,16 @@ async function assembleAndDispatch(
       ok: false,
       error:
         'Previous session is still shutting down — try again in a moment',
+      reason: 'stale_short',
     }
   }
   return {
     ok: false,
     error: `Couldn't reach the ${bgSupervisorNoun()} (${describeDispatchFailure(result.reason)})${daemonHint('status')}`,
+    reason:
+      result.reason === 'daemon-unreachable'
+        ? 'daemon_unavailable'
+        : result.reason.replace(/-/g, '_'),
   }
 }
 

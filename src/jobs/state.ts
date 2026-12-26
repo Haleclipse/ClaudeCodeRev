@@ -568,6 +568,7 @@ export function createJobRecord(opts: {
     initialPrompt: opts.template.initialPrompt,
     sessionId: opts.sessionId,
     resumeSessionId: opts.sessionId,
+    daemonShort: opts.sessionId.slice(0, 8),
     cwd: opts.cwd,
     createdAt: now,
     updatedAt: now,

@@ -865,6 +865,7 @@ async function classifySession(
       nameSource: latest?.nameSource,
       sessionId: latest?.sessionId ?? getSessionId(),
       resumeSessionId: getSessionId(),
+      daemonShort: latest?.daemonShort,
       cliVersion: MACRO.VERSION,
       cwd: latest?.cwd ?? getCwd(),
       ...worktreeOwnershipFields(worktree, latest),
