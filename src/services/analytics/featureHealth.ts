@@ -2,6 +2,7 @@ import snakeCase from 'lodash-es/snakeCase.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
+  logEventAsync,
 } from './index.js'
 
 /**
@@ -43,6 +44,38 @@ export function logFeatureBad(featureName: string, errorCode: string): void {
 
 export function logFeatureSad(featureName: string, errorCode: string): void {
   logEvent('tengu_feature_sad', {
+    feature_name:
+      featureName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    error_code:
+      errorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+}
+
+/** The same events, awaited: for a caller that exits right after reporting. */
+export async function logFeatureOkAsync(featureName: string): Promise<void> {
+  await logEventAsync('tengu_feature_ok', {
+    feature_name:
+      featureName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+}
+
+export async function logFeatureBadAsync(
+  featureName: string,
+  errorCode: string,
+): Promise<void> {
+  await logEventAsync('tengu_feature_bad', {
+    feature_name:
+      featureName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    error_code:
+      errorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+}
+
+export async function logFeatureSadAsync(
+  featureName: string,
+  errorCode: string,
+): Promise<void> {
+  await logEventAsync('tengu_feature_sad', {
     feature_name:
       featureName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     error_code:

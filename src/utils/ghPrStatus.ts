@@ -1,6 +1,11 @@
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { atomicWriteFile } from './atomicWrite.js'
 import { limit } from './concurrency.js'
@@ -251,6 +256,14 @@ async function fetchPrStatusViaRest(
       else if (response.status === 403 || response.status === 429) {
         noteRateLimit(response)
       }
+      logFeatureBad(
+        'github_pr_status_direct',
+        response.status === 401
+          ? 'unauthorized'
+          : response.status === 403 || response.status === 429
+            ? 'rate_limited'
+            : 'http_error',
+      )
       logForDebugging(
         `[ghPrStatus] REST list ${response.status} on ${origin.host}`,
         { level: 'debug' },
@@ -258,9 +271,14 @@ async function fetchPrStatusViaRest(
       return null
     }
   } catch {
+    logFeatureBad('github_pr_status_direct', 'fetch_threw')
     return null
   }
-  if (!restCache.pr) return null
+  if (!restCache.pr) {
+    logFeatureOk('github_pr_status_direct')
+    return null
+  }
+  let reviewDecisionUnavailable = false
   const reviewIsStale =
     listChanged ||
     Date.now() - restCache.lastReviewFetchAt >= REVIEW_REFRESH_MS
@@ -274,7 +292,14 @@ async function fetchPrStatusViaRest(
     if (decision !== null) {
       restCache.reviewDecision = decision
       restCache.lastReviewFetchAt = Date.now()
+    } else {
+      reviewDecisionUnavailable = true
     }
+  }
+  if (reviewDecisionUnavailable) {
+    logFeatureSad('github_pr_status_direct', 'review_decision_unavailable')
+  } else {
+    logFeatureOk('github_pr_status_direct')
   }
   return {
     number: restCache.pr.number,

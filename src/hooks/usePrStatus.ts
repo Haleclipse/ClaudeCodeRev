@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getLastInteractionTime } from '../bootstrap/state.js'
 import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
+import { logFeatureSad } from '../services/analytics/featureHealth.js'
 import {
   fetchBranchPrStatus,
   isPrStatusRestEnabled,
@@ -122,6 +123,9 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
 
       if (Date.now() - start > SLOW_GH_THRESHOLD_MS) {
         disabledRef.current = true
+        if (isPrStatusRestEnabled()) {
+          logFeatureSad('github_pr_status_direct', 'slow_disabled')
+        }
         return
       }
 
