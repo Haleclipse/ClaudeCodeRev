@@ -98,7 +98,7 @@ function buildCloudOfferSection(): string {
     !isBgSession() &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
     isPolicyAllowed('allow_remote_sessions') &&
-    !(getAllowedChannels().length > 0)
+    getAllowedChannels().length === 0
   ) {
     return `
 ## Offer cloud first

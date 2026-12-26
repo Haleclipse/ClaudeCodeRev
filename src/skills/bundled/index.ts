@@ -37,35 +37,29 @@ export function initBundledSkills(): void {
   registerBatchSkill()
   registerStuckSkill()
   registerFewerPermissionPromptsSkill()
-  if (feature('KAIROS') || feature('KAIROS_DREAM')) {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const { registerDreamSkill } = require('./dream.js')
-    /* eslint-enable @typescript-eslint/no-require-imports */
-    registerDreamSkill()
-  }
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { registerDreamSkill } = require('./dream.js')
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  registerDreamSkill()
   if (feature('REVIEW_ARTIFACT')) {
     /* eslint-disable @typescript-eslint/no-require-imports */
     const { registerHunterSkill } = require('./hunter.js')
     /* eslint-enable @typescript-eslint/no-require-imports */
     registerHunterSkill()
   }
-  if (feature('AGENT_TRIGGERS')) {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const { registerLoopSkill } = require('./loop.js')
-    /* eslint-enable @typescript-eslint/no-require-imports */
-    // /loop's isEnabled delegates to isKairosCronEnabled() — same lazy
-    // per-invocation pattern as the cron tools. Registered unconditionally;
-    // the skill's own isEnabled callback decides visibility.
-    registerLoopSkill()
-  }
-  if (feature('AGENT_TRIGGERS_REMOTE')) {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const {
-      registerScheduleRemoteAgentsSkill,
-    } = require('./scheduleRemoteAgents.js')
-    /* eslint-enable @typescript-eslint/no-require-imports */
-    registerScheduleRemoteAgentsSkill()
-  }
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { registerLoopSkill } = require('./loop.js')
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  // /loop's isEnabled delegates to isKairosCronEnabled() — same lazy
+  // per-invocation pattern as the cron tools. Registered unconditionally;
+  // the skill's own isEnabled callback decides visibility.
+  registerLoopSkill()
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const {
+    registerScheduleRemoteAgentsSkill,
+  } = require('./scheduleRemoteAgents.js')
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  registerScheduleRemoteAgentsSkill()
   if (
     feature('BUILDING_CLAUDE_APPS') &&
     !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL)

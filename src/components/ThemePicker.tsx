@@ -1,4 +1,3 @@
-import { feature } from 'bun:bundle'
 import * as React from 'react'
 import { useState } from 'react'
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
@@ -128,9 +127,7 @@ export function ThemePicker({
     label: string
     value: ThemeSetting | typeof NEW_CUSTOM_THEME
   }[] = [
-    ...(feature('AUTO_THEME')
-      ? [{ label: 'Auto (match terminal)', value: 'auto' as const }]
-      : []),
+    { label: 'Auto (match terminal)', value: 'auto' },
     { label: 'Dark mode', value: 'dark' },
     { label: 'Light mode', value: 'light' },
     {

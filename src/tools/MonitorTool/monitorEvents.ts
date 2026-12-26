@@ -1,4 +1,3 @@
-import { feature } from 'bun:bundle'
 import {
   STATUS_TAG,
   SUMMARY_TAG,
@@ -27,9 +26,7 @@ export function enqueueMonitorEvent(
   // Housekeeping suffix: appended unless opts.isHousekeeping, and only when
   // agent push is enabled.
   const housekeepingSuffix =
-    !opts?.isHousekeeping &&
-    feature('KAIROS_PUSH_NOTIFICATION') &&
-    isAgentPushEnabled()
+    !opts?.isHousekeeping && isAgentPushEnabled()
       ? `\nIf this event is something the user would act on now, send a ${PUSH_NOTIFICATION_TOOL_NAME}. Routine or benign output doesn't need one.`
       : ''
   const message = `<${TASK_NOTIFICATION_TAG}>${taskIdLine}

@@ -1,4 +1,3 @@
-import { feature } from 'bun:bundle'
 import React, {
   createContext,
   useContext,
@@ -119,23 +118,19 @@ export function ThemeProvider({
   const { internal_querier } = useStdin()
 
   // Watch for live terminal theme changes while 'auto' is active.
-  // Positive feature() pattern so the watcher import is dead-code-eliminated
-  // in builds without AUTO_THEME.
   useEffect(() => {
-    if (feature('AUTO_THEME')) {
-      if (activeSetting !== 'auto' || !internal_querier) return
-      let cleanup: (() => void) | undefined
-      let cancelled = false
-      void import('../../utils/systemThemeWatcher.js').then(
-        ({ watchSystemTheme }) => {
-          if (cancelled) return
-          cleanup = watchSystemTheme(internal_querier, setSystemTheme)
-        },
-      )
-      return () => {
-        cancelled = true
-        cleanup?.()
-      }
+    if (activeSetting !== 'auto' || !internal_querier) return
+    let cleanup: (() => void) | undefined
+    let cancelled = false
+    void import('../../utils/systemThemeWatcher.js').then(
+      ({ watchSystemTheme }) => {
+        if (cancelled) return
+        cleanup = watchSystemTheme(internal_querier, setSystemTheme)
+      },
+    )
+    return () => {
+      cancelled = true
+      cleanup?.()
     }
   }, [activeSetting, internal_querier])
 

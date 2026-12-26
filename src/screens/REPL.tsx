@@ -6037,24 +6037,20 @@ export function REPL({
   useMailboxBridge({ isLoading, onSubmitMessage: handleIncomingPrompt })
 
   // Scheduled tasks from .claude/scheduled_tasks.json (CronCreate/Delete/List)
-  if (feature('AGENT_TRIGGERS')) {
-    // Assistant mode bypasses the isLoading gate (the proactive tick →
-    // Sleep → tick loop would otherwise starve the scheduler), and so does
-    // CLAUDE_CODE_PROACTIVE.
-    // Read once on mount: kairosEnabled is set in initialState (main.tsx) and
-    // never mutated — no subscription needed. The tengu_kairos_cron runtime gate
-    // is checked inside useScheduledTasks's effect (not here) since wrapping a
-    // hook call in a dynamic condition would break rules-of-hooks.
-    // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-    const assistantMode = useMemo(
-      () =>
-        store.getState().kairosEnabled ||
-        isEnvTruthy(process.env.CLAUDE_CODE_PROACTIVE),
-      [],
-    )
-    // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-    useScheduledTasks!({ isLoading, assistantMode, setMessages })
-  }
+  // Assistant mode bypasses the isLoading gate (the proactive tick →
+  // Sleep → tick loop would otherwise starve the scheduler), and so does
+  // CLAUDE_CODE_PROACTIVE.
+  // Read once on mount: kairosEnabled is set in initialState (main.tsx) and
+  // never mutated — no subscription needed. The tengu_kairos_cron runtime gate
+  // is checked inside useScheduledTasks's effect (not here) since wrapping a
+  // hook call in a dynamic condition would break rules-of-hooks.
+  const assistantMode = useMemo(
+    () =>
+      store.getState().kairosEnabled ||
+      isEnvTruthy(process.env.CLAUDE_CODE_PROACTIVE),
+    [],
+  )
+  useScheduledTasks!({ isLoading, assistantMode, setMessages })
 
   // Note: Permission polling is now handled by useInboxPoller
   // - Workers receive permission responses via mailbox messages
