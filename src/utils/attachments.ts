@@ -269,6 +269,7 @@ import type { MemorySelector } from '../memdir/memorySelector.js'
 import { memoryFreshnessText } from '../memdir/memoryAge.js'
 import { stampMemoryLastRead } from '../memdir/memoryStamps.js'
 import {
+  getAutoMemEntrypoint,
   getAutoMemPath,
   isAutoMemoryEnabled,
   isTinyMemoryEnabled,
@@ -3655,7 +3656,15 @@ function getMemoryUpdateAttachments(
       ? prev
       : { ...prev, pendingMemoryUpdates: [] },
   )
+  // The auto memory entrypoint counts as in context too, unless the index
+  // content env var is set to an empty string
+  const autoMemEntrypoint =
+    isAutoMemoryEnabled() &&
+    process.env.CLAUDE_COWORK_MEMORY_INDEX_CONTENT !== ''
+      ? getAutoMemEntrypoint()
+      : null
   const isInContext = (path: string) =>
+    path === autoMemEntrypoint ||
     toolUseContext.readFileState.has(path) ||
     (toolUseContext.loadedNestedMemoryPaths?.has(path) ?? false)
   return updates.map(update => ({
