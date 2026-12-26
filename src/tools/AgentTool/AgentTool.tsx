@@ -1141,6 +1141,7 @@ export const AgentTool = buildTool({
               onProgress
             ) {
               onProgress({
+                type: 'progress',
                 toolUseID: `agent_${assistantMessage.message.id}`,
                 data: {
                   message: normalizedFirstMessage,
@@ -1542,6 +1543,7 @@ export const AgentTool = buildTool({
                 onProgress
               ) {
                 onProgress({
+                  type: 'progress',
                   toolUseID: message.toolUseID,
                   data: message.data,
                 })
@@ -1578,6 +1580,7 @@ export const AgentTool = buildTool({
 
                 // Forward progress updates
                 onProgress({
+                  type: 'progress',
                   toolUseID: `agent_${assistantMessage.message.id}`,
                   data: {
                     message: m,

@@ -428,10 +428,20 @@ export type { ToolProgressData }
 
 export type Progress = ToolProgressData | HookProgress
 
-export type ToolProgress<P extends ToolProgressData> = {
-  toolUseID: string
-  data: P
-}
+/**
+ * What a tool reports while it runs: progress to show with its tool use, or a
+ * notification for the host.
+ */
+export type ToolProgress<P extends ToolProgressData> =
+  | {
+      type: 'progress'
+      toolUseID: string
+      data: P
+    }
+  | {
+      type: 'notification'
+      notification: Notification
+    }
 
 export function filterToolProgressMessages(
   progressMessagesForMessage: ProgressMessage[],

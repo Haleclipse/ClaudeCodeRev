@@ -42,6 +42,7 @@ export function createSamplingFunctions(
       const toolUseId = `repl_${randomUUID()}`
       const toolInput = { prompt: prompt.slice(0, 200) }
       onProgress?.({
+        type: 'progress',
         toolUseID: toolUseId,
         data: {
           type: 'repl_tool_call',
@@ -72,6 +73,7 @@ export function createSamplingFunctions(
         if (startsWithApiErrorPrefix(text)) throw new Error(text)
         const result = outputSchema ? jsonParse(text) : text
         onProgress?.({
+          type: 'progress',
           toolUseID: toolUseId,
           data: {
             type: 'repl_tool_call',
@@ -86,6 +88,7 @@ export function createSamplingFunctions(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         onProgress?.({
+          type: 'progress',
           toolUseID: toolUseId,
           data: {
             type: 'repl_tool_call',

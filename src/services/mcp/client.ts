@@ -2159,6 +2159,7 @@ export const fetchToolsForClient = memoizeWithLRU(
               // Emit progress when tool starts
               if (onProgress && toolUseId) {
                 onProgress({
+                  type: 'progress',
                   toolUseID: toolUseId,
                   data: {
                     type: 'mcp_progress',
@@ -2192,6 +2193,7 @@ export const fetchToolsForClient = memoizeWithLRU(
                       onProgress && toolUseId
                         ? progressData => {
                             onProgress({
+                              type: 'progress',
                               toolUseID: toolUseId,
                               data: progressData,
                             })
@@ -2204,6 +2206,7 @@ export const fetchToolsForClient = memoizeWithLRU(
                   // Emit progress when tool completes successfully
                   if (onProgress && toolUseId) {
                     onProgress({
+                      type: 'progress',
                       toolUseID: toolUseId,
                       data: {
                         type: 'mcp_progress',
@@ -2247,6 +2250,7 @@ export const fetchToolsForClient = memoizeWithLRU(
                   // Emit progress when tool fails
                   if (onProgress && toolUseId) {
                     onProgress({
+                      type: 'progress',
                       toolUseID: toolUseId,
                       data: {
                         type: 'mcp_progress',

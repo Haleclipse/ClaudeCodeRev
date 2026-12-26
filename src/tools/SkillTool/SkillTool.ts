@@ -310,6 +310,7 @@ async function executeForkedSkill(
           )
           if (hasToolContent) {
             onProgress({
+              type: 'progress',
               toolUseID: `skill_${parentMessage.message.id}`,
               data: {
                 message: m,

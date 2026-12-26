@@ -54,6 +54,7 @@ import {
 import type {
   ReplContext,
   ReplHydration,
+  ReplProgress,
   ReplProgressData,
   ReplToolEvent,
 } from './types.js'
@@ -429,10 +430,12 @@ export const REPLTool = buildTool({
         ),
       ),
     )
-    const handleToolProgress = (progress: {
-      toolUseID: string
-      data: ReplProgressData
-    }) => {
+    const handleToolProgress = (progress: ReplProgress) => {
+      // Anything else goes to the caller unrecorded
+      if (progress.type !== 'progress') {
+        onProgress?.(progress)
+        return
+      }
       const data = progress.data
       recordToolEvent(events, data)
       if (data.phase === 'start') scriptTimer.onToolStart()
@@ -441,7 +444,7 @@ export const REPLTool = buildTool({
         (data.result === undefined
           ? progress
           : {
-              toolUseID: progress.toolUseID,
+              ...progress,
               data: { ...data, result: undefined },
             }) as Parameters<NonNullable<typeof onProgress>>[0],
       )

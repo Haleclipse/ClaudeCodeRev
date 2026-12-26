@@ -283,6 +283,7 @@ export const TaskOutputTool: Tool<InputSchema, TaskOutputToolOutput> =
       // Blocking: wait for completion
       if (onProgress) {
         onProgress({
+          type: 'progress',
           toolUseID: `task-output-waiting-${Date.now()}`,
           data: {
             type: 'waiting_for_task',

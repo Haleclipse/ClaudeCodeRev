@@ -73,6 +73,7 @@ function createToolWrapper(
     const fail = (error: string) => {
       calls.push({ id: toolUseId, name: tool.name, input })
       onProgress?.({
+        type: 'progress',
         toolUseID: toolUseId,
         data: {
           type: 'repl_tool_call',
@@ -86,6 +87,7 @@ function createToolWrapper(
       return errorResult(tool.name, error)
     }
     onProgress?.({
+      type: 'progress',
       toolUseID: toolUseId,
       data: {
         type: 'repl_tool_call',
@@ -268,6 +270,7 @@ function createToolWrapper(
       }
       calls.push({ id: toolUseId, name: tool.name, input: finalInput })
       onProgress?.({
+        type: 'progress',
         toolUseID: toolUseId,
         data: {
           type: 'repl_tool_call',
@@ -334,6 +337,7 @@ function createToolWrapper(
       )) {
       }
       onProgress?.({
+        type: 'progress',
         toolUseID: toolUseId,
         data: {
           type: 'repl_tool_call',

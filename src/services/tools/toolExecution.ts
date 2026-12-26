@@ -98,6 +98,7 @@ import type {
   PermissionResult,
 } from '../../utils/permissions/PermissionResult.js'
 import { WORKSPACE_BASH_TOOL_NAME } from '../../utils/permissions/permissionRuleParser.js'
+import { enqueueSdkEvent } from '../../utils/sdkEventQueue.js'
 import {
   startSessionActivity,
   stopSessionActivity,
@@ -682,6 +683,27 @@ function streamedCheckPermissionsAndCallTool(
     mcpServerType,
     mcpServerBaseUrl,
     progress => {
+      // A notification goes to the host and SDK stream, not the transcript
+      if (progress.type === 'notification') {
+        const { notification } = progress
+        toolUseContext.addNotification?.(notification)
+        if ('text' in notification) {
+          enqueueSdkEvent({
+            type: 'system',
+            subtype: 'notification',
+            key: notification.key,
+            text: notification.text,
+            priority: notification.priority,
+            ...(notification.color !== undefined && {
+              color: notification.color,
+            }),
+            ...(notification.timeoutMs !== undefined && {
+              timeout_ms: notification.timeoutMs,
+            }),
+          })
+        }
+        return
+      }
       logEvent('tengu_tool_use_progress', {
         messageID:
           messageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1503,12 +1525,7 @@ async function checkPermissionsAndCallTool(
       },
       canUseTool,
       assistantMessage,
-      progress => {
-        onToolProgress({
-          toolUseID: progress.toolUseID,
-          data: progress.data,
-        })
-      },
+      onToolProgress,
     )
     const durationMs = Date.now() - startTime
     const memoryAfter = process.memoryUsage()

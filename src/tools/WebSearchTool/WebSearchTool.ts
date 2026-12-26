@@ -346,6 +346,7 @@ export const WebSearchTool = buildTool({
                 progressCounter++
                 if (onProgress) {
                   onProgress({
+                    type: 'progress',
                     toolUseID: `search-progress-${progressCounter}`,
                     data: {
                       type: 'query_update',
@@ -376,6 +377,7 @@ export const WebSearchTool = buildTool({
           progressCounter++
           if (onProgress) {
             onProgress({
+              type: 'progress',
               toolUseID: toolUseId || `search-progress-${progressCounter}`,
               data: {
                 type: 'search_results_received',
