@@ -241,6 +241,8 @@ export async function* withRetry<T>(
   let persistentAttempt = 0
   let remoteAuthRetries = 0
   let unchangedOAuthTokenRetries = 0
+  // The OAuth access token in use when the current client was created
+  let clientAccessToken: string | undefined
   const onErrorRetriedTags = new Set<string>()
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     if (options.signal?.aborted) {
@@ -306,12 +308,9 @@ export async function* withRetry<T>(
           if (!getAnthropicApiKey() && shouldUseWIFAuth()) {
             ;(await getWIFTokenCache().catch(() => null))?.invalidate()
           }
-          const failedAccessToken = isAnthropicAuthEnabled()
-            ? getClaudeAIOAuthTokens()?.accessToken
-            : undefined
-          if (failedAccessToken) {
-            await handleOAuth401Error(failedAccessToken)
-            if (getClaudeAIOAuthTokens()?.accessToken === failedAccessToken) {
+          if (clientAccessToken) {
+            await handleOAuth401Error(clientAccessToken)
+            if (getClaudeAIOAuthTokens()?.accessToken === clientAccessToken) {
               // With an SDK OAuth refresh callback registered, an unchanged
               // token after the refresh attempt fails without retrying it.
               // Without one it gets a couple of attempts; remote-mode auth
@@ -334,6 +333,9 @@ export async function* withRetry<T>(
           }
         }
         client = await getClient()
+        clientAccessToken = isAnthropicAuthEnabled()
+          ? getClaudeAIOAuthTokens()?.accessToken
+          : undefined
       }
 
       const result = await operation(client, attempt, retryContext)
