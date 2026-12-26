@@ -156,6 +156,7 @@ import { ElicitationDialog } from '../components/mcp/ElicitationDialog.js'
 import { PromptDialog } from '../components/hooks/PromptDialog.js'
 import type { PromptRequest, PromptResponse } from '../types/hooks.js'
 import PromptInput from '../components/PromptInput/PromptInput.js'
+import { PromptInputBanner } from '../components/PromptInput/PromptInputBanner.js'
 import { PromptInputQueuedCommands } from '../components/PromptInput/PromptInputQueuedCommands.js'
 import { useRemoteSession } from '../hooks/useRemoteSession.js'
 import { useDirectConnect } from '../hooks/useDirectConnect.js'
@@ -1709,6 +1710,11 @@ export function REPL({
   // on resume (initialMessages present) so we don't re-title a resumed
   // session from mid-conversation context.
   const haikuTitleAttemptedRef = useRef((initialMessages?.length ?? 0) > 0)
+  // Passed to clearConversation: the new conversation may be titled again
+  const resetTerminalTitle = useCallback(() => {
+    haikuTitleAttemptedRef.current = false
+    setHaikuTitle(undefined)
+  }, [])
   const agentTitle = mainThreadAgentDefinition?.agentType
   const terminalTitle =
     sessionTitle ?? aiTitle ?? agentTitle ?? haikuTitle ?? 'Claude Code'
@@ -2319,7 +2325,7 @@ export function REPL({
     UserMessage | undefined
   >(undefined)
   const [showCostDialog, setShowCostDialog] = useState(false)
-  const [conversationId, setConversationId] = useState(randomUUID())
+  const [conversationId, setConversationId] = useState(() => randomUUID())
 
   // Resume-return dialog: shown after resuming an old, large session
   const [resumeReturnPrompt, setResumeReturnPrompt] = useState<{
@@ -2753,13 +2759,20 @@ export function REPL({
 
         // Restore standalone agent context from the resumed conversation
         // Always reset to the new session's values (or clear if none)
-        setAppState(prev => ({
-          ...prev,
-          standaloneAgentContext: computeStandaloneAgentContext(
+        setAppState(prev => {
+          const resumedContext = computeStandaloneAgentContext(
             log.agentName,
             log.agentColor,
-          ),
-        }))
+          )
+          const prideGradient = prev.standaloneAgentContext?.prideGradient
+          return {
+            ...prev,
+            standaloneAgentContext:
+              resumedContext || prideGradient
+                ? { name: '', ...resumedContext, prideGradient }
+                : undefined,
+          }
+        })
         void updateSessionName(log.agentName)
 
         // Restore read file state from the message history
@@ -3733,6 +3746,7 @@ export function REPL({
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
         memorySelector: memorySelectorRef.current,
         isolationLatch: isolationLatchRef.current,
+        resetTerminalTitle,
         addResponseLength,
         resetResponseLength,
         pushApiMetricsEntry:
@@ -3808,6 +3822,7 @@ export function REPL({
       customSystemPrompt,
       appendSystemPrompt,
       setConversationId,
+      resetTerminalTitle,
       taskRegistry,
     ],
   )
@@ -4607,9 +4622,8 @@ export function REPL({
           setAppState,
           setConversationId,
           isolationLatch: isolationLatchRef.current,
+          resetTerminalTitle,
         })
-        haikuTitleAttemptedRef.current = false
-        setHaikuTitle(undefined)
         bashTools.current.clear()
         bashToolsProcessedIdx.current = 0
 
@@ -6633,23 +6647,26 @@ export function REPL({
 
   const toolPermissionOverlay =
     focusedInputDialog === 'tool-permission' ? (
-      <PermissionRequest
-        key={toolUseConfirmQueue[0]?.toolUseID}
-        onDone={() => setToolUseConfirmQueue(([_, ...tail]) => tail)}
-        onReject={handleQueuedCommandOnCancel}
-        toolUseConfirm={toolUseConfirmQueue[0]!}
-        toolUseContext={getToolUseContext(
-          messages,
-          messages,
-          abortController ?? createAbortController(),
-          mainLoopModel,
-        )}
-        verbose={verbose}
-        workerBadge={toolUseConfirmQueue[0]?.workerBadge}
-        setStickyFooter={
-          isFullscreenEnvEnabled() ? setPermissionStickyFooter : undefined
-        }
-      />
+      <>
+        <PromptInputBanner />
+        <PermissionRequest
+          key={toolUseConfirmQueue[0]?.toolUseID}
+          onDone={() => setToolUseConfirmQueue(([_, ...tail]) => tail)}
+          onReject={handleQueuedCommandOnCancel}
+          toolUseConfirm={toolUseConfirmQueue[0]!}
+          toolUseContext={getToolUseContext(
+            messages,
+            messages,
+            abortController ?? createAbortController(),
+            mainLoopModel,
+          )}
+          verbose={verbose}
+          workerBadge={toolUseConfirmQueue[0]?.workerBadge}
+          setStickyFooter={
+            isFullscreenEnvEnabled() ? setPermissionStickyFooter : undefined
+          }
+        />
+      </>
     ) : null
 
   // In fullscreen, ALL local-jsx slash commands float in the modal slot —
@@ -6839,6 +6856,9 @@ export function REPL({
           bottom={
             <Box flexDirection="row" width="100%" alignItems="flex-end">
               <Box flexDirection="column" flexGrow={1}>
+                {((focusedInputDialog &&
+                  focusedInputDialog !== 'tool-permission') ||
+                  toolJSX?.shouldHidePromptInput) && <PromptInputBanner />}
                 {permissionStickyFooter}
                 {/* Immediate local-jsx commands (/btw, /sandbox, /assistant,
                   /issue) render here, NOT inside scrollable. They stay mounted
@@ -7227,6 +7247,7 @@ export function REPL({
                         getAppState={() => store.getState()}
                         setConversationId={setConversationId}
                         isolationLatch={isolationLatchRef.current}
+                        resetTerminalTitle={resetTerminalTitle}
                       />
                     )
                   : null}

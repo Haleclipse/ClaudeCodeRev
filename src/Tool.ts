@@ -366,6 +366,8 @@ export type ToolUseContext = {
   }
   /** Which side of web search / connector isolation this session is on */
   isolationLatch?: IsolationLatch
+  // Set by the REPL: clears the generated terminal title on /clear
+  resetTerminalTitle?: () => void
   toolDecisions?: Map<
     string,
     {
