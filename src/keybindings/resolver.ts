@@ -1,4 +1,9 @@
 import type { Key } from '../ink.js'
+import {
+  isMacosOptionChar,
+  MACOS_OPTION_META_CHARS,
+} from '../utils/keyboardShortcuts.js'
+import { getPlatform } from '../utils/platform.js'
 import { getKeyName, matchesBinding } from './match.js'
 import { chordToString } from './parser.js'
 import type {
@@ -80,6 +85,16 @@ export function getBindingDisplayText(
  * Build a ParsedKeystroke from Ink's input/key.
  */
 function buildKeystroke(input: string, key: Key): ParsedKeystroke | null {
+  // macOS without "Option as Meta": Option+T arrives as a character
+  if (
+    getPlatform() === 'macos' &&
+    !key.meta &&
+    !key.ctrl &&
+    isMacosOptionChar(input)
+  ) {
+    input = MACOS_OPTION_META_CHARS[input]
+    key = { ...key, meta: true }
+  }
   const keyName = getKeyName(input, key)
   if (!keyName) return null
 

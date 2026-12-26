@@ -166,7 +166,7 @@ import {
   storeImageAndRecord,
 } from '../../utils/imageStore.js'
 import {
-  isMacosOptionChar,
+  isMacosOptionHintChar,
   MACOS_OPTION_SPECIAL_CHARS,
 } from '../../utils/keyboardShortcuts.js'
 import { logError } from '../../utils/log.js'
@@ -1630,7 +1630,7 @@ function PromptInput({
     if (e.defaultPrevented || e.didStopImmediatePropagation()) return
 
     // Detect failed Alt shortcuts on macOS (Option key produces special characters)
-    if (getPlatform() === 'macos' && isMacosOptionChar(e.key)) {
+    if (getPlatform() === 'macos' && isMacosOptionHintChar(e.key)) {
       const shortcut = MACOS_OPTION_SPECIAL_CHARS[e.key]
       const terminalName = getNativeCSIuTerminalDisplayName()
       const jsx = terminalName ? (
