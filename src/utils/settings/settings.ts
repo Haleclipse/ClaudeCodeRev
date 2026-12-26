@@ -649,9 +649,21 @@ export function updateSettingsForSource(
     // Mark this as an internal write before writing the file
     markInternalWrite(filePath)
 
+    // Symlinks are followed for user settings and for files directly in the
+    // user config directory; other project and local settings also refuse a
+    // symlinked parent directory
+    const isInUserConfigDir =
+      dirname(filePath) === getSettingsRootPathForSource('userSettings')
     writeFileSyncAndFlush_DEPRECATED(
       filePath,
       jsonStringify(updatedSettings, null, 2) + '\n',
+      {
+        encoding: 'utf-8',
+        allowSymlink: source === 'userSettings' || isInUserConfigDir,
+        checkParentDir:
+          (source === 'projectSettings' || source === 'localSettings') &&
+          !isInUserConfigDir,
+      },
     )
 
     // Invalidate the session cache since settings have been updated

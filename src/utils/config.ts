@@ -1263,13 +1263,15 @@ function saveConfig<A extends object>(
     (value, key) =>
       jsonStringify(value) !== jsonStringify(defaultConfig[key as keyof A]),
   )
-  // Write config file with secure permissions - mode only applies to new files
+  // Write config file with secure permissions - mode only applies to new files.
+  // The config file may be a symlink
   writeFileSyncAndFlush_DEPRECATED(
     file,
     jsonStringify(filteredConfig, null, 2),
     {
       encoding: 'utf-8',
       mode: 0o600,
+      allowSymlink: true,
     },
   )
 }
@@ -1438,13 +1440,15 @@ function saveConfigWithLock<A extends object>(
       // No file to backup or backup failed, continue with write
     }
 
-    // Write config file with secure permissions - mode only applies to new files
+    // Write config file with secure permissions - mode only applies to new files.
+    // The config file may be a symlink
     writeFileSyncAndFlush_DEPRECATED(
       file,
       jsonStringify(filteredConfig, null, 2),
       {
         encoding: 'utf-8',
         mode: 0o600,
+        allowSymlink: true,
       },
     )
     return true

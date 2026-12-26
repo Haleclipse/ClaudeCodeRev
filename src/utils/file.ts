@@ -1,4 +1,12 @@
-import { chmodSync, writeFileSync as fsWriteFileSync } from 'fs'
+import { randomBytes } from 'crypto'
+import {
+  closeSync,
+  constants as fsConstants,
+  fchmodSync,
+  fsyncSync,
+  openSync,
+  writeFileSync,
+} from 'fs'
 import { realpath, stat } from 'fs/promises'
 import { homedir } from 'os'
 import {
@@ -15,7 +23,7 @@ import {
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
-import { isENOENT, isFsInaccessible } from './errors.js'
+import { getErrnoCode, isENOENT, isFsInaccessible } from './errors.js'
 import {
   detectEncodingForResolvedPath,
   detectLineEndingsForString,
@@ -348,81 +356,127 @@ export function isDirEmpty(dirPath: string): boolean {
  * Writes to a file and flushes the file to disk
  * @param filePath The path to the file to write to
  * @param content The content to write to the file
- * @param options Options for writing the file, including encoding and mode
+ * @param options Options for writing the file, including encoding and mode.
+ *   Unless `allowSymlink` is set, a target that is a symlink is refused, and
+ *   with `checkParentDir` so is a symlinked parent directory. With
+ *   `allowSymlink` the write goes to the link target and the link is preserved
  * @deprecated Use `fs.promises.writeFile` with flush option instead for non-blocking writes.
  * Sync file writes block the event loop and cause performance issues.
  */
 export function writeFileSyncAndFlush_DEPRECATED(
   filePath: string,
   content: string,
-  options: { encoding: BufferEncoding; mode?: number } = { encoding: 'utf-8' },
+  options: {
+    encoding: BufferEncoding
+    mode?: number
+    allowSymlink?: boolean
+    checkParentDir?: boolean
+  } = { encoding: 'utf-8' },
 ): void {
   const fs = getFsImplementation()
+  const noFollow = options.allowSymlink ? 0 : fsConstants.O_NOFOLLOW
 
-  // Check if the target file is a symlink to preserve it for all users
-  // Note: We don't use safeResolvePath here because we need to manually handle
-  // symlinks to ensure we write to the target while preserving the symlink itself
   let targetPath = filePath
-  try {
-    // Try to read the symlink - if successful, it's a symlink
-    const linkTarget = fs.readlinkSync(filePath)
-    // Resolve to absolute path
-    targetPath = isAbsolute(linkTarget)
-      ? linkTarget
-      : resolve(dirname(filePath), linkTarget)
-    logForDebugging(`Writing through symlink: ${filePath} -> ${targetPath}`)
-  } catch {
-    // ENOENT (doesn't exist) or EINVAL (not a symlink) — keep targetPath = filePath
+  let targetMode: number | undefined
+  let targetExists = false
+
+  if (options.allowSymlink) {
+    // Check if the target file is a symlink to preserve it
+    // Note: We don't use safeResolvePath here because we need to manually handle
+    // symlinks to ensure we write to the target while preserving the symlink itself
+    try {
+      // Try to read the symlink - if successful, it's a symlink
+      const linkTarget = fs.readlinkSync(filePath)
+      // Resolve to absolute path
+      targetPath = isAbsolute(linkTarget)
+        ? linkTarget
+        : resolve(dirname(filePath), linkTarget)
+      logForDebugging(`Writing through symlink: ${filePath} -> ${targetPath}`)
+    } catch {
+      // ENOENT (doesn't exist) or EINVAL (not a symlink) — keep targetPath = filePath
+    }
+  } else {
+    if (options.checkParentDir) {
+      // Opening with O_NOFOLLOW fails on a symlinked directory; other errors
+      // are ignored here
+      try {
+        closeSync(
+          openSync(
+            dirname(filePath),
+            fsConstants.O_RDONLY |
+              fsConstants.O_DIRECTORY |
+              fsConstants.O_NOFOLLOW,
+          ),
+        )
+      } catch (e) {
+        const code = getErrnoCode(e)
+        if (code === 'ELOOP' || code === 'ENOTDIR') {
+          throw new Error(
+            `Refusing to write into symlinked directory: ${dirname(filePath)}`,
+          )
+        }
+      }
+    }
+    try {
+      const linkStats = fs.lstatSync(filePath)
+      if (linkStats.isSymbolicLink()) {
+        throw new Error(
+          `Refusing to write through symlink: ${filePath}. Resolve the symlink and pass the real target path explicitly.`,
+        )
+      }
+      targetMode = linkStats.mode
+      targetExists = true
+    } catch (e) {
+      if (!isENOENT(e)) throw e
+    }
   }
 
   // Try atomic write first
-  const tempPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`
+  const tempPath = `${targetPath}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`
 
-  // Check if target file exists and get its permissions (single stat, reused in both atomic and fallback paths)
-  let targetMode: number | undefined
-  let targetExists = false
-  try {
-    targetMode = fs.statSync(targetPath).mode
-    targetExists = true
-    logForDebugging(`Preserving file permissions: ${targetMode.toString(8)}`)
-  } catch (e) {
-    if (!isENOENT(e)) throw e
-    if (options.mode !== undefined) {
-      // Use provided mode for new files
-      targetMode = options.mode
-      logForDebugging(
-        `Setting permissions for new file: ${targetMode.toString(8)}`,
-      )
+  // Permissions of an existing link target (reused in both atomic and fallback paths)
+  if (options.allowSymlink && !targetExists) {
+    try {
+      targetMode = fs.statSync(targetPath).mode
+      targetExists = true
+    } catch (e) {
+      if (!isENOENT(e)) throw e
     }
+  }
+  if (targetExists && targetMode !== undefined) {
+    logForDebugging(`Preserving file permissions: ${targetMode.toString(8)}`)
+  } else if (options.mode !== undefined) {
+    // Use provided mode for new files
+    targetMode = options.mode
+    logForDebugging(`Setting permissions for new file: ${targetMode.toString(8)}`)
   }
 
   try {
     logForDebugging(`Writing to temp file: ${tempPath}`)
 
-    // Write to temp file with flush and mode (if specified for new file)
-    const writeOptions: {
-      encoding: BufferEncoding
-      flush: boolean
-      mode?: number
-    } = {
-      encoding: options.encoding,
-      flush: true,
+    // Create the temp file exclusively, with the mode if it is for a new file
+    const fd = openSync(
+      tempPath,
+      fsConstants.O_WRONLY |
+        fsConstants.O_CREAT |
+        fsConstants.O_EXCL |
+        noFollow,
+      !targetExists && options.mode !== undefined ? options.mode : undefined,
+    )
+    try {
+      writeFileSync(fd, content, { encoding: options.encoding })
+      // For existing files, apply their permissions
+      if (targetExists && targetMode !== undefined) {
+        fchmodSync(fd, targetMode)
+        logForDebugging(`Applied original permissions to temp file`)
+      }
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
     }
-    // Only set mode in writeFileSync for new files to ensure atomic permission setting
-    if (!targetExists && options.mode !== undefined) {
-      writeOptions.mode = options.mode
-    }
-
-    fsWriteFileSync(tempPath, content, writeOptions)
     logForDebugging(
       `Temp file written successfully, size: ${content.length} bytes`,
     )
-
-    // For existing files or if mode was not set atomically, apply permissions
-    if (targetExists && targetMode !== undefined) {
-      chmodSync(tempPath, targetMode)
-      logForDebugging(`Applied original permissions to temp file`)
-    }
 
     // Atomic rename (on POSIX systems, this is atomic)
     // On Windows, this will overwrite the destination if it exists
@@ -444,27 +498,34 @@ export function writeFileSyncAndFlush_DEPRECATED(
 
     // Fallback to non-atomic write
     logForDebugging(`Falling back to non-atomic write for ${targetPath}`)
+    let fd: number
     try {
-      const fallbackOptions: {
-        encoding: BufferEncoding
-        flush: boolean
-        mode?: number
-      } = {
-        encoding: options.encoding,
-        flush: true,
+      fd = openSync(
+        targetPath,
+        fsConstants.O_WRONLY |
+          fsConstants.O_CREAT |
+          fsConstants.O_TRUNC |
+          noFollow,
+        // Only set mode for new files
+        !targetExists && options.mode !== undefined ? options.mode : undefined,
+      )
+    } catch (openError) {
+      if (getErrnoCode(openError) === 'ELOOP') {
+        throw new Error(
+          `Refusing to write through symlink: ${targetPath} (O_NOFOLLOW)`,
+        )
       }
-      // Only set mode for new files
-      if (!targetExists && options.mode !== undefined) {
-        fallbackOptions.mode = options.mode
-      }
-
-      fsWriteFileSync(targetPath, content, fallbackOptions)
+      logForDebugging(`Non-atomic write also failed: ${openError}`)
+      throw openError
+    }
+    try {
+      writeFileSync(fd, content, { encoding: options.encoding })
+      fsyncSync(fd)
       logForDebugging(
         `File ${targetPath} written successfully with non-atomic fallback`,
       )
-    } catch (fallbackError) {
-      logForDebugging(`Non-atomic write also failed: ${fallbackError}`)
-      throw fallbackError
+    } finally {
+      closeSync(fd)
     }
   }
 }
