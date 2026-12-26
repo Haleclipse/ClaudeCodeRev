@@ -103,6 +103,7 @@ function DirectoryInput({
           <PromptInputFooterSuggestions
             suggestions={suggestions}
             selectedSuggestion={selectedSuggestion}
+            noPad
           />
         </Box>
       )}
