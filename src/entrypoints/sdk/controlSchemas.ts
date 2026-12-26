@@ -906,6 +906,56 @@ export const SDKControlMessageRatedResponseSchema = lazySchema(() =>
 // Control Request/Response Wrappers
 // ============================================================================
 
+export const AgentOriginatedControlRequestSchema = lazySchema(() =>
+  z
+    .union([
+      SDKControlPermissionRequestSchema(),
+      SDKHookCallbackRequestSchema(),
+      SDKControlMcpMessageRequestSchema(),
+      SDKControlOAuthTokenRefreshRequestSchema(),
+      SDKControlElicitationRequestSchema(),
+      SDKControlRequestUserDialogRequestSchema(),
+    ])
+    .describe(
+      'Control requests the agent loop originates and needs a reply to — the loop→client RPC slice of SDKControlRequestInner. The remaining members are client→loop commands (set/get/mcp/auth/etc).',
+    ),
+)
+
+export const ClientOriginatedControlRequestSchema = lazySchema(() =>
+  z
+    .union([
+      SDKControlInterruptRequestSchema(),
+      SDKControlInitializeRequestSchema(),
+      SDKControlSetPermissionModeRequestSchema(),
+      SDKControlSetModelRequestSchema(),
+      SDKControlSetMaxThinkingTokensRequestSchema(),
+      SDKControlRenameSessionRequestSchema(),
+      SDKControlSetColorRequestSchema(),
+      SDKControlMcpStatusRequestSchema(),
+      SDKControlGetContextUsageRequestSchema(),
+      SDKControlGetSessionCostRequestSchema(),
+      SDKControlGetBinaryVersionRequestSchema(),
+      SDKControlMcpCallRequestSchema(),
+      SDKControlFileSuggestionsRequestSchema(),
+      SDKControlRewindFilesRequestSchema(),
+      SDKControlCancelAsyncMessageRequestSchema(),
+      SDKControlReadFileRequestSchema(),
+      SDKControlSeedReadStateRequestSchema(),
+      SDKControlMcpSetServersRequestSchema(),
+      SDKControlReloadPluginsRequestSchema(),
+      SDKControlMcpReconnectRequestSchema(),
+      SDKControlMcpToggleRequestSchema(),
+      SDKControlMessageRatedRequestSchema(),
+      SDKControlStopTaskRequestSchema(),
+      SDKControlApplyFlagSettingsRequestSchema(),
+      SDKControlGetSettingsRequestSchema(),
+      SDKControlSubmitFeedbackRequestSchema(),
+    ])
+    .describe(
+      'Control requests a client sends to drive the loop — the client→loop command slice of SDKControlRequestInner. The remaining members are loop→client RPCs that block on a reply (see AgentOriginatedControlRequest).',
+    ),
+)
+
 export const SDKControlRequestInnerSchema = lazySchema(() =>
   z.union([
     SDKControlInterruptRequestSchema(),
