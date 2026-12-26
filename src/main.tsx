@@ -1900,7 +1900,10 @@ async function run(): Promise<CommanderCommand> {
     .option(
       '--plugin-url <url>',
       'Fetch a plugin .zip from a URL for this session only (repeatable: --plugin-url A --plugin-url B)',
-      (val: string, prev: string[]) => [...prev, val],
+      (val: string, prev: string[]) => [
+        ...prev,
+        ...val.split(/\s+/).filter(Boolean),
+      ],
       [] as string[],
     )
     .option('--disable-slash-commands', 'Disable all skills', () => true)
@@ -5604,9 +5607,7 @@ async function run(): Promise<CommanderCommand> {
       new Option(
         '--remote-control [name]',
         'Start an interactive session with Remote Control enabled (optionally named)',
-      )
-        .argParser(value => value || true)
-        .hideHelp(),
+      ).argParser(value => value || true),
     )
     program.addOption(
       new Option('--rc [name]', 'Alias for --remote-control')
