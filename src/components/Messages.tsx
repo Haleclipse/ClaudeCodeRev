@@ -986,6 +986,9 @@ const MessagesImpl = ({
       />
     )
 
+    // Inlined in the bundle; its name slot remains
+    const wrapped = row
+
     if (unseenDivider && index === dividerBeforeIndex) {
       return [
         <Box key="unseen-divider" marginTop={1}>
@@ -995,10 +998,10 @@ const MessagesImpl = ({
             color="inactive"
           />
         </Box>,
-        row,
+        wrapped,
       ]
     }
-    return row
+    return wrapped
   }
 
   // Search indexing: for tool_result messages, look up the Tool and use
