@@ -792,6 +792,37 @@ export async function validatePluginContents(
 ): Promise<ValidationResult[]> {
   const results: ValidationResult[] = []
 
+  // A CLAUDE.md at the plugin root is not loaded as project context
+  const rootContextFileNames = new Set(['claude.md', 'claude.local.md'])
+  let rootEntries: Dirent[] = []
+  try {
+    rootEntries = await readdir(pluginDir, { withFileTypes: true })
+  } catch {}
+  for (const entry of rootEntries) {
+    if (
+      !entry.isFile() ||
+      !rootContextFileNames.has(entry.name.toLowerCase())
+    ) {
+      continue
+    }
+    const hint =
+      entry.name.toLowerCase() === 'claude.local.md'
+        ? 'Remove it from the plugin root.'
+        : 'To ship context with your plugin, use a skill (skills/<name>/SKILL.md) instead.'
+    results.push({
+      success: true,
+      errors: [],
+      warnings: [
+        {
+          path: 'root',
+          message: `${entry.name} at the plugin root is not loaded as project context. ${hint}`,
+        },
+      ],
+      filePath: path.join(pluginDir, entry.name),
+      fileType: 'plugin',
+    })
+  }
+
   const dirs: Array<['skill' | 'agent' | 'command', string]> = [
     ['skill', path.join(pluginDir, 'skills')],
     ['agent', path.join(pluginDir, 'agents')],
