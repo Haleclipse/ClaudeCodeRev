@@ -9,6 +9,7 @@ import {
   cleanMessagesForLogging,
   collectReplIds,
   isChainParticipant,
+  isLoggableMessage,
   recordTranscript,
   transcriptCursorEnd,
 } from '../utils/sessionStorage.js'
@@ -42,6 +43,10 @@ export function useLogMessages(
   // First-uuid change = compaction or /clear rebuilt the array; length alone
   // can't detect this since post-compact [CB,summary,...keep,new] may be longer.
   const firstMessageUuidRef = useRef<UUID | undefined>(undefined)
+  // The message the recorded prefix ended with, and whether it is one the
+  // transcript records
+  const lastRecordedTailUuidRef = useRef<string | undefined>(undefined)
+  const isRecordedTailLoggableRef = useRef(true)
   // Guard against stale async .then() overwriting a fresher sync update when
   // an incremental render fires before the compaction .then() resolves.
   const callSeqRef = useRef(0)
@@ -70,11 +75,18 @@ export function useLogMessages(
     // First-render: firstMessageUuidRef is undefined. Compaction: first uuid changes.
     // Both are !isIncremental, but first-render sync-walk is safe (no messagesToKeep).
     const wasFirstRender = firstMessageUuidRef.current === undefined
+    // The recorded prefix must still end with the same message, unless that
+    // message is not recorded and nothing was added
+    const isSameTail =
+      prevLength === 0 ||
+      messages[prevLength - 1]?.uuid === lastRecordedTailUuidRef.current ||
+      (!isRecordedTailLoggableRef.current && prevLength === messages.length)
     const isIncremental =
       currentFirstUuid !== undefined &&
       !wasFirstRender &&
       currentFirstUuid === firstMessageUuidRef.current &&
-      prevLength <= messages.length
+      prevLength <= messages.length &&
+      isSameTail
     // Same-head shrink: tombstone filter, rewind, snip, partial-compact.
     // Distinguished from compaction (first uuid changes) because the tail
     // is either an existing on-disk message or a fresh message that this
@@ -95,6 +107,10 @@ export function useLogMessages(
       isLoading,
     )
     if (!isIncremental) scannedLengthRef.current = endIndex
+    const tail = messages[endIndex - 1]
+    lastRecordedTailUuidRef.current = tail?.uuid
+    isRecordedTailLoggableRef.current =
+      tail === undefined || isLoggableMessage(tail)
     if (endIndex === startIndex) return
 
     // Full array on first call + after compaction: recordTranscript's own
@@ -142,7 +158,8 @@ export function useLogMessages(
     // the async .then() correction is raced out by the next effect's seq bump
     // on large sessions where recordTranscript(fullArray) is slow. Only the
     // compaction case (first uuid changed) remains unsafe — tail may be
-    // messagesToKeep whose last-actually-recorded uuid differs.
+    // messagesToKeep whose last-actually-recorded uuid differs. A same-head
+    // array whose recorded tail was replaced also waits for the async value.
     if (isIncremental || wasFirstRender || isSameHeadShrink) {
       // Match EXACTLY what recordTranscript persists: cleanMessagesForLogging
       // applies both the isLoggableMessage filter and (for external users) the
