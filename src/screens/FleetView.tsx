@@ -331,9 +331,10 @@ function jobAge(job: Job): string {
 }
 
 /** "in X" before the next loop run, else the job's age. */
-function jobAgeLabel(job: Job, nextFireAt?: number | null): string {
-  if (nextFireAt != null && nextFireAt > Date.now()) {
-    return `in ${formatDuration(nextFireAt - Date.now(), { mostSignificantOnly: true })}`
+export function formatJobAge(job: Job, nextFireAt?: number | null): string {
+  const now = Date.now()
+  if (nextFireAt != null && nextFireAt > now) {
+    return `in ${formatDuration(nextFireAt - now, { mostSignificantOnly: true })}`
   }
   return jobAge(job)
 }
@@ -435,7 +436,7 @@ function columnWidths(
 ) {
   const age = Math.max(
       AGE_MIN_WIDTH,
-      ...jobs.map(job => stringWidth(jobAgeLabel(job, nextFireAt(job)))),
+      ...jobs.map(job => stringWidth(formatJobAge(job, nextFireAt(job)))),
     ),
     label = Math.min(
       40,
@@ -4416,7 +4417,7 @@ export function FleetView({
                     ? loopKicks.get(job.state.sessionId)?.count
                     : undefined
                 }
-                age={jobAgeLabel(
+                age={formatJobAge(
                   job,
                   loopJobIds.has(job.id)
                     ? loopKicks.get(job.state.sessionId)?.nextAt
