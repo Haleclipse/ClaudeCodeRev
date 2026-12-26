@@ -4,6 +4,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/gr
 import {
   getSubscriptionType,
   isClaudeAISubscriber,
+  isEnterprisePAYGSubscriber,
   isMaxSubscriber,
   isTeamPremiumSubscriber,
 } from '../auth.js'
@@ -50,7 +51,7 @@ export type ModelOption = {
   descriptionForModel?: string
 }
 
-export function getDefaultOptionForUser(fastMode = false): ModelOption {
+export function getDefaultOptionForUser(fastMode?: boolean): ModelOption {
   if (process.env.USER_TYPE === 'ant') {
     const currentModel = renderDefaultModelSetting(
       getDefaultMainLoopModelSetting(),
@@ -77,7 +78,7 @@ export function getDefaultOptionForUser(fastMode = false): ModelOption {
   return {
     value: null,
     label: is3P ? 'Default' : 'Default (recommended)',
-    description: `Use the default model (currently ${renderDefaultModelSetting(getDefaultMainLoopModelSetting())})${is3P ? '' : ` · ${formatModelPricing(COST_TIER_3_15)}`}`,
+    description: `Use the default model (currently ${renderDefaultModelSetting(getDefaultMainLoopModelSetting())})${is3P ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
   }
 }
 
@@ -339,7 +340,7 @@ function getOpusPlanOption(): ModelOption {
 }
 
 // @[MODEL LAUNCH]: Update the model picker lists below to include/reorder options for the new model.
-// Each user tier (ant, Max/Team Premium, Pro/Team Standard/Enterprise, PAYG 1P, PAYG 3P) has its own list.
+// Each user tier (ant, Max/Team Premium/usage-based Enterprise, Pro/Team Standard/Enterprise, PAYG 1P, PAYG 3P) has its own list.
 function getModelOptionsBase(fastMode = false): ModelOption[] {
   if (process.env.USER_TYPE === 'ant') {
     // Build options from antModels config
@@ -360,8 +361,13 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
   }
 
   if (isClaudeAISubscriber()) {
-    if (isMaxSubscriber() || isTeamPremiumSubscriber()) {
-      // Max and Team Premium users: Opus is default, show Sonnet as alternative
+    if (
+      isMaxSubscriber() ||
+      isTeamPremiumSubscriber() ||
+      isEnterprisePAYGSubscriber()
+    ) {
+      // Max, Team Premium and usage-based Enterprise users: Opus is default,
+      // show Sonnet as alternative
       const premiumOptions = [getDefaultOptionForUser(fastMode)]
       if (
         !isOpus1mMergeEnabled() &&
@@ -380,7 +386,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
       return premiumOptions
     }
 
-    // Pro/Team Standard/Enterprise users: Sonnet is default, show Opus as alternative
+    // Pro/Team Standard/other Enterprise users: Sonnet is default, show Opus as alternative
     const standardOptions = [getDefaultOptionForUser(fastMode)]
     if (checkSonnet1mAccess()) {
       standardOptions.push(getMaxSonnet46_1MOption())
@@ -399,26 +405,28 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     return standardOptions
   }
 
-  // PAYG 1P API: Default (Sonnet) + Sonnet 1M + Opus 4.7 + Opus 1M (unless the
-  // default Opus has a native 1M window) + Haiku, with custom entries (gateway)
-  // replacing the built-in ones
+  // PAYG 1P API: Default (Opus) + Opus 1M (unless merged into the default or
+  // the default Opus has a native 1M window) + Sonnet 4.6 + Sonnet 1M + Haiku,
+  // with custom entries (gateway) replacing the built-in ones
   if (isFirstPartyLikeProvider()) {
     const payg1POptions = [getDefaultOptionForUser(fastMode)]
-    const customSonnet = getCustomSonnetOption()
-    if (customSonnet !== undefined) {
-      payg1POptions.push(customSonnet)
-    } else if (checkSonnet1mAccess()) {
-      payg1POptions.push(getSonnet46_1MOption())
-    }
     const customOpus = getCustomOpusOption()
     if (customOpus !== undefined) {
       payg1POptions.push(customOpus)
-    } else if (isOpus1mMergeEnabled()) {
-      payg1POptions.push(getMergedOpus1MOption(true))
+    } else if (
+      !isOpus1mMergeEnabled() &&
+      checkOpus1mAccess() &&
+      !isDefaultOpusNative1M()
+    ) {
+      payg1POptions.push(getOpus47_1MOption(fastMode))
+    }
+    const customSonnet = getCustomSonnetOption()
+    if (customSonnet !== undefined) {
+      payg1POptions.push(customSonnet)
     } else {
-      payg1POptions.push(getOpus47Option())
-      if (checkOpus1mAccess() && !isDefaultOpusNative1M()) {
-        payg1POptions.push(getOpus47_1MOption())
+      payg1POptions.push(getSonnet46Option())
+      if (checkSonnet1mAccess()) {
+        payg1POptions.push(getSonnet46_1MOption())
       }
     }
     payg1POptions.push(getCustomHaikuOption() ?? getHaiku45Option())

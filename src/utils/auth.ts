@@ -1947,6 +1947,13 @@ export function isEnterpriseSubscriber(): boolean {
   return getSubscriptionType() === 'enterprise'
 }
 
+export function isEnterprisePAYGSubscriber(): boolean {
+  return (
+    getSubscriptionType() === 'enterprise' &&
+    getSeatTier() === 'enterprise_usage_based'
+  )
+}
+
 export function isProSubscriber(): boolean {
   return getSubscriptionType() === 'pro'
 }

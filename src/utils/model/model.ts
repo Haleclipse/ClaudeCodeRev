@@ -12,6 +12,7 @@ import {
 import {
   getSubscriptionType,
   isClaudeAISubscriber,
+  isEnterprisePAYGSubscriber,
   isMaxSubscriber,
   isProSubscriber,
   isTeamPremiumSubscriber,
@@ -185,8 +186,11 @@ export function getRuntimeMainLoopModel(params: {
  * Get the default main loop model setting.
  *
  * This handles the built-in default:
- * - Opus for Max and Team Premium users
- * - Sonnet 4.6 for all other users (including Team Standard, Pro, Enterprise)
+ * - Opus for Max, Team Premium and usage-based Enterprise subscribers
+ * - Opus for PAYG users on a first-party-like provider
+ * - Opus 4.7 on Mantle
+ * - Sonnet for all other users (including Team Standard, Pro, other
+ *   Enterprise and other providers)
  *
  * @returns The default model setting to use
  */
@@ -199,13 +203,17 @@ export function getDefaultMainLoopModelSetting(): ModelName | ModelAlias {
     )
   }
 
-  // Max users get Opus as default
-  if (isMaxSubscriber()) {
-    return getDefaultOpusModel() + (isOpus1mMergeEnabled() ? '[1m]' : '')
-  }
-
-  // Team Premium gets Opus (same as Max)
-  if (isTeamPremiumSubscriber()) {
+  if (isClaudeAISubscriber()) {
+    // Max, Team Premium and usage-based Enterprise get Opus as default
+    if (
+      isMaxSubscriber() ||
+      isTeamPremiumSubscriber() ||
+      isEnterprisePAYGSubscriber()
+    ) {
+      return getDefaultOpusModel() + (isOpus1mMergeEnabled() ? '[1m]' : '')
+    }
+  } else if (isFirstPartyLikeProvider()) {
+    // PAYG on a first-party-like provider gets Opus too
     return getDefaultOpusModel() + (isOpus1mMergeEnabled() ? '[1m]' : '')
   }
 
@@ -214,7 +222,7 @@ export function getDefaultMainLoopModelSetting(): ModelName | ModelAlias {
     return getModelStrings().opus47
   }
 
-  // PAYG (1P and other 3P), Enterprise, Team Standard, and Pro get Sonnet as
+  // PAYG (other 3P), other Enterprise, Team Standard, and Pro get Sonnet as
   // default. Note that PAYG (3P) may default to an older Sonnet model
   return getDefaultSonnetModel()
 }
@@ -320,7 +328,11 @@ export function getCanonicalName(fullModelName: ModelName): ModelShortName {
 export function getClaudeAiUserDefaultModelDescription(
   fastMode = false,
 ): string {
-  if (isMaxSubscriber() || isTeamPremiumSubscriber()) {
+  if (
+    isMaxSubscriber() ||
+    isTeamPremiumSubscriber() ||
+    isEnterprisePAYGSubscriber()
+  ) {
     const showFastPricing = fastMode && isOpus47FastModeEnabled()
     if (isOpus1mMergeEnabled()) {
       return `Opus 4.7 with 1M context · Most capable for complex work${showFastPricing ? getOpus46PricingSuffix(true) : ''}`
