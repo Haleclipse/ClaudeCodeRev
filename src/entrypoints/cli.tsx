@@ -357,7 +357,7 @@ async function main(): Promise<void> {
           Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
           sleep(500, undefined, { unref: true }),
         ]).catch(() => {})
-        process.exit(0)
+        process.exit(process.exitCode ?? 0)
       }
     }
     return

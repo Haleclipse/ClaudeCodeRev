@@ -22,6 +22,7 @@ import {
   createJobRecord,
   getJobDir,
   getJobsDir,
+  isSettledJob,
   isTerminalJobState,
   listJobs,
   readJobState,
@@ -889,7 +890,28 @@ export async function stopHandler(id: string | undefined): Promise<void> {
   }
   logFeatureOk('cli_bg_stop')
   process.stdout.write(`stopped ${short}\n`)
-  const state = await readJobState(getJobDir(short))
+  const jobDir = getJobDir(short),
+    state = await readJobState(jobDir)
+  // A record not yet settled is written as stopped
+  if (state && !isSettledJob(state)) {
+    const now = new Date().toISOString()
+    await writeJobState(jobDir, {
+      ...state,
+      state: 'stopped',
+      detail: 'stopped',
+      tempo: 'idle',
+      needs: undefined,
+      block: undefined,
+      inFlight: undefined,
+      updatedAt: now,
+      firstTerminalAt: state.firstTerminalAt ?? now,
+    }).catch(error =>
+      logForDebugging(
+        `bg stop terminal write failed: ${errorMessage(error)}`,
+        { level: 'warn' },
+      ),
+    )
+  }
   await logEventAsync('tengu_bg_agent_action', {
     action:
       'stop' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
