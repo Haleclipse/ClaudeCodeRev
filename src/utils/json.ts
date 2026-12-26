@@ -82,26 +82,25 @@ export function safeParseJSONC(json: string | null | undefined): unknown {
  * @param newItem The new item to add to the array
  * @returns The modified jsonc string
  */
-/**
- * Bun.JSONL.parseChunk if available, false otherwise.
- * Supports both strings and Buffers, minimizing memory usage and copies.
- * Also handles BOM stripping internally.
- */
 type BunJSONLParseChunk = (
   data: string | Buffer,
   offset?: number,
 ) => { values: unknown[]; error: null | Error; read: number; done: boolean }
 
-const bunJSONLParse: BunJSONLParseChunk | false = (() => {
-  if (typeof Bun === 'undefined') return false
-  const b = Bun as Record<string, unknown>
-  const jsonl = b.JSONL as Record<string, unknown> | undefined
-  if (!jsonl?.parseChunk) return false
-  return jsonl.parseChunk as BunJSONLParseChunk
-})()
+/**
+ * Bun.JSONL.parseChunk if available.
+ * Supports both strings and Buffers, minimizing memory usage and copies.
+ * Also handles BOM stripping internally.
+ */
+function getBunJSONLParseChunk(): BunJSONLParseChunk | undefined {
+  return (Bun as { JSONL?: { parseChunk?: BunJSONLParseChunk } }).JSONL
+    ?.parseChunk
+}
 
-function parseJSONLBun<T>(data: string | Buffer): T[] {
-  const parse = bunJSONLParse as BunJSONLParseChunk
+function parseJSONLBun<T>(
+  data: string | Buffer,
+  parse: BunJSONLParseChunk,
+): T[] {
   const len = data.length
   const result = parse(data)
   if (!result.error || result.done || result.read >= len) {
@@ -181,8 +180,9 @@ function parseJSONLString<T>(data: string): T[] {
  * falls back to indexOf-based scanning otherwise.
  */
 export function parseJSONL<T>(data: string | Buffer): T[] {
-  if (bunJSONLParse) {
-    return parseJSONLBun<T>(data)
+  const parse = getBunJSONLParseChunk()
+  if (parse) {
+    return parseJSONLBun<T>(data, parse)
   }
   if (typeof data === 'string') {
     return parseJSONLString<T>(data)

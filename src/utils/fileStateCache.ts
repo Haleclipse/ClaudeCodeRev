@@ -1,4 +1,3 @@
-import { createHash } from 'crypto'
 import { LRUCache } from 'lru-cache'
 import { normalize } from 'path'
 
@@ -31,8 +30,7 @@ const DEFAULT_MAX_CACHE_SIZE_BYTES = 25 * 1024 * 1024
 const MAX_RETAINED_CONTENT_BYTES = 4096
 
 function hashFileContent(content: string): string {
-  if (typeof Bun !== 'undefined') return Bun.hash(content).toString(36)
-  return createHash('sha1').update(content).digest('base64url')
+  return Bun.hash(content).toString(36)
 }
 
 /**

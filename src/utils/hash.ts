@@ -1,8 +1,8 @@
 /**
  * djb2 string hash — fast non-cryptographic hash returning a signed 32-bit int.
- * Deterministic across runtimes (unlike Bun.hash which uses wyhash). Use as a
- * fallback when Bun.hash isn't available, or when you need on-disk-stable
- * output (e.g. cache directory names that must survive runtime upgrades).
+ * Deterministic across runtimes (unlike Bun.hash which uses wyhash). Use when
+ * you need on-disk-stable output (e.g. cache directory names that must survive
+ * runtime upgrades).
  */
 export function djb2Hash(str: string): number {
   let hash = 0
@@ -17,30 +17,15 @@ export function djb2Hash(str: string): number {
  * sha256 and collision-resistant enough for diff detection (not crypto-safe).
  */
 export function hashContent(content: string): string {
-  if (typeof Bun !== 'undefined') {
-    return Bun.hash(content).toString()
-  }
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const crypto = require('crypto') as typeof import('crypto')
-  return crypto.createHash('sha256').update(content).digest('hex')
+  return Bun.hash(content).toString()
 }
 
 /**
- * Hash two strings without allocating a concatenated temp string. Bun path
- * seed-chains wyhash (hash(a) feeds as seed to hash(b)); Node path uses
- * incremental SHA-256 update. Seed-chaining naturally disambiguates
- * ("ts","code") vs ("tsc","ode") so no separator is needed under Bun.
+ * Hash two strings without allocating a concatenated temp string, by
+ * seed-chaining wyhash (hash(a) feeds as seed to hash(b)). Seed-chaining
+ * naturally disambiguates ("ts","code") vs ("tsc","ode") so no separator is
+ * needed.
  */
 export function hashPair(a: string, b: string): string {
-  if (typeof Bun !== 'undefined') {
-    return Bun.hash(b, Bun.hash(a)).toString()
-  }
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const crypto = require('crypto') as typeof import('crypto')
-  return crypto
-    .createHash('sha256')
-    .update(a)
-    .update('\0')
-    .update(b)
-    .digest('hex')
+  return Bun.hash(b, Bun.hash(a)).toString()
 }
