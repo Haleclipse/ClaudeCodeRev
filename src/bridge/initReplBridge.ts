@@ -404,11 +404,11 @@ export async function initReplBridge(
   }
 
   // Shared by both v1 and v2 — fires on every title-worthy user message until
-  // it returns true. At count 1: deriveTitle placeholder immediately, then
-  // generateSessionTitle (Haiku, sentence-case) fire-and-forget upgrade. At
-  // count 3: re-generate over the full conversation. Skips entirely if the
-  // title is explicit (/remote-control <name> or /rename) — re-checks
-  // sessionStorage at call time so /rename between messages isn't clobbered.
+  // it returns true. At count 1: generateSessionTitle (Haiku, sentence-case),
+  // fire-and-forget. At count 3: re-generate over the full conversation. Skips
+  // entirely if the title is explicit (/remote-control <name> or /rename) —
+  // re-checks sessionStorage at call time so /rename between messages isn't
+  // clobbered. A local AI title not yet written from here is synced instead.
   // Skips count 1 if initialMessages already derived (that title is fresh);
   // still refreshes at count 3. v2 passes cse_*; updateBridgeSessionTitle
   // retags internally.
@@ -436,25 +436,34 @@ export async function initReplBridge(
     }).catch(() => {})
   }
   // Fire-and-forget Haiku generation with post-await guards. Re-checks /rename
-  // (sessionStorage), v1 env-lost (lastBridgeSessionId), and same-session
-  // out-of-order resolution (genSeq — count-1's Haiku resolving after count-3
-  // would clobber the richer title). generateSessionTitle never rejects.
+  // (explicit title, sessionStorage), a new local AI title, v1 env-lost
+  // (lastBridgeSessionId), and same-session out-of-order resolution (genSeq —
+  // count-1's Haiku resolving after count-3 would clobber the richer title).
+  // A failed read of the remote session drops the title. generateSessionTitle
+  // never rejects.
   const generateAndPatch = (input: string, bridgeSessionId: string): void => {
     const gen = ++genSeq
     const atCount = userMessageCount
     void generateSessionTitle(input, AbortSignal.timeout(15_000)).then(
       async generated => {
-        const isStale = () =>
-          gen !== genSeq ||
-          lastBridgeSessionId !== bridgeSessionId ||
-          getCurrentSessionTitle(getSessionId())
+        const hasNewAiTitle = () => {
+            const aiTitle = getCurrentSessionAiTitle(getSessionId())
+            return Boolean(aiTitle && !writtenTitles.has(aiTitle))
+          },
+          isStale = () =>
+            gen !== genSeq ||
+            lastBridgeSessionId !== bridgeSessionId ||
+            hasExplicitTitle ||
+            getCurrentSessionTitle(getSessionId()) ||
+            hasNewAiTitle()
         if (!generated || isStale()) return
         const session = await getBridgeSession(bridgeSessionId, {
           baseUrl,
           getAccessToken: getBridgeAccessToken,
         }).catch(() => null)
         if (isStale()) return
-        if (session?.title && !writtenTitles.has(session.title)) {
+        if (session === null) return
+        if (session.title && !writtenTitles.has(session.title)) {
           lockedBridgeSessionId = bridgeSessionId
           return
         }
@@ -482,6 +491,27 @@ export async function initReplBridge(
     ) {
       return true
     }
+    // A local AI title this side has not written goes to the remote session,
+    // unless it cannot be read or was renamed elsewhere
+    const aiTitle = getCurrentSessionAiTitle(getSessionId())
+    if (aiTitle && !writtenTitles.has(aiTitle)) {
+      const atCount = userMessageCount
+      void getBridgeSession(bridgeSessionId, {
+        baseUrl,
+        getAccessToken: getBridgeAccessToken,
+      })
+        .catch(() => null)
+        .then(session => {
+          if (hasExplicitTitle || getCurrentSessionTitle(getSessionId())) return
+          if (session === null) return
+          if (session.title && !writtenTitles.has(session.title)) {
+            lockedBridgeSessionId = bridgeSessionId
+            return
+          }
+          patch(aiTitle, bridgeSessionId, atCount)
+        })
+      return true
+    }
     // v1 env-lost re-creates the session with a new ID. Reset the count so
     // the new session gets its own count-3 derivation; hasTitle stays true
     // (new session was created via getCurrentTitle(), which reads the count-1
@@ -495,8 +525,6 @@ export async function initReplBridge(
     lastBridgeSessionId = bridgeSessionId
     userMessageCount++
     if (userMessageCount === 1 && !hasTitle) {
-      const placeholder = deriveTitle(text)
-      if (placeholder) patch(placeholder, bridgeSessionId, userMessageCount)
       generateAndPatch(text, bridgeSessionId)
     } else if (userMessageCount === 3) {
       const msgs = getMessages?.()
