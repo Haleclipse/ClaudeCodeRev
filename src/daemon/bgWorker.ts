@@ -4,6 +4,7 @@
 import { access, mkdir, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import type { AttacherCaps } from '../bootstrap/state.js'
+import { stripAnsi } from '../ink/stripAnsi.js'
 import { FOCUS_IN, FOCUS_OUT } from '../ink/termio/csi.js'
 import {
   bridgeReattachEnv,
@@ -57,6 +58,8 @@ const RESPAWN_DELAY_MS = 10000
 const MAX_ATTEMPTS = 20
 /** A failing exit this soon after a start counts towards a crash loop. */
 const FAST_CRASH_WINDOW_MS = 5000
+/** The most output quoted for a worker that exits before it connects. */
+const PRE_INIT_TAIL_CHARS = 200
 /** Liveness poll of a worker. */
 const PID_POLL_MS = 5000
 /** An active worker with no heartbeat for this long is reported as stalled. */
@@ -352,6 +355,8 @@ export class BgWorker {
   /** The latest output: cut back to 256 KiB once it passes 1.25 times that. */
   private ring: string[] = []
   private ringBytes = 0
+  /** Where in the ring the output of the latest process starts. */
+  private ringSpawnMark = 0
   private attempt = 0
   /** When the latest process of this worker was started. */
   private lastSpawnAt = 0
@@ -796,6 +801,17 @@ export class BgWorker {
     return count > 0 ? this.ring.slice(-count) : []
   }
 
+  /** The end of what the latest process has printed, on one line. */
+  private preInitErrorTail(): string | undefined {
+    const text = stripAnsi(this.ring.slice(this.ringSpawnMark).join(''))
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!text) return
+    return text.length > PRE_INIT_TAIL_CHARS
+      ? `…${text.slice(-PRE_INIT_TAIL_CHARS)}`
+      : text
+  }
+
   /** The DEC private modes the session has on. */
   decModeSnapshot(): number[] {
     return this.decModes.snapshot()
@@ -1009,6 +1025,7 @@ export class BgWorker {
   private async doSpawn(reattachEnv?: Record<string, string>): Promise<void> {
     this.attempt++
     this.workerReady = false
+    this.ringSpawnMark = this.ring.length
     this.lastSpawnAt = Date.now()
     const dispatch = this.dispatch
     const jobDir = getJobDir(dispatch.short)
@@ -1203,6 +1220,7 @@ export class BgWorker {
       }
       this.ring.splice(0, dropCount)
       this.ringBytes -= dropBytes
+      this.ringSpawnMark = Math.max(0, this.ringSpawnMark - dropCount)
     }
   }
 
@@ -1275,20 +1293,23 @@ export class BgWorker {
       return
     }
     if (code === 0) return this.settle('done')
-    const cause = signal ? `${signal} (${code})` : `exit ${code}`
+    const cause = signal ? `${signal} (${code})` : `exit ${code}`,
+      // What a process that never connected printed last is quoted with the cause
+      output = this.workerReady ? undefined : this.preInitErrorTail(),
+      suffix = output ? ` — ${output}` : ''
     // A restart that exits before the session connects is not tried again
     if (!this.workerReady && this.attempt >= 2) {
-      this.patch({ state: 'crashed', detail: `${cause} before init` })
+      this.patch({ state: 'crashed', detail: `${cause} before init${suffix}` })
       return this.settle('crashed')
     }
     if (crashLooping) {
       this.patch({
         state: 'crashed',
-        detail: `${cause} within ${FAST_CRASH_WINDOW_MS / 1000}s of spawn ×${this.fastCrashStreak}`,
+        detail: `${cause} within ${FAST_CRASH_WINDOW_MS / 1000}s of spawn ×${this.fastCrashStreak}${suffix}`,
       })
       return this.settle('crashed')
     }
-    this.scheduleRespawn(cause)
+    this.scheduleRespawn(`${cause}${suffix}`)
   }
 
   /** What lets the next process continue the Remote Control session. */

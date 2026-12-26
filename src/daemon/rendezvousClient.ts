@@ -1,6 +1,7 @@
 // Supervisor side of a worker's rendezvous socket.
 
 import { Socket } from 'net'
+import { logEvent } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { readLines } from './lineReader.js'
@@ -33,6 +34,8 @@ export function connectRendezvous(
   let current: Socket | undefined
   let closed = false
   let attempts = 0
+  // Set once the last attempt has failed, so it is reported once
+  let exhausted = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function connect() {
@@ -49,6 +52,7 @@ export function connectRendezvous(
     socket.once('connect', () => {
       connected = true
       attempts = 0
+      exhausted = false
       current = socket
       onConnect?.()
       socket.write(
@@ -74,12 +78,14 @@ export function connectRendezvous(
   }
 
   function scheduleReconnect() {
-    if (closed || timer) return
+    if (closed || timer || exhausted) return
     if (attempts >= MAX_CONNECT_ATTEMPTS) {
+      exhausted = true
       logForDebugging(
         `[bg-rv] ${socketPath}: ${attempts} connect attempts failed — giving up (pid-poll is liveness backstop)`,
         { level: 'warn' },
       )
+      logEvent('tengu_bg_rv_connect_exhausted', { attempts })
       return
     }
     const delay =
@@ -98,6 +104,7 @@ export function connectRendezvous(
       if (!current || current.destroyed) {
         if (attempts >= MAX_CONNECT_ATTEMPTS) {
           attempts = 0
+          exhausted = false
           scheduleReconnect()
         }
         return false

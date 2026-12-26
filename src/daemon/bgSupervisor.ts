@@ -172,7 +172,14 @@ export async function startBgSupervisor(
         setTimeout(dispatch, 100, entry, retries + 1, afterUpgrade)
         return
       }
-      log(`bg: dup dispatch ${entry.short} dropped (existing handle still live)`)
+      // Still finishing after the waits, or a session that is still live
+      const stillSettling =
+        existing.isKilling || existing.isRetiring || existing.record.outcome
+      log(
+        stillSettling
+          ? `bg: dispatch ${entry.short} dropped — retry budget exhausted (handle still settling)`
+          : `bg: dup dispatch ${entry.short} dropped (existing handle still live)`,
+      )
       logFeatureOk('daemon_bg_session_create')
       return
     }
