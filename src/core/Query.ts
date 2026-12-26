@@ -13,6 +13,7 @@ import type {
   Transport,
 } from '@anthropic-ai/claude-agent-sdk'
 import { AbortError } from '../entrypoints/agentSdkTypes.js'
+import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import { SdkControlServerTransport } from '../services/mcp/SdkControlTransport.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { Stream } from '../utils/stream.js'
@@ -511,7 +512,9 @@ export class Query implements AsyncIterator<any, void> {
   }
 
   async interrupt(): Promise<void> {
-    await this.request({ subtype: 'interrupt' })
+    return withFeatureHealth('sdk_interrupt', async () => {
+      await this.request({ subtype: 'interrupt' })
+    })
   }
 
   async setPermissionMode(mode: string): Promise<void> {
@@ -530,7 +533,9 @@ export class Query implements AsyncIterator<any, void> {
   }
 
   async applyFlagSettings(settings: Record<string, unknown>): Promise<void> {
-    await this.request({ subtype: 'apply_flag_settings', settings })
+    return withFeatureHealth('sdk_apply_flag_settings', async () => {
+      await this.request({ subtype: 'apply_flag_settings', settings })
+    })
   }
 
   async getSettings(): Promise<any> {
@@ -541,13 +546,15 @@ export class Query implements AsyncIterator<any, void> {
     userMessageId: string,
     options?: { dryRun?: boolean },
   ): Promise<any> {
-    return (
-      await this.request({
-        subtype: 'rewind_files',
-        user_message_id: userMessageId,
-        dry_run: options?.dryRun,
-      })
-    ).response
+    return withFeatureHealth('sdk_rewind_files', async () => {
+      return (
+        await this.request({
+          subtype: 'rewind_files',
+          user_message_id: userMessageId,
+          dry_run: options?.dryRun,
+        })
+      ).response
+    })
   }
 
   async cancelAsyncMessage(messageUuid: string): Promise<boolean> {
@@ -590,26 +597,30 @@ export class Query implements AsyncIterator<any, void> {
     description: string,
     options?: { persist?: boolean },
   ): Promise<string> {
-    return (
-      await this.request({
-        subtype: 'generate_session_title',
-        description,
-        persist: options?.persist,
-      })
-    ).response.title
+    return withFeatureHealth('sdk_session_title_generate', async () => {
+      return (
+        await this.request({
+          subtype: 'generate_session_title',
+          description,
+          persist: options?.persist,
+        })
+      ).response.title
+    })
   }
 
   async askSideQuestion(
     question: string,
   ): Promise<{ response: string; synthetic: boolean } | null> {
-    const controlResponse = await this.request({
-      subtype: 'side_question',
-      question,
+    return withFeatureHealth('sdk_side_question', async () => {
+      const controlResponse = await this.request({
+        subtype: 'side_question',
+        question,
+      })
+      const result = controlResponse.response
+      return result.response === null
+        ? null
+        : { response: result.response, synthetic: result.synthetic ?? false }
     })
-    const result = controlResponse.response
-    return result.response === null
-      ? null
-      : { response: result.response, synthetic: result.synthetic ?? false }
   }
 
   async launchUltrareview(
@@ -702,11 +713,15 @@ export class Query implements AsyncIterator<any, void> {
   }
 
   async toggleMcpServer(serverName: string, enabled: boolean): Promise<void> {
-    await this.request({ subtype: 'mcp_toggle', serverName, enabled })
+    return withFeatureHealth('sdk_mcp_toggle_server', async () => {
+      await this.request({ subtype: 'mcp_toggle', serverName, enabled })
+    })
   }
 
   async enableChannel(serverName: string): Promise<void> {
-    await this.request({ subtype: 'channel_enable', serverName })
+    return withFeatureHealth('sdk_mcp_enable_channel', async () => {
+      await this.request({ subtype: 'channel_enable', serverName })
+    })
   }
 
   async mcpAuthenticate(
@@ -792,36 +807,40 @@ export class Query implements AsyncIterator<any, void> {
   }
 
   async reloadPlugins(): Promise<any> {
-    return (await this.request({ subtype: 'reload_plugins' })).response
+    return withFeatureHealth('sdk_reload_plugins', async () => {
+      return (await this.request({ subtype: 'reload_plugins' })).response
+    })
   }
 
   async setMcpServers(servers: Record<string, any>): Promise<any> {
-    const sdkServers: Record<string, any> = {}
-    const processServers: Record<string, any> = {}
-    for (const [name, config] of Object.entries(servers)) {
-      if (config.type === 'sdk' && 'instance' in config) {
-        sdkServers[name] = config.instance
-      } else {
-        processServers[name] = config
+    return withFeatureHealth('sdk_mcp_set_servers', async () => {
+      const sdkServers: Record<string, any> = {}
+      const processServers: Record<string, any> = {}
+      for (const [name, config] of Object.entries(servers)) {
+        if (config.type === 'sdk' && 'instance' in config) {
+          sdkServers[name] = config.instance
+        } else {
+          processServers[name] = config
+        }
       }
-    }
-    const connected = new Set(this.sdkMcpServerInstances.keys())
-    const requested = new Set(Object.keys(sdkServers))
-    for (const name of connected) {
-      if (!requested.has(name)) await this.disconnectSdkMcpServer(name)
-    }
-    for (const [name, server] of Object.entries(sdkServers)) {
-      if (!connected.has(name)) this.connectSdkMcpServer(name, server)
-    }
-    const sdkServerConfigs: Record<string, { type: string; name: string }> = {}
-    for (const name of Object.keys(sdkServers)) {
-      sdkServerConfigs[name] = { type: 'sdk', name }
-    }
-    const response = await this.request({
-      subtype: 'mcp_set_servers',
-      servers: { ...processServers, ...sdkServerConfigs },
+      const connected = new Set(this.sdkMcpServerInstances.keys())
+      const requested = new Set(Object.keys(sdkServers))
+      for (const name of connected) {
+        if (!requested.has(name)) await this.disconnectSdkMcpServer(name)
+      }
+      for (const [name, server] of Object.entries(sdkServers)) {
+        if (!connected.has(name)) this.connectSdkMcpServer(name, server)
+      }
+      const sdkServerConfigs: Record<string, { type: string; name: string }> = {}
+      for (const name of Object.keys(sdkServers)) {
+        sdkServerConfigs[name] = { type: 'sdk', name }
+      }
+      const response = await this.request({
+        subtype: 'mcp_set_servers',
+        servers: { ...processServers, ...sdkServerConfigs },
+      })
+      return response.response
     })
-    return response.response
   }
 
   async accountInfo(): Promise<any> {

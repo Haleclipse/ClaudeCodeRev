@@ -6,6 +6,11 @@
 import type { Transport } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod/v4'
 import { AbortError } from '../entrypoints/agentSdkTypes.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { toError } from '../utils/errors.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import { logForSdkDebugging } from '../utils/sdkDebug.js'
@@ -24,9 +29,11 @@ const createSessionResponseSchema = lazySchema(() =>
 )
 
 export class DirectConnectError extends Error {
-  constructor(message: string) {
+  readonly code: string | undefined
+  constructor(message: string, code?: string) {
     super(message)
     this.name = 'DirectConnectError'
+    this.code = code
   }
 }
 
@@ -85,18 +92,21 @@ async function createRemoteSession(options: DirectConnectOptions) {
   } catch (error) {
     throw new DirectConnectError(
       `Failed to connect to server at ${options.serverUrl}: ${error instanceof Error ? error.message : String(error)}`,
+      'session_create_failed',
     )
   }
   if (!response.ok) {
     const text = await response.text().catch(() => '')
     throw new DirectConnectError(
       `Failed to create session: ${response.status} ${response.statusText}${text ? ` — ${text}` : ''}`,
+      'session_create_failed',
     )
   }
   const result = createSessionResponseSchema().safeParse(await response.json())
   if (!result.success) {
     throw new DirectConnectError(
       `Invalid session response: ${result.error.message}`,
+      'session_create_invalid_response',
     )
   }
   return {
@@ -135,6 +145,8 @@ export class DirectConnectTransport implements Transport {
   private readyReject?: (error: Error) => void
   private abortHandler?: () => void
   private partialChunks: string[] = []
+  /** transport_direct_connect is reported once per instance. */
+  private telemetryEmitted = false
 
   constructor(private options: DirectConnectOptions) {
     this.abortController = options.abortController ?? new AbortController()
@@ -175,7 +187,15 @@ export class DirectConnectTransport implements Transport {
       this.workDir = session.workDir
       wsUrl = session.wsUrl
     } catch (error) {
-      this.failInit(toError(error))
+      const err = toError(error)
+      if (!(err instanceof AbortError)) {
+        const errorCode =
+          err instanceof DirectConnectError && err.code
+            ? err.code
+            : 'session_create_failed'
+        this.emitTelemetry('bad', errorCode)
+      }
+      this.failInit(err)
       return
     }
     // Closed while the session was being created
@@ -204,6 +224,7 @@ export class DirectConnectTransport implements Transport {
           )
           transport.exitError = error
           transport.readyReject?.(error)
+          transport.emitTelemetry('bad', 'connect_timeout')
         }
       },
       CONNECT_TIMEOUT_MS,
@@ -217,6 +238,7 @@ export class DirectConnectTransport implements Transport {
         `[DirectConnectTransport] Connected to ${this.options.serverUrl}, session=${this.sessionId}`,
       )
       this.readyResolve?.()
+      this.emitTelemetry('ok')
     })
     ws.addEventListener('message', event => {
       const data = typeof event.data === 'string' ? event.data : ''
@@ -249,17 +271,35 @@ export class DirectConnectTransport implements Transport {
       this.exitError = error
       this.readyReject?.(error)
       this.messages.done()
+      if (!this.readyState) this.emitTelemetry('bad', 'ws_error')
     })
     ws.addEventListener('close', event => {
+      const wasReady = this.readyState
       this.readyState = false
       this.closed = true
-      if (event.code !== 1000 && event.code !== 1001 && !this.exitError) {
+      const abnormal = event.code !== 1000 && event.code !== 1001
+      if (abnormal && !this.exitError) {
         this.exitError = new DirectConnectError(
           `WebSocket closed abnormally: ${event.code} ${event.reason}`,
         )
       }
       this.messages.done()
+      if (wasReady && abnormal && !this.abortController.signal.aborted) {
+        this.emitTelemetry('sad', 'ws_closed_abnormally')
+      }
     })
+  }
+
+  private emitTelemetry(
+    level: 'ok' | 'bad' | 'sad',
+    errorCode?: string,
+  ): void {
+    if (this.telemetryEmitted) return
+    this.telemetryEmitted = true
+    if (level === 'ok') logFeatureOk('transport_direct_connect')
+    else if (level === 'bad') {
+      logFeatureBad('transport_direct_connect', errorCode ?? 'unknown')
+    } else logFeatureSad('transport_direct_connect', errorCode ?? 'unknown')
   }
 
   private failInit(error: Error): void {

@@ -11,6 +11,10 @@ import type {
 import { context, propagation } from '@opentelemetry/api'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'url'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { resolveNativeBinary } from '../transport/nativeBinary.js'
 import { ProcessTransport } from '../transport/ProcessTransport.js'
 import { createAbortController } from '../utils/abortController.js'
@@ -22,7 +26,18 @@ import { Query } from './Query.js'
 const CLOSE_GRACE_MS = 5000
 
 export function createSession(options: SDKSessionOptions): SDKSession {
-  return new Session(options)
+  try {
+    const session = new Session(options)
+    logFeatureOk('sdk_session_create')
+    return session
+  } catch (error) {
+    const errorCode =
+      error instanceof Error && error.message.includes('Native CLI binary')
+        ? 'native_cli_not_found'
+        : 'init_failed'
+    logFeatureBad('sdk_session_create', errorCode)
+    throw error
+  }
 }
 
 export function resumeSession(
