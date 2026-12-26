@@ -3,6 +3,10 @@
 
 import { realpath, stat } from 'fs/promises'
 import { isDaemonServiceRecalled } from '../cli/fleetGate.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { initializeGrowthBook } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -160,6 +164,11 @@ export async function runSupervisor(
       'supervisor',
       `another daemon is already running (pid=${running.pid}, version=${running.version}, ${reason}). ${hint}`,
     )
+    if (askedToYield) {
+      logFeatureSad('daemon_start', 'daemon_start_yield_failed')
+    } else {
+      logFeatureOk('daemon_start')
+    }
     await log.close()
     return { upgradeDetected: false, exitCode: 1 }
   }
@@ -191,6 +200,7 @@ export async function runSupervisor(
           'supervisor',
           `another daemon won the lock race (pid=${holder.pid}) — exiting`,
         )
+        logFeatureOk('daemon_start')
         await log.close()
         return { upgradeDetected: false, exitCode: 1 }
       }
@@ -200,6 +210,7 @@ export async function runSupervisor(
     }
     if (!locked) {
       log.write('supervisor', 'another daemon won the lock race — exiting')
+      logFeatureOk('daemon_start')
       await log.close()
       return { upgradeDetected: false, exitCode: 1 }
     }
@@ -352,6 +363,7 @@ export async function runSupervisor(
     origin:
       origin as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
+  logFeatureOk('daemon_start')
   updateIdleTimer()
 
   await new Promise<void>(resolve => {

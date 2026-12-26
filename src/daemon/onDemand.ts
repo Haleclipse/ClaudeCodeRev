@@ -6,6 +6,10 @@ import {
   isDaemonCliEnabled,
   isDaemonServiceInstallEnabled,
 } from 'src/cli/fleetGate.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from 'src/services/analytics/featureHealth.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import { getDaemonColdStart, getGlobalConfig } from 'src/utils/config.js'
 import { getCwd } from 'src/utils/cwd.js'
@@ -125,7 +129,10 @@ export async function ensureDaemon(
   options: { forceTransient?: boolean; onStarting?: () => void } = {},
 ): Promise<EnsureDaemonResult> {
   const startedAt = Date.now()
-  if ((await nudgeVersionSkew()) === 'up') return { ok: true }
+  if ((await nudgeVersionSkew()) === 'up') {
+    logFeatureOk('daemon_ensure_running')
+    return { ok: true }
+  }
   const usesService = await usesInstalledService()
   const staleExecutable = usesService && (await isServiceExecutableMissing())
   if (staleExecutable) {
@@ -138,7 +145,13 @@ export async function ensureDaemon(
   if (usesService && !staleExecutable) {
     options.onStarting?.()
     const failure = await restartZombieSupervisor()
-    if (failure) return { ok: false, reason: failure }
+    if (failure) {
+      logFeatureBad(
+        'daemon_ensure_running',
+        'daemon_ensure_zombie_kill_failed',
+      )
+      return { ok: false, reason: failure }
+    }
     const started = await startService()
     const reachable = await waitForPing(5000)
     logEvent('tengu_bg_daemon_install', {
@@ -150,7 +163,11 @@ export async function ensureDaemon(
       platform_linux: getPlatform() === 'linux',
       platform_windows: getPlatform() === 'windows',
     })
-    if (reachable) return { ok: true }
+    if (reachable) {
+      logFeatureOk('daemon_ensure_running')
+      return { ok: true }
+    }
+    logFeatureBad('daemon_ensure_running', 'daemon_ensure_service_unreachable')
     return {
       ok: false,
       reason: started.ok
@@ -174,7 +191,10 @@ export async function ensureDaemon(
   }
   options.onStarting?.()
   const failure = await restartZombieSupervisor()
-  if (failure) return { ok: false, reason: failure }
+  if (failure) {
+    logFeatureBad('daemon_ensure_running', 'daemon_ensure_zombie_kill_failed')
+    return { ok: false, reason: failure }
+  }
   const { cmd, prefixArgs } = getRelaunchCommand()
   const spawnedBy = jsonStringify({
     label: getSpawnedByLabel(),
@@ -216,6 +236,7 @@ export async function ensureDaemon(
       errno_enoent: getErrnoCode(spawnError) === 'ENOENT',
       errno_eacces: getErrnoCode(spawnError) === 'EACCES',
     })
+    logFeatureBad('daemon_ensure_running', 'daemon_ensure_spawn_failed')
     return {
       ok: false,
       reason: `spawn ${bgSupervisorNoun()}: ${errorMessage(spawnError)}`,
@@ -233,8 +254,10 @@ export async function ensureDaemon(
   })
   if (reachable) {
     void warnIfLogoutKillsDaemon()
+    logFeatureOk('daemon_ensure_running')
     return { ok: true }
   }
+  logFeatureBad('daemon_ensure_running', 'daemon_ensure_transient_unreachable')
   return {
     ok: false,
     reason: `${bgSupervisorNoun()} did not become reachable within 5s`,

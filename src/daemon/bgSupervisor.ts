@@ -11,6 +11,10 @@ import {
   readJobState,
   writeJobState,
 } from '../jobs/state.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -169,6 +173,7 @@ export async function startBgSupervisor(
         return
       }
       log(`bg: dup dispatch ${entry.short} dropped (existing handle still live)`)
+      logFeatureOk('daemon_bg_session_create')
       return
     }
     // A restart for an upgrade is not handed to the spare
@@ -194,6 +199,7 @@ export async function startBgSupervisor(
           age_ms: Date.now() - claimed.startedAt,
         })
         log(`bg claimed-spare ${entry.short} (${entry.source})`)
+        logFeatureOk('daemon_bg_session_create')
         prepareSpare()
         return
       } catch (error) {
@@ -224,6 +230,7 @@ export async function startBgSupervisor(
     onKeepAliveChange()
     prepareSpare()
     log(`bg spawned ${entry.short} (${entry.source})`)
+    logFeatureOk('daemon_bg_session_create')
   }
   const killAll = (signal: NodeJS.Signals = 'SIGTERM') => {
     let count = 0
@@ -285,6 +292,7 @@ export async function startBgSupervisor(
       } catch (error) {
         // Its PTY host is then reaped as one without a worker
         logError(error)
+        logFeatureSad('daemon_bg_adopt', 'daemon_bg_adopt_failed')
         deadCount++
         return
       }
@@ -313,6 +321,7 @@ export async function startBgSupervisor(
       if (worker) {
         workers.set(short, worker)
         watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
+        logFeatureOk('daemon_bg_adopt')
         adoptedCount++
       } else {
         deadCount++

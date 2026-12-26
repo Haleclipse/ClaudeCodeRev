@@ -17,6 +17,10 @@ import {
   trackDatadogEvent,
 } from '../services/analytics/datadog.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   initialize1PEventLogging,
   logEventTo1PAwaitable,
   shutdown1PEventLogging,
@@ -350,6 +354,7 @@ export async function daemonMain(args: string[]): Promise<void> {
         }))
       } catch (error) {
         logError(error)
+        logFeatureBad('daemon_start', 'daemon_start_crash')
         await Promise.all([
           logEventTo1PAwaitable('tengu_daemon_startup_crash', {}),
           trackDatadogEvent('tengu_daemon_startup_crash', {}),
@@ -378,11 +383,19 @@ export async function daemonMain(args: string[]): Promise<void> {
       }
       if (!isServiceInstallSupported()) {
         writeError(`service install not supported on ${process.platform}`)
+        logFeatureBad(
+          'daemon_service_install',
+          'daemon_service_install_unsupported',
+        )
         return flushAndExit(1)
       }
       if (process.env.CLAUDE_CONFIG_DIR) {
         writeError(
           'service install only supports the default config dir — the launchd/systemd unit is a per-user singleton',
+        )
+        logFeatureBad(
+          'daemon_service_install',
+          'daemon_service_install_config_dir',
         )
         return flushAndExit(1)
       }
@@ -394,10 +407,12 @@ export async function daemonMain(args: string[]): Promise<void> {
       const result = await installService({ jsonPath, logPath })
       if (!result.ok) {
         await logEventTo1PAwaitable('tengu_daemon_install', { ok: false })
+        logFeatureBad('daemon_service_install', 'daemon_service_install_failed')
         writeError(`install failed: ${result.error}`)
         writeError(`  (service file was written to ${result.servicePath})`)
         return flushAndExit(1)
       }
+      logFeatureOk('daemon_service_install')
       writeOut(`installed: ${result.servicePath}`)
       const reachable = await waitForPing(5000)
       await logEventTo1PAwaitable('tengu_daemon_install', {
@@ -485,8 +500,13 @@ export async function daemonMain(args: string[]): Promise<void> {
         ok: result.ok,
       })
       if (result.ok) {
+        logFeatureOk('daemon_service_uninstall')
         writeOut('uninstalled')
       } else {
+        logFeatureBad(
+          'daemon_service_uninstall',
+          'daemon_service_uninstall_failed',
+        )
         writeError(`uninstall failed: ${result.error}`)
       }
       return flushAndExit(result.ok ? 0 : 1)
@@ -498,6 +518,11 @@ export async function daemonMain(args: string[]): Promise<void> {
           ? 'stopped'
           : `stopped (terminated ${terminated} ${plural(terminated, 'background session')})`
       const finish = async (ok: boolean, reaped: number) => {
+        if (ok) {
+          logFeatureOk('daemon_stop')
+        } else {
+          logFeatureBad('daemon_stop', 'daemon_stop_failed')
+        }
         await logEventTo1PAwaitable('tengu_daemon_control', {
           op_stop: true,
           ok,

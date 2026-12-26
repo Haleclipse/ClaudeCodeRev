@@ -5,6 +5,10 @@ import { readdir } from 'fs/promises'
 import { join } from 'path'
 import { createInterface } from 'readline'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -143,6 +147,7 @@ export class DaemonWorker {
     stdout.on('line', line => this.logger.write(this.id, line))
     const stderr = createInterface({ input: child.stderr! })
     stderr.on('line', line => this.logger.write(this.id, line))
+    child.on('spawn', () => logFeatureOk('daemon_worker_spawn'))
     let finished = false
     this.exitPromise = new Promise<void>(resolve => {
       const onDone = (code: number | null, signal: string | null) => {
@@ -160,6 +165,12 @@ export class DaemonWorker {
       child.on('exit', onDone)
       child.on('error', error => {
         this.logger.write(this.id, `spawn error: ${error.message}`)
+        logFeatureBad(
+          'daemon_worker_spawn',
+          isENOENT(error)
+            ? 'daemon_worker_spawn_enoent'
+            : 'daemon_worker_spawn_error',
+        )
         if (!isENOENT(error)) {
           onDone(null, null)
           return
