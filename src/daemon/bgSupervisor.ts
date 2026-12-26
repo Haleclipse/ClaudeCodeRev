@@ -208,7 +208,7 @@ export async function startBgSupervisor(
             options.getAuthSnapshot,
           )
           workers.set(entry.short, worker)
-          watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
+          watchWorker(workers, worker, onKeepAliveChange, pendingWrites, log)
           onKeepAliveChange()
           logEvent('tengu_bg_spare_claim', {
             age_ms: Date.now() - claimed.startedAt,
@@ -241,7 +241,7 @@ export async function startBgSupervisor(
         afterUpgrade ? { afterUpgrade } : undefined,
       )
       workers.set(entry.short, worker)
-      watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
+      watchWorker(workers, worker, onKeepAliveChange, pendingWrites, log)
       onKeepAliveChange()
       prepareSpare()
       log(`bg spawned ${entry.short} (${entry.source})`)
@@ -334,7 +334,7 @@ export async function startBgSupervisor(
         }
         if (worker) {
           workers.set(short, worker)
-          watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
+          watchWorker(workers, worker, onKeepAliveChange, pendingWrites, log)
           adoptedCount++
         } else {
           deadCount++
@@ -451,12 +451,14 @@ function watchWorker(
   worker: BgWorker,
   onChange: () => void,
   pendingWrites: Set<Promise<unknown>>,
+  log: (message: string) => void,
 ): void {
   const track = (write: Promise<unknown>) => {
     pendingWrites.add(write)
     void write.finally(() => pendingWrites.delete(write))
   }
   worker.onSettle.subscribe((outcome: SettledOutcome) => {
+    log(`bg settled ${worker.record.short} (${outcome})`)
     const jobDir = getJobDir(worker.record.short)
     const jobState =
       outcome === 'done'
