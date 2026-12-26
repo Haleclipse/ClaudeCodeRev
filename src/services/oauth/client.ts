@@ -1,6 +1,11 @@
 // OAuth client for handling authentication flows with Claude services
 import axios from 'axios'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from 'src/services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
@@ -134,6 +139,12 @@ export async function exchangeCodeForTokens(
   })
 
   if (response.status !== 200) {
+    logFeatureBad(
+      'oauth_token_exchange',
+      response.status === 401
+        ? 'oauth_exchange_invalid_code'
+        : 'oauth_exchange_http_error',
+    )
     throw new Error(
       response.status === 401
         ? 'Authentication failed: Invalid authorization code'
@@ -141,6 +152,7 @@ export async function exchangeCodeForTokens(
     )
   }
   logEvent('tengu_oauth_token_exchange_success', {})
+  logFeatureOk('oauth_token_exchange')
   return response.data
 }
 
@@ -191,6 +203,7 @@ export async function refreshOAuthToken(
     const scopes = parseScopes(data.scope)
 
     logEvent('tengu_oauth_token_refresh_success', {})
+    logFeatureOk('oauth_token_refresh')
 
     // Skip the extra /api/oauth/profile round-trip when we already have both
     // the global-config profile fields AND the secure-storage subscription data.
@@ -280,6 +293,11 @@ export async function refreshOAuthToken(
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...extractOAuthErrorFields(error),
     })
+    if (isInvalidGrantError(error)) {
+      logFeatureBad('oauth_token_refresh', 'oauth_refresh_invalid_grant')
+    } else {
+      logFeatureSad('oauth_token_refresh', 'oauth_refresh_request_failed')
+    }
     throw error
   }
 }
@@ -292,12 +310,14 @@ export async function fetchAndStoreUserRoles(
   })
 
   if (response.status !== 200) {
+    logFeatureBad('oauth_fetch_roles', 'oauth_roles_http_error')
     throw new Error(`Failed to fetch user roles: ${response.statusText}`)
   }
   const data = response.data as UserRolesResponse
   const config = getGlobalConfig()
 
   if (!config.oauthAccount) {
+    logFeatureBad('oauth_fetch_roles', 'oauth_roles_no_account')
     throw new Error('OAuth account information not found in config')
   }
 
@@ -317,6 +337,7 @@ export async function fetchAndStoreUserRoles(
     org_role:
       data.organization_role as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
+  logFeatureOk('oauth_fetch_roles')
 }
 
 export async function createAndStoreApiKey(
@@ -335,8 +356,10 @@ export async function createAndStoreApiKey(
           'success' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         statusCode: response.status,
       })
+      logFeatureOk('oauth_create_api_key')
       return apiKey
     }
+    logFeatureBad('oauth_create_api_key', 'oauth_api_key_empty_response')
     return null
   } catch (error) {
     logEvent('tengu_oauth_api_key', {
@@ -348,6 +371,7 @@ export async function createAndStoreApiKey(
             error,
           )) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    logFeatureBad('oauth_create_api_key', 'oauth_api_key_request_failed')
     throw error
   }
 }

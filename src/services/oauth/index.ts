@@ -1,3 +1,7 @@
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from 'src/services/analytics/featureHealth.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import { openBrowser } from '../../utils/browser.js'
 import { logAuthEvent } from '../../utils/telemetry/events.js'
@@ -114,6 +118,7 @@ export class OAuthService {
         this.authCodeListener?.handleSuccessRedirect(scopes)
       }
 
+      logFeatureOk('oauth_login')
       return this.formatTokens(
         tokenResponse,
         profileInfo.subscriptionType,
@@ -121,6 +126,7 @@ export class OAuthService {
         profileInfo.rawProfile,
       )
     } catch (error) {
+      logFeatureBad('oauth_login', 'oauth_login_failed')
       // If we have a pending response, send an error redirect before closing
       if (isAutomaticFlow) {
         this.authCodeListener?.handleErrorRedirect()

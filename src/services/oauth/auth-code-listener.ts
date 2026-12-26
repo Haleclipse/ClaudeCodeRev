@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'http'
 import { createServer, type Server } from 'http'
 import type { AddressInfo } from 'net'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from 'src/services/analytics/featureHealth.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import { getOauthConfig } from '../../constants/oauth.js'
 import { logError } from '../../utils/log.js'
@@ -37,6 +41,10 @@ export class AuthCodeListener {
   async start(port?: number): Promise<number> {
     return new Promise((resolve, reject) => {
       this.localServer.once('error', err => {
+        logFeatureBad(
+          'oauth_callback_listener',
+          'oauth_callback_server_start_failed',
+        )
         reject(
           new Error(`Failed to start OAuth callback server: ${err.message}`),
         )
@@ -155,6 +163,7 @@ export class AuthCodeListener {
     res: ServerResponse,
   ): void {
     if (!authCode) {
+      logFeatureBad('oauth_callback_listener', 'oauth_callback_no_code')
       res.writeHead(400)
       res.end('Authorization code not found')
       this.reject(new Error('No authorization code received'))
@@ -162,6 +171,7 @@ export class AuthCodeListener {
     }
 
     if (state !== this.expectedState) {
+      logFeatureBad('oauth_callback_listener', 'oauth_callback_state_mismatch')
       res.writeHead(400)
       res.end('Invalid state parameter')
       this.reject(new Error('Invalid state parameter'))
@@ -171,10 +181,12 @@ export class AuthCodeListener {
     // Store the response for later redirect
     this.pendingResponse = res
 
+    logFeatureOk('oauth_callback_listener')
     this.resolve(authCode)
   }
 
   private handleError(err: Error): void {
+    logFeatureBad('oauth_callback_listener', 'oauth_callback_server_error')
     logError(err)
     this.close()
     this.reject(err)
