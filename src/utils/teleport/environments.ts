@@ -27,11 +27,15 @@ export type EnvironmentListResponse = {
 
 /**
  * Fetches the list of available environments from the Environment API
+ * @param token Access token to use when there is no stored one; defaults to the
+ *   stored claude.ai token
  * @returns Promise<EnvironmentResource[]> Array of available environments
  * @throws Error if the API request fails or no access token is available
  */
-export async function fetchEnvironments(): Promise<EnvironmentResource[]> {
-  const accessToken = getClaudeAIOAuthTokens()?.accessToken
+export async function fetchEnvironments(
+  token?: string,
+): Promise<EnvironmentResource[]> {
+  const accessToken = token ?? getClaudeAIOAuthTokens()?.accessToken
   if (!accessToken) {
     throw new Error(
       'Claude Code web sessions require authentication with a Claude.ai account. API key authentication is not sufficient. Please run /login to authenticate, or check your authentication status with /status.',
@@ -49,7 +53,9 @@ export async function fetchEnvironments(): Promise<EnvironmentResource[]> {
     const response = await withOAuth401Retry(() =>
       axios.get<EnvironmentListResponse>(url, {
         headers: {
-          ...getOAuthHeaders(getClaudeAIOAuthTokens()?.accessToken ?? ''),
+          ...getOAuthHeaders(
+            getClaudeAIOAuthTokens()?.accessToken ?? accessToken,
+          ),
           'x-organization-uuid': orgUUID,
         },
         timeout: 15000,
@@ -78,8 +84,9 @@ export async function fetchEnvironments(): Promise<EnvironmentResource[]> {
 export async function createDefaultCloudEnvironment(
   name = 'Default',
   signal?: AbortSignal,
+  token?: string,
 ): Promise<EnvironmentResource> {
-  const accessToken = getClaudeAIOAuthTokens()?.accessToken
+  const accessToken = token ?? getClaudeAIOAuthTokens()?.accessToken
   if (!accessToken) {
     throw new Error('No access token available')
   }

@@ -34,6 +34,7 @@ import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
 } from './auth.js'
+import { getOAuthTokenFromFileDescriptor } from './authFileDescriptor.js'
 import { checkGithubAppInstalled } from './background/remote/preconditions.js'
 import {
   deserializeMessages,
@@ -880,6 +881,21 @@ export async function teleportFromSessionsAPI(
 }
 
 /**
+ * The claude.ai access token. In a remote (CCR) environment without one, falls
+ * back to CLAUDE_CODE_OAUTH_TOKEN and then the OAuth token file descriptor
+ */
+function getTeleportAccessToken(): string | undefined {
+  return (
+    getClaudeAIOAuthTokens()?.accessToken ??
+    (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+      ? process.env.CLAUDE_CODE_OAUTH_TOKEN ||
+        getOAuthTokenFromFileDescriptor() ||
+        undefined
+      : undefined)
+  )
+}
+
+/**
  * Response type for polling remote session events (uses SDK events format)
  */
 export type PollRemoteSessionResponse = {
@@ -904,7 +920,7 @@ export async function pollRemoteSessionEvents(
   // Long-running local pollers (ultraplan, remote agent tasks) can outlive
   // the access token; refresh before reading it.
   await checkAndRefreshOAuthTokenIfNeeded()
-  const accessToken = getClaudeAIOAuthTokens()?.accessToken
+  const accessToken = getTeleportAccessToken()
   if (!accessToken) {
     throw new Error('No access token for polling')
   }
@@ -968,7 +984,7 @@ export async function pollRemoteSessionEvents(
   let sessionStatus: PollRemoteSessionResponse['sessionStatus']
   let metadataFetchError: string | undefined
   try {
-    const sessionData = await fetchSession(sessionId)
+    const sessionData = await fetchSession(sessionId, { accessToken })
     branch = getBranchFromSession(sessionData)
     sessionStatus =
       sessionData.session_status as PollRemoteSessionResponse['sessionStatus']
@@ -1193,9 +1209,9 @@ export async function teleportToRemote(options: {
    */
   onBundleFail?: (message: string, kind?: 'env_create' | 'bundle') => void
   /**
-   * Called with the server's error message, or "<status> <statusText>" when the
-   * response carries none, when the create-session request returns a
-   * non-success status.
+   * Called with a user-facing message when the session can't be created. For a
+   * non-success create-session response it is the server's error message, or
+   * "<status> <statusText>" when the response carries none.
    */
   onCreateFail?: (message: string) => void
   /**
@@ -1236,20 +1252,28 @@ export async function teleportToRemote(options: {
   try {
     // Check authentication
     await checkAndRefreshOAuthTokenIfNeeded()
-    const accessToken = getClaudeAIOAuthTokens()?.accessToken
+    const accessToken = getTeleportAccessToken()
     if (!accessToken) {
-      logError(new Error('No access token found for remote session creation'))
+      const message =
+        'No access token found for remote session creation' +
+        (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+          ? ` (in CCR: env=${process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'set' : 'unset'}, fd=${process.env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR ? 'set' : 'unset'})`
+          : '')
+      logError(new Error(message))
+      options.onCreateFail?.(message)
       return null
     }
 
     // Get organization UUID
     const orgUUID = await getOrganizationUUID()
     if (!orgUUID) {
-      logError(
-        new Error(
-          'Unable to get organization UUID for remote session creation',
-        ),
-      )
+      const message =
+        'Unable to get organization UUID for remote session creation' +
+        (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+          ? ` (in CCR: CLAUDE_CODE_ORGANIZATION_UUID=${process.env.CLAUDE_CODE_ORGANIZATION_UUID ? 'set' : 'unset'})`
+          : '')
+      logError(new Error(message))
+      options.onCreateFail?.(message)
       return null
     }
 
@@ -1362,6 +1386,9 @@ export async function teleportToRemote(options: {
             `No session id in response: ${jsonStringify(response.data)}`,
           ),
         )
+        options.onCreateFail?.(
+          'Server returned a malformed session response (no session id)',
+        )
         return null
       }
       logSessionLinkEvent(sessionData.id, options.source)
@@ -1374,11 +1401,13 @@ export async function teleportToRemote(options: {
     // Fetch available environments. Selected before source detection, title
     // generation and bundling. An empty list auto-creates the default cloud
     // environment.
-    let environments = await fetchEnvironments()
+    let environments = await fetchEnvironments(accessToken)
     const noEnvironments = environments.length === 0
     if (noEnvironments) {
       try {
-        environments = [await createDefaultCloudEnvironment(undefined, signal)]
+        environments = [
+          await createDefaultCloudEnvironment(undefined, signal, accessToken),
+        ]
         logForDebugging('[teleportToRemote] Auto-created default cloud env')
       } catch (err) {
         logForDebugging(
@@ -1415,17 +1444,19 @@ export async function teleportToRemote(options: {
       logForDebugging(
         `No configured default or anthropic_cloud in env list (${environments.length} envs); retrying fetchEnvironments`,
       )
-      environments = await fetchEnvironments()
+      environments = await fetchEnvironments(accessToken)
       defaultEnv = defaultEnvironmentId
         ? environments.find(env => env.environment_id === defaultEnvironmentId)
         : undefined
       cloudEnv = environments.find(env => env.kind === 'anthropic_cloud')
       if (!defaultEnv && !cloudEnv) {
+        const message = `No configured default or anthropic_cloud environment available after retry (got: ${environments.map(e => `${e.name} (${e.kind})`).join(', ')}${defaultEnvironmentId ? `; configured default ${defaultEnvironmentId} not in list` : ''})`
         logError(
           new Error(
-            `No configured default or anthropic_cloud environment available after retry (got: ${environments.map(e => `${e.name} (${e.kind})`).join(', ')}${defaultEnvironmentId ? `; configured default ${defaultEnvironmentId} not in list` : ''}). Silent byoc fallthrough would launch into a dead env — fail fast instead.`,
+            `${message}. Silent byoc fallthrough would launch into a dead env — fail fast instead.`,
           ),
         )
+        options.onCreateFail?.(message)
         return null
       }
     }
@@ -1437,6 +1468,7 @@ export async function teleportToRemote(options: {
 
     if (!selectedEnvironment) {
       logError(new Error('No environments available for session creation'))
+      options.onCreateFail?.('No environments available for session creation')
       return null
     }
 
@@ -1731,6 +1763,9 @@ export async function teleportToRemote(options: {
           `Cannot determine session ID from API response: ${jsonStringify(response.data)}`,
         ),
       )
+      options.onCreateFail?.(
+        'Server returned a malformed session response (no session id)',
+      )
       return null
     }
 
@@ -1743,6 +1778,7 @@ export async function teleportToRemote(options: {
   } catch (error) {
     const err = toError(error)
     logError(err)
+    options.onCreateFail?.(`Remote session create failed: ${err.message}`)
     return null
   }
 }
@@ -1759,7 +1795,7 @@ export async function archiveRemoteSession(
   sessionId: string,
   timeoutMs = 10000,
 ): Promise<void> {
-  const accessToken = getClaudeAIOAuthTokens()?.accessToken
+  const accessToken = getTeleportAccessToken()
   if (!accessToken) return
   const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}/archive`
   try {

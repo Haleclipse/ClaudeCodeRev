@@ -334,13 +334,12 @@ export function getOAuthHeaders(accessToken: string): Record<string, string> {
 /**
  * Fetches a single session by ID from the Sessions API
  * @param sessionId The session ID to fetch
- * @param auth Credentials from prepareApiRequest, when the caller already has
- *   them
+ * @param auth The access token to use, when the caller already has it
  * @returns The session resource
  */
 export async function fetchSession(
   sessionId: string,
-  auth?: Awaited<ReturnType<typeof prepareApiRequest>>,
+  auth?: Pick<Awaited<ReturnType<typeof prepareApiRequest>>, 'accessToken'>,
 ): Promise<SessionResource> {
   const { accessToken } = auth ?? (await prepareApiRequest())
 
