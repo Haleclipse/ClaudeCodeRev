@@ -196,7 +196,7 @@ function startDetachedPoll(
           sessionId,
           getUltraplanTimeoutMs(),
           phase => {
-            if (getAppState().tasks?.[taskId]?.status !== 'running') return
+            if (taskRegistry.get(taskId)?.status !== 'running') return
             if (phase === 'needs_input')
               logEvent('tengu_ultraplan_awaiting_input', {})
             if (phase === 'plan_ready' && !planReadyNotified) {
@@ -219,7 +219,7 @@ function startDetachedPoll(
                 : { ...t, ultraplanPhase: next }
             })
           },
-          () => getAppState().tasks?.[taskId]?.status !== 'running',
+          () => taskRegistry.get(taskId)?.status !== 'running',
         )
       logEvent('tengu_ultraplan_approved', {
         duration_ms: Date.now() - started,
@@ -234,8 +234,7 @@ function startDetachedPoll(
         // would kill mid-execution) and skip the choice dialog (already chose).
         // Guard on task status so a poll that resolves after stopUltraplan
         // doesn't notify for a killed session.
-        const task = getAppState().tasks?.[taskId]
-        if (task?.status !== 'running') return
+        if (taskRegistry.get(taskId)?.status !== 'running') return
         // Completed here — drop the sidecar so a resumed session doesn't
         // restore the task.
         void deleteRemoteAgentMetadata(taskId).catch(e =>
@@ -277,8 +276,7 @@ function startDetachedPoll(
       // If the task was stopped (stopUltraplan sets status=killed), the poll
       // erroring is expected — skip the failure notification and cleanup
       // (kill() already archived; stopUltraplan cleared the URL).
-      const task = getAppState().tasks?.[taskId]
-      if (task?.status !== 'running') return
+      if (taskRegistry.get(taskId)?.status !== 'running') return
       failed = true
       const now = Date.now()
       const stats = e instanceof UltraplanPollError ? e.eventStats : undefined

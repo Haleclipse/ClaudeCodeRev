@@ -104,6 +104,7 @@ import {
 import { registerSandboxPermissionCallback } from '../hooks/useSwarmPermissionPoller.js'
 import { useReportNeedsInput } from '../hooks/useReportNeedsInput.js'
 import { useBgAskUserQuestionReply } from '../hooks/useBgAskUserQuestionReply.js'
+import { mergeStandaloneAgentContext } from '../utils/standaloneAgent.js'
 import { getTeamName, getAgentName, isTeammate } from '../utils/teammate.js'
 import { WorkerPendingPermission } from '../components/permissions/WorkerPendingPermission.js'
 import {
@@ -3666,6 +3667,14 @@ export function REPL({
         getFastMode: () => store.getState().fastMode,
         getCacheBreakerPhrase: () => store.getState().cacheBreakerPhrase,
         getMcp: () => store.getState().mcp,
+        getWebBrowser: () => store.getState().webBrowser,
+        getComputerUseMcpState: () => store.getState().computerUseMcpState,
+        setActiveGoal: goal =>
+          setAppState(prev =>
+            prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
+          ),
+        setStandaloneAgentContext: patch =>
+          setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
         setToolPermissionContext: update =>
           setAppState(prev => {
             const next =

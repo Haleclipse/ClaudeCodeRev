@@ -43,7 +43,7 @@ export const call: LocalCommandCall = async (_args, context) => {
       value: `This is a background session — press ← to detach, then run \`claude respawn ${getJobShortId()}\` to restart it on the latest build.`,
     }
   }
-  const tasks = context.getAppState().tasks
+  const tasks = context.taskRegistry.all()
   const hasActiveTasks = Object.values(tasks).some(
     task => task.status === 'running' || task.status === 'pending',
   )

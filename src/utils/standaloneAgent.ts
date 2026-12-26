@@ -21,3 +21,31 @@ export function getStandaloneAgentName(appState: AppState): string | undefined {
   }
   return appState.standaloneAgentContext?.name
 }
+
+/**
+ * Merges a patch into the standalone agent context. Returns the state itself
+ * when no patched field differs.
+ */
+export function mergeStandaloneAgentContext(
+  appState: AppState,
+  patch: Partial<NonNullable<AppState['standaloneAgentContext']>>,
+): AppState {
+  const context = appState.standaloneAgentContext
+  if (
+    !Object.keys(patch).some(
+      key =>
+        context?.[key as keyof typeof patch] !==
+        patch[key as keyof typeof patch],
+    )
+  ) {
+    return appState
+  }
+  return {
+    ...appState,
+    standaloneAgentContext: {
+      ...context,
+      name: context?.name ?? '',
+      ...patch,
+    },
+  }
+}

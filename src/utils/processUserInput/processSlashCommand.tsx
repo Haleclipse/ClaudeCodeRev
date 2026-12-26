@@ -1289,7 +1289,7 @@ export async function runUserPromptExpansionHook(
     args,
     command.source,
     prompt,
-    context.getAppState().toolPermissionContext.mode,
+    context.getToolPermissionContext().mode,
     context,
   )) {
     if ((result.message as Message | undefined)?.type === 'progress') {

@@ -18,6 +18,7 @@ import type {
 import { accumulateUsage, updateUsage } from 'src/services/api/claude.js'
 import type { NonNullableUsage } from 'src/services/api/logging.js'
 import { EMPTY_USAGE } from 'src/services/api/logging.js'
+import { applyMessageOp } from 'src/utils/messageOps.js'
 import type { Command } from './commands.js'
 import { getSlashCommandToolSkills } from './commands.js'
 import {
@@ -88,7 +89,6 @@ import { headlessProfilerCheckpoint } from './utils/headlessProfiler.js'
 import { registerStructuredOutputEnforcement } from './utils/hooks/hookHelpers.js'
 import { createSessionHooksRegistry } from './utils/hooks/sessionHooks.js'
 import { getInMemoryErrors } from './utils/log.js'
-import { applyMessageOp } from './utils/messageOps.js'
 import { countToolCalls, SYNTHETIC_MESSAGES } from './utils/messages.js'
 import {
   getMainLoopModel,
@@ -110,6 +110,7 @@ import {
   transcriptCursorEnd,
 } from './utils/sessionStorage.js'
 import { getConfigSetting } from './utils/settings/configSettings.js'
+import { mergeStandaloneAgentContext } from './utils/standaloneAgent.js'
 import { createTeammateColors } from './utils/swarm/teammateColors.js'
 import { asSystemPrompt } from './utils/systemPromptType.js'
 import { resolveThemeSetting } from './utils/systemTheme.js'
@@ -508,6 +509,14 @@ export class QueryEngine {
       getFastMode: () => getAppState().fastMode,
       getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
       getMcp: () => getAppState().mcp,
+      getWebBrowser: () => getAppState().webBrowser,
+      getComputerUseMcpState: () => getAppState().computerUseMcpState,
+      setActiveGoal: goal =>
+        setAppState(prev =>
+          prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
+        ),
+      setStandaloneAgentContext: patch =>
+        setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =
@@ -831,6 +840,14 @@ export class QueryEngine {
       getFastMode: () => getAppState().fastMode,
       getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
       getMcp: () => getAppState().mcp,
+      getWebBrowser: () => getAppState().webBrowser,
+      getComputerUseMcpState: () => getAppState().computerUseMcpState,
+      setActiveGoal: goal =>
+        setAppState(prev =>
+          prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
+        ),
+      setStandaloneAgentContext: patch =>
+        setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =

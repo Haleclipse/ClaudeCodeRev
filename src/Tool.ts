@@ -243,6 +243,13 @@ export type ToolUseContext = {
   getFastMode: () => AppState['fastMode']
   getCacheBreakerPhrase: () => AppState['cacheBreakerPhrase']
   getMcp: () => AppState['mcp']
+  getWebBrowser: () => AppState['webBrowser']
+  getComputerUseMcpState: () => AppState['computerUseMcpState']
+  setActiveGoal: (goal: AppState['activeGoal']) => void
+  /** Merge a patch into the standalone agent context. No-op for async subagents. */
+  setStandaloneAgentContext: (
+    patch: Partial<NonNullable<AppState['standaloneAgentContext']>>,
+  ) => void
   /** Update only toolPermissionContext; accepts a value or an updater. No-op for async subagents. */
   setToolPermissionContext: (
     update:

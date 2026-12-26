@@ -68,14 +68,9 @@ export async function performSetColor(
   await saveAgentColor(sessionId, savedColor, fullPath)
 
   // Update AppState for immediate effect
-  context.setAppState(prev => ({
-    ...prev,
-    standaloneAgentContext: {
-      ...prev.standaloneAgentContext,
-      name: prev.standaloneAgentContext?.name ?? '',
-      color: isReset ? undefined : (colorArg as AgentColorName),
-    },
-  }))
+  context.setStandaloneAgentContext({
+    color: isReset ? undefined : (colorArg as AgentColorName),
+  })
 
   syncColorToBridge(context, savedColor)
   return isReset

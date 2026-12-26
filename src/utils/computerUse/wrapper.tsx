@@ -76,20 +76,20 @@ export function buildSessionContext(): ComputerUseSessionContext {
   return {
     // ── Read state fresh via the per-call ref ─────────────────────────────
     getAllowedApps: () =>
-      tuc().getAppState().computerUseMcpState?.allowedApps ?? [],
+      tuc().getComputerUseMcpState()?.allowedApps ?? [],
     getGrantFlags: () =>
-      tuc().getAppState().computerUseMcpState?.grantFlags ??
+      tuc().getComputerUseMcpState()?.grantFlags ??
       DEFAULT_GRANT_FLAGS,
     // cc-2 has no Settings page for user-denied apps yet.
     getUserDeniedBundleIds: () => [],
     getSelectedDisplayId: () =>
-      tuc().getAppState().computerUseMcpState?.selectedDisplayId,
+      tuc().getComputerUseMcpState()?.selectedDisplayId,
     getDisplayPinnedByModel: () =>
-      tuc().getAppState().computerUseMcpState?.displayPinnedByModel ?? false,
+      tuc().getComputerUseMcpState()?.displayPinnedByModel ?? false,
     getDisplayResolvedForApps: () =>
-      tuc().getAppState().computerUseMcpState?.displayResolvedForApps,
+      tuc().getComputerUseMcpState()?.displayResolvedForApps,
     getLastScreenshotDims: (): ScreenshotDims | undefined => {
-      const d = tuc().getAppState().computerUseMcpState?.lastScreenshotDims
+      const d = tuc().getComputerUseMcpState()?.lastScreenshotDims
       return d
         ? {
             ...d,

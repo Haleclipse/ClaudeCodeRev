@@ -291,7 +291,7 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
       completeDreamTask(taskId, taskRegistry)
       // Inline completion summary in the main transcript (same surface as
       // extractMemories's "Saved N memories" message).
-      const dreamState = context.toolUseContext.getAppState().tasks?.[taskId]
+      const dreamState = context.toolUseContext.taskRegistry.get(taskId)
       const filesTouchedCount = isDreamTask(dreamState)
         ? dreamState.filesTouched.length
         : 0

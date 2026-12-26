@@ -375,6 +375,12 @@ export type AppState = DeepImmutable<{
     /** Gradient colors of the standalone banner rules above and below the input (the fill, in segments) */
     prideGradient?: Color[]
   }
+  /** The session goal set with /goal; absent when there is none. */
+  activeGoal?: {
+    condition: string
+    iterations: number
+    setAt: number
+  }
   inbox: {
     messages: Array<{
       id: string

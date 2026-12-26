@@ -30,6 +30,7 @@ import type { FileStateCache } from './fileStateCache.js'
 import type { CacheSafeParams } from './forkedAgent.js'
 import { createSessionHooksRegistry } from './hooks/sessionHooks.js'
 import { getMainLoopModel, getRuntimeMainLoopModel } from './model/model.js'
+import { mergeStandaloneAgentContext } from './standaloneAgent.js'
 import { createTeammateColors } from './swarm/teammateColors.js'
 import { asSystemPrompt } from './systemPromptType.js'
 import { createTaskRegistry } from './task/framework.js'
@@ -205,6 +206,14 @@ export async function buildSideQuestionFallbackParams({
     getFastMode: () => getAppState().fastMode,
     getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
     getMcp: () => getAppState().mcp,
+    getWebBrowser: () => getAppState().webBrowser,
+    getComputerUseMcpState: () => getAppState().computerUseMcpState,
+    setActiveGoal: goal =>
+      setAppState(prev =>
+        prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
+      ),
+    setStandaloneAgentContext: patch =>
+      setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
     setToolPermissionContext: update =>
       setAppState(prev => {
         const next =

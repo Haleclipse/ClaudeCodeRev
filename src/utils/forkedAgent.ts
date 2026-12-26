@@ -472,10 +472,18 @@ export function createSubagentContext(
     setToolPermissionContext: overrides?.shareSetAppState
       ? parentContext.setToolPermissionContext
       : () => {},
+    setActiveGoal: overrides?.shareSetAppState
+      ? parentContext.setActiveGoal
+      : () => {},
+    setStandaloneAgentContext: overrides?.shareSetAppState
+      ? parentContext.setStandaloneAgentContext
+      : () => {},
     getAutoCompactWindow: parentContext.getAutoCompactWindow,
     getFastMode: parentContext.getFastMode,
     getCacheBreakerPhrase: parentContext.getCacheBreakerPhrase,
     getMcp: parentContext.getMcp,
+    getWebBrowser: parentContext.getWebBrowser,
+    getComputerUseMcpState: parentContext.getComputerUseMcpState,
     isolationLatch: overrides?.isolationLatch ?? parentContext.isolationLatch,
     // Registries and slice setters are the parent's, so they reach the root
     // store even when setAppState is a no-op — otherwise async agents'

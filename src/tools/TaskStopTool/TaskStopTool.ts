@@ -58,7 +58,7 @@ export const TaskStopTool = buildTool({
   toAutoClassifierInput(input) {
     return input.task_id ?? input.shell_id ?? ''
   },
-  async validateInput({ task_id, shell_id }, { getAppState }) {
+  async validateInput({ task_id, shell_id }, { taskRegistry }) {
     // Support both task_id and shell_id (deprecated KillShell compat)
     const id = task_id ?? shell_id
     if (!id) {
@@ -69,7 +69,7 @@ export const TaskStopTool = buildTool({
       }
     }
 
-    const task = getAppState().tasks?.[id] as TaskStateBase | undefined
+    const task = taskRegistry.get(id) as TaskStateBase | undefined
 
     if (!task) {
       return {
