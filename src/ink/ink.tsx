@@ -471,8 +471,7 @@ export default class Ink {
     // resize). Do NOT write ENTER_ALT_SCREEN: iTerm2 treats ?1049h as a
     // buffer clear even when already in alt — that's the blank flicker.
     // Self-healing re-entry (if something kicked us out of alt) is handled
-    // by handleResume (SIGCONT) and the sleep-wake detector; resize itself
-    // doesn't exit alt-screen. Do NOT write ERASE_SCREEN: render() below
+    // by handleResume (SIGCONT); resize itself doesn't exit alt-screen. Do NOT write ERASE_SCREEN: render() below
     // can take ~80ms; erasing first leaves the screen blank that whole time.
     if (this.altScreenActive && !this.isPaused && this.options.stdout.isTTY) {
       if (this.altScreenMouseTracking) {
@@ -1232,8 +1231,7 @@ export default class Ink {
    * Ctrl+C/Ctrl+D leak as escape sequences. The alt-screen
    * re-entry (ERASE_SCREEN + frame reset) is NOT idempotent — it blanks the
    * screen — so it's opt-in via includeAltScreen. The stdin-gap caller fires
-   * on ordinary >5s idle + keypress and must not erase; the event-loop stall
-   * detector fires on genuine sleep/wake and opts in. tmux attach / ssh
+   * on ordinary >5s idle + keypress and must not erase. tmux attach / ssh
    * reconnect typically send a resize, which already covers alt-screen via
    * handleResize.
    */
@@ -1321,9 +1319,8 @@ export default class Ink {
 
   /**
    * Re-enter alt-screen, clear, home, re-enable extended keys and mouse
-   * tracking, and reset frame buffers so the next render repaints from
-   * scratch. Self-heal for SIGCONT, resize, and stdin-gap/event-loop-stall
-   * (sleep/wake) — any of which can leave the terminal in main-screen mode
+   * tracking, reset frame buffers, and repaint from scratch right away.
+   * Self-heal for SIGCONT, which can leave the terminal in main-screen mode
    * while altScreenActive stays true. ENTER_ALT_SCREEN is a terminal-side
    * no-op if already in alt.
    */
@@ -1333,6 +1330,7 @@ export default class Ink {
         (this.altScreenMouseTracking ? ENABLE_MOUSE_TRACKING : ''),
     )
     this.resetFramesForAltScreen()
+    this.onRender()
   }
 
   /**

@@ -64,7 +64,7 @@ export function startEventLoopStallDetector(): void {
         ...memory,
       })
       if (likelySleep) {
-        instances.get(process.stdout)?.reassertTerminalModes(true)
+        instances.get(process.stdout)?.reassertTerminalModes()
       }
     }
     lastTickAt = now
