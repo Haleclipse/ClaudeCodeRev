@@ -2,6 +2,10 @@ import { feature } from 'bun:bundle'
 import { access } from 'fs/promises'
 import { join as nativeJoin } from 'path'
 import { join as posixJoin } from 'path/posix'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { quoteWithEvalStdinRedirect } from '../bash/bashPipeCommand.js'
 import {
   CLAUDE_CODE_EXECPATH_ENV,
@@ -61,12 +65,19 @@ export async function createBashShellProvider(
   let currentSandboxTmpDir: string | undefined
   const snapshotPromise: Promise<string | undefined> = options?.skipSnapshot
     ? Promise.resolve(undefined)
-    : createAndSaveSnapshot(shellPath).catch(error => {
-        logForDebugging(`Failed to create shell snapshot: ${error}`)
-        return undefined
-      })
+    : createAndSaveSnapshot(shellPath)
+        .then(snapshot => {
+          logFeatureOk('shell_snapshot_create')
+          return snapshot
+        })
+        .catch(error => {
+          logForDebugging(`Failed to create shell snapshot: ${error}`)
+          logFeatureSad('shell_snapshot_create', 'snapshot_failed')
+          return undefined
+        })
   // Track the last resolved snapshot path for use in getSpawnArgs
   let lastSnapshotFilePath: string | undefined
+  let snapshotMissingReported = false
 
   return {
     type: 'bash',
@@ -96,6 +107,10 @@ export async function createBashShellProvider(
           logForDebugging(
             `Snapshot file missing, falling back to login shell: ${snapshotFilePath}`,
           )
+          if (!snapshotMissingReported) {
+            snapshotMissingReported = true
+            logFeatureSad('shell_snapshot_create', 'snapshot_missing_at_exec')
+          }
           snapshotFilePath = undefined
         }
       }

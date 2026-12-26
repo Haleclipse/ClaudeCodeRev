@@ -1,5 +1,9 @@
 import { lstat, realpath, stat } from 'fs/promises'
 import { join } from 'path'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { getPlatform } from '../platform.js'
 import { which } from '../which.js'
 
@@ -55,11 +59,13 @@ export async function findPowerShell(): Promise<string | null> {
             !direct.startsWith('/snap/') &&
             !directResolved.startsWith('/snap/')
           ) {
+            logFeatureSad('shell_powershell_detect', 'snap_workaround')
             return direct
           }
         }
       }
     }
+    logFeatureOk('shell_powershell_detect')
     return pwshPath
   }
 
@@ -79,11 +85,15 @@ export async function findPowerShell(): Promise<string | null> {
       (userProfile
         ? await probePath(join(userProfile, '.dotnet', 'tools', 'pwsh.exe'))
         : null)
-    if (installed) return installed
+    if (installed) {
+      logFeatureSad('shell_powershell_detect', 'windows_fallback_path')
+      return installed
+    }
   }
 
   const powershellPath = await which('powershell')
   if (powershellPath) {
+    logFeatureSad('shell_powershell_detect', 'fell_back_to_powershell_5')
     return powershellPath
   }
 
