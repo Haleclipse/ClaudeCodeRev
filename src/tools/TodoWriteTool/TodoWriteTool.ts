@@ -1,12 +1,9 @@
-import { feature } from 'bun:bundle'
 import { z } from 'zod/v4'
 import { getSessionId } from '../../bootstrap/state.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { isTodoV2Enabled } from '../../utils/tasks.js'
 import { TodoListSchema } from '../../utils/todo/types.js'
-import { unusedGate } from '../../utils/unusedGate.js'
-import { VERIFICATION_AGENT_TYPE } from '../AgentTool/constants.js'
 import { TODO_WRITE_TOOL_NAME } from './constants.js'
 import { DESCRIPTION, getTodoWritePrompt } from './prompt.js'
 
@@ -21,7 +18,6 @@ const outputSchema = lazySchema(() =>
   z.object({
     oldTodos: TodoListSchema().describe('The todo list before the update'),
     newTodos: TodoListSchema().describe('The todo list after the update'),
-    verificationNudgeNeeded: z.boolean().optional(),
   }),
 )
 type OutputSchema = ReturnType<typeof outputSchema>
@@ -69,22 +65,6 @@ export const TodoWriteTool = buildTool({
     const allDone = todos.every(_ => _.status === 'completed')
     const newTodos = allDone ? [] : todos
 
-    // Structural nudge: if the main-thread agent is closing out a 3+ item
-    // list and none of those items was a verification step, append a reminder
-    // to the tool result. Fires at the exact loop-exit moment where skips
-    // happen ("when the last task closed, the loop exited").
-    let verificationNudgeNeeded = false
-    if (
-      feature('VERIFICATION_AGENT') &&
-      unusedGate() &&
-      !context.agentId &&
-      allDone &&
-      todos.length >= 3 &&
-      !todos.some(t => /verif/i.test(t.content))
-    ) {
-      verificationNudgeNeeded = true
-    }
-
     context.setAppState(prev => ({
       ...prev,
       todos: {
@@ -97,19 +77,14 @@ export const TodoWriteTool = buildTool({
       data: {
         oldTodos,
         newTodos: todos,
-        verificationNudgeNeeded,
       },
     }
   },
-  mapToolResultToToolResultBlockParam({ verificationNudgeNeeded }, toolUseID) {
-    const base = `Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress. Please proceed with the current tasks if applicable`
-    const nudge = verificationNudgeNeeded
-      ? `\n\nNOTE: You just closed out 3+ tasks and none of them was a verification step. Before writing your final summary, spawn the verification agent (subagent_type="${VERIFICATION_AGENT_TYPE}"). You cannot self-assign PARTIAL by listing caveats in your summary \u2014 only the verifier issues a verdict.`
-      : ''
+  mapToolResultToToolResultBlockParam(_, toolUseID) {
     return {
       tool_use_id: toolUseID,
       type: 'tool_result',
-      content: base + nudge,
+      content: `Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress. Please proceed with the current tasks if applicable`,
     }
   },
 } satisfies ToolDef<InputSchema, Output>)

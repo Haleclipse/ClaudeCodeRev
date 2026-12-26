@@ -163,9 +163,6 @@ export type BaseAgentDefinition = {
   requiredMcpServers?: string[] // MCP server name patterns that must be configured for agent to be available
   background?: boolean // Always run as background task when spawned
   initialPrompt?: string // Prepended to the first user turn (slash commands work)
-  /** Inherit the parent conversation: "turn" = the current turn only (from
-   * ToolUseContext.turnStartIndex), true = everything. */
-  forksParentContext?: 'turn' | true
   memory?: AgentMemoryScope // Persistent memory scope
   isolation?: 'worktree' | 'remote' // Run in an isolated git worktree, or remotely in CCR (ant-only)
   pendingSnapshotUpdate?: { snapshotTimestamp: string }

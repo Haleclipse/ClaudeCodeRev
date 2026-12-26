@@ -22,11 +22,7 @@ import {
 } from '../../utils/messages.js'
 import { firstLineOf } from '../../utils/stringUtils.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-// Side-effect import; no visible usage.
-import '../../utils/unusedGate.js'
 import { AGENT_TOOL_NAME } from '../AgentTool/constants.js'
-// Side-effect import; no visible usage.
-import '../FileWriteTool/prompt.js'
 import {
   getReplVariant,
   isReplModeEnabled,
@@ -340,17 +336,6 @@ const outputSchema = lazySchema(() =>
       .array(z.string())
       .optional()
       .describe('Names of tools registered during this execution'),
-    innerToolCalls: z
-      .array(
-        z.object({
-          name: z.string(),
-          input: z.unknown(),
-        }),
-      )
-      .optional()
-      .describe(
-        'File-mutating inner tool calls — consumed by verificationInterceptor',
-      ),
     images: z
       .array(
         z.object({
@@ -444,9 +429,6 @@ export const REPLTool = buildTool({
         ),
       ),
     )
-    const getInnerToolCalls = (): Output['innerToolCalls'] => {
-      return
-    }
     const handleToolProgress = (progress: {
       toolUseID: string
       data: ReplProgressData
@@ -574,7 +556,6 @@ export const REPLTool = buildTool({
       const newRegistered = [...registeredTools.keys()].filter(
         name => !registeredBefore.has(name),
       )
-      const innerToolCalls = getInnerToolCalls()
       const images = collectImageResults(events)
       const documents = collectDocumentResults(events)
       const output: Output = {
@@ -583,7 +564,6 @@ export const REPLTool = buildTool({
         stdout: replConsole.getStdout(),
         stderr: replConsole.getStderr(),
         ...(newRegistered.length > 0 && { registeredTools: newRegistered }),
-        ...(innerToolCalls && { innerToolCalls }),
         ...(images.length > 0 && { images }),
         ...(documents.length > 0 && { documents }),
       }
@@ -613,14 +593,12 @@ export const REPLTool = buildTool({
           '\n\nInner tool errors (likely root cause):\n' +
           innerErrors.map(event => `- ${event.toolName}: ${event.error}`).join('\n')
         : shortErrorStack(error)
-      const innerToolCalls = getInnerToolCalls()
       const output: Output = {
         code,
         result: null,
         stdout: replConsole.getStdout(),
         stderr: replConsole.getStderr(),
         error: message,
-        ...(innerToolCalls && { innerToolCalls }),
       }
       ctx.replayLog.push({
         code,

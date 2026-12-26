@@ -354,8 +354,7 @@ export type ToolUseContext = {
   messages: Message[]
   /**
    * Index in `messages` where the current turn starts (the last real user
-   * prompt). Lets subagents with forksParentContext: "turn" inherit just the
-   * current turn. 0 when there is no meaningful turn boundary.
+   * prompt). 0 when there is no meaningful turn boundary.
    */
   turnStartIndex: number
   fileReadingLimits?: {
