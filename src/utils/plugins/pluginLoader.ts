@@ -627,7 +627,8 @@ export async function installFromNpm(
   } catch {}
 
   // Only a pinned version that is already cached skips npm install
-  if (!(options.version && options.version === cachedVersion)) {
+  const isCacheHit = options.version && options.version === cachedVersion
+  if (!isCacheHit) {
     logForDebugging(`Installing npm package ${packageSpec} to cache`)
     const args = [
       'install',
