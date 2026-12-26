@@ -664,6 +664,10 @@ export async function compactConversation(
       logEvent('tengu_compact_failed', {
         reason:
           'api_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        errorPrefix: summary.slice(
+          0,
+          60,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         preCompactTokenCount,
         promptCacheSharingEnabled,
       })
@@ -1106,6 +1110,10 @@ export async function partialCompactConversation(
       logEvent('tengu_partial_compact_failed', {
         reason:
           'api_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        errorPrefix: summary.slice(
+          0,
+          60,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         ...failureMetadata,
       })
       logFeatureBad('compact_partial', 'compact_partial_api_error')

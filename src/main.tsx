@@ -319,6 +319,7 @@ import {
   parseToolListFromCLI,
   verifyAutoModeGateAccess,
 } from './utils/permissions/permissionSetup.js'
+import { AUTO_MODE_DEFAULTS_TOKEN } from './utils/permissions/yoloClassifier.js'
 import { loadPluginLspServers } from './utils/plugins/lspPluginIntegration.js'
 import { getManagedPluginNames } from './utils/plugins/managedPlugins.js'
 import { loadPluginMcpServers } from './utils/plugins/mcpPluginIntegration.js'
@@ -337,6 +338,7 @@ import {
 } from './utils/sessionStorage.js'
 import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js'
 import {
+  getAutoModeConfig,
   getEffectiveSettingSource,
   getInitialSettings,
   getManagedSettingsKeysForLogging,
@@ -631,6 +633,27 @@ function logSessionTelemetry(): void {
     .catch(err => logError(err))
 }
 
+// Counts of the user's own auto mode rules: non-empty lines per category and
+// words across all three. Only the counts are reported, not the rule text.
+function getAutoModeRuleTelemetry() {
+  const config = getAutoModeConfig()
+  const lines = { allow: 0, soft_deny: 0, environment: 0 }
+  let words = 0
+  for (const category of ['allow', 'soft_deny', 'environment'] as const) {
+    for (const rule of config?.[category] ?? []) {
+      if (rule === AUTO_MODE_DEFAULTS_TOKEN) continue
+      lines[category] += count(rule.split('\n'), line => line.trim().length > 0)
+      words += count(rule.split(/\s+/), Boolean)
+    }
+  }
+  return {
+    auto_mode_allow_rule_count: lines.allow,
+    auto_mode_soft_deny_rule_count: lines.soft_deny,
+    auto_mode_environment_rule_count: lines.environment,
+    auto_mode_rule_word_count: words,
+  }
+}
+
 function getCertEnvVarTelemetry(): Record<string, boolean | string> {
   const result: Record<string, boolean | string> = {}
   if (process.env.NODE_EXTRA_CA_CERTS) {
@@ -684,6 +707,7 @@ async function logStartupTelemetry(config: GlobalConfig): Promise<void> {
       ',',
     ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     ...getCertEnvVarTelemetry(),
+    ...getAutoModeRuleTelemetry(),
   })
 }
 

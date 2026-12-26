@@ -62,6 +62,7 @@ export function processTextPrompt(
     is_keep_going: isKeepGoing,
     is_wakeup: isWakeup,
     prompt_index: promptIndex,
+    prompt_length: otelPromptText.length,
   })
 
   // If we have pasted images, create a message with image content

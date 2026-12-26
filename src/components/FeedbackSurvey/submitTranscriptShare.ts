@@ -10,6 +10,7 @@ import { checkAndRefreshOAuthTokenIfNeeded } from '../../utils/auth.js'
 import { buildChunkedContentPayload } from '../../utils/chunkedJsonPayload.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { classifyAxiosError, errorMessage } from '../../utils/errors.js'
+import { getHead } from '../../utils/git.js'
 import { getAuthHeaders, getUserAgent } from '../../utils/http.js'
 import { normalizeMessagesForAPI } from '../../utils/messages.js'
 import {
@@ -57,7 +58,10 @@ export async function submitTranscriptShare(
 
     // Collect subagent transcripts
     const agentIds = extractAgentIdsFromMessages(messages)
-    const subagentTranscripts = await loadSubagentTranscripts(agentIds)
+    const [subagentTranscripts, commitSha] = await Promise.all([
+      loadSubagentTranscripts(agentIds),
+      getHead(),
+    ])
 
     // Read raw JSONL transcript (with size guard to prevent OOM)
     let rawTranscriptJsonl: string | undefined
@@ -95,6 +99,7 @@ export async function submitTranscriptShare(
         trigger,
         version: MACRO.VERSION,
         platform: process.platform,
+        commitSha: commitSha || null,
         transcript,
         subagentTranscripts:
           Object.keys(subagentTranscripts).length > 0

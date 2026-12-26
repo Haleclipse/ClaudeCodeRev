@@ -703,6 +703,7 @@ export function logAPISuccessAndDuration({
   if (newMessages) {
     let textLen = 0
     let thinkingLen = 0
+    let hasThinking = false
     let hasToolUse = false
     const toolLengths: Record<string, number> = {}
     let connectorCount = 0
@@ -717,6 +718,9 @@ export function logAPISuccessAndDuration({
           connectorCount++
         } else if (block.type === 'thinking') {
           thinkingLen += block.thinking.length
+          hasThinking = true
+        } else if (block.type === 'redacted_thinking') {
+          hasThinking = true
         } else if (
           block.type === 'tool_use' ||
           block.type === 'server_tool_use' ||
@@ -743,7 +747,7 @@ export function logAPISuccessAndDuration({
     }
 
     textContentLength = textLen
-    thinkingContentLength = thinkingLen > 0 ? thinkingLen : undefined
+    thinkingContentLength = hasThinking ? thinkingLen : undefined
     toolUseContentLengths = hasToolUse ? toolLengths : undefined
     connectorTextBlockCount = connectorCount > 0 ? connectorCount : undefined
   }
