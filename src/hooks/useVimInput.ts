@@ -186,7 +186,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
   ): OperatorContext {
     return {
       cursor,
-      text: props.value,
+      text: cursor.text,
       setText: (newText: string) => props.onChange(newText),
       setOffset: (offset: number) => textInput.setOffset(offset),
       enterInsert: (offset: number) => switchToInsertMode(offset),
@@ -307,7 +307,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
   // machine one character at a time. Once the state is INSERT, the remaining
   // text is inserted in one go. text / offset track the edits made so far.
   function handleMultiCharInput(input: string): void {
-    let text = props.value
+    let text = props.value.normalize('NFC')
     let offset = textInput.offset
     const onDotRepeat = () => {
       const change = persistentRef.current.lastChange
