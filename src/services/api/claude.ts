@@ -140,6 +140,7 @@ import {
   CONTEXT_1M_BETA_HEADER,
   CONTEXT_MANAGEMENT_BETA_HEADER,
   EFFORT_BETA_HEADER,
+  EXTENDED_CACHE_TTL_BETA_HEADER,
   FAST_MODE_BETA_HEADER,
   PROMPT_CACHING_SCOPE_BETA_HEADER,
   REDACT_THINKING_BETA_HEADER,
@@ -1718,11 +1719,13 @@ async function* queryModel(
     }
 
     // For Bedrock, include both model-based betas and dynamically-added tool search header
+    const retryProvider = getAPIProviderForModel(retryContext.model)
     const bedrockBetas =
-      getAPIProviderForModel(retryContext.model) === 'bedrock'
+      retryProvider === 'bedrock'
         ? [
             ...getBedrockExtraBodyParamsBetas(retryContext.model),
             ...(toolSearchHeader ? [toolSearchHeader] : []),
+            ...(cacheTtl === '1h' ? [EXTENDED_CACHE_TTL_BETA_HEADER] : []),
           ]
         : []
     const extraBodyParams = getExtraBodyParams(bedrockBetas)
@@ -1871,6 +1874,15 @@ async function* queryModel(
       logForDebugging(
         'Cache editing beta header enabled for cached microcompact',
       )
+    }
+
+    // 1h cache TTL beta; Bedrock gets it in the request body (bedrockBetas)
+    if (
+      cacheTtl === '1h' &&
+      retryProvider !== 'bedrock' &&
+      !betasParams.includes(EXTENDED_CACHE_TTL_BETA_HEADER)
+    ) {
+      betasParams.push(EXTENDED_CACHE_TTL_BETA_HEADER)
     }
 
     let contextHintBody: Record<string, unknown> | null = null

@@ -4,7 +4,10 @@ import {
   getLastApiCompletionTimestamp,
   setLastApiCompletionTimestamp,
 } from '../bootstrap/state.js'
-import { STRUCTURED_OUTPUTS_BETA_HEADER } from '../constants/betas.js'
+import {
+  EXTENDED_CACHE_TTL_BETA_HEADER,
+  STRUCTURED_OUTPUTS_BETA_HEADER,
+} from '../constants/betas.js'
 import type { QuerySource } from '../constants/querySource.js'
 import {
   getAttributionHeader,
@@ -186,8 +189,11 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
   }
 
   // Sources on the 1h cache allowlist ask for 1h on the cache breakpoints
-  // that set no ttl
+  // that set no ttl, and send the beta header for it
   const cacheTtl = should1hCacheTTL(opts.querySource) ? '1h' : undefined
+  if (cacheTtl === '1h' && !betas.includes(EXTENDED_CACHE_TTL_BETA_HEADER)) {
+    betas.push(EXTENDED_CACHE_TTL_BETA_HEADER)
+  }
   const requestSystem = cacheTtl
     ? systemBlocks.map(block => withCacheTtl(block, cacheTtl))
     : systemBlocks

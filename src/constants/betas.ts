@@ -34,6 +34,10 @@ const promptCachingScopeBeta = betaHeader(
   'prompt_caching_scope',
   'prompt-caching-scope-2026-01-05',
 )
+const extendedCacheTtlBeta = betaHeader(
+  'extended_cache_ttl',
+  'extended-cache-ttl-2025-04-11',
+)
 export const speedBeta = betaHeader('speed', 'fast-mode-2026-02-01')
 const redactThinkingBeta = betaHeader(
   'redact_thinking',
@@ -68,6 +72,7 @@ const BETA_HEADER_ENTRIES = Object.freeze(
     effortBeta,
     taskBudgetsBeta,
     promptCachingScopeBeta,
+    extendedCacheTtlBeta,
     speedBeta,
     redactThinkingBeta,
     summarizeConnectorTextBeta,
@@ -91,6 +96,7 @@ export const TOOL_SEARCH_BETA_HEADER_3P = toolSearchBeta3P.header
 export const EFFORT_BETA_HEADER = effortBeta.header
 export const TASK_BUDGETS_BETA_HEADER = taskBudgetsBeta.header
 export const PROMPT_CACHING_SCOPE_BETA_HEADER = promptCachingScopeBeta.header
+export const EXTENDED_CACHE_TTL_BETA_HEADER = extendedCacheTtlBeta.header
 export const FAST_MODE_BETA_HEADER = speedBeta.header
 export const REDACT_THINKING_BETA_HEADER = redactThinkingBeta.header
 export const SUMMARIZE_CONNECTOR_TEXT_BETA_HEADER =
