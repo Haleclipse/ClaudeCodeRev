@@ -3,6 +3,7 @@
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod/v4'
+import { withFeatureHealth } from '../../services/analytics/featureHealth.js'
 import { atomicWriteFile } from '../../utils/atomicWrite.js'
 import { parseCronExpression } from '../../utils/cron.js'
 import {
@@ -177,15 +178,17 @@ export async function upsertScheduledTask(
   task: ScheduledTask,
   configPath?: string,
 ): Promise<void> {
-  scheduledTaskSchema().parse(task)
-  await writeDaemonJson(config => {
-    const section = getScheduledSection(config)
-    const tasks = section.tasks.filter(
-      other => !(other && typeof other === 'object' && other.id === task.id),
-    )
-    tasks.push(task)
-    setScheduledSection(config, { ...section, tasks })
-  }, configPath)
+  return withFeatureHealth('daemon_scheduled_add', async () => {
+    scheduledTaskSchema().parse(task)
+    await writeDaemonJson(config => {
+      const section = getScheduledSection(config)
+      const tasks = section.tasks.filter(
+        other => !(other && typeof other === 'object' && other.id === task.id),
+      )
+      tasks.push(task)
+      setScheduledSection(config, { ...section, tasks })
+    }, configPath)
+  })
 }
 
 /** Delete a task; false when there is none with this id. */
@@ -193,27 +196,29 @@ export async function removeScheduledTask(
   id: string,
   configPath?: string,
 ): Promise<boolean> {
-  let removed = false
-  await writeDaemonJson(config => {
-    if (!('scheduled' in config)) return false
-    const section = getScheduledSection(config)
-    const tasks = section.tasks.filter(
-      other => !(other && typeof other === 'object' && other.id === id),
-    )
-    if (tasks.length === section.tasks.length) return false
-    if (tasks.length === 0) {
-      const scheduled = config.scheduled
-      if (Array.isArray(scheduled) && scheduled.length > 1) {
-        config.scheduled = scheduled.slice(1)
+  return withFeatureHealth('daemon_scheduled_remove', async () => {
+    let removed = false
+    await writeDaemonJson(config => {
+      if (!('scheduled' in config)) return false
+      const section = getScheduledSection(config)
+      const tasks = section.tasks.filter(
+        other => !(other && typeof other === 'object' && other.id === id),
+      )
+      if (tasks.length === section.tasks.length) return false
+      if (tasks.length === 0) {
+        const scheduled = config.scheduled
+        if (Array.isArray(scheduled) && scheduled.length > 1) {
+          config.scheduled = scheduled.slice(1)
+        } else {
+          delete config.scheduled
+        }
       } else {
-        delete config.scheduled
+        setScheduledSection(config, { ...section, tasks })
       }
-    } else {
-      setScheduledSection(config, { ...section, tasks })
-    }
-    removed = true
-  }, configPath)
-  return removed
+      removed = true
+    }, configPath)
+    return removed
+  })
 }
 
 /** The tasks that pass the schema. */

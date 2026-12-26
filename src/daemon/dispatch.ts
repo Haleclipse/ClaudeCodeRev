@@ -5,6 +5,11 @@ import { once } from 'events'
 import { lstat, mkdir, readdir, readFile, rename, unlink } from 'fs/promises'
 import { basename, join } from 'path'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  withFeatureHealth,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -52,10 +57,15 @@ async function processDispatchFile(
     stats = await lstat(path)
   } catch (error) {
     if (isENOENT(error)) return
+    logFeatureBad('daemon_bg_dispatch_ingest', 'read_failed')
     return rejectDispatchFile(path, getErrnoCode(error) ?? 'unknown')
   }
-  if (stats.isSymbolicLink()) return rejectDispatchFile(path, 'symlink')
+  if (stats.isSymbolicLink()) {
+    logFeatureBad('daemon_bg_dispatch_ingest', 'symlink')
+    return rejectDispatchFile(path, 'symlink')
+  }
   if (stats.size > DISPATCH_MAX_BYTES) {
+    logFeatureBad('daemon_bg_dispatch_ingest', 'oversized')
     return rejectDispatchFile(path, `oversized (${stats.size} bytes)`)
   }
   let content: string
@@ -63,20 +73,28 @@ async function processDispatchFile(
     content = await readFile(path, 'utf8')
   } catch (error) {
     if (isENOENT(error)) return
+    logFeatureBad('daemon_bg_dispatch_ingest', 'read_failed')
     return rejectDispatchFile(path, getErrnoCode(error) ?? 'unknown')
   }
   let parsed: unknown
+  let isJson = true
   try {
     parsed = jsonParse(content)
   } catch {
     parsed = undefined
+    isJson = false
   }
   const result = dispatchSchema().safeParse(parsed)
-  if (!result.success) return rejectDispatchFile(path, 'schema')
+  if (!result.success) {
+    logFeatureBad('daemon_bg_dispatch_ingest', isJson ? 'schema' : 'bad_json')
+    return rejectDispatchFile(path, 'schema')
+  }
   if (Date.now() - result.data.createdAt > DISPATCH_MAX_AGE_MS) {
+    logFeatureBad('daemon_bg_dispatch_ingest', 'stale')
     return rejectDispatchFile(path, 'stale')
   }
   onDispatch(result.data)
+  logFeatureOk('daemon_bg_dispatch_ingest')
   await unlink(path).catch(() => {})
 }
 
@@ -101,6 +119,15 @@ async function drainDispatchDir(
 // A file still being written by an atomic write
 function isTempFile(name: string): boolean {
   return name.endsWith('.tmp') || name.includes('.tmp.')
+}
+
+/** watchDispatchDir, reported as daemon_bg_watcher_start. */
+export async function startDispatchWatcher(
+  onDispatch: (dispatch: Dispatch) => void,
+): Promise<{ close(): Promise<void> }> {
+  return withFeatureHealth('daemon_bg_watcher_start', () =>
+    watchDispatchDir(onDispatch),
+  )
 }
 
 export async function watchDispatchDir(

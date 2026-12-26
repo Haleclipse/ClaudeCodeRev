@@ -4,6 +4,7 @@ import { pickBy } from 'lodash-es'
 import { z } from 'zod/v4'
 import { getBridgeTokenOverride } from '../../bridge/bridgeConfig.js'
 import { BRIDGE_LOGIN_ERROR } from '../../bridge/types.js'
+import { withFeatureHealth } from '../../services/analytics/featureHealth.js'
 import { EXTERNAL_PERMISSION_MODES } from '../../types/permissions.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { toDirEntries, writeDaemonJson } from '../daemonJson.js'
@@ -34,21 +35,23 @@ export async function upsertRemoteControlEntry(
   entry: Partial<RemoteControlEntry> & { dir: string },
   configPath?: string,
 ): Promise<'added' | 'updated'> {
-  let result: 'added' | 'updated' = 'added'
-  await writeDaemonJson(config => {
-    const entries = toDirEntries(config.remoteControl)
-    const index = entries.findIndex(other => other.dir === entry.dir)
-    if (index >= 0) {
-      const defined = pickBy(entry, value => value !== undefined)
-      entries[index] = { ...entries[index], ...defined }
-      result = 'updated'
-    } else {
-      entries.push(entry)
-      result = 'added'
-    }
-    config.remoteControl = entries
-  }, configPath)
-  return result
+  return withFeatureHealth('daemon_rc_add', async () => {
+    let result: 'added' | 'updated' = 'added'
+    await writeDaemonJson(config => {
+      const entries = toDirEntries(config.remoteControl)
+      const index = entries.findIndex(other => other.dir === entry.dir)
+      if (index >= 0) {
+        const defined = pickBy(entry, value => value !== undefined)
+        entries[index] = { ...entries[index], ...defined }
+        result = 'updated'
+      } else {
+        entries.push(entry)
+        result = 'added'
+      }
+      config.remoteControl = entries
+    }, configPath)
+    return result
+  })
 }
 
 /** Remove the remote control server of `dir`, if daemon.json has one. */
@@ -56,13 +59,15 @@ export async function removeRemoteControlEntry(
   dir: string,
   configPath?: string,
 ): Promise<void> {
-  await writeDaemonJson(config => {
-    const entries = toDirEntries(config.remoteControl)
-    const remaining = entries.filter(other => other.dir !== dir)
-    if (remaining.length === entries.length) return false
-    if (remaining.length === 0) delete config.remoteControl
-    else config.remoteControl = remaining
-  }, configPath)
+  return withFeatureHealth('daemon_rc_remove', async () => {
+    await writeDaemonJson(config => {
+      const entries = toDirEntries(config.remoteControl)
+      const remaining = entries.filter(other => other.dir !== dir)
+      if (remaining.length === entries.length) return false
+      if (remaining.length === 0) delete config.remoteControl
+      else config.remoteControl = remaining
+    }, configPath)
+  })
 }
 
 /** Serve one directory over Remote Control with the headless bridge. */

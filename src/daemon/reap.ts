@@ -4,6 +4,7 @@
 import { readdir, readFile, unlink } from 'fs/promises'
 import { connect } from 'net'
 import { join } from 'path'
+import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import {
   isSameProcessStart,
   sigtermWithEscalation,
@@ -28,85 +29,87 @@ import { readRoster, updateRoster } from './roster.js'
  * without a socket are removed. Returns how many were signalled.
  */
 export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
-  const roster = await readRoster({ silent: true })
-  const sessions = new Map<
-    string,
-    { pid: number; procStart?: string; ptySock?: string }
-  >()
-  for (const [short, worker] of Object.entries(roster.workers)) {
-    sessions.set(short, {
-      pid: worker.pid,
-      procStart: worker.procStart,
-      ptySock: worker.ptySock,
-    })
-  }
-  const isWindows = getPlatform() === 'windows'
-  const [hostDir, extension] = isWindows
-    ? [getPtyPidDir(), '.pid']
-    : [getDaemonPtyDir(), '.sock']
-  const files = await readdir(hostDir).catch(() => [] as string[])
-  const hostFiles = new Set(files.filter(file => file.endsWith(extension)))
-  for (const file of files) {
-    if (!file.endsWith(extension)) {
-      // An error file whose socket is gone
-      if (
-        !isWindows &&
-        file.endsWith('.sock.err') &&
-        !hostFiles.has(file.slice(0, -4))
-      ) {
-        await unlink(join(hostDir, file)).catch(() => {})
+  return withFeatureHealth('daemon_bg_reap_all', async () => {
+    const roster = await readRoster({ silent: true })
+    const sessions = new Map<
+      string,
+      { pid: number; procStart?: string; ptySock?: string }
+    >()
+    for (const [short, worker] of Object.entries(roster.workers)) {
+      sessions.set(short, {
+        pid: worker.pid,
+        procStart: worker.procStart,
+        ptySock: worker.ptySock,
+      })
+    }
+    const isWindows = getPlatform() === 'windows'
+    const [hostDir, extension] = isWindows
+      ? [getPtyPidDir(), '.pid']
+      : [getDaemonPtyDir(), '.sock']
+    const files = await readdir(hostDir).catch(() => [] as string[])
+    const hostFiles = new Set(files.filter(file => file.endsWith(extension)))
+    for (const file of files) {
+      if (!file.endsWith(extension)) {
+        // An error file whose socket is gone
+        if (
+          !isWindows &&
+          file.endsWith('.sock.err') &&
+          !hostFiles.has(file.slice(0, -4))
+        ) {
+          await unlink(join(hostDir, file)).catch(() => {})
+        }
+        continue
       }
-      continue
+      const short = file.slice(0, -extension.length)
+      if (sessions.has(short)) continue
+      const pid = isWindows
+        ? Number(
+            await readFile(getPtyPidPath(short), 'utf8').catch(() => '0'),
+          )
+        : 0
+      sessions.set(short, { pid, ptySock: getDaemonPtySockPath(short) })
     }
-    const short = file.slice(0, -extension.length)
-    if (sessions.has(short)) continue
-    const pid = isWindows
-      ? Number(
-          await readFile(getPtyPidPath(short), 'utf8').catch(() => '0'),
-        )
-      : 0
-    sessions.set(short, { pid, ptySock: getDaemonPtySockPath(short) })
-  }
-  // Spare hosts the roster does not list
-  if (!isWindows) {
-    const listed = new Set<string>()
-    for (const session of sessions.values()) {
-      if (session.ptySock) listed.add(session.ptySock)
+    // Spare hosts the roster does not list
+    if (!isWindows) {
+      const listed = new Set<string>()
+      for (const session of sessions.values()) {
+        if (session.ptySock) listed.add(session.ptySock)
+      }
+      const spareFiles = await readdir(getDaemonSpareDir()).catch(
+        () => [] as string[],
+      )
+      for (const file of spareFiles) {
+        if (!file.endsWith('.pty.sock')) continue
+        const sockPath = join(getDaemonSpareDir(), file)
+        if (listed.has(sockPath)) continue
+        sessions.set(`spare:${file}`, { pid: 0, ptySock: sockPath })
+      }
     }
-    const spareFiles = await readdir(getDaemonSpareDir()).catch(
-      () => [] as string[],
+    let reaped = 0
+    await Promise.all(
+      Array.from(sessions.entries()).map(async ([short, session]) => {
+        if (session.ptySock && (await sendPtyKill(session.ptySock))) reaped++
+        else if (
+          session.pid &&
+          (await killProcessGroup(session.pid, session.procStart))
+        ) {
+          reaped++
+        }
+        if (isWindows) {
+          await unlink(getPtyPidPath(short)).catch(() => {})
+          await unlink(getPtyErrorPath(getDaemonPtySockPath(short))).catch(
+            () => {},
+          )
+        }
+      }),
     )
-    for (const file of spareFiles) {
-      if (!file.endsWith('.pty.sock')) continue
-      const sockPath = join(getDaemonSpareDir(), file)
-      if (listed.has(sockPath)) continue
-      sessions.set(`spare:${file}`, { pid: 0, ptySock: sockPath })
+    if (sessions.size > 0) {
+      await updateRoster(next => {
+        for (const short of sessions.keys()) delete next.workers[short]
+      }).catch(logError)
     }
-  }
-  let reaped = 0
-  await Promise.all(
-    Array.from(sessions.entries()).map(async ([short, session]) => {
-      if (session.ptySock && (await sendPtyKill(session.ptySock))) reaped++
-      else if (
-        session.pid &&
-        (await killProcessGroup(session.pid, session.procStart))
-      ) {
-        reaped++
-      }
-      if (isWindows) {
-        await unlink(getPtyPidPath(short)).catch(() => {})
-        await unlink(getPtyErrorPath(getDaemonPtySockPath(short))).catch(
-          () => {},
-        )
-      }
-    }),
-  )
-  if (sessions.size > 0) {
-    await updateRoster(next => {
-      for (const short of sessions.keys()) delete next.workers[short]
-    }).catch(logError)
-  }
-  return { reaped }
+    return { reaped }
+  })
 }
 
 /**

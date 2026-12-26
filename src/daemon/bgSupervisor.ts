@@ -36,7 +36,7 @@ import {
   type SettledOutcome,
 } from './bgWorker.js'
 import { startControlServer } from './controlServer.js'
-import { watchDispatchDir } from './dispatch.js'
+import { startDispatchWatcher } from './dispatch.js'
 import {
   ensureDaemonConfigDir,
   ensureDaemonRuntimeDir,
@@ -410,7 +410,7 @@ export async function startBgSupervisor(
     workers,
   )
   retireTimer.unref()
-  const dispatchWatcher = await watchDispatchDir(dispatch)
+  const dispatchWatcher = await startDispatchWatcher(dispatch)
   return {
     handles: workers,
     dispatch: (entry: Dispatch) => dispatch(entry),

@@ -7,6 +7,7 @@ import { unlinkSync } from 'fs'
 import { mkdir, readdir, unlink } from 'fs/promises'
 import { connect, type Socket } from 'net'
 import { join } from 'path'
+import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -127,58 +128,60 @@ export async function spawnSpare(options: {
   onExit: () => void
 }): Promise<SpareHost | null> {
   if (getPlatform() === 'windows') return null
-  const id = randomBytes(4).toString('hex'),
-    ptySock = getDaemonSparePtySockPath(id),
-    claimSock = getDaemonSpareClaimSockPath(id)
-  await mkdir(getDaemonSpareDir(), { recursive: true, mode: 0o700 }).catch(
-    () => {},
-  )
-  await unlink(ptySock).catch(() => {})
-  await unlink(claimSock).catch(() => {})
-  const [file, ...prefixArgs] = getWorkerExecutablePath(),
-    host = Bun.spawn(
-      [
-        file!,
-        ...prefixArgs,
-        '--bg-pty-host',
-        ptySock,
-        '200',
-        '50',
-        '--',
-        file!,
-        ...prefixArgs,
-        '--bg-spare',
-        claimSock,
-      ],
-      {
-        cwd: getDaemonSpareDir(),
-        env: buildSpareEnv(),
-        stdio: ['ignore', 'ignore', 'ignore'],
-        detached: true,
-        windowsHide: true,
-      },
+  return withFeatureHealth('daemon_bg_spare_refill', async () => {
+    const id = randomBytes(4).toString('hex'),
+      ptySock = getDaemonSparePtySockPath(id),
+      claimSock = getDaemonSpareClaimSockPath(id)
+    await mkdir(getDaemonSpareDir(), { recursive: true, mode: 0o700 }).catch(
+      () => {},
     )
-  host.unref()
-  const spare = {
-    hostPid: host.pid,
-    ptySock,
-    claimSock,
-    startedAt: Date.now(),
-    cliVersion: MACRO.VERSION,
-    dispose() {
-      try {
-        host.kill('SIGTERM')
-      } catch {}
-    },
-  }
-  void host.exited.then(() => {
-    unlink(ptySock).catch(() => {})
-    unlink(claimSock).catch(() => {})
-    unlink(getPtyErrorPath(ptySock)).catch(() => {})
-    options.onExit()
+    await unlink(ptySock).catch(() => {})
+    await unlink(claimSock).catch(() => {})
+    const [file, ...prefixArgs] = getWorkerExecutablePath(),
+      host = Bun.spawn(
+        [
+          file!,
+          ...prefixArgs,
+          '--bg-pty-host',
+          ptySock,
+          '200',
+          '50',
+          '--',
+          file!,
+          ...prefixArgs,
+          '--bg-spare',
+          claimSock,
+        ],
+        {
+          cwd: getDaemonSpareDir(),
+          env: buildSpareEnv(),
+          stdio: ['ignore', 'ignore', 'ignore'],
+          detached: true,
+          windowsHide: true,
+        },
+      )
+    host.unref()
+    const spare = {
+      hostPid: host.pid,
+      ptySock,
+      claimSock,
+      startedAt: Date.now(),
+      cliVersion: MACRO.VERSION,
+      dispose() {
+        try {
+          host.kill('SIGTERM')
+        } catch {}
+      },
+    }
+    void host.exited.then(() => {
+      unlink(ptySock).catch(() => {})
+      unlink(claimSock).catch(() => {})
+      unlink(getPtyErrorPath(ptySock)).catch(() => {})
+      options.onExit()
+    })
+    options.log(`bg spare spawned host pid=${host.pid}`)
+    return spare
   })
-  options.log(`bg spare spawned host pid=${host.pid}`)
-  return spare
 }
 
 /**
