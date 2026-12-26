@@ -382,6 +382,8 @@ export class BgWorker {
   private phase: WorkerPhase = { kind: 'spawning' }
   /** The session has connected over rendezvous since its latest start. */
   private workerReady = false
+  /** A resize waits for the session to connect (Windows). */
+  private resizeDeferred = false
   private lastInputAt?: number
   /** When the worker was taken over from a previous supervisor. */
   private adoptedAt?: number
@@ -872,10 +874,14 @@ export class BgWorker {
   }
 
   resize(cols: number, rows: number): void {
+    this.ptyCols = cols
+    this.ptyRows = rows
+    if (getPlatform() === 'windows' && !this.workerReady) {
+      this.resizeDeferred = true
+      return
+    }
     try {
       this.pty?.resize(cols, rows)
-      this.ptyCols = cols
-      this.ptyRows = rows
     } catch {}
   }
 
@@ -1070,6 +1076,7 @@ export class BgWorker {
   private async doSpawn(reattachEnv?: Record<string, string>): Promise<void> {
     this.attempt++
     this.workerReady = false
+    this.resizeDeferred = false
     this.ringSpawnMark = this.ring.length
     this.lastSpawnAt = Date.now()
     const dispatch = this.dispatch
@@ -1425,6 +1432,10 @@ export class BgWorker {
       () => void this.checkPid(),
       () => {
         this.workerReady = true
+        if (this.resizeDeferred) {
+          this.resizeDeferred = false
+          this.resize(this.ptyCols, this.ptyRows)
+        }
         // The latest attacher's terminal is the one the session goes by
         if (this.attachers.size > 0) {
           const latest = [...this.attachers.values()].at(-1)!
