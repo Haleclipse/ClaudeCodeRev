@@ -107,7 +107,9 @@ export function applySettingsChange(
     const awaySummaryEnabled = isAwaySummaryEnabled()
     // A changed effortLevel setting unpins the Opus 4.7 launch effort; the
     // session's own effortValue is left alone
-    if (prev.settings.effortLevel !== newSettings.effortLevel) {
+    const effortChanged =
+      prev.settings.effortLevel !== newSettings.effortLevel
+    if (effortChanged) {
       saveGlobalConfig(current =>
         current.unpinOpus47LaunchEffort
           ? current
