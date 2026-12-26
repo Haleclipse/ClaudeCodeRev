@@ -104,11 +104,9 @@ const workflowsCmd = feature('WORKFLOW_SCRIPTS')
       require('./commands/workflows/index.js') as typeof import('./commands/workflows/index.js')
     ).default
   : null
-const webCmd = feature('CCR_REMOTE_SETUP')
-  ? (
-      require('./commands/remote-setup/index.js') as typeof import('./commands/remote-setup/index.js')
-    ).default
-  : null
+const webCmd = (
+  require('./commands/remote-setup/index.js') as typeof import('./commands/remote-setup/index.js')
+).default
 const clearSkillIndexCache = feature('EXPERIMENTAL_SKILL_SEARCH')
   ? (
       require('./services/skillSearch/localSearch.js') as typeof import('./services/skillSearch/localSearch.js')
@@ -367,7 +365,7 @@ const COMMANDS = memoize((): Command[] => [
   usage,
   usageNonInteractive,
   usageReport,
-  ...(webCmd ? [webCmd] : []),
+  webCmd,
   ...(briefCommand ? [briefCommand] : []),
   ...(bridge ? [bridge] : []),
   ...(remoteControlServerCommand && isDaemonWorkerRegistryEnabled()
