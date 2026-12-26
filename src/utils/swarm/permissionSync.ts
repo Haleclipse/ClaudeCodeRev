@@ -21,6 +21,10 @@
 import { mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod/v4'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { logForDebugging } from '../debug.js'
 import { getErrnoCode } from '../errors.js'
 import { lazySchema } from '../lazySchema.js'
@@ -812,6 +816,7 @@ export async function sendSandboxPermissionRequestViaMailbox(
     logForDebugging(
       `[PermissionSync] Cannot send sandbox permission request: team name not found`,
     )
+    logFeatureBad('swarm_sandbox_permission_request', 'no_team_name')
     return false
   }
 
@@ -820,6 +825,7 @@ export async function sendSandboxPermissionRequestViaMailbox(
     logForDebugging(
       `[PermissionSync] Cannot send sandbox permission request: leader name not found`,
     )
+    logFeatureBad('swarm_sandbox_permission_request', 'no_leader')
     return false
   }
 
@@ -831,6 +837,7 @@ export async function sendSandboxPermissionRequestViaMailbox(
     logForDebugging(
       `[PermissionSync] Cannot send sandbox permission request: worker ID or name not found`,
     )
+    logFeatureBad('swarm_sandbox_permission_request', 'no_worker_identity')
     return false
   }
 
@@ -858,12 +865,14 @@ export async function sendSandboxPermissionRequestViaMailbox(
     logForDebugging(
       `[PermissionSync] Sent sandbox permission request ${requestId} for host ${host} to leader ${leaderName} via mailbox`,
     )
+    logFeatureOk('swarm_sandbox_permission_request')
     return true
   } catch (error) {
     logForDebugging(
       `[PermissionSync] Failed to send sandbox permission request via mailbox: ${error}`,
     )
     logError(error)
+    logFeatureBad('swarm_sandbox_permission_request', 'mailbox_write_failed')
     return false
   }
 }

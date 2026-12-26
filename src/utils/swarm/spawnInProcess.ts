@@ -17,6 +17,10 @@ import sample from 'lodash-es/sample.js'
 import { getSessionId } from '../../bootstrap/state.js'
 import { getSpinnerVerbs } from '../../constants/spinnerVerbs.js'
 import { TURN_COMPLETION_VERBS } from '../../constants/turnCompletionVerbs.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
 import type {
@@ -198,6 +202,7 @@ export async function spawnInProcessTeammate(
     logForDebugging(
       `[spawnInProcessTeammate] Registered ${agentId} in AppState`,
     )
+    logFeatureOk('swarm_in_process_spawn')
 
     return {
       success: true,
@@ -212,6 +217,7 @@ export async function spawnInProcessTeammate(
     logForDebugging(
       `[spawnInProcessTeammate] Failed to spawn ${agentId}: ${errorMessage}`,
     )
+    logFeatureBad('swarm_in_process_spawn', 'spawn_failed')
     return {
       success: false,
       agentId,
@@ -323,5 +329,6 @@ export function killInProcessTeammate(
     unregisterPerfettoAgent(agentId)
   }
 
+  logFeatureOk('swarm_in_process_kill')
   return killed
 }

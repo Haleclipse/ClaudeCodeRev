@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod/v4'
 import { getSessionCreatedTeams } from '../../bootstrap/state.js'
+import { withFeatureHealth } from '../../services/analytics/featureHealth.js'
 import { logForDebugging } from '../debug.js'
 import { getTeamsDir } from '../envUtils.js'
 import { errorMessage, getErrnoCode } from '../errors.js'
@@ -655,19 +656,21 @@ export function unregisterTeamForSessionCleanup(teamName: string): void {
  * Registered with gracefulShutdown from init.ts.
  */
 export async function cleanupSessionTeams(): Promise<void> {
-  const sessionCreatedTeams = getSessionCreatedTeams()
-  if (sessionCreatedTeams.size === 0) return
-  const teams = Array.from(sessionCreatedTeams)
-  logForDebugging(
-    `cleanupSessionTeams: removing ${teams.length} orphan team dir(s): ${teams.join(', ')}`,
-  )
-  // Kill panes first — on SIGINT the teammate processes are still running;
-  // deleting directories alone would orphan them in open tmux/iTerm2 panes.
-  // (TeamDeleteTool's path doesn't need this — by then teammates have
-  // gracefully exited and useInboxPoller has already closed their panes.)
-  await Promise.allSettled(teams.map(name => killOrphanedTeammatePanes(name)))
-  await Promise.allSettled(teams.map(name => cleanupTeamDirectories(name)))
-  sessionCreatedTeams.clear()
+  return withFeatureHealth('swarm_session_cleanup', async () => {
+    const sessionCreatedTeams = getSessionCreatedTeams()
+    if (sessionCreatedTeams.size === 0) return
+    const teams = Array.from(sessionCreatedTeams)
+    logForDebugging(
+      `cleanupSessionTeams: removing ${teams.length} orphan team dir(s): ${teams.join(', ')}`,
+    )
+    // Kill panes first — on SIGINT the teammate processes are still running;
+    // deleting directories alone would orphan them in open tmux/iTerm2 panes.
+    // (TeamDeleteTool's path doesn't need this — by then teammates have
+    // gracefully exited and useInboxPoller has already closed their panes.)
+    await Promise.allSettled(teams.map(name => killOrphanedTeammatePanes(name)))
+    await Promise.allSettled(teams.map(name => cleanupTeamDirectories(name)))
+    sessionCreatedTeams.clear()
+  })
 }
 
 /**
@@ -720,45 +723,47 @@ async function killOrphanedTeammatePanes(teamName: string): Promise<void> {
  * Called when a swarm session is terminated.
  */
 export async function cleanupTeamDirectories(teamName: string): Promise<void> {
-  const sanitizedName = sanitizeName(teamName)
+  return withFeatureHealth('swarm_team_cleanup', async () => {
+    const sanitizedName = sanitizeName(teamName)
 
-  // Read team file to get worktree paths BEFORE deleting the team directory
-  const teamFile = readTeamFile(teamName)
-  const worktreePaths: string[] = []
-  if (teamFile) {
-    for (const member of teamFile.members) {
-      if (member.worktreePath) {
-        worktreePaths.push(member.worktreePath)
+    // Read team file to get worktree paths BEFORE deleting the team directory
+    const teamFile = readTeamFile(teamName)
+    const worktreePaths: string[] = []
+    if (teamFile) {
+      for (const member of teamFile.members) {
+        if (member.worktreePath) {
+          worktreePaths.push(member.worktreePath)
+        }
       }
     }
-  }
 
-  // Clean up worktrees first
-  for (const worktreePath of worktreePaths) {
-    await destroyWorktree(worktreePath)
-  }
+    // Clean up worktrees first
+    for (const worktreePath of worktreePaths) {
+      await destroyWorktree(worktreePath)
+    }
 
-  // Clean up team directory (~/.claude/teams/{team-name}/)
-  const teamDir = getTeamDir(teamName)
-  try {
-    await rm(teamDir, { recursive: true, force: true })
-    logForDebugging(`[TeammateTool] Cleaned up team directory: ${teamDir}`)
-  } catch (error) {
-    logForDebugging(
-      `[TeammateTool] Failed to clean up team directory ${teamDir}: ${errorMessage(error)}`,
-    )
-  }
+    // Clean up team directory (~/.claude/teams/{team-name}/)
+    const teamDir = getTeamDir(teamName)
+    try {
+      await rm(teamDir, { recursive: true, force: true })
+      logForDebugging(`[TeammateTool] Cleaned up team directory: ${teamDir}`)
+    } catch (error) {
+      logForDebugging(
+        `[TeammateTool] Failed to clean up team directory ${teamDir}: ${errorMessage(error)}`,
+      )
+    }
 
-  // Clean up tasks directory (~/.claude/tasks/{taskListId}/)
-  // The leader and teammates all store tasks under the sanitized team name.
-  const tasksDir = getTasksDir(sanitizedName)
-  try {
-    await rm(tasksDir, { recursive: true, force: true })
-    logForDebugging(`[TeammateTool] Cleaned up tasks directory: ${tasksDir}`)
-    notifyTasksUpdated()
-  } catch (error) {
-    logForDebugging(
-      `[TeammateTool] Failed to clean up tasks directory ${tasksDir}: ${errorMessage(error)}`,
-    )
-  }
+    // Clean up tasks directory (~/.claude/tasks/{taskListId}/)
+    // The leader and teammates all store tasks under the sanitized team name.
+    const tasksDir = getTasksDir(sanitizedName)
+    try {
+      await rm(tasksDir, { recursive: true, force: true })
+      logForDebugging(`[TeammateTool] Cleaned up tasks directory: ${tasksDir}`)
+      notifyTasksUpdated()
+    } catch (error) {
+      logForDebugging(
+        `[TeammateTool] Failed to clean up tasks directory ${tasksDir}: ${errorMessage(error)}`,
+      )
+    }
+  })
 }

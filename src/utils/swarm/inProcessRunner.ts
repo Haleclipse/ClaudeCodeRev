@@ -21,6 +21,11 @@ import {
 } from '../../hooks/useSwarmPermissionPoller.js'
 import { createMemorySelector } from '../../memdir/memorySelector.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
@@ -1029,6 +1034,7 @@ export async function runInProcessTeammate(
   )
   let currentPrompt = wrappedInitialPrompt
   let shouldExit = false
+  let compactBlockedByHook = false
 
   // Try to claim an available task immediately so the UI can show activity
   // from the very start. The idle loop handles claiming for subsequent tasks.
@@ -1157,6 +1163,7 @@ export async function runInProcessTeammate(
             logForDebugging(
               `[inProcessRunner] ${identity.agentId} compaction blocked by PreCompact hook; continuing uncompacted`,
             )
+            compactBlockedByHook = true
           } else {
             throw error
           }
@@ -1499,6 +1506,11 @@ export async function runInProcessTeammate(
     }
 
     unregisterPerfettoAgent(identity.agentId)
+    if (compactBlockedByHook) {
+      logFeatureSad('swarm_in_process_run', 'compact_blocked_by_hook')
+    } else {
+      logFeatureOk('swarm_in_process_run')
+    }
     return { success: true, messages: allMessages }
   } catch (error) {
     const errorMessage =
@@ -1563,6 +1575,7 @@ export async function runInProcessTeammate(
     }
 
     unregisterPerfettoAgent(identity.agentId)
+    logFeatureBad('swarm_in_process_run', 'agent_loop_failed')
     return {
       success: false,
       error: errorMessage,
