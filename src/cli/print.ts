@@ -6668,7 +6668,8 @@ export async function handleOrphanedPermissionResponse({
     const assistantMessage = await findUnresolvedToolUse(toolUseID)
     if (!assistantMessage) {
       logForDebugging(
-        `handleOrphanedPermissionResponse: no unresolved tool_use found for toolUseID=${toolUseID} (already resolved in transcript)`,
+        `handleOrphanedPermissionResponse: dropping orphaned control_response for toolUseID=${toolUseID} — no unresolved tool_use found`,
+        { level: 'warn' },
       )
       return false
     }
