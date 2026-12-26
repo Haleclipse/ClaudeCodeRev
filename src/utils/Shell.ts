@@ -424,11 +424,9 @@ export async function exec(
         GIT_EDITOR: 'true',
         CLAUDECODE: '1',
         AI_AGENT: getAiAgentName('agent'),
+        CLAUDE_CODE_SESSION_ID: getSessionId(),
         ...envOverrides,
         ...(traceparent && { TRACEPARENT: traceparent }),
-        ...(process.env.USER_TYPE === 'ant' && {
-          CLAUDE_CODE_SESSION_ID: getSessionId(),
-        }),
       },
       cwd,
       stdio: buildStdio(usePipeMode, outputHandle?.fd, seccompFd),
