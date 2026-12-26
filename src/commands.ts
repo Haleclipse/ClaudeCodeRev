@@ -179,6 +179,7 @@ import advisor from './commands/advisor/index.js'
 import { logError } from './utils/log.js'
 import { toError } from './utils/errors.js'
 import { logForDebugging } from './utils/debug.js'
+import { logPluginNameCollisions } from './utils/telemetry/pluginTelemetry.js'
 import {
   logFeatureBad,
   logFeatureOk,
@@ -521,15 +522,30 @@ const loadAllCommands = memoize(async (cwd: string): Promise<Command[]> => {
     getWorkflowCommands ? getWorkflowCommands(cwd) : Promise.resolve([]),
   ])
 
-  return [
-    ...bundledSkills,
-    ...builtinPluginSkills,
+  // findCommand takes the first match, so earlier sources win a name clash:
+  // the user's and project's skills and plugin commands come before bundled
+  // skills.
+  const allCommands = [
     ...skillDirCommands,
     ...workflowCommands,
     ...pluginCommands,
     ...pluginSkills,
+    ...bundledSkills,
+    ...builtinPluginSkills,
     ...COMMANDS(),
   ]
+  // Reversed so that the command in effect is reported as the winner
+  logPluginNameCollisions(
+    'command',
+    allCommands
+      .map(cmd => ({
+        name: cmd.name,
+        source: cmd.type === 'prompt' ? cmd.source : 'builtin',
+      }))
+      .reverse(),
+    { resolves: true },
+  )
+  return allCommands
 })
 
 /**
