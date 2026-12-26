@@ -641,48 +641,48 @@ export function Select<T>({
     !hasInputOptions &&
     options.some(opt => opt.description)
 
-  // Pre-compute option data for two-column layout
-  const optionData = state.visibleOptions.map((option, index) => {
-    const isFirstVisibleOption = option.index === state.visibleFromIndex
-    const isLastVisibleOption = option.index === state.visibleToIndex - 1
-    const areMoreOptionsBelow = state.visibleToIndex < options.length
-    const areMoreOptionsAbove = state.visibleFromIndex > 0
-    const i = state.visibleFromIndex + index + 1
-    const isFocused = !isDisabled && state.focusedValue === option.value
-    const isSelected = state.value === option.value
-    const isOptionDisabled = option.disabled === true
-
-    let label: ReactNode = option.label
-    if (
-      typeof option.label === 'string' &&
-      highlightText &&
-      option.label.includes(highlightText)
-    ) {
-      const labelText = option.label
-      const idx = labelText.indexOf(highlightText)
-      label = (
-        <>
-          {labelText.slice(0, idx)}
-          <Text {...styles.highlightedText()}>{highlightText}</Text>
-          {labelText.slice(idx + highlightText.length)}
-        </>
-      )
-    }
-
-    return {
-      option,
-      index: i,
-      label,
-      isFocused,
-      isSelected,
-      isOptionDisabled,
-      shouldShowDownArrow: areMoreOptionsBelow && isLastVisibleOption,
-      shouldShowUpArrow: areMoreOptionsAbove && isFirstVisibleOption,
-    }
-  })
-
   // Calculate max label width for alignment when descriptions exist
   if (hasDescriptions) {
+    // Pre-compute option data for two-column layout
+    const optionData = state.visibleOptions.map((option, index) => {
+      const isFirstVisibleOption = option.index === state.visibleFromIndex
+      const isLastVisibleOption = option.index === state.visibleToIndex - 1
+      const areMoreOptionsBelow = state.visibleToIndex < options.length
+      const areMoreOptionsAbove = state.visibleFromIndex > 0
+      const i = state.visibleFromIndex + index + 1
+      const isFocused = !isDisabled && state.focusedValue === option.value
+      const isSelected = state.value === option.value
+      const isOptionDisabled = option.disabled === true
+
+      let label: ReactNode = option.label
+      if (
+        typeof option.label === 'string' &&
+        highlightText &&
+        option.label.includes(highlightText)
+      ) {
+        const labelText = option.label
+        const idx = labelText.indexOf(highlightText)
+        label = (
+          <>
+            {labelText.slice(0, idx)}
+            <Text {...styles.highlightedText()}>{highlightText}</Text>
+            {labelText.slice(idx + highlightText.length)}
+          </>
+        )
+      }
+
+      return {
+        option,
+        index: i,
+        label,
+        isFocused,
+        isSelected,
+        isOptionDisabled,
+        shouldShowDownArrow: areMoreOptionsBelow && isLastVisibleOption,
+        shouldShowUpArrow: areMoreOptionsAbove && isFirstVisibleOption,
+      }
+    })
+
     const maxLabelWidth = Math.max(
       ...optionData.map(data => {
         if (data.option.type === 'input') return 0

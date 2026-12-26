@@ -253,8 +253,9 @@ export function resolveAgentTools(
         allowedAgentTypes = ruleContent.split(',').map(s => s.trim())
       }
       // For sub-agents, Agent is excluded by filterToolsForAgent — mark the spec
-      // valid for allowedAgentTypes tracking but skip tool resolution.
-      if (!isMainThread) {
+      // valid for allowedAgentTypes tracking but skip tool resolution. If the
+      // available tools do include Agent, it resolves as a normal tool.
+      if (!isMainThread && !availableToolMap.has(AGENT_TOOL_NAME)) {
         validTools.push(toolSpec)
         continue
       }

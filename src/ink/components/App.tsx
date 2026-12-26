@@ -72,6 +72,8 @@ import StdinContext from './StdinContext.js'
 import { TerminalFocusProvider } from './TerminalFocusContext.js'
 import { TerminalSizeContext } from './TerminalSizeContext.js'
 
+const NOOP_CURSOR_DECLARATION: CursorDeclarationSetter = () => {}
+
 // After this many milliseconds of stdin silence, the next chunk triggers
 // a terminal mode re-assert (mouse tracking). Catches tmux detach→attach,
 // ssh reconnect, and laptop wake — the terminal resets DEC private modes
@@ -253,7 +255,9 @@ export default class App extends PureComponent<Props, State> {
             <TerminalFocusProvider>
               <ClockProvider>
                 <CursorDeclarationContext.Provider
-                  value={this.props.onCursorDeclaration ?? (() => {})}
+                  value={
+                    this.props.onCursorDeclaration ?? NOOP_CURSOR_DECLARATION
+                  }
                 >
                   {this.state.error ? (
                     <ErrorOverview error={this.state.error as Error} />
