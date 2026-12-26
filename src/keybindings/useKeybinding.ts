@@ -137,18 +137,22 @@ export function useKeybindings(
 ): void {
   const { context = 'Global', isActive = true } = options
   const keybindingContext = useOptionalKeybindingContext()
+  const handlersRef = useRef(handlers)
+  handlersRef.current = handlers
+  // The registration effect below re-runs only when the set of actions changes
+  const actionNames = Object.keys(handlers).sort().join('|')
 
   // Register all handlers with the context for ChordInterceptor to invoke
   useEffect(() => {
     if (!keybindingContext || !isActive) return
 
     const unregisterFns: Array<() => void> = []
-    for (const [action, handler] of Object.entries(handlers)) {
+    for (const action of Object.keys(handlersRef.current)) {
       unregisterFns.push(
         keybindingContext.registerHandler({
           action,
           context,
-          handler,
+          handler: () => handlersRef.current[action]?.(),
           singleKey: true,
         }),
       )
@@ -159,7 +163,7 @@ export function useKeybindings(
         unregister()
       }
     }
-  }, [context, handlers, keybindingContext, isActive])
+  }, [context, actionNames, keybindingContext, isActive])
 
   const handleInput = useCallback(
     (input: string, key: Key, event: InputEvent) => {
@@ -182,8 +186,8 @@ export function useKeybindings(
         case 'match':
           // Chord completed (if any) - clear pending state
           keybindingContext.setPendingChord(null)
-          if (result.action in handlers) {
-            const handler = handlers[result.action]
+          if (result.action in handlersRef.current) {
+            const handler = handlersRef.current[result.action]
             if (handler && handler() !== false) {
               logKeybindingFired(result.action)
               event.stopImmediatePropagation()
@@ -209,7 +213,7 @@ export function useKeybindings(
           break
       }
     },
-    [context, handlers, keybindingContext],
+    [context, keybindingContext],
   )
 
   useInput(isDomKeybindingDispatchEnabled() ? ignoreInput : handleInput, {
