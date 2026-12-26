@@ -71,7 +71,8 @@ export function getWIFCredentials(): Promise<CredentialResult | null> {
         const resolvedConfig = {
           ...config,
           base_url: baseURL,
-          ...(config.authentication.credentials_path || credentialsPath === null
+          ...(config.authentication.credentials_path ||
+          credentialsPath === null
             ? {}
             : {
                 authentication: {
@@ -80,10 +81,11 @@ export function getWIFCredentials(): Promise<CredentialResult | null> {
                 },
               }),
         }
-        const [{ getUserAgent }, { getProxyFetchOptions }] = await Promise.all([
-          import('../../utils/http.js'),
-          import('../../utils/proxy.js'),
-        ])
+        const [{ getUserAgent }, { getProxyFetchOptions }] =
+          await Promise.all([
+            import('../../utils/http.js'),
+            import('../../utils/proxy.js'),
+          ])
         const credentials = resolveCredentialsFromConfig(resolvedConfig, {
           baseURL: baseURL || 'https://api.anthropic.com',
           fetch: (url, init) =>
@@ -101,7 +103,10 @@ export function getWIFCredentials(): Promise<CredentialResult | null> {
           onCacheWriteError: error =>
             logForDebugging(String(error), { level: 'warn' }),
         })
-        if (config.authentication.type === 'user_oauth' && credentialsPath) {
+        if (
+          config.authentication.type === 'user_oauth' &&
+          credentialsPath
+        ) {
           credentials.provider = withCredentialsLock(
             withInvalidGrantCleanup(credentials.provider, credentialsPath),
             credentialsPath,
@@ -199,7 +204,10 @@ function withInvalidGrantCleanup(
 
 // Error code of a failed token exchange
 function getTokenExchangeErrorCode(error: WorkloadIdentityError): string {
-  if (typeof error.body === 'string' && error.body.includes('"invalid_grant"')) {
+  if (
+    typeof error.body === 'string' &&
+    error.body.includes('"invalid_grant"')
+  ) {
     return 'invalid_grant'
   }
   if (typeof error.statusCode === 'number') {
