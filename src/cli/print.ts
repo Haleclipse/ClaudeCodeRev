@@ -468,15 +468,12 @@ const coordinatorModeModule = feature('COORDINATOR_MODE')
   : null
 const classifierSummaryModule =
   require('../jobs/classifierSummary.js') as typeof import('../jobs/classifierSummary.js')
-const cronSchedulerModule = feature('AGENT_TRIGGERS')
-  ? (require('../utils/cronScheduler.js') as typeof import('../utils/cronScheduler.js'))
-  : null
-const cronJitterConfigModule = feature('AGENT_TRIGGERS')
-  ? (require('../utils/cronJitterConfig.js') as typeof import('../utils/cronJitterConfig.js'))
-  : null
-const cronGate = feature('AGENT_TRIGGERS')
-  ? (require('../tools/ScheduleCronTool/prompt.js') as typeof import('../tools/ScheduleCronTool/prompt.js'))
-  : null
+const cronSchedulerModule =
+  require('../utils/cronScheduler.js') as typeof import('../utils/cronScheduler.js')
+const cronJitterConfigModule =
+  require('../utils/cronJitterConfig.js') as typeof import('../utils/cronJitterConfig.js')
+const cronGate =
+  require('../tools/ScheduleCronTool/prompt.js') as typeof import('../tools/ScheduleCronTool/prompt.js')
 const loopFireModule = feature('LOOP_DYNAMIC')
   ? (require('../utils/loopFire.js') as typeof import('../utils/loopFire.js'))
   : null
@@ -2511,7 +2508,9 @@ function runHeadlessStreaming(
 
           if (isFirstCommand) {
             isFirstCommand = false
+            headlessProfilerCheckpoint('before_mcp_prewait')
             await waitForPendingMcpBeforeFirstCommand(getAppState)
+            headlessProfilerCheckpoint('after_mcp_prewait')
           }
 
           // Combine all MCP clients. appState.mcp is populated incrementally
@@ -3386,11 +3385,7 @@ function runHeadlessStreaming(
   // the end of run() picks up the queued command.
   let cronScheduler: import('../utils/cronScheduler.js').CronScheduler | null =
     null
-  if (
-    feature('AGENT_TRIGGERS') &&
-    cronSchedulerModule &&
-    cronGate?.isKairosCronEnabled()
-  ) {
+  if (cronGate.isKairosCronEnabled()) {
     cronScheduler = cronSchedulerModule.createCronScheduler({
       onFire: prompt => {
         if (inputClosed) return
@@ -3414,8 +3409,8 @@ function runHeadlessStreaming(
         void run()
       },
       isLoading: () => running || inputClosed,
-      getJitterConfig: cronJitterConfigModule?.getCronJitterConfig,
-      isKilled: () => !cronGate?.isKairosCronEnabled(),
+      getJitterConfig: cronJitterConfigModule.getCronJitterConfig,
+      isKilled: () => !cronGate.isKairosCronEnabled(),
     })
     cronScheduler.start()
   }
