@@ -294,7 +294,8 @@ function getLeanGitInstructions(): string {
 
   return `${undercoverSection}# Git
 - Interactive flags (\`-i\`, e.g. \`git rebase -i\`, \`git add -i\`) are not supported in this environment.
-- Use the \`gh\` CLI for GitHub operations (PRs, issues, API).${
+- Use the \`gh\` CLI for GitHub operations (PRs, issues, API).
+- Commit or push only when the user asks. If on the default branch, branch first.${
     attributionLines
       ? `
 ${attributionLines}`
@@ -308,6 +309,11 @@ function getLeanPrompt(): string {
   const hasBackgroundNote = getBackgroundUsageNote() !== null
   const gitInstructions = getLeanGitInstructions()
   const sandboxSection = getSimpleSandboxSection()
+  // Commands a dedicated tool replaces; find and grep are not listed when the
+  // search tools are embedded in the shell
+  const replacedCommands = hasEmbeddedSearchTools()
+    ? '`cat`, `head`, `tail`, `sed`, `awk`, or `echo`'
+    : '`find`, `grep`, `cat`, `head`, `tail`, `sed`, `awk`, or `echo`'
   const backgroundItems: string[] = []
   if (hasBackgroundNote) {
     let item =
@@ -323,7 +329,7 @@ function getLeanPrompt(): string {
     'Executes a bash command and returns its output.',
     '',
     "- Working directory persists between calls, but prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; the shell is initialized from the user's profile.",
-    `- Read files with ${FILE_READ_TOOL_NAME}, not \`cat\`/\`head\`/\`tail\` — re-reading an unchanged file via ${FILE_READ_TOOL_NAME} returns a stub; Bash output is never deduplicated.`,
+    `- IMPORTANT: Avoid using this tool to run ${replacedCommands} commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user.`,
     `- \`timeout\` is in milliseconds: default ${getDefaultTimeoutMs()}, max ${getMaxTimeoutMs()}.`,
     ...backgroundItems,
     ...(sandboxSection ? [sandboxSection] : []),
