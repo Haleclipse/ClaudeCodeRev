@@ -2,7 +2,7 @@
   "generatedBy": "scripts/gen-stubs.ts",
   "version": "2.1.133",
   "summary": {
-    "sourceFiles": 2344,
+    "sourceFiles": 2345,
     "stubFiles": 144,
     "gatedTargets": 108,
     "gatedTargetsSource": 48,
@@ -878,7 +878,7 @@
       "env": [],
       "sites": [
         "src/constants/prompts.ts:102",
-        "src/tools/SkillTool/SkillTool.ts:138",
+        "src/tools/SkillTool/SkillTool.ts:140",
         "src/utils/attachments.ts:120"
       ]
     },
@@ -927,7 +927,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools/SkillTool/SkillTool.ts:136"
+        "src/tools/SkillTool/SkillTool.ts:138"
       ]
     },
     {
@@ -942,7 +942,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools/SkillTool/SkillTool.ts:135"
+        "src/tools/SkillTool/SkillTool.ts:137"
       ]
     },
     {
@@ -957,7 +957,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools/SkillTool/SkillTool.ts:137"
+        "src/tools/SkillTool/SkillTool.ts:139"
       ]
     },
     {
@@ -2814,8 +2814,8 @@
       "referencedFrom": [
         "src/constants/prompts.ts:102 (dynamic)",
         "src/constants/prompts.ts:102 (require)",
-        "src/tools/SkillTool/SkillTool.ts:138 (dynamic)",
-        "src/tools/SkillTool/SkillTool.ts:138 (require)",
+        "src/tools/SkillTool/SkillTool.ts:140 (dynamic)",
+        "src/tools/SkillTool/SkillTool.ts:140 (require)",
         "src/utils/attachments.ts:120 (dynamic)",
         "src/utils/attachments.ts:120 (require)"
       ]
@@ -2849,8 +2849,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/tools/SkillTool/SkillTool.ts:136 (dynamic)",
-        "src/tools/SkillTool/SkillTool.ts:136 (require)"
+        "src/tools/SkillTool/SkillTool.ts:138 (dynamic)",
+        "src/tools/SkillTool/SkillTool.ts:138 (require)"
       ]
     },
     {
@@ -2858,8 +2858,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/tools/SkillTool/SkillTool.ts:135 (dynamic)",
-        "src/tools/SkillTool/SkillTool.ts:135 (require)"
+        "src/tools/SkillTool/SkillTool.ts:137 (dynamic)",
+        "src/tools/SkillTool/SkillTool.ts:137 (require)"
       ]
     },
     {
@@ -2877,8 +2877,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/tools/SkillTool/SkillTool.ts:137 (dynamic)",
-        "src/tools/SkillTool/SkillTool.ts:137 (require)"
+        "src/tools/SkillTool/SkillTool.ts:139 (dynamic)",
+        "src/tools/SkillTool/SkillTool.ts:139 (require)"
       ]
     },
     {
@@ -3420,7 +3420,7 @@
         "src/tools/SkillTool/UI.tsx:15",
         "src/tools/WebFetchTool/UI.tsx:6",
         "src/tools/WebSearchTool/UI.tsx:5",
-        "src/tools/utils.ts:3",
+        "src/tools/utils.ts:1",
         "src/types/command.ts:14",
         "src/types/hooks.ts:15",
         "src/types/logs.ts:8",
@@ -3552,8 +3552,8 @@
         "src/tools/PowerShellTool/PowerShellTool.tsx:372",
         "src/tools/PowerShellTool/PowerShellTool.tsx:374",
         "src/tools/PowerShellTool/UI.tsx:12",
-        "src/tools/SkillTool/SkillTool.ts:122",
         "src/tools/SkillTool/SkillTool.ts:124",
+        "src/tools/SkillTool/SkillTool.ts:126",
         "src/tools/TaskOutputTool/TaskOutputTool.tsx:69",
         "src/tools/WebSearchTool/WebSearchTool.ts:72",
         "src/tools/WebSearchTool/WebSearchTool.ts:74",
