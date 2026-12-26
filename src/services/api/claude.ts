@@ -190,6 +190,7 @@ import {
   markStickyBetaSent,
   rejectStickyBeta,
 } from 'src/utils/stickyBetas.js'
+// Side-effect import; no visible usage.
 import 'src/utils/stringUtils.js'
 import {
   modelSupportsAdaptiveThinking,

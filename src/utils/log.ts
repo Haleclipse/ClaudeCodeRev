@@ -20,6 +20,7 @@ import { isEnvTruthy } from './envUtils.js'
 import { toError } from './errors.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { jsonParse } from './slowOperations.js'
+// Side-effect import; no visible usage.
 import './stringUtils.js'
 
 /**
