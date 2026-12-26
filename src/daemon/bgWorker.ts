@@ -353,7 +353,7 @@ export class BgWorker {
   private ring: string[] = []
   private ringBytes = 0
   private attempt = 0
-  /** When the latest process of this supervisor was started. */
+  /** When the latest process of this worker was started. */
   private lastSpawnAt = 0
   private fastCrashStreak = 0
   private backoffTimer: ReturnType<typeof setTimeout> | null = null

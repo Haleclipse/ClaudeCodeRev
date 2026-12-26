@@ -2244,7 +2244,7 @@ export function normalizeMessagesForAPI(
                 )
                 if (kept.length < block.content.length) {
                   stripped = true
-                  // A tool_result can't be left empty
+                  // An emptied tool_result gets a placeholder text
                   const replacement =
                     kept.length > 0
                       ? kept

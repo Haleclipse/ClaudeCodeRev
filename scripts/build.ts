@@ -400,9 +400,9 @@ async function main() {
     banner: `// Claude Code v${VERSION} (rebuild)`,
     // `features` is not in older bun-types; it is honored by Bun >= 1.3.
     ...({ features: ENABLED_FEATURES } as Record<string, unknown>),
-    // Externalize Node builtins (they're loaded via createRequire at runtime)
+    // Left out of the bundle
     external: [
-      'bun:ffi',  // guarded by typeof Bun at runtime
+      'bun:ffi',  // Bun built-in module, loaded with require() at runtime
     ],
   })
 

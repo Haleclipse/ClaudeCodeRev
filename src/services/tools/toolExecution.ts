@@ -1607,7 +1607,7 @@ async function checkPermissionsAndCallTool(
 
     // Map the tool result to API format once. Unless a PostToolUse hook
     // replaces the output, this block is reused (skipping the remap). Analytics
-    // below measure it raw, before dedup and the rerun marker.
+    // below measure it raw.
     const rawToolResultBlock = tool.mapToolResultToToolResultBlockParam(
       result.data,
       toolUseID,

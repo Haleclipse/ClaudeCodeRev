@@ -183,10 +183,11 @@ function schedulePush(): void {
 /**
  * Start watching the team memory directory for changes.
  *
- * Uses chokidar, polling under Bun. chokidar 4+ dropped fsevents, and Bun's
+ * Uses chokidar; under Bun it polls every 2s (WATCHER_USE_POLLING,
+ * WATCHER_POLL_INTERVAL_MS). chokidar 4+ dropped fsevents, and Bun's
  * `fs.watch` fallback uses kqueue, which requires one open fd per watched
  * file — with 500+ team memory files that's 500+ permanently-held fds
- * (confirmed via lsof + repro). Polling holds no fd per watched file.
+ * (confirmed via lsof + repro).
  *
  * Subdirectories are watched too: team memory supports them
  * (validateTeamMemKey, pushTeamMemory's walkDir).

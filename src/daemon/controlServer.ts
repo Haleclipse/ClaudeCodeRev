@@ -76,7 +76,8 @@ async function respawnStalledWorker(
       `${sessionId}.jsonl`,
     ),
     hasTranscript = await hasConversationMessages(transcriptPath)
-  // A transcript without any message would stop the restart
+  // A transcript without any message is removed; the respawn then reuses the
+  // original launch instead of resuming
   if (!hasTranscript) {
     await rm(transcriptPath, { force: true }).catch(() => {})
   }

@@ -623,8 +623,9 @@ export function useManageMCPConnections(
                 )
                 if (unregister) {
                   // Idempotent teardown so a register→skip re-gate (an
-                  // effect re-run) actually removes the live handler. Without this, mid-session demotion is one-way:
-                  // the gate says skip but the earlier handler keeps enqueuing.
+                  // effect re-run) actually removes the live handler.
+                  // Without this, mid-session demotion is one-way: the gate
+                  // says skip but the earlier handler keeps enqueuing.
                   // Map.delete — safe when never registered.
                   channelRegisteredServersRef.current.delete(client.name)
                   client.client.removeNotificationHandler(

@@ -48,7 +48,7 @@ export function PrBadge({
   )
 }
 
-/** The review state as a symbol, so that it does not rest on color alone. */
+/** The review state as an icon, or null for any other state. */
 function getPrReviewIcon(state?: PrReviewState): string | null {
   switch (state) {
     case 'approved':
