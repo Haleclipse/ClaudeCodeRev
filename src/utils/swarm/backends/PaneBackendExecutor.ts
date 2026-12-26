@@ -1,4 +1,8 @@
 import { getSessionId } from '../../../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../../services/analytics/featureHealth.js'
 import type { ToolUseContext } from '../../../Tool.js'
 import { formatAgentId, parseAgentId } from '../../../utils/agentId.js'
 import { quote } from '../../../utils/bash/shellQuote.js'
@@ -82,6 +86,7 @@ export class PaneBackendExecutor implements TeammateExecutor {
       logForDebugging(
         `[PaneBackendExecutor] spawn() called without context for ${config.name}`,
       )
+      logFeatureBad('swarm_pane_spawn', 'no_context')
       return {
         success: false,
         agentId,
@@ -90,6 +95,7 @@ export class PaneBackendExecutor implements TeammateExecutor {
       }
     }
 
+    let spawnStage = 'pane_create'
     try {
       // Assign a unique color to this teammate
       const teammateColor =
@@ -155,6 +161,7 @@ export class PaneBackendExecutor implements TeammateExecutor {
 
       // Send the command to the new pane
       // Use swarm socket when running outside tmux (external swarm session)
+      spawnStage = 'send_command'
       await this.backend.sendCommandToPane(paneId, spawnCommand, !insideTmux)
 
       // Track the spawned teammate
@@ -188,6 +195,7 @@ export class PaneBackendExecutor implements TeammateExecutor {
       logForDebugging(
         `[PaneBackendExecutor] Spawned teammate ${agentId} in pane ${paneId}`,
       )
+      logFeatureOk('swarm_pane_spawn')
 
       return {
         success: true,
@@ -199,6 +207,12 @@ export class PaneBackendExecutor implements TeammateExecutor {
         error instanceof Error ? error.message : String(error)
       logForDebugging(
         `[PaneBackendExecutor] Failed to spawn ${agentId}: ${errorMessage}`,
+      )
+      logFeatureBad(
+        'swarm_pane_spawn',
+        spawnStage === 'pane_create'
+          ? 'pane_create_failed'
+          : 'send_command_failed',
       )
       return {
         success: false,

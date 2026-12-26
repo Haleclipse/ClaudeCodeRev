@@ -1,4 +1,9 @@
 import { getIsNonInteractiveSession } from '../../../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../../services/analytics/featureHealth.js'
 import { logForDebugging } from '../../../utils/debug.js'
 import { getPlatform } from '../../../utils/platform.js'
 import {
@@ -192,6 +197,7 @@ export async function detectAndGetBackend(
       isNative: true,
       needsIt2Setup: false,
     }
+    logFeatureOk('swarm_backend_detect')
     return registry.cachedDetectionResult
   }
 
@@ -220,6 +226,7 @@ export async function detectAndGetBackend(
           isNative: true,
           needsIt2Setup: false,
         }
+        logFeatureOk('swarm_backend_detect')
         return registry.cachedDetectionResult
       }
     }
@@ -243,6 +250,10 @@ export async function detectAndGetBackend(
         isNative: false,
         needsIt2Setup: !preferTmux,
       }
+      logFeatureSad(
+        'swarm_backend_detect',
+        preferTmux ? 'fallback_to_tmux' : 'needs_it2_setup',
+      )
       return registry.cachedDetectionResult
     }
 
@@ -250,6 +261,7 @@ export async function detectAndGetBackend(
     logForDebugging(
       '[BackendRegistry] ERROR: iTerm2 detected but no it2 CLI and no tmux',
     )
+    logFeatureBad('swarm_backend_detect', 'iterm2_no_it2_no_tmux')
     throw new Error(
       'iTerm2 detected but it2 CLI not installed. Install it2 with: pip install it2',
     )
@@ -270,11 +282,13 @@ export async function detectAndGetBackend(
       isNative: false,
       needsIt2Setup: false,
     }
+    logFeatureOk('swarm_backend_detect')
     return registry.cachedDetectionResult
   }
 
   // No backend available - tmux is not installed
   logForDebugging('[BackendRegistry] ERROR: No pane backend available')
+  logFeatureBad('swarm_backend_detect', 'no_backend_available')
   throw new Error(getTmuxInstallInstructions())
 }
 

@@ -1,4 +1,9 @@
 import { homedir } from 'os'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../../services/analytics/featureHealth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../../utils/config.js'
 import { logForDebugging } from '../../../utils/debug.js'
 import {
@@ -125,6 +130,7 @@ export async function installIt2(
   if (result.code !== 0) {
     const error = result.stderr || 'Unknown installation error'
     logError(new Error(`[it2Setup] Failed to install it2: ${error}`))
+    logFeatureBad('swarm_iterm2_it2_install', `${packageManager}_install_failed`)
     return {
       success: false,
       error,
@@ -133,6 +139,7 @@ export async function installIt2(
   }
 
   logForDebugging('[it2Setup] it2 installed successfully')
+  logFeatureOk('swarm_iterm2_it2_install')
   return {
     success: true,
     packageManager,
@@ -151,6 +158,7 @@ export async function verifyIt2Setup(): Promise<It2VerifyResult> {
   // First check if it2 is installed
   const installed = await isIt2CliAvailable()
   if (!installed) {
+    logFeatureBad('swarm_iterm2_it2_verify', 'not_installed')
     return {
       success: false,
       error: 'it2 CLI is not installed or not in PATH',
@@ -171,6 +179,7 @@ export async function verifyIt2Setup(): Promise<It2VerifyResult> {
       stderr.includes('not enabled')
     ) {
       logForDebugging('[it2Setup] Python API not enabled in iTerm2')
+      logFeatureSad('swarm_iterm2_it2_verify', 'python_api_not_enabled')
       return {
         success: false,
         error: 'Python API not enabled in iTerm2 preferences',
@@ -178,6 +187,7 @@ export async function verifyIt2Setup(): Promise<It2VerifyResult> {
       }
     }
 
+    logFeatureBad('swarm_iterm2_it2_verify', 'communication_failed')
     return {
       success: false,
       error: result.stderr || 'Failed to communicate with iTerm2',
@@ -185,6 +195,7 @@ export async function verifyIt2Setup(): Promise<It2VerifyResult> {
   }
 
   logForDebugging('[it2Setup] it2 setup verified successfully')
+  logFeatureOk('swarm_iterm2_it2_verify')
   return {
     success: true,
   }
