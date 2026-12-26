@@ -16,7 +16,7 @@ export function isFullscreenUpsellEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_ochre_hollow', false)
 }
 
-function shouldShowFullscreenUpsell(): boolean {
+export function shouldShowFullscreenUpsell(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL)) return true
   if (isFullscreenEnvEnabled()) return false
   if (!isFullscreenUpsellEnabled()) return false

@@ -5,7 +5,11 @@ import {
 } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
-import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
+import {
+  defaultState,
+  getFullscreenEntryPath,
+  isFullscreenEnvEnabled,
+} from '../../utils/fullscreen.js'
 import { relaunchSession } from '../../utils/relaunch.js'
 import {
   getInitialSettings,
@@ -40,9 +44,13 @@ export const call: LocalCommandCall = async args => {
     }
   }
   const fullscreen = mode === 'fullscreen'
-  if (fullscreen === isFullscreenEnvEnabled()) {
+  // Already on the requested renderer but with `tui` unset: the setting is
+  // still written, without restarting.
+  const alreadyUsing = fullscreen === isFullscreenEnvEnabled()
+  if (alreadyUsing && getInitialSettings().tui !== undefined) {
     return { type: 'text', value: `Already using the ${mode} renderer.` }
   }
+  const entryPath = getFullscreenEntryPath()
   const { error } = updateSettingsForSource('userSettings', { tui: mode })
   if (error) {
     return { type: 'text', value: `Failed to save setting: ${error.message}` }
@@ -53,14 +61,20 @@ export const call: LocalCommandCall = async args => {
     from: currentRenderer as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     to: mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     session_age_ms: Math.round(process.uptime() * 1000),
-    // Back to default right after switching to fullscreen
+    // Back to default right after switching to fullscreen, or after getting
+    // it from the tengu_amber_creek gate
     bounce:
-      process.env.CLAUDE_CODE_TUI_JUST_SWITCHED === 'fullscreen' &&
+      (process.env.CLAUDE_CODE_TUI_JUST_SWITCHED === 'fullscreen' ||
+        entryPath === 'downsell_on' ||
+        defaultState.downsellGateCached === true) &&
       mode === 'default',
     scroll_decay_curve: scrollConfig.useDecayCurve,
     scroll_base: scrollConfig.base,
     scroll_xtermjs: scrollConfig.xtermJs,
   })
+  if (alreadyUsing) {
+    return { type: 'text', value: `Already using the ${mode} renderer.` }
+  }
   return relaunchSession({
     freshIfNoTranscript: true,
     env: { CLAUDE_CODE_TUI_JUST_SWITCHED: mode },

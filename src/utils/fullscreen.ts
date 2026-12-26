@@ -20,6 +20,8 @@ export type FullscreenState = {
   tmuxControlModeProbed: boolean | undefined
   // Cached tengu_pewter_brook value. undefined = not yet read.
   gbGateCached: boolean | undefined
+  // Cached tengu_amber_creek value. undefined = not yet read.
+  downsellGateCached: boolean | undefined
 }
 
 /** Once-per-session flags and the tmux -CC probe cache. */
@@ -31,11 +33,12 @@ export function createFullscreenState(): FullscreenState {
     checkedTmuxFocusHint: false,
     tmuxControlModeProbed: undefined,
     gbGateCached: undefined,
+    downsellGateCached: undefined,
   }
 }
 
 // Module-level state used when callers don't pass their own.
-const defaultState = createFullscreenState()
+export const defaultState = createFullscreenState()
 
 /**
  * Env-var heuristic for iTerm2's tmux integration mode (`tmux -CC` / `tmux -2CC`).
@@ -160,7 +163,8 @@ function isFullscreenDisabledByEnv(): boolean {
  * (CLAUDE_CODE_NO_FLICKER=0 or CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN), then
  * CLAUDE_CODE_NO_FLICKER=1 opts in, then tmux -CC (off), then Windows over
  * SSH (off), then a background session (on), then the `tui` setting; when
- * that is unset, the tengu_pewter_brook gate (default off, cached).
+ * that is unset, the tengu_amber_creek gate turns it on, else the
+ * tengu_pewter_brook gate decides (both default off, cached).
  */
 export function isFullscreenEnvEnabled(
   state: FullscreenState = defaultState,
@@ -197,11 +201,26 @@ export function isFullscreenEnvEnabled(
     case 'default':
       return false
   }
+  if (isFullscreenDownsellGateOn(state)) return true
   state.gbGateCached ??= getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_pewter_brook',
     false,
   )
   return state.gbGateCached
+}
+
+/**
+ * The tengu_amber_creek gate (default off), cached: fullscreen by default when
+ * `tui` is unset, with a notice on how to go back.
+ */
+function isFullscreenDownsellGateOn(
+  state: FullscreenState = defaultState,
+): boolean {
+  state.downsellGateCached ??= getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_amber_creek',
+    false,
+  )
+  return state.downsellGateCached
 }
 
 /**
@@ -233,6 +252,7 @@ export function getFullscreenEntryPath(
   | 'bg_forced_on'
   | 'settings_on'
   | 'settings_off'
+  | 'downsell_on'
   | 'gb_on'
   | 'gb_off' {
   if (isFullscreenDisabledByEnv()) return 'env_off'
@@ -246,6 +266,11 @@ export function getFullscreenEntryPath(
     case 'default':
       return 'settings_off'
   }
+  if (
+    state.downsellGateCached ??
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_creek', false)
+  )
+    return 'downsell_on'
   return (state.gbGateCached ??
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_pewter_brook', false))
     ? 'gb_on'

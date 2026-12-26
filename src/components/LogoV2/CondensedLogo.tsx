@@ -22,6 +22,11 @@ import { OffscreenFreeze } from '../OffscreenFreeze.js'
 import { AnimatedClawd } from './AnimatedClawd.js'
 import { Clawd } from './Clawd.js'
 import {
+  FullscreenDownsell,
+  incrementFullscreenDownsellSeenCount,
+  useShowFullscreenDownsell,
+} from './FullscreenDownsell.js'
+import {
   FullscreenSwitchNotice,
   FullscreenUpsell,
   incrementFullscreenUpsellSeenCount,
@@ -33,11 +38,6 @@ import {
   useShowGuestPassesUpsell,
 } from './GuestPassesUpsell.js'
 import { useShowOpus47Upsell } from './Opus47Upsell.js'
-import {
-  incrementOverageCreditUpsellSeenCount,
-  OverageCreditUpsell,
-  useShowOverageCreditUpsell,
-} from './OverageCreditUpsell.js'
 
 // Gated mascot and title replacements; always null
 const logoOverride = null as {
@@ -57,9 +57,9 @@ export function CondensedLogo(): ReactNode {
   // Prefer AppState.agent (set from --agent CLI flag) over settings
   const agentName = agent ?? agentNameFromSettings
   const showGuestPassesUpsell = useShowGuestPassesUpsell()
-  const showOverageCreditUpsell = useShowOverageCreditUpsell()
   const justSwitched = process.env.CLAUDE_CODE_TUI_JUST_SWITCHED !== undefined
   const showFullscreenUpsell = useShowFullscreenUpsell() && !justSwitched
+  const showFullscreenDownsell = useShowFullscreenDownsell() && !justSwitched
   const showOpus47Upsell = useShowOpus47Upsell()
 
   useEffect(() => {
@@ -70,29 +70,23 @@ export function CondensedLogo(): ReactNode {
 
   useEffect(() => {
     if (
-      showOverageCreditUpsell &&
+      showFullscreenUpsell &&
       !showOpus47Upsell &&
       !showGuestPassesUpsell
     ) {
-      incrementOverageCreditUpsellSeenCount()
+      incrementFullscreenUpsellSeenCount()
     }
-  }, [showOverageCreditUpsell, showOpus47Upsell, showGuestPassesUpsell])
+  }, [showFullscreenUpsell, showOpus47Upsell, showGuestPassesUpsell])
 
   useEffect(() => {
     if (
-      showFullscreenUpsell &&
+      showFullscreenDownsell &&
       !showOpus47Upsell &&
-      !showGuestPassesUpsell &&
-      !showOverageCreditUpsell
+      !showGuestPassesUpsell
     ) {
-      incrementFullscreenUpsellSeenCount()
+      incrementFullscreenDownsellSeenCount()
     }
-  }, [
-    showFullscreenUpsell,
-    showOpus47Upsell,
-    showGuestPassesUpsell,
-    showOverageCreditUpsell,
-  ])
+  }, [showFullscreenDownsell, showOpus47Upsell, showGuestPassesUpsell])
 
   // Calculate available width for text content
   // Account for: condensed clawd width (11 chars) + gap (2) + padding (2) = 15 chars
@@ -196,11 +190,6 @@ export function CondensedLogo(): ReactNode {
             {!showOpus47Upsell && showGuestPassesUpsell && (
               <GuestPassesUpsell />
             )}
-            {!showOpus47Upsell &&
-              !showGuestPassesUpsell &&
-              showOverageCreditUpsell && (
-                <OverageCreditUpsell maxWidth={textWidth} twoLine />
-              )}
           </Box>
         </Box>
         {justSwitched && (
@@ -210,10 +199,16 @@ export function CondensedLogo(): ReactNode {
         )}
         {!showOpus47Upsell &&
           !showGuestPassesUpsell &&
-          !showOverageCreditUpsell &&
           showFullscreenUpsell && (
             <Box paddingLeft={2} flexDirection="column" marginTop={1}>
               <FullscreenUpsell />
+            </Box>
+          )}
+        {!showOpus47Upsell &&
+          !showGuestPassesUpsell &&
+          showFullscreenDownsell && (
+            <Box paddingLeft={2} flexDirection="column" marginTop={1}>
+              <FullscreenDownsell />
             </Box>
           )}
       </Box>
