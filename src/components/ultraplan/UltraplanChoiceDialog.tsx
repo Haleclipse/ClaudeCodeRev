@@ -50,6 +50,7 @@ type Props = {
   getAppState: () => AppState
   setConversationId: (id: UUID) => void
   isolationLatch?: IsolationLatch
+  resetTerminalTitle?: () => void
 }
 
 /**
@@ -68,6 +69,7 @@ export function UltraplanChoiceDialog({
   getAppState,
   setConversationId,
   isolationLatch,
+  resetTerminalTitle,
 }: Props): React.ReactNode {
   useRegisterOverlay('ultraplan-choice')
   const setAppState = useSetAppState()
@@ -106,6 +108,7 @@ export function UltraplanChoiceDialog({
           setAppState,
           setConversationId,
           isolationLatch,
+          resetTerminalTitle,
         })
         if (hadTranscript) {
           setMessages(prev => [

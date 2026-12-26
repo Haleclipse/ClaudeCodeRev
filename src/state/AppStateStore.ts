@@ -371,7 +371,7 @@ export type AppState = DeepImmutable<{
   }
   // Standalone agent context for non-swarm sessions with custom name/color
   standaloneAgentContext?: {
-    name: string
+    name?: string
     color?: AgentColorName
     /** Gradient colors of the standalone banner rules above and below the input (the fill, in segments) */
     prideGradient?: Color[]

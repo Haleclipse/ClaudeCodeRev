@@ -66,6 +66,7 @@ export async function clearConversation({
   setAppState,
   setConversationId,
   isolationLatch,
+  resetTerminalTitle,
 }: {
   setMessages: (updater: (prev: Message[]) => Message[]) => void
   readFileState: FileStateCache
@@ -78,6 +79,7 @@ export async function clearConversation({
   setAppState?: (f: (prev: AppState) => AppState) => void
   setConversationId?: (id: UUID) => void
   isolationLatch?: IsolationLatch
+  resetTerminalTitle?: () => void
 }): Promise<void> {
   // Execute SessionEnd hooks before clearing (bounded by
   // getSessionEndHookTimeoutMs())
@@ -183,8 +185,11 @@ export async function clearConversation({
         cacheBreakerPhrase: undefined,
         frameUrls: {},
         // Clear standalone agent context (name/color set by /rename, /color)
-        // so the new session doesn't display the old session's identity badge
-        standaloneAgentContext: undefined,
+        // so the new session doesn't display the old session's identity badge;
+        // a prideGradient is carried over
+        standaloneAgentContext: prev.standaloneAgentContext?.prideGradient
+          ? { prideGradient: prev.standaloneAgentContext.prideGradient }
+          : undefined,
         fileHistory: {
           snapshots: [],
           trackedFiles: new Set(),
@@ -215,6 +220,7 @@ export async function clearConversation({
   // Clear cached session metadata (title, tag, agent name/color)
   // so the new session doesn't inherit the previous session's identity
   clearSessionMetadata()
+  resetTerminalTitle?.()
 
   // Generate new session ID to provide fresh state
   // Set the old session as parent for analytics lineage tracking
