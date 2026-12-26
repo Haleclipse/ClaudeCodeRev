@@ -952,11 +952,12 @@ export function getAssistantMessageFromError(
       })
     }
 
+    const message = formatAPIError(error)
     return createAssistantAPIErrorMessage({
       error: 'authentication_failed',
       content: getIsNonInteractiveSession()
-        ? `Failed to authenticate. ${API_ERROR_MESSAGE_PREFIX}: ${error.message}`
-        : `Please run /login · ${API_ERROR_MESSAGE_PREFIX}: ${error.message}`,
+        ? `Failed to authenticate. ${API_ERROR_MESSAGE_PREFIX}: ${message}`
+        : `Please run /login · ${API_ERROR_MESSAGE_PREFIX}: ${message}`,
     })
   }
 
@@ -1016,8 +1017,9 @@ export function getAssistantMessageFromError(
     })
   }
 
-  // Connection errors (non-timeout) — use formatAPIError for detailed messages
-  if (error instanceof APIConnectionError) {
+  // API errors, including connection errors (non-timeout) — use formatAPIError
+  // for detailed messages
+  if (error instanceof APIError) {
     return createAssistantAPIErrorMessage({
       content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}`,
       error: 'unknown',
