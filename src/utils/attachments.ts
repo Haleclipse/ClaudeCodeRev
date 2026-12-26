@@ -4,6 +4,10 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   toolMatchesName,
   type Tools,
   type ToolUseContext,
@@ -1993,6 +1997,7 @@ async function processAtMentionedFiles(
         if (
           isFileReadDenied(absoluteFilename, appState.toolPermissionContext)
         ) {
+          logFeatureBad('input_file_at_mention', 'denied')
           return null
         }
 
@@ -2014,6 +2019,7 @@ async function processAtMentionedFiles(
               }
               const stdout = names.join('\n')
               logEvent('tengu_at_mention_extracting_directory_success', {})
+              logFeatureOk('input_dir_at_mention')
               logAtMentionEvent({ mentionType: 'directory', success: true })
 
               return {
@@ -2024,6 +2030,7 @@ async function processAtMentionedFiles(
               }
             } catch {
               logEvent('tengu_at_mention_extracting_directory_error', {})
+              logFeatureBad('input_dir_at_mention', 'readdir_failed')
               return null
             }
           }
@@ -2031,7 +2038,7 @@ async function processAtMentionedFiles(
           // If stat fails, continue with file logic
         }
 
-        return await generateFileAttachment(
+        const attachment = await generateFileAttachment(
           absoluteFilename,
           toolUseContext,
           'tengu_at_mention_extracting_filename_success',
@@ -2042,6 +2049,10 @@ async function processAtMentionedFiles(
             limit: lineEnd && lineStart ? lineEnd - lineStart + 1 : undefined,
           },
         )
+        if (attachment) {
+          logFeatureOk('input_file_at_mention')
+        }
+        return attachment
       } catch {
         logEvent('tengu_at_mention_extracting_filename_error', {})
         logAtMentionEvent({ mentionType: 'file', success: false })

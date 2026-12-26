@@ -3,6 +3,11 @@ import type { UUID } from 'crypto'
 import { relative } from 'path'
 import { getCwd } from 'src/utils/cwd.js'
 import { addInvokedSkill } from '../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import type { IsolationLatchKind } from '../services/tools/toolIsolationLatch.js'
 import { asSessionId } from '../types/ids.js'
 import type {
@@ -596,6 +601,7 @@ export async function loadConversationForResume(
     }
 
     if (!log && !messages) {
+      logFeatureSad('session_resume', 'not_found')
       return null
     }
 
@@ -647,6 +653,7 @@ export async function loadConversationForResume(
     // Append hook messages to the conversation
     messages.push(...hookMessages)
 
+    logFeatureOk('session_resume')
     return {
       messages,
       turnInterruptionState: deserialized.turnInterruptionState,
@@ -675,6 +682,7 @@ export async function loadConversationForResume(
       fullPath: log?.fullPath,
     }
   } catch (error) {
+    logFeatureBad('session_resume', 'load_failed')
     logError(error as Error)
     throw error
   }

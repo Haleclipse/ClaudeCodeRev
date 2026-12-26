@@ -1,5 +1,9 @@
 import type { UUID } from 'crypto'
 import pickBy from 'lodash-es/pickBy.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from 'src/services/analytics/featureHealth.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { EXIT_COMMAND_ALIASES } from '../commands/exit/index.js'
@@ -335,6 +339,7 @@ export async function handlePromptSubmit(
   if (queryGuard.isActive || isExternalLoading) {
     // Only allow prompt and bash mode commands to be queued
     if (mode !== 'prompt' && mode !== 'bash') {
+      logFeatureBad('prompt_queued', 'mode_not_queueable')
       return
     }
 
@@ -364,6 +369,7 @@ export async function handlePromptSubmit(
       uuid,
     })
 
+    logFeatureOk('prompt_queued')
     onInputChange('')
     setCursorOffset(0)
     setPastedContents({})
@@ -387,6 +393,7 @@ export async function handlePromptSubmit(
     uuid,
   }
 
+  logFeatureOk('prompt_submit')
   await executeUserInput({
     queuedCommands: [cmd],
     messages,

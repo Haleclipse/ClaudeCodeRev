@@ -5,6 +5,10 @@ import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join, resolve, sep } from 'path'
 import { getIsRemoteMode } from '../bootstrap/state.js'
 import { hasBinaryExtension, isBinaryContent } from '../constants/files.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
@@ -585,6 +589,7 @@ export async function getGitState(): Promise<GitRepoState | null> {
       getWorktreeCount(),
     ])
 
+    logFeatureOk('git_status_fetch')
     return {
       commitHash,
       branchName,
@@ -595,6 +600,7 @@ export async function getGitState(): Promise<GitRepoState | null> {
     }
   } catch (_) {
     // Fail silently - git state is best effort
+    logFeatureSad('git_status_fetch', 'git_status_fetch_failed')
     return null
   }
 }

@@ -5,6 +5,11 @@ import memoize from 'lodash-es/memoize.js'
 import { join } from 'path'
 import { CLAUDE_AI_PROFILE_SCOPE } from 'src/constants/oauth.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from 'src/services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
@@ -1528,6 +1533,7 @@ async function handleOAuth401ErrorImpl(
           process.env.CLAUDE_CODE_OAUTH_TOKEN = newToken
           clearOAuthTokenCache()
           logEvent('tengu_oauth_401_sdk_callback_refreshed', {})
+          logFeatureOk('oauth_401_recovery')
           return true
         }
         logForDebugging(
@@ -1537,6 +1543,7 @@ async function handleOAuth401ErrorImpl(
           { level: newToken === null ? 'debug' : 'error' },
         )
       } catch (error) {
+        logFeatureBad('oauth_401_recovery', 'oauth_401_sdk_callback_failed')
         logForDebugging(
           `SDK getOAuthToken callback failed: ${error instanceof Error ? error.message : String(error)}`,
           { level: 'error' },
@@ -1564,18 +1571,30 @@ async function handleOAuth401ErrorImpl(
           }
           clearOAuthTokenCache()
           logEvent('tengu_oauth_401_recovered_from_disk', {})
+          logFeatureOk('oauth_401_recovery')
           return true
         }
       } catch (error) {
+        logFeatureBad('oauth_401_recovery', 'oauth_401_disk_read_failed')
         logError(error)
       }
     }
+    const holdsEnvToken =
+      Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN) ||
+      Boolean(getOAuthTokenFromFileDescriptor())
+    logFeatureBad(
+      'oauth_401_recovery',
+      holdsEnvToken
+        ? 'oauth_401_no_refresh_token_bg_worker'
+        : 'oauth_401_no_refresh_token_interactive',
+    )
     return false
   }
 
   // If keychain has a different token, another tab already refreshed - use it
   if (currentTokens.accessToken !== failedAccessToken) {
     logEvent('tengu_oauth_401_recovered_from_keychain', {})
+    logFeatureOk('oauth_401_recovery')
     return true
   }
 
@@ -1715,6 +1734,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
       logEvent('tengu_oauth_token_refresh_lock_retry_limit_reached', {
         maxRetries: MAX_RETRIES,
       })
+      logFeatureSad('oauth_token_refresh', 'oauth_refresh_lock_timeout')
       return false
     }
     logError(err)
@@ -1723,6 +1743,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
         err,
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    logFeatureBad('oauth_token_refresh', 'oauth_refresh_lock_error')
     return false
   }
   // The refresh token this call sends; on invalid_grant only this one is cleared
