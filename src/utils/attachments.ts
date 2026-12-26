@@ -941,7 +941,9 @@ export async function getAttachments(
     maybe('plan_mode', () =>
       getPlanModeAttachments(input, messages, toolUseContext, options),
     ),
-    maybe('plan_mode_exit', () => getPlanModeExitAttachment(toolUseContext)),
+    maybe('plan_mode_exit', () =>
+      getPlanModeExitAttachment(messages, toolUseContext),
+    ),
     ...(feature('TRANSCRIPT_CLASSIFIER')
       ? [
           maybe('auto_mode', () =>
@@ -1213,6 +1215,12 @@ function getPlanModeAttachmentTurnCount(messages: Message[]): {
     ) {
       foundPlanModeAttachment = true
       break
+    } else if (
+      message?.type === 'attachment' &&
+      message.attachment.type === 'plan_mode_exit'
+    ) {
+      // Guidance from before an exit no longer counts
+      break
     }
   }
 
@@ -1303,20 +1311,24 @@ async function getPlanModeAttachments(
 }
 
 /**
- * Returns a plan_mode_exit attachment if we just exited plan mode.
+ * Returns a plan_mode_exit attachment if we just exited plan mode, or if the
+ * history still holds plan mode guidance without a matching exit.
  * This is a one-time notification to tell the model it's no longer in plan mode.
  */
 async function getPlanModeExitAttachment(
+  messages: Message[] | undefined,
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  // Only trigger if the flag is set (we just exited plan mode)
-  if (!needsPlanModeExitAttachment()) {
-    return []
-  }
-
   const appState = toolUseContext.getAppState()
   if (appState.toolPermissionContext.mode === 'plan') {
     setNeedsPlanModeExitAttachment(false)
+    return []
+  }
+
+  const { foundPlanModeAttachment } = getPlanModeAttachmentTurnCount(
+    messages ?? [],
+  )
+  if (!needsPlanModeExitAttachment() && !foundPlanModeAttachment) {
     return []
   }
 
