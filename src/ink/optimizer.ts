@@ -6,7 +6,8 @@ import type { Diff } from './frame.js'
  *
  * Rules applied:
  * - Remove empty stdout patches
- * - Merge consecutive cursorMove patches
+ * - Remove empty style patches
+ * - Merge consecutive cursorMove patches, dropping a merge that sums to (0,0)
  * - Remove no-op cursorMove (0,0) patches
  * - Concat adjacent style patches (transition diffs — can't drop either)
  * - Dedupe consecutive hyperlinks with same URI
@@ -14,10 +15,6 @@ import type { Diff } from './frame.js'
  * - Remove clear patches with count 0
  */
 export function optimize(diff: Diff): Diff {
-  if (diff.length <= 1) {
-    return diff
-  }
-
   const result: Diff = []
   let len = 0
 
@@ -31,6 +28,8 @@ export function optimize(diff: Diff): Diff {
       if (patch.x === 0 && patch.y === 0) continue
     } else if (type === 'clear') {
       if (patch.count === 0) continue
+    } else if (type === 'styleStr') {
+      if (patch.str === '') continue
     }
 
     // Try to merge with previous patch
@@ -41,10 +40,13 @@ export function optimize(diff: Diff): Diff {
 
       // Merge consecutive cursorMove
       if (type === 'cursorMove' && lastType === 'cursorMove') {
-        result[lastIdx] = {
-          type: 'cursorMove',
-          x: last.x + patch.x,
-          y: last.y + patch.y,
+        const x = last.x + patch.x
+        const y = last.y + patch.y
+        if (x === 0 && y === 0) {
+          result.pop()
+          len--
+        } else {
+          result[lastIdx] = { type: 'cursorMove', x, y }
         }
         continue
       }
