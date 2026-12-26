@@ -657,10 +657,10 @@ function wrapBridgeHandleTeardown(
 const TITLE_MAX_LEN = 50
 
 /**
- * Quick placeholder title: strip display tags, take the first sentence,
- * collapse whitespace, truncate to 50 chars. Returns undefined if the result
- * is empty (e.g. message was only <local-command-stdout>). Replaced by
- * generateSessionTitle once Haiku resolves (~1-15s).
+ * Initial title from an existing conversation: strip display tags, take the
+ * first sentence, collapse whitespace, truncate to 50 chars. Returns undefined
+ * if the result is empty (e.g. message was only <local-command-stdout>).
+ * generateSessionTitle re-generates the title at the 3rd user message.
  */
 function deriveTitle(raw: string): string | undefined {
   // Strip <ide_opened_file>, <session-start-hook>, etc. — these appear in
