@@ -70,6 +70,11 @@ export function getClearTerminalSequence(): string {
   return ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
 }
 
+/** Clears the screen and homes the cursor, leaving the scrollback alone. */
+export function getEraseScreenSequence(): string {
+  return ERASE_SCREEN + CURSOR_HOME
+}
+
 /**
  * Erases the viewport row by row and returns the cursor home. The terminal
  * scrollback is left alone.
@@ -77,8 +82,3 @@ export function getClearTerminalSequence(): string {
 export function eraseViewportInPlace(rows: number): string {
   return CURSOR_HOME + (ERASE_LINE + cursorDown(1)).repeat(rows) + CURSOR_HOME
 }
-
-/**
- * Clears the terminal screen. On supported terminals, also clears scrollback.
- */
-export const clearTerminal = getClearTerminalSequence()

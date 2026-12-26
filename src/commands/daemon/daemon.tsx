@@ -645,12 +645,12 @@ export async function renderDaemonHubStandalone(): Promise<void> {
   const { KeybindingSetup } = await import(
     '../../keybindings/KeybindingProviderSetup.js'
   )
-  const { clearTerminal } = await import('../../ink/clearTerminal.js')
+  const { getEraseScreenSequence } = await import('../../ink/clearTerminal.js')
   const [data, installDir] = await Promise.all([
     loadHubSnapshot(),
     getDefaultInstallDir(),
   ])
-  process.stdout.write(clearTerminal)
+  process.stdout.write(getEraseScreenSequence())
   const root = await createRoot(getBaseRenderOptions(false))
   await new Promise<void>(resolve => {
     root.render(
