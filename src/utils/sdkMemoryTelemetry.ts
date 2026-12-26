@@ -29,6 +29,16 @@ export function registerMemoryAttribution(
   attributionProviders.set(name, provider)
 }
 
+/** Drops the registration under `name` if `provider` still holds it. */
+export function unregisterMemoryAttribution(
+  name: string,
+  provider: MemoryAttribution,
+): void {
+  if (attributionProviders.get(name) === provider) {
+    attributionProviders.delete(name)
+  }
+}
+
 const CHILD_KINDS = ['bash_shell', 'mcp_stdio', 'lsp', 'other'] as const
 type ChildKind = (typeof CHILD_KINDS)[number]
 

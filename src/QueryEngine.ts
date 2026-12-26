@@ -102,7 +102,10 @@ import {
 } from './utils/processUserInput/processUserInput.js'
 import { fetchSystemPromptParts } from './utils/queryContext.js'
 import { setCwd } from './utils/Shell.js'
-import { registerMemoryAttribution } from './utils/sdkMemoryTelemetry.js'
+import {
+  registerMemoryAttribution,
+  unregisterMemoryAttribution,
+} from './utils/sdkMemoryTelemetry.js'
 import {
   flushSessionStorage,
   isChainParticipant,
@@ -271,6 +274,9 @@ export class QueryEngine {
   private tmuxSocket: TmuxSocket | undefined
   private isolationLatch: IsolationLatch
   private memorySelector = createMemorySelector()
+  // What this engine holds, as registered for the memory summary
+  private messagesAttributor: () => { entries: number }
+  private fileStateAttributor: () => { entries: number; bytes: number }
 
   constructor(config: QueryEngineConfig) {
     this.config = config
@@ -282,13 +288,15 @@ export class QueryEngine {
     this.tmuxSocket = config.tmuxSocket
     this.isolationLatch = config.isolationLatch ?? createIsolationLatch()
     this.totalUsage = EMPTY_USAGE
-    registerMemoryAttribution('messages', () => ({
+    this.messagesAttributor = () => ({
       entries: this.mutableMessages.length,
-    }))
-    registerMemoryAttribution('file_state_cache', () => ({
+    })
+    this.fileStateAttributor = () => ({
       entries: this.readFileState.size,
       bytes: this.readFileState.calculatedSize,
-    }))
+    })
+    registerMemoryAttribution('messages', this.messagesAttributor)
+    registerMemoryAttribution('file_state_cache', this.fileStateAttributor)
   }
 
   async *submitMessage(
@@ -1792,6 +1800,25 @@ export class QueryEngine {
 
   setModel(model: string): void {
     this.config.userSpecifiedModel = model
+  }
+
+  /**
+   * Empty what the engine has collected, including the file state cache and
+   * session env vars it was given, and drop its memory attributors.
+   */
+  dispose(): void {
+    this.mutableMessages.length = 0
+    this.permissionDenials.length = 0
+    this.readFileState.clear()
+    this.discoveredSkillNames.clear()
+    this.discoveredRemoteSkills.clear()
+    this.loadedNestedMemoryPaths.clear()
+    this.sessionEnvVars.clear()
+    unregisterMemoryAttribution('messages', this.messagesAttributor)
+    unregisterMemoryAttribution(
+      'file_state_cache',
+      this.fileStateAttributor,
+    )
   }
 }
 
