@@ -25,6 +25,12 @@ import {
   isWithheldPromptTooLong,
   tryReactiveCompact,
 } from './services/compact/reactiveCompact.js'
+import {
+  discardPrecompute,
+  shouldStartPrecompute,
+  startPrecompute,
+  takePrecomputedSwap,
+} from './services/compact/precomputedCompact.js'
 /* eslint-disable @typescript-eslint/no-require-imports */
 const contextCollapse = feature('CONTEXT_COLLAPSE')
   ? (require('./services/contextCollapse/index.js') as typeof import('./services/contextCollapse/index.js'))
@@ -331,7 +337,14 @@ export async function* query(
   Terminal
 > {
   const consumedCommandUuids: string[] = []
-  const terminal = yield* queryLoop(params, consumedCommandUuids)
+  let terminal: Terminal
+  try {
+    terminal = yield* queryLoop(params, consumedCommandUuids)
+  } finally {
+    // A subagent's precomputed compaction ends with its query
+    const agentId = params.toolUseContext.agentId
+    if (agentId) discardPrecompute(agentId, 'subagent_exit')
+  }
   // Only reached if queryLoop returned normally. Skipped on throw (error
   // propagates through yield*) and on .return() (Return completion closes
   // both generators). This gives the same asymmetric started-without-completed
@@ -688,6 +701,32 @@ async function* queryLoop(
         ...(tracking ?? { compacted: false, turnId: '', turnCounter: 0 }),
         consecutiveFailures,
       }
+    }
+
+    if (
+      shouldStartPrecompute({
+        compactionResult,
+        consecutiveFailures,
+        hasAttemptedReactiveCompact,
+        lastTransitionReason: state.transition?.reason,
+        isReactiveFallbackEnabled: isReactiveCompactAllowed(),
+        contextTokens:
+          tokenCountWithEstimation(messagesForQuery) - snipTokensFreed,
+        model: toolUseContext.options.mainLoopModel,
+        autoCompactWindow: toolUseContext.getAutoCompactWindow(),
+      })
+    ) {
+      startPrecompute({
+        querySource,
+        messages: messagesForQuery,
+        cacheSafeParams: {
+          systemPrompt,
+          userContext,
+          systemContext,
+          toolUseContext,
+          forkContextMessages: messagesForQuery,
+        },
+      })
     }
 
     //TODO: no need to set toolUseContext.messages during set-up since it is updated here
@@ -1376,6 +1415,14 @@ async function* queryLoop(
           onStopFailure(toolUseContext, querySource, breakerMessage)
           return { reason: 'rapid_refill_breaker' }
         }
+        const ptlDetectedAt = performance.now()
+        const { swap, emittedEarlyCompactStart } = await takePrecomputedSwap({
+          toolUseContext,
+          messages: messagesForQuery,
+          isWithheld413,
+          hasAttemptedReactiveCompact,
+          ptlDetectedAt,
+        })
         const compacted = await tryReactiveCompact({
           hasAttempted: hasAttemptedReactiveCompact,
           querySource,
@@ -1388,6 +1435,8 @@ async function* queryLoop(
             toolUseContext,
             forkContextMessages: messagesForQuery,
           },
+          precomputed: swap,
+          userWaitStartedAt: ptlDetectedAt,
         })
 
         if (compacted) {
@@ -1420,15 +1469,26 @@ async function* queryLoop(
             toolUseContext,
             compactTracking: tracking,
             maxOutputTokensRecoveryCount,
-            hasAttemptedReactiveCompact: true,
+            // A precomputed swap does not use up the turn's reactive compact
+            hasAttemptedReactiveCompact: swap === undefined,
             maxOutputTokensOverride: undefined,
             pendingToolUseSummary: undefined,
             stopHookActive,
             turnCount,
-            transition: { reason: 'reactive_compact_retry' },
+            transition: {
+              reason: swap
+                ? 'precomputed_compact_swap'
+                : 'reactive_compact_retry',
+            },
           }
           state = next
           continue
+        }
+
+        // compact_start went out while waiting on the precomputed summary
+        if (emittedEarlyCompactStart) {
+          toolUseContext.onCompactProgress?.({ type: 'compact_end' })
+          toolUseContext.setSDKStatus?.(null)
         }
 
         // No recovery — surface the withheld error and exit. Do NOT fall
@@ -1905,7 +1965,7 @@ async function* queryLoop(
         })),
         batchToolUseID,
         updatedToolUseContext,
-        updatedToolUseContext.getAppState().toolPermissionContext.mode,
+        updatedToolUseContext.getToolPermissionContext().mode,
         updatedToolUseContext.abortController.signal,
       )) {
         // A blocking error surfaces through hook_stopped_continuation below

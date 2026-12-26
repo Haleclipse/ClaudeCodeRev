@@ -86,11 +86,15 @@ import {
 } from './compact.js'
 import {
   type GroupedSummaryFailureReason,
+  type GroupedSummaryResult,
   summarizeGroupsForReactiveCompact,
 } from './compactGroupSummary.js'
 import { suppressCompactWarning } from './compactWarningState.js'
 import { resetMicrocompactState } from './microCompact.js'
 import { runPostCompactCleanup } from './postCompactCleanup.js'
+import type { PrecomputedSwap } from './precomputedCompact.js'
+
+type GroupedSummary = Extract<GroupedSummaryResult, { ok: true }>['result']
 
 export type ReactiveCompactOutcome =
   | { ok: true; result: CompactionResult }
@@ -138,8 +142,9 @@ export function isWithheldMediaSizeError(
 /**
  * Called by the query loop after it withheld a prompt-too-long or media-size
  * error. Runs PreCompact hooks (which can block), the grouped summary, and
- * post-compact cleanup. Returns null when reactive compact does not apply or
- * fails; the caller then surfaces the withheld error.
+ * post-compact cleanup; a precomputed summary replaces the hooks and the
+ * summary run. Returns null when reactive compact does not apply or fails; the
+ * caller then surfaces the withheld error.
  */
 export async function tryReactiveCompact(params: {
   hasAttempted: boolean
@@ -147,9 +152,18 @@ export async function tryReactiveCompact(params: {
   aborted: boolean
   messages: Message[]
   cacheSafeParams: CacheSafeParams
+  precomputed?: PrecomputedSwap
+  /** When the query loop started on the rejection (performance.now()) */
+  userWaitStartedAt?: number
 }): Promise<CompactionResult | null> {
-  const { hasAttempted, querySource, aborted, messages, cacheSafeParams } =
-    params
+  const {
+    hasAttempted,
+    querySource,
+    aborted,
+    messages,
+    cacheSafeParams,
+    precomputed,
+  } = params
   const shouldAttempt =
     !hasAttempted &&
     querySource !== 'compact' &&
@@ -159,24 +173,68 @@ export async function tryReactiveCompact(params: {
   if (!shouldAttempt) return null
 
   const { toolUseContext } = cacheSafeParams
-  logEvent('tengu_reactive_compact_triggered', {})
+  logEvent('tengu_reactive_compact_triggered', {
+    precomputed: precomputed !== undefined,
+  })
 
   const appState = toolUseContext.getAppState()
   void logPermissionContextForAnts(appState.toolPermissionContext, 'summary')
 
-  toolUseContext.onCompactProgress?.({
-    type: 'hooks_start',
-    hookType: 'pre_compact',
-  })
-  toolUseContext.setSDKStatus?.('compacting')
-  const startTime = performance.now()
-  const hookResult = await executePreCompactHooks(
-    { trigger: 'auto', customInstructions: null },
-    toolUseContext.abortController.signal,
-  ).catch(error => {
-    logError(error)
-    return {} as Awaited<ReturnType<typeof executePreCompactHooks>>
-  })
+  const startTime = params.userWaitStartedAt ?? performance.now()
+  const { hookResult, summarize } = precomputed
+    ? {
+        // The hooks ran when the summary was started
+        hookResult: {
+          userDisplayMessage: precomputed.preCompactHookDisplay,
+          blockedBy: undefined,
+        },
+        summarize: () => {
+          toolUseContext.setSDKStatus?.('compacting')
+          return reactiveCompactOnPromptTooLong({
+            compactResult: precomputed.compactResult,
+            messagesToPreserve: [
+              ...precomputed.compactResult.messagesToPreserve,
+              ...precomputed.messagesSince,
+            ],
+            preCompactMessages: messages,
+            preCompactTokens: tokenCountWithEstimation(messages),
+            startTime,
+            cacheSafeParams,
+            trigger: 'auto',
+            precomputed: true,
+            precomputeTelemetry: {
+              statusAtPTL: precomputed.statusAtPTL,
+              leadMs: precomputed.leadMs,
+              totalMs: precomputed.totalMs,
+              messagesSinceTokens: roughTokenCountEstimationForMessages(
+                precomputed.messagesSince,
+              ),
+            },
+          })
+        },
+      }
+    : await (async () => {
+        toolUseContext.onCompactProgress?.({
+          type: 'hooks_start',
+          hookType: 'pre_compact',
+        })
+        toolUseContext.setSDKStatus?.('compacting')
+        const hookResult = await executePreCompactHooks(
+          { trigger: 'auto', customInstructions: null },
+          toolUseContext.abortController.signal,
+        ).catch(error => {
+          logError(error)
+          return {} as Awaited<ReturnType<typeof executePreCompactHooks>>
+        })
+        return {
+          hookResult,
+          summarize: () =>
+            summarizeForReactiveCompact(messages, cacheSafeParams, {
+              customInstructions: hookResult.newCustomInstructions,
+              userWaitStartedAt: startTime,
+            }),
+        }
+      })()
   if (hookResult.blockedBy) {
     logForDebugging(
       `Reactive compact blocked by PreCompact hook: ${hookResult.blockedBy}`,
@@ -187,11 +245,7 @@ export async function tryReactiveCompact(params: {
   }
 
   toolUseContext.onCompactProgress?.({ type: 'compact_start' })
-  const outcome = await reactiveCompactOnPromptTooLong(
-    messages,
-    cacheSafeParams,
-    { customInstructions: hookResult.newCustomInstructions },
-  ).catch((error): ReactiveCompactOutcome => {
+  const outcome = await summarize().catch((error): ReactiveCompactOutcome => {
     logError(error)
     return { ok: false, reason: 'error', detail: errorMessage(error) }
   })
@@ -241,18 +295,20 @@ export async function tryReactiveCompact(params: {
 }
 
 /**
- * Summarize the oldest groups and build the post-compact result: boundary
- * (with the preserved segment annotated), summary, restored attachments,
- * SessionStart and PostCompact hook output. PreCompact hooks are the
+ * Summarize the oldest groups, then apply the summary. PreCompact hooks are the
  * caller's responsibility (tryReactiveCompact, /compact's reactive path).
  */
-export async function reactiveCompactOnPromptTooLong(
+export async function summarizeForReactiveCompact(
   messages: Message[],
   cacheSafeParams: CacheSafeParams,
-  options?: { customInstructions?: string; trigger?: 'auto' | 'manual' },
+  options?: {
+    customInstructions?: string
+    trigger?: 'auto' | 'manual'
+    userWaitStartedAt?: number
+  },
 ): Promise<ReactiveCompactOutcome> {
   const preCompactTokens = tokenCountWithEstimation(messages)
-  const startTime = performance.now()
+  const startTime = options?.userWaitStartedAt ?? performance.now()
   const summary = await summarizeGroupsForReactiveCompact(
     messages,
     cacheSafeParams,
@@ -275,7 +331,49 @@ export async function reactiveCompactOnPromptTooLong(
     return { ok: false, reason: summary.reason, detail: summary.detail }
   }
 
-  const { result } = summary
+  return reactiveCompactOnPromptTooLong({
+    compactResult: summary.result,
+    messagesToPreserve: summary.result.messagesToPreserve,
+    preCompactMessages: messages,
+    preCompactTokens,
+    startTime,
+    cacheSafeParams,
+    trigger: options?.trigger ?? 'auto',
+    precomputed: false,
+  })
+}
+
+/**
+ * Apply a summary: build the post-compact result with the boundary (preserved
+ * segment annotated), summary, restored attachments, SessionStart and
+ * PostCompact hook output.
+ */
+export async function reactiveCompactOnPromptTooLong(params: {
+  compactResult: GroupedSummary
+  messagesToPreserve: Message[]
+  preCompactMessages: Message[]
+  preCompactTokens: number
+  startTime: number
+  cacheSafeParams: CacheSafeParams
+  trigger: 'auto' | 'manual'
+  precomputed: boolean
+  precomputeTelemetry?: {
+    statusAtPTL: PrecomputedSwap['statusAtPTL']
+    leadMs: number
+    totalMs: number
+    messagesSinceTokens: number
+  }
+}): Promise<ReactiveCompactOutcome> {
+  const {
+    compactResult,
+    preCompactMessages,
+    preCompactTokens,
+    startTime,
+    cacheSafeParams,
+    trigger,
+    precomputed,
+    precomputeTelemetry,
+  } = params
   const { toolUseContext } = cacheSafeParams
 
   // Store the current file state before clearing
@@ -294,23 +392,24 @@ export async function reactiveCompactOnPromptTooLong(
   markPostCompaction()
   reAppendSessionMetadata()
 
-  const lastPreCompactUuid = messages.at(-1)?.uuid
+  const lastPreCompactUuid = preCompactMessages.at(-1)?.uuid
   const boundaryMarker = createCompactBoundaryMessage(
-    options?.trigger ?? 'auto',
+    trigger,
     preCompactTokens,
     lastPreCompactUuid,
   )
   boundaryMarker.compactMetadata.durationMs = Math.round(
     performance.now() - startTime,
   )
-  const preCompactDiscovered = extractDiscoveredToolNames(messages)
+  if (precomputed) boundaryMarker.compactMetadata.precomputed = true
+  const preCompactDiscovered = extractDiscoveredToolNames(preCompactMessages)
   if (preCompactDiscovered.size > 0) {
     boundaryMarker.compactMetadata.preCompactDiscoveredTools = [
       ...preCompactDiscovered,
     ].sort()
   }
 
-  const messagesToKeep = result.messagesToPreserve.map(
+  const messagesToKeep = params.messagesToPreserve.map(
     clearPreservedMessageUsage,
   )
   const restored = await createReactivePostCompactAttachments(
@@ -331,20 +430,20 @@ export async function reactiveCompactOnPromptTooLong(
   })
   const postCompactHookResult = await executePostCompactHooks(
     {
-      trigger: options?.trigger ?? 'auto',
-      compactSummary: result.summaryText,
+      trigger,
+      compactSummary: compactResult.summaryText,
     },
     toolUseContext.abortController.signal,
   )
 
   const annotatedBoundary = annotateBoundaryWithPreservedSegment(
     boundaryMarker,
-    result.summaryMessages.at(-1)!.uuid,
+    compactResult.summaryMessages.at(-1)!.uuid,
     messagesToKeep,
   )
   const compactionResult: CompactionResult = {
     boundaryMarker: annotatedBoundary,
-    summaryMessages: result.summaryMessages,
+    summaryMessages: compactResult.summaryMessages,
     messagesToKeep,
     attachments: restored.attachments,
     hookResults: restored.hookResults,
@@ -358,27 +457,42 @@ export async function reactiveCompactOnPromptTooLong(
 
   const contextStats = (() => {
     try {
-      return tokenStatsToStatsigMetrics(analyzeContext(messages))
+      return tokenStatsToStatsigMetrics(analyzeContext(preCompactMessages))
     } catch (error) {
       logError(error as Error)
       return {}
     }
   })()
-  const usage = result.totalUsage
+  const usage = compactResult.totalUsage
   const inputTokens =
     usage.input_tokens +
     usage.cache_creation_input_tokens +
     usage.cache_read_input_tokens
   logFeatureOk('compact_reactive')
   logEvent('tengu_reactive_compact_succeeded', {
-    attempts: result.attempt,
-    groupsPreserved: result.groupsPreserved,
-    totalGroups: result.totalGroups,
+    attempts: compactResult.attempt,
+    groupsPreserved: compactResult.groupsPreserved,
+    totalGroups: compactResult.totalGroups,
     preCompactTokens,
     postCompactTokens,
     restoredAttachmentCount:
       restored.attachments.length + restored.hookResults.length,
     durationMs: Math.round(performance.now() - startTime),
+    userWaitMs: Math.round(performance.now() - startTime),
+    precomputed,
+    precomputeStatusAtPTL:
+      precomputeTelemetry?.statusAtPTL as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    precomputeLeadMs: precomputeTelemetry
+      ? Math.round(precomputeTelemetry.leadMs)
+      : undefined,
+    precomputeTotalMs: precomputeTelemetry
+      ? Math.round(precomputeTelemetry.totalMs)
+      : undefined,
+    // Kept messages beyond those the summary run had preserved
+    messagesSincePrecompute: precomputed
+      ? messagesToKeep.length - compactResult.messagesToPreserve.length
+      : undefined,
+    messagesSinceTokens: precomputeTelemetry?.messagesSinceTokens,
     compactionInputTokens: usage.input_tokens,
     compactionOutputTokens: usage.output_tokens,
     compactionCacheReadTokens: usage.cache_read_input_tokens,

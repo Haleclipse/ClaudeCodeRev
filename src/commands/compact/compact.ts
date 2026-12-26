@@ -18,7 +18,7 @@ import { microcompactMessages } from '../../services/compact/microCompact.js'
 import { runPostCompactCleanup } from '../../services/compact/postCompactCleanup.js'
 import {
   isReactiveOnlyMode,
-  reactiveCompactOnPromptTooLong,
+  summarizeForReactiveCompact,
 } from '../../services/compact/reactiveCompact.js'
 import { roughTokenCountEstimationForMessages } from '../../services/tokenEstimation.js'
 import type { ToolUseContext } from '../../Tool.js'
@@ -146,7 +146,7 @@ async function compactViaReactive(
     context.resetResponseLength?.()
     context.onCompactProgress?.({ type: 'compact_start' })
 
-    const outcome = await reactiveCompactOnPromptTooLong(
+    const outcome = await summarizeForReactiveCompact(
       messages,
       cacheSafeParams,
       { customInstructions: mergedInstructions, trigger: 'manual' },
@@ -192,7 +192,7 @@ async function compactViaReactive(
     suppressCompactWarning()
     getUserContext.cache.clear?.()
 
-    // reactiveCompactOnPromptTooLong runs PostCompact hooks but not PreCompact
+    // summarizeForReactiveCompact runs PostCompact hooks but not PreCompact
     // — both callers (here and tryReactiveCompact) run PreCompact outside so
     // they can merge its userDisplayMessage with PostCompact's here. This
     // caller additionally runs it concurrently with getCacheSharingParams.

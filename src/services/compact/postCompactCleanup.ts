@@ -13,6 +13,7 @@ import { resetGetMemoryFilesCache } from '../../utils/claudemd.js'
 import { clearSessionMessagesCache } from '../../utils/sessionStorage.js'
 import { clearBetaTracingState } from '../../utils/telemetry/betaSessionTracing.js'
 import { resetMicrocompactState } from './microCompact.js'
+import { discardPrecompute } from './precomputedCompact.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const loopFireModule = feature('LOOP_DYNAMIC')
@@ -53,6 +54,9 @@ export function runPostCompactCleanup(
     querySource === 'sdk'
 
   resetMicrocompactState()
+  if (isMainThreadCompact) {
+    discardPrecompute(undefined, 'post_compact_cleanup')
+  }
   if (feature('CONTEXT_COLLAPSE')) {
     if (isMainThreadCompact) {
       /* eslint-disable @typescript-eslint/no-require-imports */

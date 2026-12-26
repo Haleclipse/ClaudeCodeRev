@@ -1,0 +1,381 @@
+/**
+ * Precomputed compaction: the summary reactive compact would need is produced
+ * in the background once the context is under pressure, and swapped in when
+ * the API rejects the prompt as too long.
+ */
+
+import type { QuerySource } from '../../constants/querySource.js'
+import type { ToolUseContext } from '../../Tool.js'
+import type { Message } from '../../types/message.js'
+import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage } from '../../utils/errors.js'
+import type { CacheSafeParams } from '../../utils/forkedAgent.js'
+import { executePreCompactHooks } from '../../utils/hooks.js'
+import { logError } from '../../utils/log.js'
+import { tokenCountWithEstimation } from '../../utils/tokens.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../analytics/index.js'
+import {
+  getContextPressureForModel,
+  isAutoCompactEnabled,
+  isAutoCompactWindowConfigurable,
+} from './autoCompact.js'
+import type { CompactionResult } from './compact.js'
+import {
+  type GroupedSummaryResult,
+  summarizeGroupsForReactiveCompact,
+} from './compactGroupSummary.js'
+
+type GroupedSummary = Extract<GroupedSummaryResult, { ok: true }>['result']
+
+type EntryBase = {
+  precomputedAtUuid: string
+  preCompactTokens: number
+  startedAt: number
+  abortController: AbortController
+  preCompactHookDisplay: string | undefined
+  /** Resolves when the background run is over */
+  settled: Promise<void>
+}
+type PendingEntry = EntryBase & { status: 'pending'; readyDurationMs?: never }
+type ReadyEntry = EntryBase & {
+  status: 'ready'
+  result: GroupedSummary
+  readyDurationMs: number
+}
+type PrecomputeEntry = PendingEntry | ReadyEntry
+
+/** A finished precomputed summary, ready to be applied */
+export type PrecomputedSwap = {
+  compactResult: GroupedSummary
+  preCompactHookDisplay: string | undefined
+  /** Messages added since the summary was started */
+  messagesSince: Message[]
+  statusAtPTL: PrecomputeEntry['status']
+  leadMs: number
+  totalMs: number
+}
+
+// One entry per agent, 'main' for the main thread
+const precomputes = new Map<string, PrecomputeEntry>()
+
+function precomputeKey(agentId: string | undefined): string {
+  return agentId ?? 'main'
+}
+
+function isPrecomputedCompactEnabled(): boolean {
+  if (!isAutoCompactEnabled()) return false
+  if (isAutoCompactWindowConfigurable()) return false
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_sepia_moth', false)
+}
+
+function isPrecomputeSkippedSource(querySource: QuerySource): boolean {
+  if (querySource === 'compact') return true
+  return false
+}
+
+// The background run reports no progress and has its own abort controller
+function createPrecomputeContext(
+  context: ToolUseContext,
+  abortController: AbortController,
+): ToolUseContext {
+  return {
+    ...context,
+    abortController,
+    onCompactProgress: undefined,
+    setSDKStatus: undefined,
+  }
+}
+
+export function shouldStartPrecompute(params: {
+  compactionResult: CompactionResult | undefined
+  consecutiveFailures: number | undefined
+  hasAttemptedReactiveCompact: boolean
+  lastTransitionReason: string | undefined
+  isReactiveFallbackEnabled: boolean
+  contextTokens: number
+  model: string
+  autoCompactWindow: number | undefined
+}): boolean {
+  if (params.compactionResult !== undefined) return false
+  if (params.consecutiveFailures !== undefined) return false
+  if (params.hasAttemptedReactiveCompact) return false
+  if (params.lastTransitionReason === 'precomputed_compact_swap') return false
+  if (!isPrecomputedCompactEnabled()) return false
+  if (!params.isReactiveFallbackEnabled) return false
+  const pressure = getContextPressureForModel(
+    params.contextTokens,
+    params.model,
+    params.autoCompactWindow,
+  )
+  return pressure.level === 'compact' || pressure.level === 'blocked'
+}
+
+/** Starts the background summary; the caller does not wait for it */
+export function startPrecompute(params: {
+  querySource: QuerySource
+  messages: Message[]
+  cacheSafeParams: CacheSafeParams
+}): boolean {
+  const { querySource, messages, cacheSafeParams } = params
+  const { toolUseContext } = cacheSafeParams
+  const key = precomputeKey(toolUseContext.agentId)
+  if (!isPrecomputedCompactEnabled()) return false
+  if (isPrecomputeSkippedSource(querySource)) return false
+  if (precomputes.has(key)) return false
+  const lastUuid = messages.at(-1)?.uuid
+  if (lastUuid === undefined) return false
+  const abortController = new AbortController()
+  const startedAt = performance.now()
+  const preCompactTokens = tokenCountWithEstimation(messages)
+  const context = createPrecomputeContext(toolUseContext, abortController)
+  const summaryParams = { ...cacheSafeParams, toolUseContext: context }
+  logEvent('tengu_precomputed_compact_started', {
+    preCompactTokens,
+    messageCount: messages.length,
+  })
+  logForDebugging(
+    `precomputed compact: started (${key}, ${messages.length} msgs, ~${preCompactTokens} tok)`,
+  )
+  const settled = (async () => {
+    const hookResult = await executePreCompactHooks(
+      { trigger: 'auto', customInstructions: null },
+      abortController.signal,
+    ).catch(error => {
+      logError(error)
+      return {} as Awaited<ReturnType<typeof executePreCompactHooks>>
+    })
+    if (hookResult.blockedBy) {
+      logForDebugging(
+        `Precomputed compact blocked by PreCompact hook: ${hookResult.blockedBy}`,
+      )
+      updatePendingPrecompute(key, abortController, null)
+      return
+    }
+    if (abortController.signal.aborted) {
+      updatePendingPrecompute(key, abortController, null)
+      return
+    }
+    const summary = await summarizeGroupsForReactiveCompact(
+      messages,
+      summaryParams,
+      { customInstructions: hookResult.newCustomInstructions },
+    ).catch((error): GroupedSummaryResult => ({
+      ok: false,
+      reason: 'error',
+      attempts: 0,
+      totalGroups: 0,
+      detail: errorMessage(error),
+    }))
+    const durationMs = Math.round(performance.now() - startedAt)
+    logForDebugging(
+      `precomputed compact: ${summary.ok ? 'ready' : `failed (${summary.reason})`} (${key}, ${durationMs}ms)`,
+    )
+    if (!summary.ok) {
+      logEvent('tengu_precomputed_compact_failed', {
+        reason:
+          summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        durationMs,
+      })
+      if (summary.reason === 'aborted') {
+        logFeatureSad('compact_precomputed', 'compact_precomputed_aborted')
+      } else {
+        logFeatureBad(
+          'compact_precomputed',
+          `compact_precomputed_${summary.reason}`,
+        )
+      }
+      updatePendingPrecompute(key, abortController, null)
+      return
+    }
+    logEvent('tengu_precomputed_compact_ready', {
+      durationMs,
+      attempts: summary.result.attempt,
+      groupsPreserved: summary.result.groupsPreserved,
+      totalGroups: summary.result.totalGroups,
+    })
+    logFeatureOk('compact_precomputed')
+    updatePendingPrecompute(key, abortController, entry => ({
+      ...entry,
+      status: 'ready',
+      result: summary.result,
+      readyDurationMs: durationMs,
+      preCompactHookDisplay: hookResult.userDisplayMessage,
+    }))
+  })()
+  const entry: PendingEntry = {
+    status: 'pending',
+    precomputedAtUuid: lastUuid,
+    preCompactTokens,
+    startedAt,
+    abortController,
+    preCompactHookDisplay: undefined,
+    settled,
+  }
+  precomputes.set(key, entry)
+  return true
+}
+
+// Changes an entry only while it is still the pending one that run created;
+// a null update drops it
+function updatePendingPrecompute(
+  key: string,
+  abortController: AbortController,
+  update: ((entry: PendingEntry) => PrecomputeEntry) | null,
+): void {
+  const entry = precomputes.get(key)
+  if (
+    entry?.status !== 'pending' ||
+    entry.abortController !== abortController
+  ) {
+    return
+  }
+  if (update === null) {
+    precomputes.delete(key)
+    return
+  }
+  precomputes.set(key, update(entry))
+}
+
+function getPrecompute(
+  agentId: string | undefined,
+): PrecomputeEntry | undefined {
+  return precomputes.get(precomputeKey(agentId))
+}
+
+// Takes the entry out, first waiting for a running summary. An abort of the
+// turn while waiting leaves the entry in place.
+async function consumePrecompute(
+  agentId: string | undefined,
+  signal: AbortSignal,
+): Promise<{
+  ready: ReadyEntry
+  statusAtPTL: PrecomputeEntry['status']
+} | null> {
+  const key = precomputeKey(agentId)
+  const entry = precomputes.get(key)
+  if (entry === undefined || signal.aborted) return null
+  const statusAtPTL = entry.status
+  if (entry.status === 'pending') {
+    logForDebugging(`precomputed compact: awaiting in-flight (${key})`)
+    if (
+      await Promise.race([
+        entry.settled.then(() => false),
+        new Promise<boolean>(resolve => {
+          signal.addEventListener('abort', () => resolve(true), { once: true })
+        }),
+      ])
+    ) {
+      logForDebugging(
+        `precomputed compact: turn aborted while awaiting (${key}) — leaving entry`,
+      )
+      return null
+    }
+  }
+  const current = precomputes.get(key)
+  precomputes.delete(key)
+  logForDebugging(
+    `precomputed compact: consumed (${key}, ${current?.status ?? 'gone'})`,
+  )
+  return current?.status === 'ready' ? { ready: current, statusAtPTL } : null
+}
+
+/**
+ * Called after a withheld prompt-too-long: hands over the precomputed summary
+ * if there is one. emittedEarlyCompactStart tells the caller that
+ * compact_start was already sent while waiting.
+ */
+export async function takePrecomputedSwap(params: {
+  toolUseContext: ToolUseContext
+  messages: Message[]
+  isWithheld413: boolean | undefined
+  hasAttemptedReactiveCompact: boolean
+  ptlDetectedAt: number
+}): Promise<{
+  swap: PrecomputedSwap | undefined
+  emittedEarlyCompactStart: boolean
+}> {
+  const { toolUseContext, messages, ptlDetectedAt } = params
+  if (
+    !(
+      params.isWithheld413 &&
+      !params.hasAttemptedReactiveCompact &&
+      isPrecomputedCompactEnabled()
+    )
+  ) {
+    return { swap: undefined, emittedEarlyCompactStart: false }
+  }
+  const isPending =
+    getPrecompute(toolUseContext.agentId)?.status === 'pending'
+  if (isPending) {
+    toolUseContext.onCompactProgress?.({ type: 'compact_start' })
+    toolUseContext.setSDKStatus?.('compacting')
+  }
+  const consumed = await consumePrecompute(
+    toolUseContext.agentId,
+    toolUseContext.abortController.signal,
+  )
+  if (!consumed) {
+    return { swap: undefined, emittedEarlyCompactStart: isPending }
+  }
+  const messagesSince = messagesAfter(
+    messages,
+    consumed.ready.precomputedAtUuid,
+  )
+  if (messagesSince === null) {
+    logPrecomputeDiscarded(consumed.ready, 'boundary_uuid_missing')
+    return { swap: undefined, emittedEarlyCompactStart: isPending }
+  }
+  return {
+    swap: {
+      compactResult: consumed.ready.result,
+      preCompactHookDisplay: consumed.ready.preCompactHookDisplay,
+      messagesSince,
+      statusAtPTL: consumed.statusAtPTL,
+      leadMs: ptlDetectedAt - consumed.ready.startedAt,
+      totalMs: consumed.ready.readyDurationMs,
+    },
+    emittedEarlyCompactStart: isPending,
+  }
+}
+
+// What came after the message the summary was started at, without progress
+// messages; null when that message is gone
+function messagesAfter(messages: Message[], uuid: string): Message[] | null {
+  const index = messages.findIndex(message => message.uuid === uuid)
+  if (index === -1) return null
+  return messages.slice(index + 1).filter(message => message.type !== 'progress')
+}
+
+function logPrecomputeDiscarded(entry: PrecomputeEntry, reason: string): void {
+  logEvent('tengu_precomputed_compact_discarded', {
+    reason:
+      reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ageMs: Math.round(performance.now() - entry.startedAt),
+    readyDurationMs: entry.readyDurationMs,
+    preCompactTokens: entry.preCompactTokens,
+  })
+  logForDebugging(
+    `precomputed compact: discarded (${reason}, age ${Math.round(performance.now() - entry.startedAt)}ms)`,
+  )
+}
+
+/** Drops an agent's entry, aborting a run that is still going */
+export function discardPrecompute(
+  agentId: string | undefined,
+  reason: 'subagent_exit' | 'post_compact_cleanup',
+): void {
+  const key = precomputeKey(agentId)
+  const entry = precomputes.get(key)
+  if (entry?.status === 'ready') logPrecomputeDiscarded(entry, reason)
+  entry?.abortController.abort()
+  precomputes.delete(key)
+}

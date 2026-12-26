@@ -17,6 +17,8 @@ export type CompactMetadata = {
   postTokens?: number
   durationMs?: number
   preCompactDiscoveredTools?: string[]
+  /** The summary had been computed before the prompt was rejected */
+  precomputed?: boolean
 }
 
 export type StopHookInfo = {
