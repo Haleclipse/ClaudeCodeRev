@@ -2562,27 +2562,39 @@ function PromptInput({
 
   // Handler for chat:imagePaste - paste image from clipboard
   const handleImagePaste = useCallback(() => {
-    void getImageFromClipboard(getImageLimits(mainLoopModel)).then(imageData => {
-      if (imageData) {
-        onImagePaste(imageData.base64, imageData.mediaType)
-      } else {
-        logFeatureBad('input_image_paste', 'not_found')
-        const shortcutDisplay = getShortcutDisplay(
-          'chat:imagePaste',
-          'Chat',
-          'ctrl+v',
-        )
-        const message = env.isSSH()
-          ? "No image found in clipboard. You're SSH'd; try scp?"
-          : `No image found in clipboard. Use ${shortcutDisplay} to paste images.`
-        addNotification({
-          key: 'no-image-in-clipboard',
-          text: message,
-          priority: 'immediate',
-          timeoutMs: 1000,
-        })
-      }
-    })
+    setIsPasting(true)
+    void getImageFromClipboard(getImageLimits(mainLoopModel))
+      .then(imageData => {
+        if (imageData) {
+          onImagePaste(
+            imageData.base64,
+            imageData.mediaType,
+            undefined,
+            imageData.dimensions,
+          )
+        } else {
+          logFeatureBad('input_image_paste', 'not_found')
+          const shortcutDisplay = getShortcutDisplay(
+            'chat:imagePaste',
+            'Chat',
+            'ctrl+v',
+          )
+          const message = env.isSSH()
+            ? "No image found in clipboard. You're SSH'd; try scp?"
+            : `No image found in clipboard. Use ${shortcutDisplay} to paste images.`
+          addNotification({
+            key: 'no-image-in-clipboard',
+            text: message,
+            priority: 'immediate',
+            timeoutMs: 1000,
+          })
+        }
+      })
+      .catch(error => {
+        logFeatureBad('input_image_paste', 'clipboard_read_failed')
+        logError(error)
+      })
+      .finally(() => setIsPasting(false))
   }, [addNotification, onImagePaste, mainLoopModel])
 
   // Register chat:submit handler directly in the handler registry (not via
