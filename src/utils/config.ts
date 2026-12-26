@@ -347,6 +347,7 @@ export type GlobalConfig = {
   passesLastSeenRemaining?: number // Last seen remaining_passes count — reset upsell when it increases
 
   fullscreenUpsellSeenCount?: number // Number of times the flicker-free rendering recommendation has been shown
+  fullscreenDownsellSeenCount?: number // Number of times the fullscreen downsell notice has been shown
 
   // Voice mode notice tracking
   voiceLangHintShownCount?: number // Number of times the /voice dictation-language hint has been shown
