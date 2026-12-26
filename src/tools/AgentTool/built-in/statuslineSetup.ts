@@ -53,8 +53,8 @@ How to use the statusLine command:
        "name": "string",         // Output style name (e.g., "default", "Explanatory", "Learning")
      },
      "context_window": {
-       "total_input_tokens": number,       // Total input tokens used in session (cumulative)
-       "total_output_tokens": number,      // Total output tokens used in session (cumulative)
+       "total_input_tokens": number,       // Input tokens currently in the context window (incl. cache reads/writes)
+       "total_output_tokens": number,      // Output tokens from the most recent API response
        "context_window_size": number,      // Context window size for current model (e.g., 200000)
        "current_usage": {                   // Token usage from last API call (null if no messages yet)
          "input_tokens": number,           // Input tokens for current context

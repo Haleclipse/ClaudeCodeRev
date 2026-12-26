@@ -18,10 +18,8 @@ import {
   getTotalAPIDuration,
   getTotalCost,
   getTotalDuration,
-  getTotalInputTokens,
   getTotalLinesAdded,
   getTotalLinesRemoved,
-  getTotalOutputTokens,
 } from '../cost-tracker.js'
 import { useMainLoopModel } from '../hooks/useMainLoopModel.js'
 import { type ReadonlySettings, useSettings } from '../hooks/useSettings.js'
@@ -146,6 +144,29 @@ export function statusLineShouldDisplay(settings: ReadonlySettings): boolean {
   return settings?.statusLine !== undefined
 }
 
+/** The `context_window` field: the tokens now in the context window. */
+function buildContextWindow(
+  currentUsage: ReturnType<typeof getCurrentUsage>,
+  contextWindowSize: number,
+) {
+  const percentages = calculateContextPercentages(
+    currentUsage,
+    contextWindowSize,
+  )
+  return {
+    total_input_tokens: currentUsage
+      ? currentUsage.input_tokens +
+        currentUsage.cache_creation_input_tokens +
+        currentUsage.cache_read_input_tokens
+      : 0,
+    total_output_tokens: currentUsage?.output_tokens ?? 0,
+    context_window_size: contextWindowSize,
+    current_usage: currentUsage,
+    used_percentage: percentages.used,
+    remaining_percentage: percentages.remaining,
+  }
+}
+
 function buildStatusLineCommandInput(
   permissionMode: PermissionMode,
   exceeds200kTokens: boolean,
@@ -173,10 +194,6 @@ function buildStatusLineCommandInput(
   const contextWindowSize = getContextWindowForModel(
     runtimeModel,
     getSdkBetas(),
-  )
-  const contextPercentages = calculateContextPercentages(
-    currentUsage,
-    contextWindowSize,
   )
 
   const sessionId = getSessionId()
@@ -222,14 +239,7 @@ function buildStatusLineCommandInput(
       total_lines_added: getTotalLinesAdded(),
       total_lines_removed: getTotalLinesRemoved(),
     },
-    context_window: {
-      total_input_tokens: getTotalInputTokens(),
-      total_output_tokens: getTotalOutputTokens(),
-      context_window_size: contextWindowSize,
-      current_usage: currentUsage,
-      used_percentage: contextPercentages.used,
-      remaining_percentage: contextPercentages.remaining,
-    },
+    context_window: buildContextWindow(currentUsage, contextWindowSize),
     exceeds_200k_tokens: exceeds200kTokens,
     fast_mode: fastMode,
     ...(modelSupportsEffort(runtimeModel) && {
