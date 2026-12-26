@@ -18,6 +18,7 @@ import {
 } from '../../utils/http.js'
 import { logError } from '../../utils/log.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 
 // Cache expiration: 24 hours
 const GROVE_CACHE_EXPIRATION_MS = 24 * 60 * 60 * 1000
@@ -109,8 +110,10 @@ export async function markGroveNoticeViewed(): Promise<void> {
     // to decide whether to show the dialog. Without invalidation a same-session
     // remount would read stale viewed_at:null and re-show the dialog.
     getGroveSettings.cache.clear?.()
+    logFeatureOk('api_grove_notice_mark_viewed')
   } catch (err) {
     logError(err)
+    logFeatureBad('api_grove_notice_mark_viewed', 'request_failed')
   }
 }
 
@@ -142,8 +145,10 @@ export async function updateGroveSettings(
     // Invalidate memoized settings so the post-toggle confirmation
     // read in privacy-settings.tsx picks up the new value.
     getGroveSettings.cache.clear?.()
+    logFeatureOk('api_grove_settings_update')
   } catch (err) {
     logError(err)
+    logFeatureBad('api_grove_settings_update', 'request_failed')
   }
 }
 

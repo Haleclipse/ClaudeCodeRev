@@ -11,6 +11,11 @@ import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  withFeatureHealth,
+} from '../analytics/featureHealth.js'
 import type {
   ReferralCampaign,
   ReferralEligibilityResponse,
@@ -48,22 +53,24 @@ export async function fetchReferralEligibility(
 export async function fetchReferralRedemptions(
   campaign: string = 'claude_code_guest_pass',
 ): Promise<ReferralRedemptionsResponse> {
-  const { accessToken, orgUUID } = await prepareApiRequest()
+  return withFeatureHealth('api_referral_redemptions_fetch', async () => {
+    const { accessToken, orgUUID } = await prepareApiRequest()
 
-  const headers = {
-    ...getOAuthHeaders(accessToken),
-    'x-organization-uuid': orgUUID,
-  }
+    const headers = {
+      ...getOAuthHeaders(accessToken),
+      'x-organization-uuid': orgUUID,
+    }
 
-  const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/referral/redemptions`
+    const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/referral/redemptions`
 
-  const response = await axios.get<ReferralRedemptionsResponse>(url, {
-    headers,
-    params: { campaign },
-    timeout: 10000, // 10 second timeout
+    const response = await axios.get<ReferralRedemptionsResponse>(url, {
+      headers,
+      params: { campaign },
+      timeout: 10000, // 10 second timeout
+    })
+
+    return response.data
   })
-
-  return response.data
 }
 
 /**
@@ -193,10 +200,12 @@ export async function fetchAndStorePassesEligibility(): Promise<ReferralEligibil
         `Passes eligibility cached for org ${orgId}: ${response.eligible}`,
       )
 
+      logFeatureOk('api_referral_eligibility_fetch')
       return response
     } catch (error) {
       logForDebugging('Failed to fetch and cache passes eligibility')
       logError(error as Error)
+      logFeatureBad('api_referral_eligibility_fetch', 'request_failed')
       return null
     } finally {
       // Clear the promise when done

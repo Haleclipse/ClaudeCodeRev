@@ -10,6 +10,7 @@ import {
 import { logError } from '../../utils/log.js'
 import { memoizeWithTTLAsync } from '../../utils/memoize.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 
 type MetricsEnabledResponse = {
   metrics_logging_enabled: boolean
@@ -62,6 +63,7 @@ async function _checkMetricsEnabledAPI(): Promise<MetricsStatus> {
       `Metrics opt-out API response: enabled=${data.metrics_logging_enabled}`,
     )
 
+    logFeatureOk('api_metrics_opt_out_check')
     return {
       enabled: data.metrics_logging_enabled,
       hasError: false,
@@ -71,6 +73,7 @@ async function _checkMetricsEnabledAPI(): Promise<MetricsStatus> {
       `Failed to check metrics opt-out status: ${errorMessage(error)}`,
     )
     logError(error)
+    logFeatureBad('api_metrics_opt_out_check', 'request_failed')
     return { enabled: false, hasError: true }
   }
 }

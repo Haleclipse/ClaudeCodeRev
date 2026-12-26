@@ -4,6 +4,7 @@ import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { getAuthHeadersAsync } from '../../utils/http.js'
 import { logError } from '../../utils/log.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 
 /**
  * Fetch the user's first Claude Code token date and store in config.
@@ -14,12 +15,14 @@ export async function fetchAndStoreClaudeCodeFirstTokenDate(): Promise<void> {
     const config = getGlobalConfig()
 
     if (config.claudeCodeFirstTokenDate !== undefined) {
+      logFeatureOk('api_first_token_date_fetch')
       return
     }
 
     const authHeaders = await getAuthHeadersAsync()
     if (authHeaders.error) {
       logError(new Error(`Failed to get auth headers: ${authHeaders.error}`))
+      logFeatureBad('api_first_token_date_fetch', 'request_failed')
       return
     }
 
@@ -45,6 +48,7 @@ export async function fetchAndStoreClaudeCodeFirstTokenDate(): Promise<void> {
             `Received invalid first_token_date from API: ${firstTokenDate}`,
           ),
         )
+        logFeatureBad('api_first_token_date_fetch', 'invalid_date')
         // Don't save invalid dates
         return
       }
@@ -54,7 +58,9 @@ export async function fetchAndStoreClaudeCodeFirstTokenDate(): Promise<void> {
       ...current,
       claudeCodeFirstTokenDate: firstTokenDate,
     }))
+    logFeatureOk('api_first_token_date_fetch')
   } catch (error) {
     logError(error)
+    logFeatureBad('api_first_token_date_fetch', 'request_failed')
   }
 }

@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { getOauthConfig } from '../../constants/oauth.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
+import { withFeatureHealth } from '../analytics/featureHealth.js'
 
 export type AdminRequestType = 'limit_increase' | 'seat_upgrade'
 
@@ -49,18 +50,20 @@ export type AdminRequest = {
 export async function createAdminRequest(
   params: AdminRequestCreateParams,
 ): Promise<AdminRequest> {
-  const { accessToken, orgUUID } = await prepareApiRequest()
+  return withFeatureHealth('api_admin_request_create', async () => {
+    const { accessToken, orgUUID } = await prepareApiRequest()
 
-  const headers = {
-    ...getOAuthHeaders(accessToken),
-    'x-organization-uuid': orgUUID,
-  }
+    const headers = {
+      ...getOAuthHeaders(accessToken),
+      'x-organization-uuid': orgUUID,
+    }
 
-  const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests`
+    const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests`
 
-  const response = await axios.post<AdminRequest>(url, params, { headers })
+    const response = await axios.post<AdminRequest>(url, params, { headers })
 
-  return response.data
+    return response.data
+  })
 }
 
 /**
@@ -72,23 +75,25 @@ export async function getMyAdminRequests(
   requestType: AdminRequestType,
   statuses: AdminRequestStatus[],
 ): Promise<AdminRequest[] | null> {
-  const { accessToken, orgUUID } = await prepareApiRequest()
+  return withFeatureHealth('api_admin_request_list', async () => {
+    const { accessToken, orgUUID } = await prepareApiRequest()
 
-  const headers = {
-    ...getOAuthHeaders(accessToken),
-    'x-organization-uuid': orgUUID,
-  }
+    const headers = {
+      ...getOAuthHeaders(accessToken),
+      'x-organization-uuid': orgUUID,
+    }
 
-  let url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests/me?request_type=${requestType}`
-  for (const status of statuses) {
-    url += `&statuses=${status}`
-  }
+    let url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests/me?request_type=${requestType}`
+    for (const status of statuses) {
+      url += `&statuses=${status}`
+    }
 
-  const response = await axios.get<AdminRequest[] | null>(url, {
-    headers,
+    const response = await axios.get<AdminRequest[] | null>(url, {
+      headers,
+    })
+
+    return response.data
   })
-
-  return response.data
 }
 
 type AdminRequestEligibilityResponse = {
@@ -102,18 +107,20 @@ type AdminRequestEligibilityResponse = {
 export async function checkAdminRequestEligibility(
   requestType: AdminRequestType,
 ): Promise<AdminRequestEligibilityResponse | null> {
-  const { accessToken, orgUUID } = await prepareApiRequest()
+  return withFeatureHealth('api_admin_request_eligibility', async () => {
+    const { accessToken, orgUUID } = await prepareApiRequest()
 
-  const headers = {
-    ...getOAuthHeaders(accessToken),
-    'x-organization-uuid': orgUUID,
-  }
+    const headers = {
+      ...getOAuthHeaders(accessToken),
+      'x-organization-uuid': orgUUID,
+    }
 
-  const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests/eligibility?request_type=${requestType}`
+    const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests/eligibility?request_type=${requestType}`
 
-  const response = await axios.get<AdminRequestEligibilityResponse>(url, {
-    headers,
+    const response = await axios.get<AdminRequestEligibilityResponse>(url, {
+      headers,
+    })
+
+    return response.data
   })
-
-  return response.data
 }

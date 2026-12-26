@@ -5,6 +5,7 @@ import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { logError } from '../../utils/log.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
+import { logFeatureOk, logFeatureSad } from '../analytics/featureHealth.js'
 
 export type OverageCreditGrantInfo = {
   available: boolean
@@ -79,7 +80,11 @@ export async function refreshOverageCreditGrantCache(): Promise<void> {
   const orgId = getOauthAccountInfo()?.organizationUuid
   if (!orgId) return
   const info = await fetchOverageCreditGrant()
-  if (!info) return
+  if (!info) {
+    logFeatureSad('api_overage_credit_grant_fetch', 'request_failed')
+    return
+  }
+  logFeatureOk('api_overage_credit_grant_fetch')
   // Skip rewriting info if grant data is unchanged — avoids config write
   // amplification (inc-4552 pattern). Still refresh the timestamp so the
   // TTL-based staleness check in getCachedOverageCreditGrant doesn't keep

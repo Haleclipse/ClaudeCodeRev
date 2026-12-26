@@ -7,6 +7,7 @@ import { lazySchema } from '../../utils/lazySchema.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
+import { logFeatureOk, logFeatureSad } from '../analytics/featureHealth.js'
 
 const UltrareviewPreflightSchema = lazySchema(() =>
   z.object({
@@ -88,11 +89,14 @@ export async function fetchUltrareviewPreflight(): Promise<UltrareviewPreflightR
       logForDebugging(
         `fetchUltrareviewPreflight schema mismatch: ${parsed.error.message}`,
       )
+      logFeatureSad('api_ultrareview_preflight', 'schema_mismatch')
       return null
     }
+    logFeatureOk('api_ultrareview_preflight')
     return parsed.data
   } catch (error) {
     logForDebugging(`fetchUltrareviewPreflight failed: ${error}`)
+    logFeatureSad('api_ultrareview_preflight', 'request_failed')
     return null
   }
 }

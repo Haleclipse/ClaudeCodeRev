@@ -10,6 +10,12 @@ import { logError } from '../../utils/log.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { sleep } from '../../utils/sleep.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+  withFeatureHealth,
+} from '../analytics/featureHealth.js'
 import { getMockExtraUsage } from '../mockRateLimits.js'
 
 export type PaymentMethod = {
@@ -131,6 +137,7 @@ export async function enableExtraUsage(): Promise<boolean> {
   if (mock) {
     mock.isEnabled = true
     await sleep(300)
+    logFeatureOk('api_overage_enable')
     return true
   }
   try {
@@ -145,9 +152,11 @@ export async function enableExtraUsage(): Promise<boolean> {
       { is_enabled: true },
       { headers },
     )
+    logFeatureOk('api_overage_enable')
     return true
   } catch (error) {
     logError(error)
+    logFeatureBad('api_overage_enable', 'request_failed')
     return false
   }
 }
@@ -161,6 +170,7 @@ export async function updateSpendLimit(
   if (mock) {
     mock.spendLimitCents = limitCents
     await sleep(300)
+    logFeatureOk('api_spend_limit_update')
     return true
   }
   try {
@@ -170,9 +180,11 @@ export async function updateSpendLimit(
       { is_enabled: true, monthly_credit_limit: limitCents, currency },
       { headers },
     )
+    logFeatureOk('api_spend_limit_update')
     return true
   } catch (error) {
     logError(error)
+    logFeatureBad('api_spend_limit_update', 'request_failed')
     return false
   }
 }
@@ -187,6 +199,7 @@ export async function updateAutoReload(
   if (mock) {
     mock.autoReload = enabled
     await sleep(300)
+    logFeatureOk('api_auto_reload_update')
     return true
   }
   try {
@@ -205,9 +218,11 @@ export async function updateAutoReload(
       },
       { headers },
     )
+    logFeatureOk('api_auto_reload_update')
     return true
   } catch (error) {
     logError(error)
+    logFeatureBad('api_auto_reload_update', 'request_failed')
     return false
   }
 }
@@ -215,6 +230,7 @@ export async function updateAutoReload(
 export async function fetchPrepaidBalance(): Promise<PrepaidBalance | null> {
   const mock = getMockExtraUsage()
   if (mock) {
+    logFeatureOk('api_prepaid_balance_fetch')
     return {
       amount: mock.balanceCents,
       currency: mock.currency,
@@ -227,9 +243,11 @@ export async function fetchPrepaidBalance(): Promise<PrepaidBalance | null> {
       `${baseUrl}/api/oauth/organizations/${orgUUID}/prepaid/credits`,
       { headers, timeout: 5000 },
     )
+    logFeatureOk('api_prepaid_balance_fetch')
     return response.data
   } catch (error) {
     logError(error)
+    logFeatureBad('api_prepaid_balance_fetch', 'request_failed')
     return null
   }
 }
@@ -251,6 +269,7 @@ function buildMockBundles(tiers: [number, number][]): PrepaidBundle[] {
 export async function fetchPrepaidBundles(): Promise<PrepaidBundles | null> {
   const mock = getMockExtraUsage()
   if (mock) {
+    logFeatureOk('api_bundles_fetch')
     return {
       bundles: MOCK_BUNDLES[mock.bundlePreset ?? 'default'],
       bundle_paid_this_month_minor_units: 0,
@@ -266,67 +285,74 @@ export async function fetchPrepaidBundles(): Promise<PrepaidBundles | null> {
       `${baseUrl}/api/oauth/organizations/${orgUUID}/prepaid/bundles`,
       { headers, timeout: 5000 },
     )
+    logFeatureOk('api_bundles_fetch')
     return response.data
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 404) {
+      logFeatureOk('api_bundles_fetch')
       return null
     }
     logError(error)
+    logFeatureSad('api_bundles_fetch', 'request_failed')
     return null
   }
 }
 
 export async function fetchPaymentMethod(): Promise<PaymentMethod | null> {
-  const mock = getMockExtraUsage()
-  if (mock) return mock.paymentMethod
-  const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-  const response = await axios.get<PaymentMethod | null>(
-    `${baseUrl}/api/oauth/organizations/${orgUUID}/payment_method`,
-    { headers, timeout: 5000 },
-  )
-  return response.data ?? null
+  return withFeatureHealth('api_payment_method_fetch', async () => {
+    const mock = getMockExtraUsage()
+    if (mock) return mock.paymentMethod
+    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+    const response = await axios.get<PaymentMethod | null>(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/payment_method`,
+      { headers, timeout: 5000 },
+    )
+    return response.data ?? null
+  })
 }
 
 export async function purchaseCredits(
   input: PurchaseInput,
 ): Promise<PurchaseResult> {
-  const mock = getMockExtraUsage()
-  if (mock) {
-    await sleep(500)
-    if (mock.purchaseOutcome === '3ds') {
-      return {
-        payment_status: 'requires_action',
-        payment_intent_client_secret: 'pi_mock_secret',
-      }
-    }
-    if (mock.purchaseOutcome === 'poll') {
-      mock.pollCount = 0
-      return {
-        payment_status: 'pending_invoice',
-        purchase_id: 'mock-purchase-id',
-      }
-    }
-    mock.balanceCents +=
-      input.kind === 'bundle'
-        ? input.bundle.credit_minor_units
-        : input.amountCents
-    return { payment_status: 'success' }
-  }
-  const body =
-    input.kind === 'bundle'
-      ? {
-          amount: input.bundle.credit_minor_units,
-          bundle_id: input.bundle.id,
-          expected_price_minor_units: input.bundle.price_minor_units,
+  return withFeatureHealth('api_credits_purchase', async () => {
+    const mock = getMockExtraUsage()
+    if (mock) {
+      await sleep(500)
+      if (mock.purchaseOutcome === '3ds') {
+        return {
+          payment_status: 'requires_action',
+          payment_intent_client_secret: 'pi_mock_secret',
         }
-      : { amount: input.amountCents }
-  const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-  const response = await axios.post<PurchaseResult>(
-    `${baseUrl}/api/oauth/organizations/${orgUUID}/contracts/prepaid/credits`,
-    body,
-    { headers },
-  )
-  return response.data
+      }
+      if (mock.purchaseOutcome === 'poll') {
+        mock.pollCount = 0
+        return {
+          payment_status: 'pending_invoice',
+          purchase_id: 'mock-purchase-id',
+        }
+      }
+      mock.balanceCents +=
+        input.kind === 'bundle'
+          ? input.bundle.credit_minor_units
+          : input.amountCents
+      return { payment_status: 'success' }
+    }
+    const body =
+      input.kind === 'bundle'
+        ? {
+            amount: input.bundle.credit_minor_units,
+            bundle_id: input.bundle.id,
+            expected_price_minor_units: input.bundle.price_minor_units,
+          }
+        : { amount: input.amountCents }
+    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+    const response = await axios.post<PurchaseResult>(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/contracts/prepaid/credits`,
+      body,
+      { headers },
+    )
+    return response.data
+  })
 }
 
 export async function previewTax(
@@ -336,15 +362,22 @@ export async function previewTax(
 ): Promise<TaxPreview | null> {
   const mock = getMockExtraUsage()
   if (mock) {
-    if (mock.taxBps === undefined) return null
+    if (mock.taxBps === undefined) {
+      logFeatureSad('api_purchase_tax_preview', 'no_rate')
+      return null
+    }
     await sleep(200)
+    logFeatureOk('api_purchase_tax_preview')
     return {
       tax_minor_units: Math.round((amountCents * mock.taxBps) / 10000),
       tax_rate_pct: mock.taxBps / 100,
       tax_label: mock.taxLabel ?? null,
     }
   }
-  if (!productId) return null
+  if (!productId) {
+    logFeatureSad('api_purchase_tax_preview', 'no_product_id')
+    return null
+  }
   try {
     const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
     const response = await axios.post<{
@@ -356,7 +389,11 @@ export async function previewTax(
       { headers, timeout: 5000 },
     )
     const rate = response.data.tax_rate
-    if (rate == null) return null
+    if (rate == null) {
+      logFeatureSad('api_purchase_tax_preview', 'no_rate')
+      return null
+    }
+    logFeatureOk('api_purchase_tax_preview')
     return {
       tax_minor_units: Math.round((amountCents * rate) / 100),
       tax_rate_pct: rate,
@@ -364,6 +401,7 @@ export async function previewTax(
     }
   } catch (error) {
     logForDebugging(`tax_rate preview unavailable: ${error}`)
+    logFeatureBad('api_purchase_tax_preview', 'request_failed')
     return null
   }
 }

@@ -19,6 +19,11 @@ import { logError } from '../../utils/log.js'
 import { getAPIProvider } from '../../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 
 const bootstrapResponseSchema = lazySchema(() =>
   z.object({
@@ -163,6 +168,7 @@ async function fetchBootstrapAPI(): Promise<BootstrapResponse | null> {
         logForDebugging(
           `[Bootstrap] Response failed validation: ${parsed.error.message}`,
         )
+        logFeatureSad('api_bootstrap_fetch', 'parse_failed')
         return null
       }
       logForDebugging('[Bootstrap] Fetch ok')
@@ -172,6 +178,7 @@ async function fetchBootstrapAPI(): Promise<BootstrapResponse | null> {
     logForDebugging(
       `[Bootstrap] Fetch failed: ${axios.isAxiosError(error) ? (error.response?.status ?? error.code) : 'unknown'}`,
     )
+    logFeatureBad('api_bootstrap_fetch', 'request_failed')
     throw error
   }
 }
@@ -183,6 +190,7 @@ export async function fetchBootstrapData(): Promise<void> {
   try {
     const response = await fetchBootstrapAPI()
     if (!response) return
+    logFeatureOk('api_bootstrap_fetch')
 
     const clientData = response.client_data ?? null
     const additionalModelOptions = response.additional_model_options ?? []
