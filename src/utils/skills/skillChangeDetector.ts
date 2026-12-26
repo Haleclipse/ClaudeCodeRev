@@ -62,10 +62,10 @@ const POLLING_INTERVAL_MS = 2000
  * reliably when a git operation touches many directories at once — chokidar
  * internally closes/reopens per-directory FSWatchers as dirs are added/removed.
  *
- * Workaround: use stat() polling under Bun. No FSWatcher = no deadlock.
+ * Workaround: use stat() polling. No FSWatcher = no deadlock.
  * The fix is pending upstream; remove this once the Bun PR lands.
  */
-const USE_POLLING = typeof Bun !== 'undefined'
+const USE_POLLING = true
 
 type SkillChangeDetectorOptions = {
   stabilityThreshold?: number

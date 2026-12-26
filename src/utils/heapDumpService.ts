@@ -3,12 +3,10 @@
  * Used by the /heapdump command.
  */
 
-import { createWriteStream, writeFileSync } from 'fs'
+import { writeFileSync } from 'fs'
 import { readdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
-import { pipeline } from 'stream/promises'
 import {
-  getHeapSnapshot,
   getHeapSpaceStatistics,
   getHeapStatistics,
   type HeapSpaceInfo,
@@ -136,21 +134,19 @@ export async function captureMemoryDiagnostics(
   let objectTypeCounts: Record<string, number> | undefined
   let protectedObjectTypeCounts: Record<string, number> | undefined
   let mimalloc: unknown
-  if (typeof Bun !== 'undefined') {
-    try {
-      const { heapStats } = await import('bun:jsc')
-      // bun-types declares neither the argument nor the mimalloc field
-      const jscStats = (
-        heapStats as (
-          detailed: boolean,
-        ) => ReturnType<typeof heapStats> & { mimalloc?: unknown }
-      )(true)
-      objectTypeCounts = jscStats.objectTypeCounts
-      protectedObjectTypeCounts = jscStats.protectedObjectTypeCounts
-      mimalloc = jscStats.mimalloc || undefined
-    } catch {
-      // Ignore: counts are optional
-    }
+  try {
+    const { heapStats } = await import('bun:jsc')
+    // bun-types declares neither the argument nor the mimalloc field
+    const jscStats = (
+      heapStats as (
+        detailed: boolean,
+      ) => ReturnType<typeof heapStats> & { mimalloc?: unknown }
+    )(true)
+    objectTypeCounts = jscStats.objectTypeCounts
+    protectedObjectTypeCounts = jscStats.protectedObjectTypeCounts
+    mimalloc = jscStats.mimalloc || undefined
+  } catch {
+    // Ignore: counts are optional
   }
 
   // Calculate native memory (RSS - heap) and growth rate
@@ -310,25 +306,18 @@ export async function performHeapDump(
 
 /**
  * Write heap snapshot to a file.
- * Uses pipeline() which handles stream cleanup automatically on errors.
  */
 async function writeHeapSnapshot(filepath: string): Promise<void> {
-  if (typeof Bun !== 'undefined') {
-    // In Bun, heapsnapshots are currently not streaming.
-    // Use synchronous I/O despite potentially large filesize so that we avoid cloning the string for cross-thread usage.
-    //
-    /* eslint-disable custom-rules/no-sync-fs -- intentionally sync to avoid cloning large heap snapshot string for cross-thread usage */
-    // @ts-expect-error 2nd argument is in the next version of Bun
-    writeFileSync(filepath, Bun.generateHeapSnapshot('v8', 'arraybuffer'), {
-      mode: 0o600,
-    })
-    /* eslint-enable custom-rules/no-sync-fs */
+  // In Bun, heapsnapshots are currently not streaming.
+  // Use synchronous I/O despite potentially large filesize so that we avoid cloning the string for cross-thread usage.
+  //
+  /* eslint-disable custom-rules/no-sync-fs -- intentionally sync to avoid cloning large heap snapshot string for cross-thread usage */
+  // @ts-expect-error 2nd argument is in the next version of Bun
+  writeFileSync(filepath, Bun.generateHeapSnapshot('v8', 'arraybuffer'), {
+    mode: 0o600,
+  })
+  /* eslint-enable custom-rules/no-sync-fs */
 
-    // Force GC to try to free that heap snapshot sooner.
-    Bun.gc(true)
-    return
-  }
-  const writeStream = createWriteStream(filepath, { mode: 0o600 })
-  const heapSnapshotStream = getHeapSnapshot()
-  await pipeline(heapSnapshotStream, writeStream)
+  // Force GC to try to free that heap snapshot sooner.
+  Bun.gc(true)
 }
