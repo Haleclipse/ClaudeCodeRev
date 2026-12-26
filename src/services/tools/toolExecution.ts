@@ -78,6 +78,7 @@ import {
   AbortError,
   errorMessage,
   getErrnoCode,
+  isFsInaccessible,
   ShellError,
   TelemetrySafeError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from '../../utils/errors.js'
@@ -202,14 +203,21 @@ function getToolFeatureName(toolName: string): string {
   return toolFeatureName(String(sanitizeToolNameForAnalytics(toolName)))
 }
 
-/** Health error code of a tool call that threw. */
-function getToolErrorCode(error: unknown): string {
-  if (error instanceof McpAuthError) return 'tool_mcp_auth_error'
-  if (error instanceof ShellError) return 'tool_shell_error'
-  if (error instanceof McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) {
-    return 'tool_mcp_call_error'
+/** Health error code of a tool call that threw, and whether it reports as sad. */
+function getToolErrorCode(error: unknown): { code: string; isSad: boolean } {
+  if (error instanceof McpAuthError) {
+    return { code: 'tool_mcp_auth_error', isSad: true }
   }
-  return 'tool_call_threw'
+  if (error instanceof ShellError) {
+    return { code: 'tool_shell_error', isSad: true }
+  }
+  if (error instanceof McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) {
+    return { code: 'tool_mcp_call_error', isSad: true }
+  }
+  if (isFsInaccessible(error)) {
+    return { code: 'tool_fs_error', isSad: true }
+  }
+  return { code: 'tool_call_threw', isSad: false }
 }
 
 /**
@@ -768,7 +776,7 @@ async function checkPermissionsAndCallTool(
     logForDebugging(
       `${tool.name} tool input error: ${errorContent.slice(0, 200)}`,
     )
-    logFeatureBad(featureName, 'tool_input_validation_failed')
+    logFeatureSad(featureName, 'tool_input_validation_failed')
     logEvent('tengu_tool_use_error', {
       error:
         'InputValidationError' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -829,7 +837,7 @@ async function checkPermissionsAndCallTool(
     logForDebugging(
       `${tool.name} tool validation error: ${isValidCall.message?.slice(0, 200)}`,
     )
-    logFeatureBad(featureName, 'tool_validate_input_rejected')
+    logFeatureSad(featureName, 'tool_validate_input_rejected')
     logEvent('tengu_tool_use_error', {
       messageID:
         messageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -2006,10 +2014,11 @@ async function checkPermissionsAndCallTool(
       if (!(error instanceof ShellError)) {
         logError(error)
       }
-      if (error instanceof ShellError) {
-        logFeatureSad(featureName, getToolErrorCode(error))
+      const { code, isSad } = getToolErrorCode(error)
+      if (isSad) {
+        logFeatureSad(featureName, code)
       } else {
-        logFeatureBad(featureName, getToolErrorCode(error))
+        logFeatureBad(featureName, code)
       }
       logEvent('tengu_tool_use_error', {
         messageID:
