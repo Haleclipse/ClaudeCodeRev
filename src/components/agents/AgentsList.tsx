@@ -1,9 +1,12 @@
 import figures from 'figures'
 import * as React from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SettingSource } from 'src/utils/settings/constants.js'
 import { BLACK_CIRCLE } from '../../constants/figures.js'
+import { useTerminalSize } from '../../hooks/useTerminalSize.js'
+import type { DOMElement } from '../../ink/dom.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import { useKeepFocus } from '../../ink/hooks/use-keep-focus.js'
 import { Box, Text } from '../../ink.js'
 import type { ResolvedAgent } from '../../tools/AgentTool/agentDisplay.js'
 import {
@@ -43,6 +46,8 @@ export function AgentsList({
   // Rendered as the Library tab of /agents: while the tab header has focus,
   // nothing is highlighted and keys go to the header.
   const { headerFocused, focusHeader } = useTabHeaderFocus()
+  const listRef = useRef<DOMElement>(null)
+  useKeepFocus(listRef, !headerFocused)
 
   // Sort agents alphabetically by name within each source group; in the
   // "all" view, agent types invoked this session come first (stable sort)
@@ -72,6 +77,31 @@ export function AgentsList({
     }
     return nonBuiltIn
   }, [sortedAgents, source])
+
+  // Only a window of the selectable agents is rendered; it follows the
+  // highlighted one
+  const { rows } = useTerminalSize()
+  const [windowStart, setWindowStart] = useState(0)
+  const visibleCount = Math.max(5, rows - 14)
+  const agentIndexByKey = useMemo(() => {
+    const indexes = new Map<string, number>()
+    for (let i = 0; i < selectableAgentsInOrder.length; i++) {
+      const agent = selectableAgentsInOrder[i]!
+      indexes.set(`${agent.agentType}-${agent.source}`, i)
+    }
+    return indexes
+  }, [selectableAgentsInOrder])
+  const isAgentVisible = useCallback(
+    (agent: ResolvedAgent) => {
+      const index = agentIndexByKey.get(`${agent.agentType}-${agent.source}`)
+      if (index === undefined) return true
+      return index >= windowStart && index < windowStart + visibleCount
+    },
+    [agentIndexByKey, visibleCount, windowStart],
+  )
+  const hasMoreAbove = windowStart > 0
+  const hasMoreBelow =
+    windowStart + visibleCount < selectableAgentsInOrder.length
 
   // Set initial selection
   useEffect(() => {
@@ -137,12 +167,18 @@ export function AgentsList({
     if (hasCreateOption && newPosition === 0) {
       setIsCreateNewSelected(true)
       setSelectedAgent(null)
+      setWindowStart(0)
     } else {
       const agentIndex = hasCreateOption ? newPosition - 1 : newPosition
       const newAgent = selectableAgentsInOrder[agentIndex]
       if (newAgent) {
         setIsCreateNewSelected(false)
         setSelectedAgent(newAgent)
+        if (agentIndex < windowStart) {
+          setWindowStart(agentIndex)
+        } else if (agentIndex >= windowStart + visibleCount) {
+          setWindowStart(agentIndex - visibleCount + 1)
+        }
       }
     }
   }
@@ -156,6 +192,7 @@ export function AgentsList({
   if (hasNoAgents) {
     return (
       <Box
+        ref={listRef}
         flexDirection="column"
         gap={1}
         tabIndex={0}
@@ -194,6 +231,7 @@ export function AgentsList({
 
   return (
     <Box
+      ref={listRef}
       flexDirection="column"
       tabIndex={0}
       autoFocus
@@ -204,9 +242,16 @@ export function AgentsList({
           <Text dimColor>{changes.at(-1)}</Text>
         </Box>
       )}
-      {onCreateNew && (
+      {onCreateNew && !hasMoreAbove && (
         <Box marginBottom={1}>
           <CreateNewAgentOption active={isCreateNewSelected && !headerFocused} />
+        </Box>
+      )}
+      {hasMoreAbove && (
+        <Box paddingLeft={2}>
+          <Text dimColor>
+            {figures.arrowUp} {windowStart} more
+          </Text>
         </Box>
       )}
       {source === 'all' ? (
@@ -216,13 +261,24 @@ export function AgentsList({
               <AgentGroup
                 key={groupSource}
                 title={label}
-                agents={sortedAgents.filter(a => a.source === groupSource)}
+                agents={sortedAgents
+                  .filter(a => a.source === groupSource)
+                  .filter(isAgentVisible)}
                 activeSelection={activeSelection}
                 runningByType={runningByType}
               />
             ),
           )}
-          {builtInAgents.length > 0 && (
+          {hasMoreBelow && (
+            <Box paddingLeft={2}>
+              <Text dimColor>
+                {figures.arrowDown}{' '}
+                {selectableAgentsInOrder.length - windowStart - visibleCount}{' '}
+                more
+              </Text>
+            </Box>
+          )}
+          {!hasMoreBelow && builtInAgents.length > 0 && (
             <Box flexDirection="column" marginBottom={1} paddingLeft={2}>
               <Text dimColor>
                 <Text bold>Built-in agents</Text> (always available)
@@ -258,6 +314,7 @@ export function AgentsList({
         <>
           {sortedAgents
             .filter(a => a.source !== 'built-in')
+            .filter(isAgentVisible)
             .map(agent => (
               <AgentRow
                 key={`${agent.agentType}-${agent.source}`}
@@ -266,7 +323,16 @@ export function AgentsList({
                 runningByType={runningByType}
               />
             ))}
-          {builtInAgents.length > 0 && (
+          {hasMoreBelow && (
+            <Box paddingLeft={2}>
+              <Text dimColor>
+                {figures.arrowDown}{' '}
+                {selectableAgentsInOrder.length - windowStart - visibleCount}{' '}
+                more
+              </Text>
+            </Box>
+          )}
+          {!hasMoreBelow && builtInAgents.length > 0 && (
             <>
               <Divider />
               <BuiltInAgentsSection
