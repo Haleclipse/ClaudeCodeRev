@@ -19,6 +19,7 @@ import { checkHasTrustDialogAccepted } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { getGithubRepo } from '../../utils/git.js'
+import { logFeatureOk } from '../analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -324,6 +325,7 @@ export async function startTeamMemoryWatcher(): Promise<void> {
   // and the alternative (lazy start on notifyTeamMemoryWrite) creates
   // a bootstrap dead zone for fresh repos.
   await startFileWatcher(getTeamMemPath())
+  logFeatureOk('team_memory_sync_watcher_start')
 
   logEvent('tengu_team_mem_sync_started', {
     initial_pull_success: initialPullSuccess,

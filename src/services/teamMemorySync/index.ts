@@ -1470,19 +1470,14 @@ function logPull(
   } else {
     switch (outcome.errorType) {
       case 'no_oauth':
-        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_no_oauth')
-        break
       case 'auth':
-        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_auth')
-        break
       case 'forbidden':
-        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_forbidden')
-        break
       case 'timeout':
-        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_timeout')
-        break
       case 'network':
-        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_network')
+        logFeatureSad(
+          'team_memory_sync_pull',
+          `team_memory_pull_${outcome.errorType}`,
+        )
         break
       case 'parse':
         logFeatureBad('team_memory_sync_pull', 'team_memory_pull_parse')
