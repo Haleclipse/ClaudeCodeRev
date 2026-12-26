@@ -30,6 +30,10 @@
 
 import { feature } from 'bun:bundle'
 import axios from 'axios'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -257,6 +261,7 @@ export async function initEnvLessBridgeCore(
   const accessToken = getAccessToken()
   if (!accessToken) {
     logForDebugging('[remote-bridge] No OAuth token')
+    logFeatureBad('bridge_connect', 'bridge_connect_no_token')
     return null
   }
 
@@ -295,6 +300,7 @@ export async function initEnvLessBridgeCore(
     if (!createdSessionId) {
       onStateChange?.('failed', 'Session creation failed — see debug log')
       logBridgeSkip('v2_session_create_failed', undefined, true)
+      logFeatureBad('bridge_connect', 'bridge_connect_session_create_failed')
       return null
     }
     sessionId = createdSessionId
@@ -351,6 +357,7 @@ export async function initEnvLessBridgeCore(
       undefined,
       true,
     )
+    logFeatureBad('bridge_connect', 'bridge_connect_creds_failed')
     if (!isReattach) {
       void archiveSession(
         sessionId,
@@ -396,6 +403,7 @@ export async function initEnvLessBridgeCore(
     )
     onStateChange?.('failed', `Transport setup failed: ${errorMessage(err)}`)
     logBridgeSkip('v2_transport_setup_failed', undefined, true)
+    logFeatureBad('bridge_connect', 'bridge_connect_transport_failed')
     if (!isReattach) {
       void archiveSession(
         sessionId,
@@ -530,6 +538,7 @@ export async function initEnvLessBridgeCore(
       cause:
         cause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    logFeatureBad('bridge_connect', 'bridge_connect_timeout')
   }
 
   // ── 5. JWT refresh scheduler ────────────────────────────────────────────
@@ -1068,6 +1077,7 @@ export async function initEnvLessBridgeCore(
       ...getCooAnalyticsFields(),
     })
   }
+  logFeatureOk('bridge_connect')
 
   // ── 10. Handle ──────────────────────────────────────────────────────────
   const handle: ReplBridgeHandle & {

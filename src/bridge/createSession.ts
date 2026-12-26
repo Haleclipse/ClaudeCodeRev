@@ -1,4 +1,9 @@
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { extractErrorDetail } from './debugUtils.js'
@@ -54,12 +59,14 @@ export async function createBridgeSession({
     getAccessToken?.() ?? getClaudeAIOAuthTokens()?.accessToken
   if (!accessToken) {
     logForDebugging('[bridge] No access token for session creation')
+    logFeatureBad('bridge_session_create', 'bridge_session_create_no_token')
     return null
   }
 
   const orgUUID = await getOrganizationUUID()
   if (!orgUUID) {
     logForDebugging('[bridge] No org UUID for session creation')
+    logFeatureBad('bridge_session_create', 'bridge_session_create_no_org')
     return null
   }
 
@@ -99,6 +106,10 @@ export async function createBridgeSession({
     logForDebugging(
       `[bridge] Session creation request failed: ${errorMessage(err)}`,
     )
+    logFeatureBad(
+      'bridge_session_create',
+      'bridge_session_create_request_failed',
+    )
     return null
   }
   const isSuccess = response.status === 200 || response.status === 201
@@ -108,6 +119,7 @@ export async function createBridgeSession({
     logForDebugging(
       `[bridge] Session creation failed with status ${response.status}${detail ? `: ${detail}` : ''}`,
     )
+    logFeatureBad('bridge_session_create', 'bridge_session_create_http_error')
     return null
   }
 
@@ -119,9 +131,11 @@ export async function createBridgeSession({
     typeof sessionData.id !== 'string'
   ) {
     logForDebugging('[bridge] No session ID in response')
+    logFeatureBad('bridge_session_create', 'bridge_session_create_bad_response')
     return null
   }
 
+  logFeatureOk('bridge_session_create')
   return sessionData.id
 }
 
@@ -147,12 +161,14 @@ export async function getBridgeSession(
     opts?.getAccessToken?.() ?? getClaudeAIOAuthTokens()?.accessToken
   if (!accessToken) {
     logForDebugging('[bridge] No access token for session fetch')
+    logFeatureBad('bridge_session_get', 'bridge_session_get_no_token')
     return null
   }
 
   const orgUUID = await getOrganizationUUID()
   if (!orgUUID) {
     logForDebugging('[bridge] No org UUID for session fetch')
+    logFeatureBad('bridge_session_get', 'bridge_session_get_no_org')
     return null
   }
 
@@ -176,6 +192,7 @@ export async function getBridgeSession(
     logForDebugging(
       `[bridge] Session fetch request failed: ${errorMessage(err)}`,
     )
+    logFeatureBad('bridge_session_get', 'bridge_session_get_request_failed')
     return null
   }
 
@@ -184,9 +201,11 @@ export async function getBridgeSession(
     logForDebugging(
       `[bridge] Session fetch failed with status ${response.status}${detail ? `: ${detail}` : ''}`,
     )
+    logFeatureBad('bridge_session_get', 'bridge_session_get_http_error')
     return null
   }
 
+  logFeatureOk('bridge_session_get')
   return response.data
 }
 
@@ -255,11 +274,13 @@ export async function archiveBridgeSession(
 
   if (response.status === 200) {
     logForDebugging(`[bridge] Session ${sessionId} archived successfully`)
+    logFeatureOk('bridge_session_archive')
   } else {
     const detail = extractErrorDetail(response.data)
     logForDebugging(
       `[bridge] Session archive failed with status ${response.status}${detail ? `: ${detail}` : ''}`,
     )
+    logFeatureBad('bridge_session_archive', 'bridge_session_archive_http_error')
   }
 }
 
@@ -316,16 +337,19 @@ async function updateBridgeSession(
 
     if (response.status === 200) {
       logForDebugging(`[bridge] Session ${label} updated successfully`)
+      logFeatureOk('bridge_session_patch')
     } else {
       const detail = extractErrorDetail(response.data)
       logForDebugging(
         `[bridge] Session ${label} update failed with status ${response.status}${detail ? `: ${detail}` : ''}`,
       )
+      logFeatureSad('bridge_session_patch', 'bridge_session_patch_http_error')
     }
   } catch (err: unknown) {
     logForDebugging(
       `[bridge] Session ${label} update request failed: ${errorMessage(err)}`,
     )
+    logFeatureBad('bridge_session_patch', 'bridge_session_patch_request_failed')
   }
 }
 

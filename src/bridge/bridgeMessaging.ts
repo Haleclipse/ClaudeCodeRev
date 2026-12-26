@@ -21,6 +21,10 @@ import type {
   SDKControlResponse,
 } from '../entrypoints/sdk/controlTypes.js'
 import type { SDKResultSuccess } from '../entrypoints/sdk/coreTypes.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { logEvent } from '../services/analytics/index.js'
 import { EMPTY_USAGE } from '../services/api/emptyUsage.js'
 import type { Message } from '../types/message.js'
@@ -197,6 +201,7 @@ export function handleIngressMessage(
       logEvent('tengu_bridge_message_received', {
         is_repl: true,
       })
+      logFeatureOk('bridge_message_receive')
       // Fire-and-forget — handler may be async (attachment resolution).
       void onInboundMessage?.(parsed)
     } else {
@@ -207,6 +212,10 @@ export function handleIngressMessage(
   } catch (err) {
     logForDebugging(
       `[bridge:repl] Failed to parse ingress message: ${errorMessage(err)}`,
+    )
+    logFeatureBad(
+      'bridge_message_receive',
+      'bridge_message_receive_parse_failed',
     )
   }
 }
