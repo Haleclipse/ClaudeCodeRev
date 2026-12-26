@@ -24,6 +24,7 @@ import type { TaskState } from '../tasks/types.js'
 import type { AgentColorName } from '../tools/AgentTool/agentColorManager.js'
 import type { AgentDefinitionsResult } from '../tools/AgentTool/loadAgentsDir.js'
 import type { AllowedPrompt } from '../tools/ExitPlanModeTool/ExitPlanModeV2Tool.js'
+import type { SkillListingBudgetStats } from '../tools/SkillTool/listingBudget.js'
 import type { AgentId } from '../types/ids.js'
 import type { Message, UserMessage } from '../types/message.js'
 import type { LoadedPlugin, PluginError } from '../types/plugin.js'
@@ -248,9 +249,7 @@ export type AppState = DeepImmutable<{
     needsRefresh: boolean
   }
   agentDefinitions: AgentDefinitionsResult
-  // Skill description truncation stats; initialized to null, no writer in
-  // the external build
-  skillTruncationStats: unknown
+  skillTruncationStats: SkillListingBudgetStats | null
   // Skills exposed as individual tools
   skillTools: Tool[]
   fileHistory: FileHistoryState
@@ -473,7 +472,8 @@ export type AppState = DeepImmutable<{
   // Effort value
   effortValue?: EffortValue
   // Total output tokens when a model or effort switch that loses the prompt
-  // cache was last confirmed; -1 before the first one
+  // cache was last confirmed, or when the main thread last cleaned up after a
+  // compaction or /clear; -1 before the first one
   cacheMissAckedAtOutputTokens: number
   // Auto-compact window (tokens) from settings / /autocompact. Undefined =
   // model context window. CLAUDE_CODE_AUTO_COMPACT_WINDOW still wins.
