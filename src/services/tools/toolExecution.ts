@@ -334,7 +334,8 @@ export function getReplOnlyToolHint(
 }
 
 function getPendingMcpServerHint(toolName: string, model: string): string {
-  const serverName = /^mcp__(.+?)__/.exec(toolName)?.[1]
+  const match = /^mcp__(.+?)__/.exec(toolName)
+  const serverName = match?.[1]
   if (!serverName) return ''
   if (!isWaitForMcpServersEnabled(model)) return ''
   const normalizedName = normalizeNameForMCP(serverName)
