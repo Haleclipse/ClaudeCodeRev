@@ -1062,6 +1062,7 @@ async function* queryLoop(
                       [result.message],
                       toolUseContext.options.refreshTools?.() ??
                         toolUseContext.options.tools,
+                      toolUseContext.options.mainLoopModel,
                     )
                     validateImagesForAPI(
                       normalized,
@@ -1718,6 +1719,7 @@ async function* queryLoop(
             [update.message],
             updatedToolUseContext.options.refreshTools?.() ??
               updatedToolUseContext.options.tools,
+            toolUseContext.options.mainLoopModel,
           )
           validateImagesForAPI(
             normalized,

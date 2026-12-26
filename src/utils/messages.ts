@@ -41,6 +41,7 @@ import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
 import type { AnyObject, Progress, ToolInputJSONSchema } from '../Tool.js'
 import { isConnectorTextBlock } from '../types/connectorText.js'
 import type {
+  APISystemMessage,
   AssistantMessage,
   AttachmentMessage,
   Message,
@@ -83,6 +84,7 @@ import {
   memoryHeader,
 } from './attachments.js'
 import { quote } from './bash/shellQuote.js'
+import { isMidConversationSystemEnabled } from './betas.js'
 import { formatNumber, formatTokens } from './format.js'
 import { jsonStringify } from './slowOperations.js'
 
@@ -2123,7 +2125,10 @@ function hasToolResultWithBlockType(
 export function normalizeMessagesForAPI(
   messages: Message[],
   tools: Tools = [],
+  model?: string,
 ): (UserMessage | AssistantMessage)[] {
+  const useSystemMessages =
+    model !== undefined && isMidConversationSystemEnabled(model)
   // Build set of available tool names for filtering unavailable tool references
   const availableToolNames = new Set(tools.map(t => t.name))
 
@@ -2187,7 +2192,30 @@ export function normalizeMessagesForAPI(
     }
   }
 
-  const result: (UserMessage | AssistantMessage)[] = []
+  const result: (UserMessage | AssistantMessage | APISystemMessage)[] = []
+  // Attachment text held back until the next unmerged assistant message or the
+  // end, to go out as one system message
+  const pendingSystemText: string[] = []
+  let addedSystemMessage = false
+  function flushSystemText(): void {
+    if (pendingSystemText.length === 0) return
+    const text = pendingSystemText.join('\n\n')
+    pendingSystemText.length = 0
+    const lastMessage = last(result)
+    if (lastMessage?.type === 'api_system') {
+      lastMessage.message.content += `\n\n${text}`
+    } else if (lastMessage?.type === 'user') {
+      addedSystemMessage = true
+      result.push(createAPISystemMessage(text))
+    } else {
+      result.push(
+        createUserMessage({
+          content: wrapInSystemReminder(text),
+          isMeta: true,
+        }),
+      )
+    }
+  }
   for (const message of reorderedMessages) {
     if (
       message.type === 'progress' ||
@@ -2396,13 +2424,18 @@ export function normalizeMessagesForAPI(
         let merged = false
 
         // Find a previous assistant message with the same message ID and merge.
-        // Walk backwards, skipping tool results and different-ID assistants,
-        // since concurrent agents (teammates) can interleave streaming content
-        // blocks from multiple API responses with different message IDs.
+        // Walk backwards, skipping tool results, system messages and
+        // different-ID assistants, since concurrent agents (teammates) can
+        // interleave streaming content blocks from multiple API responses with
+        // different message IDs.
         for (let i = result.length - 1; i >= 0; i--) {
           const msg = result[i]!
 
-          if (msg.type !== 'assistant' && !isToolResultMessage(msg)) {
+          if (
+            msg.type !== 'assistant' &&
+            msg.type !== 'api_system' &&
+            !isToolResultMessage(msg)
+          ) {
             break
           }
 
@@ -2416,13 +2449,23 @@ export function normalizeMessagesForAPI(
           }
         }
 
-        if (!merged) result.push(normalizedMessage)
+        if (!merged) {
+          flushSystemText()
+          result.push(normalizedMessage)
+        }
         continue
       }
       case 'attachment': {
         const rawAttachmentMessage = normalizeAttachmentForAPI(
           message.attachment,
         )
+        if (useSystemMessages) {
+          const text = joinAttachmentText(rawAttachmentMessage)
+          if (text !== null) {
+            pendingSystemText.push(text)
+            continue
+          }
+        }
         const attachmentMessage = getFeatureValue_CACHED_MAY_BE_STALE(
           'tengu_chair_sermon',
           false,
@@ -2445,12 +2488,17 @@ export function normalizeMessagesForAPI(
       }
     }
   }
+  flushSystemText()
 
   // Filter orphaned thinking-only assistant messages (likely introduced by
   // compaction slicing away intervening messages between a failed streaming
   // response and its retry). Without this, consecutive assistant messages with
   // mismatched thinking block signatures cause API 400 errors.
-  const withFilteredOrphans = filterOrphanedThinkingOnlyMessages(result)
+  // The passes below leave any system message in place; they are typed for
+  // user and assistant messages only
+  const withFilteredOrphans = filterOrphanedThinkingOnlyMessages(
+    result as (UserMessage | AssistantMessage)[],
+  )
 
   // Order matters: strip trailing thinking first, THEN filter whitespace-only
   // messages. The reverse order has a bug: a message like [text("\n\n"), thinking("...")]
@@ -2473,12 +2521,24 @@ export function normalizeMessagesForAPI(
   // Gated together: the merge exists solely to feed the smoosh; running it
   // ungated changes VCR fixture hashes for @-mention scenarios (adjacent
   // [prompt, attachment] users) without any benefit when the smoosh is off.
-  const smooshed = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_chair_sermon',
-    false,
-  )
-    ? smooshSystemReminderSiblings(mergeAdjacentUserMessages(withNonEmpty))
-    : withNonEmpty
+  // With system messages in play, settling them takes the place of this pass
+  let smooshed: (UserMessage | AssistantMessage)[]
+  if (useSystemMessages) {
+    smooshed = addedSystemMessage
+      ? (settleAPISystemMessages(withNonEmpty) as (
+          | UserMessage
+          | AssistantMessage
+        )[])
+      : withNonEmpty
+  } else if (
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_chair_sermon', false)
+  ) {
+    smooshed = smooshSystemReminderSiblings(
+      mergeAdjacentUserMessages(withNonEmpty),
+    )
+  } else {
+    smooshed = withNonEmpty
+  }
 
   // Unconditional — catches transcripts persisted before smooshIntoToolResult
   // learned to filter on is_error. Without this a resumed session with an
@@ -2652,6 +2712,49 @@ function mergeAdjacentUserMessages(
     }
   }
   return out
+}
+
+// Adjacent system messages are joined into the first. One stays a system message
+// only right after a user message and before the end, an assistant message or
+// another system message; otherwise it becomes a meta user message.
+function settleAPISystemMessages(
+  msgs: (UserMessage | AssistantMessage | APISystemMessage)[],
+): (UserMessage | AssistantMessage | APISystemMessage)[] {
+  // Copy of msgs up to the current index, made on the first change
+  let out: (UserMessage | AssistantMessage | APISystemMessage)[] | undefined
+  for (let i = 0; i < msgs.length; i++) {
+    const msg = msgs[i]!
+    if (msg.type !== 'api_system') {
+      out?.push(msg)
+      continue
+    }
+    const prev = out ? out.at(-1) : msgs[i - 1]
+    const next = msgs[i + 1]
+    if (prev?.type === 'api_system') {
+      out ??= msgs.slice(0, i)
+      prev.message.content += `\n\n${msg.message.content}`
+      continue
+    }
+    const afterUser = prev?.type === 'user'
+    const beforeTurnBreak =
+      next === undefined ||
+      next.type === 'assistant' ||
+      next.type === 'api_system'
+    if (afterUser && beforeTurnBreak) {
+      out?.push(msg)
+      continue
+    }
+    out ??= msgs.slice(0, i)
+    out.push(
+      createUserMessage({
+        content: wrapInSystemReminder(msg.message.content),
+        isMeta: true,
+      }),
+    )
+  }
+  return out
+    ? mergeAdjacentUserMessages(out as (UserMessage | AssistantMessage)[])
+    : msgs
 }
 
 /**
@@ -3471,6 +3574,43 @@ export function handleMessageFromStream(
 
 export function wrapInSystemReminder(content: string): string {
   return `<system-reminder>\n${content}\n</system-reminder>`
+}
+
+// The content of a string that is wholly one <system-reminder>; otherwise the
+// string as is
+function unwrapSystemReminder(content: string): string {
+  const match = /^<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>$/.exec(
+    content,
+  )
+  return match ? match[1]! : content
+}
+
+function createAPISystemMessage(content: string): APISystemMessage {
+  return {
+    type: 'api_system',
+    message: { role: 'system', content },
+    uuid: randomUUID(),
+    timestamp: new Date().toISOString(),
+  }
+}
+
+// The text of attachment messages without the system-reminder wrappers, or
+// null when there is a non-text block or nothing but whitespace
+function joinAttachmentText(messages: UserMessage[]): string | null {
+  const parts: string[] = []
+  for (const message of messages) {
+    const content = message.message.content
+    if (typeof content === 'string') {
+      parts.push(unwrapSystemReminder(content))
+      continue
+    }
+    for (const block of content) {
+      if (block.type !== 'text') return null
+      parts.push(unwrapSystemReminder(block.text))
+    }
+  }
+  const text = parts.join('\n')
+  return text.trim().length > 0 ? text : null
 }
 
 export function wrapMessagesInSystemReminder(

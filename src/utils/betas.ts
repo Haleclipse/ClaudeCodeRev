@@ -284,6 +284,13 @@ export function shouldUseGlobalCacheScope(): boolean {
   return provider === 'firstParty' || provider === 'anthropicAws'
 }
 
+/** Whether this model takes system messages in the middle of the conversation */
+export const isMidConversationSystemEnabled = memoize(
+  (_model: string): boolean => {
+    return false
+  },
+)
+
 export const getAllModelBetas = memoize((model: string): string[] => {
   const betaHeaders = []
   const isHaiku = getCanonicalName(model).includes('haiku')
@@ -486,6 +493,7 @@ export function clearBetasCaches(): void {
   getAllModelBetas.cache?.clear?.()
   getModelBetas.cache?.clear?.()
   getBedrockExtraBodyParamsBetas.cache?.clear?.()
+  isMidConversationSystemEnabled.cache?.clear?.()
 }
 
 // Betas that stay on a request to other providers (filterBetasForProvider), and

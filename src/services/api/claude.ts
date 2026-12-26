@@ -45,6 +45,7 @@ import {
   isConnectorTextBlock,
 } from '../../types/connectorText.js'
 import type {
+  APISystemMessage,
   AssistantMessage,
   Message,
   StreamEvent,
@@ -1423,7 +1424,11 @@ async function* queryModel(
           normalizeModelStringForAPI(options.model),
         )
       : messages
-  let messagesForAPI = normalizeMessagesForAPI(inputMessages, filteredTools)
+  let messagesForAPI = normalizeMessagesForAPI(
+    inputMessages,
+    filteredTools,
+    options.model,
+  )
   // Validate all images are within API size limits before sending
   validateImagesForAPI(
     messagesForAPI,
@@ -3668,7 +3673,7 @@ type CachedMCPinnedEdits = {
 
 // Exported for testing cache_reference placement constraints
 export function addCacheBreakpoints(
-  messages: (UserMessage | AssistantMessage)[],
+  messages: (UserMessage | AssistantMessage | APISystemMessage)[],
   enablePromptCaching: boolean,
   ttl?: '1h',
   useCachedMC = false,
@@ -3693,7 +3698,17 @@ export function addCacheBreakpoints(
   // point, so the write is a no-op merge on mycro (entry already exists)
   // and the fork doesn't leave its own tail in the KVCC. Dense pages are
   // refcounted and survive via the new hash either way.
-  const markerIndex = skipCacheWrite ? messages.length - 2 : messages.length - 1
+  // api_system messages never carry the marker
+  let markerIndex = messages.length - 1
+  while (markerIndex >= 0 && messages[markerIndex]!.type === 'api_system') {
+    markerIndex--
+  }
+  if (skipCacheWrite) {
+    markerIndex--
+    while (markerIndex >= 0 && messages[markerIndex]!.type === 'api_system') {
+      markerIndex--
+    }
+  }
   const result = messages.map((msg, index) => {
     const addCache = index === markerIndex
     if (msg.type === 'user') {
@@ -3703,6 +3718,12 @@ export function addCacheBreakpoints(
         enablePromptCaching,
         ttl,
       )
+    }
+    if (msg.type === 'api_system') {
+      return {
+        role: 'system',
+        content: msg.message.content,
+      } as unknown as MessageParam
     }
     return assistantMessageToMessageParam(
       msg,

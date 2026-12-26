@@ -305,7 +305,9 @@ export function roughTokenCountEstimationForMessage(message: {
   attachment?: Attachment
 }): number {
   if (
-    (message.type === 'assistant' || message.type === 'user') &&
+    (message.type === 'assistant' ||
+      message.type === 'user' ||
+      message.type === 'api_system') &&
     message.message?.content
   ) {
     return roughTokenCountEstimationForContent(

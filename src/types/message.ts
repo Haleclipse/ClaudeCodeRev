@@ -127,12 +127,14 @@ export type ToolUseSummaryMessage = MessageBase & { type: 'tool_use_summary' }
 export type StreamEvent = MessageBase & { type: 'stream'; event: unknown }
 export type RequestStartEvent = MessageBase & { type: 'request_start' }
 export type HookResultMessage = MessageBase & { type: 'hook_result'; attachment: unknown }
+/** A system message in the middle of the conversation, sent to the API as role "system" */
+export type APISystemMessage = MessageBase & { type: 'api_system'; message: { role: 'system'; content: string } }
 
 // --- Union ---
 export type Message =
   | AssistantMessage | UserMessage | SystemMessage | AttachmentMessage
   | ProgressMessage | TombstoneMessage | ToolUseSummaryMessage
-  | StreamEvent | RequestStartEvent | HookResultMessage
+  | StreamEvent | RequestStartEvent | HookResultMessage | APISystemMessage
 
 // --- Normalized variants ---
 export type NormalizedAssistantMessage = AssistantMessage
