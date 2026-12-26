@@ -139,6 +139,8 @@ export type { ToolPermissionRulesBySource }
 export type ToolPermissionContext = DeepImmutable<{
   mode: PermissionMode
   additionalWorkingDirectories: Map<string, AdditionalWorkingDirectory>
+  /** Mapped network drives trusted as working directories: drive path to the drive and UNC paths */
+  trustedNetworkDirectories?: Map<string, string[]>
   alwaysAllowRules: ToolPermissionRulesBySource
   alwaysDenyRules: ToolPermissionRulesBySource
   alwaysAskRules: ToolPermissionRulesBySource
