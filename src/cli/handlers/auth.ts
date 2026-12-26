@@ -14,6 +14,10 @@ import { LONG_LIVED_OAUTH_TOKEN_TTL_SECONDS } from '../../constants/oauth.js'
 import type { Root } from '../../ink.js'
 import { Text } from '../../ink.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
@@ -202,6 +206,7 @@ export async function authLogin({
 
       const orgResult = await validateForceLoginOrg()
       if (!orgResult.valid) {
+        logFeatureBad('cli_auth_login', 'cli_auth_login_org_not_allowed')
         process.stderr.write(orgResult.message + '\n')
         process.exit(1)
       }
@@ -216,9 +221,11 @@ export async function authLogin({
       logEvent('tengu_oauth_success', {
         loginWithClaudeAi: shouldUseClaudeAIAuth(tokens.scopes),
       })
+      logFeatureOk('cli_auth_login')
       process.stdout.write('Login successful.\n')
       process.exit(0)
     } catch (err) {
+      logFeatureBad('cli_auth_login', 'cli_auth_login_refresh_token_failed')
       logError(err)
       const sslHint = getSSLErrorHint(err)
       process.stderr.write(
@@ -267,15 +274,18 @@ export async function authLogin({
 
     const orgResult = await validateForceLoginOrg()
     if (!orgResult.valid) {
+      logFeatureBad('cli_auth_login', 'cli_auth_login_org_not_allowed')
       process.stderr.write(orgResult.message + '\n')
       process.exit(1)
     }
 
     logEvent('tengu_oauth_success', { loginWithClaudeAi })
+    logFeatureOk('cli_auth_login')
 
     process.stdout.write('Login successful.\n')
     process.exit(0)
   } catch (err) {
+    logFeatureBad('cli_auth_login', 'cli_auth_login_oauth_flow_failed')
     logError(err)
     const sslHint = getSSLErrorHint(err)
     process.stderr.write(
@@ -372,6 +382,7 @@ export async function authStatus(
 
     content = React.createElement(Text, null, jsonStringify(output, null, 2))
   }
+  logFeatureOk('cli_auth_status')
   root.render(React.createElement(RenderOnceAndExit, null, content))
   await root.waitUntilExit()
   process.exit(loggedIn ? 0 : 1)
@@ -381,10 +392,12 @@ export async function authLogout(root: Root): Promise<void> {
   try {
     await performLogout({ clearOnboarding: false })
   } catch (error) {
+    logFeatureBad('cli_auth_logout', 'cli_auth_logout_failed')
     logError(error)
     process.stderr.write(`Logout failed: ${errorMessage(error)}\n`)
     process.exit(1)
   }
+  logFeatureOk('cli_auth_logout')
   root.render(
     React.createElement(
       RenderOnceAndExit,

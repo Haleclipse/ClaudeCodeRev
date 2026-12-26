@@ -1,6 +1,7 @@
 import chalk from 'chalk'
 import { bgSupervisorNounCap } from 'src/cli/fleetGate.js'
 import { hasDaemonVersionMismatch } from 'src/daemon/daemonLock.js'
+import { logFeatureBad } from 'src/services/analytics/featureHealth.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import {
   getLatestVersion,
@@ -420,6 +421,7 @@ export async function update() {
       break
     }
     default:
+      logFeatureBad('update_apply', 'update_apply_unsupported_install_type')
       process.stderr.write(
         `Error: Cannot update ${diagnostic.installationType} installation\n`,
       )

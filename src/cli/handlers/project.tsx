@@ -7,6 +7,10 @@ import { getOriginalCwd } from '../../bootstrap/state.js'
 import { Select } from '../../components/CustomSelect/index.js'
 import { Box, render, Text } from '../../ink.js'
 import { KeybindingSetup } from '../../keybindings/KeybindingProviderSetup.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { AppStateProvider } from '../../state/AppState.js'
 import { atomicWriteFile } from '../../utils/atomicWrite.js'
 import { deleteProjectConfig, getGlobalConfig } from '../../utils/config.js'
@@ -470,6 +474,7 @@ export async function purgeProjectHandler(
     }
     const { items, warnings } = await collectAllProjectsPlan()
     if (items.length === 0) {
+      logFeatureBad('cli_purge_project', 'cli_purge_project_nothing_found')
       cliError(
         `No Claude Code project state found under ${getClaudeConfigHomeDir()}.`,
       )
@@ -485,6 +490,7 @@ export async function purgeProjectHandler(
       if (!confirmed) cliError('Aborted.')
     }
     for (const item of items) await purgeItem(item)
+    logFeatureOk('cli_purge_project')
     cliOk(`Purged ${items.length} item(s) across all projects.`)
   }
 
@@ -498,6 +504,7 @@ export async function purgeProjectHandler(
   }
   const { items, warnings } = await collectProjectPlan(projectPath)
   if (items.length === 0) {
+    logFeatureBad('cli_purge_project', 'cli_purge_project_nothing_found')
     cliError(
       `No Claude Code project state found for ${projectPath} under ${getClaudeConfigHomeDir()}.`,
     )
@@ -530,6 +537,7 @@ export async function purgeProjectHandler(
       await purgeItem(item)
       deleted++
     }
+    logFeatureOk('cli_purge_project')
     cliOk(`Purged ${deleted}/${items.length} item(s) for ${projectPath}.`)
   }
 
@@ -540,5 +548,6 @@ export async function purgeProjectHandler(
     if (!confirmed) cliError('Aborted.')
   }
   for (const item of items) await purgeItem(item)
+  logFeatureOk('cli_purge_project')
   cliOk(`Purged ${items.length} item(s) for ${projectPath}.`)
 }

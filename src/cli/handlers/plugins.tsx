@@ -10,6 +10,11 @@ import { setUseCoworkPlugins } from '../../bootstrap/state.js'
 import type { Root } from '../../ink.js'
 import { Text } from '../../ink.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
@@ -138,6 +143,7 @@ export async function pluginValidateHandler(
       }
     }
   } catch (error) {
+    logFeatureBad('cli_plugin_validate', 'cli_plugin_validate_exception')
     logError(error)
     // biome-ignore lint/suspicious/noConsole:: intentional console output
     console.error(
@@ -168,6 +174,11 @@ export async function pluginValidateHandler(
         : `${figures.tick} Validation passed`
       : `${figures.cross} Validation failed`,
   )
+  if (allSuccess) {
+    logFeatureOk('cli_plugin_validate')
+  } else {
+    logFeatureSad('cli_plugin_validate', 'cli_plugin_validate_failed')
+  }
   root.render(
     <RenderOnceAndExit>
       <Text>{lines.join('\n')}</Text>
@@ -197,6 +208,7 @@ export async function pluginTagHandler(
     lines.push(`${figures.warning} ${warning}`)
   }
   if (!result.ok) {
+    logFeatureBad('cli_plugin_tag', 'cli_plugin_tag_prepare_failed')
     lines.push(`${figures.cross} ${result.error}`)
     renderLinesAndExit(root, lines, 1)
     return
@@ -221,6 +233,7 @@ export async function pluginTagHandler(
   const message = getPluginTagMessage(plan, options.message)
   const pushCommand = `git -C ${plan.gitRoot} push ${force ? '--force ' : ''}${remote} refs/tags/${plan.tag}`
   if (options.dryRun) {
+    logFeatureOk('cli_plugin_tag')
     lines.push(
       `${figures.tick} Dry run — would create tag ${plan.tag} at HEAD in ${plan.gitRoot}`,
       `  git -C ${plan.gitRoot} tag ${force ? '-f ' : ''}-a ${plan.tag} -m ${jsonStringify(message)}`,
@@ -237,10 +250,12 @@ export async function pluginTagHandler(
     remote,
   })
   if (!tagResult.ok) {
+    logFeatureBad('cli_plugin_tag', 'cli_plugin_tag_create_failed')
     lines.push(`${figures.cross} ${tagResult.error}`)
     renderLinesAndExit(root, lines, 1)
     return
   }
+  logFeatureOk('cli_plugin_tag')
   lines.push(`${figures.tick} Created tag ${plan.tag}`)
   if (tagResult.pushed) {
     lines.push(`${figures.tick} Pushed to ${remote}`)
@@ -459,6 +474,7 @@ export async function pluginListHandler(
     } else {
       output = jsonStringify(plugins, null, 2)
     }
+    logFeatureOk('cli_plugin_list')
     root.render(
       <RenderOnceAndExit>
         <Text>{output}</Text>
@@ -549,6 +565,7 @@ export async function pluginListHandler(
     }
   }
 
+  logFeatureOk('cli_plugin_list')
   root.render(
     <RenderOnceAndExit>
       <Text>{lines.join('\n')}</Text>
@@ -586,12 +603,14 @@ export async function marketplaceAddHandler(
     const parsed = await parseMarketplaceInput(source)
 
     if (!parsed) {
+      logFeatureBad('cli_marketplace_add', 'cli_marketplace_add_invalid_source')
       return cliError(
         `${figures.cross} Invalid marketplace source format. Try: owner/repo, https://..., or ./path`,
       )
     }
 
     if ('error' in parsed) {
+      logFeatureBad('cli_marketplace_add', 'cli_marketplace_add_parse_failed')
       return cliError(`${figures.cross} ${parsed.error}`)
     }
 
@@ -622,6 +641,7 @@ export async function marketplaceAddHandler(
       }
     }
   } catch (error) {
+    logFeatureBad('cli_marketplace_add', 'cli_marketplace_add_failed')
     return handleMarketplaceError(error, 'add marketplace')
   }
 
@@ -647,6 +667,7 @@ export async function marketplaceAddHandler(
         source_type:
           sourceType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureOk('cli_marketplace_add')
 
       // Plugins that were waiting on this marketplace can now get their
       // dependencies installed
@@ -670,6 +691,7 @@ export async function marketplaceAddHandler(
       )
       return messages
     } catch (error) {
+      logFeatureBad('cli_marketplace_add', 'cli_marketplace_add_failed')
       return handleMarketplaceError(error, 'add marketplace')
     }
   })()
@@ -696,6 +718,7 @@ export async function marketplaceListHandler(
   try {
     config = await loadKnownMarketplacesConfig()
   } catch (error) {
+    logFeatureBad('cli_marketplace_list', 'cli_marketplace_list_load_failed')
     return handleMarketplaceError(error, 'list marketplaces')
   }
   const names = Object.keys(config)
@@ -744,6 +767,7 @@ export async function marketplaceListHandler(
     content = <Text>{lines.join('\n')}</Text>
   }
 
+  logFeatureOk('cli_marketplace_list')
   root.render(<RenderOnceAndExit>{content}</RenderOnceAndExit>)
   await root.waitUntilExit()
 }
@@ -764,9 +788,11 @@ export async function marketplaceRemoveHandler(
         name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
   } catch (error) {
+    logFeatureBad('cli_marketplace_remove', 'cli_marketplace_remove_failed')
     handleMarketplaceError(error, 'remove marketplace')
   }
 
+  logFeatureOk('cli_marketplace_remove')
   root.render(
     <RenderOnceAndExit>
       <Text>
@@ -816,18 +842,26 @@ export async function marketplaceUpdateHandler(
           marketplace_name:
             name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
+        logFeatureOk('cli_marketplace_update')
 
         return {
           messages,
           success: `${figures.tick} Successfully updated marketplace: ${name}`,
         }
       })
-      .catch(error => handleMarketplaceError(error, 'update marketplace(s)'))
+      .catch(error => {
+        logFeatureBad('cli_marketplace_update', 'cli_marketplace_update_failed')
+        return handleMarketplaceError(error, 'update marketplace(s)')
+      })
   } else {
     let config: Awaited<ReturnType<typeof loadKnownMarketplacesConfig>>
     try {
       config = await loadKnownMarketplacesConfig()
     } catch (error) {
+      logFeatureBad(
+        'cli_marketplace_update',
+        'cli_marketplace_update_load_failed',
+      )
       return handleMarketplaceError(error, 'update marketplace(s)')
     }
     const marketplaceNames = Object.keys(config)
@@ -852,13 +886,17 @@ export async function marketplaceUpdateHandler(
           count:
             marketplaceNames.length as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
+        logFeatureOk('cli_marketplace_update')
 
         return {
           messages: [],
           success: `${figures.tick} Successfully updated ${marketplaceNames.length} marketplace(s)`,
         }
       })
-      .catch(error => handleMarketplaceError(error, 'update marketplace(s)'))
+      .catch(error => {
+        logFeatureBad('cli_marketplace_update', 'cli_marketplace_update_failed')
+        return handleMarketplaceError(error, 'update marketplace(s)')
+      })
   }
 
   root.render(
@@ -919,7 +957,13 @@ export async function pluginInstallHandler(
     scope: scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 
-  const installed = installPlugin(plugin, scope as 'user' | 'project' | 'local')
+  const installed = installPlugin(
+    plugin,
+    scope as 'user' | 'project' | 'local',
+  ).then(message => {
+    logFeatureOk('cli_plugin_install')
+    return message
+  })
   root.render(
     <Suspense fallback={<Text>{`Installing plugin "${plugin}"...`}</Text>}>
       <PluginInstallResult promise={installed} />
@@ -972,6 +1016,7 @@ export async function pluginUninstallHandler(
     options.prune,
     options.yes,
   )
+  logFeatureOk('cli_plugin_uninstall')
   // With --prune the message is the prune summary; the uninstall result has
   // been written already
   root.render(
@@ -1016,6 +1061,7 @@ export async function pluginPruneHandler(
     dryRun: options.dryRun,
     yes: options.yes,
   })
+  logFeatureOk('cli_plugin_prune')
   root.render(
     <RenderOnceAndExit>
       <Text>{message}</Text>
@@ -1082,9 +1128,11 @@ export async function pluginEnableHandler(
         result.scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
   } catch (error) {
+    logFeatureBad('cli_plugin_enable', 'cli_plugin_enable_failed')
     return handlePluginCommandError(error, 'enable', plugin)
   }
 
+  logFeatureOk('cli_plugin_enable')
   root.render(
     <RenderOnceAndExit>
       <Text>
@@ -1160,6 +1208,7 @@ export async function pluginDisableHandler(
     message = await disablePlugin(plugin!, scope)
   }
 
+  logFeatureOk('cli_plugin_disable')
   root.render(
     <RenderOnceAndExit>
       <Text>{message}</Text>

@@ -11,6 +11,10 @@ import { useManagePlugins } from '../../hooks/useManagePlugins.js'
 import type { Root } from '../../ink.js'
 import { Box, createRoot, Text } from '../../ink.js'
 import { KeybindingSetup } from '../../keybindings/KeybindingProviderSetup.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { logEvent } from '../../services/analytics/index.js'
 import { MCPConnectionManager } from '../../services/mcp/MCPConnectionManager.js'
 import { AppStateProvider } from '../../state/AppState.js'
@@ -64,6 +68,7 @@ export async function setupTokenHandler(root: Root): Promise<void> {
     )
   })
   root.unmount()
+  logFeatureOk('cli_setup_token')
   process.exit(0)
 }
 
@@ -107,6 +112,7 @@ export async function doctorHandler(root: Root): Promise<void> {
     )
   })
   root.unmount()
+  logFeatureOk('cli_doctor')
   process.exit(0)
 }
 
@@ -132,6 +138,11 @@ export async function installHandler(
     void install.call(
       result => {
         void resolve()
+        if (result.includes('failed')) {
+          logFeatureBad('cli_install', 'cli_install_failed')
+        } else {
+          logFeatureOk('cli_install')
+        }
         process.exit(result.includes('failed') ? 1 : 0)
       },
       {},

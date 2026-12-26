@@ -12,6 +12,10 @@ import type { Root } from '../../ink.js'
 import { Box, render, Text } from '../../ink.js'
 import { KeybindingSetup } from '../../keybindings/KeybindingProviderSetup.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
@@ -89,6 +93,7 @@ export async function mcpServeHandler({
     await stat(providedCwd)
   } catch (error) {
     if (isFsInaccessible(error)) {
+      logFeatureBad('cli_mcp_serve', 'cli_mcp_serve_cwd_missing')
       cliError(`Error: Directory ${providedCwd} does not exist`)
     }
     throw error
@@ -99,7 +104,9 @@ export async function mcpServeHandler({
     await setup(providedCwd, 'default', false, false, undefined, false)
     const { startMCPServer } = await import('../../entrypoints/mcp.js')
     await startMCPServer(providedCwd, debug ?? false, verbose ?? false)
+    logFeatureOk('cli_mcp_serve')
   } catch (error) {
+    logFeatureBad('cli_mcp_serve', 'cli_mcp_serve_start_failed')
     cliError(`Error: Failed to start MCP server: ${error}`)
   }
 }
@@ -159,6 +166,7 @@ export async function mcpRemoveHandler(
           ...Object.keys(globalConfig.mcpServers ?? {}),
         ]
         const configured = uniq(allNames).sort()
+        logFeatureBad('cli_mcp_remove', 'cli_mcp_remove_not_found')
         return cliError(
           configured.length > 0
             ? `No MCP server found with name: "${name}". Configured servers: ${configured.join(', ')}`
@@ -190,12 +198,15 @@ export async function mcpRemoveHandler(
         scopes.forEach(scope => {
           process.stderr.write(`  claude mcp remove "${name}" -s ${scope}\n`)
         })
+        logFeatureBad('cli_mcp_remove', 'cli_mcp_remove_ambiguous_scope')
         return cliError()
       }
     }
   } catch (error) {
+    logFeatureBad('cli_mcp_remove', 'cli_mcp_remove_failed')
     return cliError(errorMessage(error))
   }
+  logFeatureOk('cli_mcp_remove')
 
   const displayName = options.scope ? name : `"${name}"`
   root.render(
@@ -256,6 +267,7 @@ function isPresent(line: string | null): line is string {
 export async function mcpListHandler(root: Root): Promise<void> {
   logEvent('tengu_mcp_list', {})
   const { servers: configs } = await getAllMcpConfigs()
+  logFeatureOk('cli_mcp_list')
   if (Object.keys(configs).length === 0) {
     root.render(
       <RenderOnceAndExit>
@@ -301,6 +313,7 @@ export async function mcpGetHandler(root: Root, name: string): Promise<void> {
   if (!server) {
     const { servers: allServers } = await getAllMcpConfigs()
     const configured = Object.keys(allServers).sort()
+    logFeatureBad('cli_mcp_get', 'cli_mcp_get_not_found')
     return cliError(
       configured.length > 0
         ? `No MCP server found with name: "${name}". Configured servers: ${configured.join(', ')}`
@@ -353,6 +366,7 @@ export async function mcpGetHandler(root: Root, name: string): Promise<void> {
   lines.push(
     `To remove this server, run: claude mcp remove "${name}" -s ${server.scope}`,
   )
+  logFeatureOk('cli_mcp_get')
   root.render(
     <RenderOnceAndExit>
       <Text>{lines.join('\n')}</Text>
@@ -423,9 +437,11 @@ export async function mcpAddJsonHandler(
       type: transportType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
   } catch (error) {
+    logFeatureBad('cli_mcp_add_json', 'cli_mcp_add_json_failed')
     return cliError(errorMessage(error))
   }
 
+  logFeatureOk('cli_mcp_add_json')
   root.render(
     <RenderOnceAndExit>
       <Text>
@@ -459,11 +475,13 @@ export async function mcpAddFromDesktopHandler(options: {
     const servers = await readClaudeDesktopMcpServers()
 
     if (Object.keys(servers).length === 0) {
+      logFeatureOk('cli_mcp_add_from_desktop')
       cliOk(
         'No MCP servers found in Claude Desktop configuration or configuration file does not exist.',
       )
     }
 
+    logFeatureOk('cli_mcp_add_from_desktop')
     const { unmount } = await render(
       <AppStateProvider>
         <KeybindingSetup>
@@ -479,6 +497,7 @@ export async function mcpAddFromDesktopHandler(options: {
       { exitOnCtrlC: true },
     )
   } catch (error) {
+    logFeatureBad('cli_mcp_add_from_desktop', 'cli_mcp_add_from_desktop_failed')
     cliError(errorMessage(error))
   }
 }
@@ -492,6 +511,7 @@ export async function mcpResetChoicesHandler(root: Root): Promise<void> {
     disabledMcpjsonServers: [],
     enableAllProjectMcpServers: false,
   }))
+  logFeatureOk('cli_mcp_reset_choices')
   root.render(
     <RenderOnceAndExit>
       <Box flexDirection="column">

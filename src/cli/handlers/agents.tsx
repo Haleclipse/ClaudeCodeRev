@@ -6,6 +6,7 @@
 import React from 'react'
 import type { Root } from '../../ink.js'
 import { Box, Text } from '../../ink.js'
+import { logFeatureOk } from '../../services/analytics/featureHealth.js'
 import {
   AGENT_SOURCE_GROUPS,
   compareAgentsByName,
@@ -94,6 +95,7 @@ export async function agentsHandler(root: Root): Promise<void> {
     groups.push({ label, rows })
   }
 
+  logFeatureOk('cli_agents_list')
   root.render(
     <RenderOnceAndExit>
       <AgentsList groups={groups} totalActive={totalActive} />

@@ -6,6 +6,10 @@
 import React from 'react'
 import type { Root } from '../../ink.js'
 import { Text } from '../../ink.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { errorMessage } from '../../utils/errors.js'
 import {
   getMainLoopModel,
@@ -36,6 +40,7 @@ async function writeRules(root: Root, rules: AutoModeRules): Promise<void> {
 }
 
 export async function autoModeDefaultsHandler(root: Root): Promise<void> {
+  logFeatureOk('cli_auto_mode_defaults')
   await writeRules(root, getDefaultExternalAutoModeRules())
 }
 
@@ -46,6 +51,7 @@ export async function autoModeDefaultsHandler(root: Root): Promise<void> {
  * matches how buildYoloSystemPrompt resolves the external template.
  */
 export async function autoModeConfigHandler(root: Root): Promise<void> {
+  logFeatureOk('cli_auto_mode_config')
   await writeRules(
     root,
     getEffectiveExternalAutoModeRules(getAutoModeConfig()),
@@ -158,10 +164,12 @@ export async function autoModeCritiqueHandler(
         ? textBlock.text
         : 'No critique was generated. Please try again.'
   } catch (error) {
+    logFeatureBad('cli_auto_mode_critique', 'cli_auto_mode_critique_query_failed')
     root.unmount()
     return cliError('Failed to analyze rules: ' + errorMessage(error))
   }
 
+  logFeatureOk('cli_auto_mode_critique')
   root.render(
     React.createElement(
       RenderOnceAndExit,

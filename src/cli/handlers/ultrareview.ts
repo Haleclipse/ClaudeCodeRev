@@ -8,6 +8,10 @@ import chalk from 'chalk'
 import { launchUltrareviewFromSdk } from '../../commands/review/reviewRemote.js'
 import { getUltrareviewDurationNote } from '../../commands/review/ultrareviewEnabled.js'
 import { REMOTE_REVIEW_PROGRESS_TAG } from '../../constants/xml.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { initializeGrowthBook } from '../../services/analytics/growthbook.js'
 import {
   isPolicyAllowed,
@@ -51,6 +55,7 @@ export async function ultrareviewHandler(
   process.once('SIGINT', onSigint)
   await waitForPolicyLimitsToLoad()
   if (!isPolicyAllowed('allow_remote_sessions')) {
+    logFeatureBad('cli_ultrareview', 'cli_ultrareview_policy_disallowed')
     return cliError(
       "Remote sessions are disabled by your organization's policy.",
     )
@@ -75,6 +80,7 @@ export async function ultrareviewHandler(
       result.status === 'blocked' && result.actionUrl
         ? `\n  → ${result.actionUrl}`
         : ''
+    logFeatureBad('cli_ultrareview', 'cli_ultrareview_launch_failed')
     return cliError(
       `Ultrareview could not launch: ${'message' in result ? result.message : result.body}${actionLine}`,
     )
@@ -99,6 +105,7 @@ export async function ultrareviewHandler(
       timeoutMinutes * 60 * 1000,
     )
   } catch (error) {
+    logFeatureBad('cli_ultrareview', 'cli_ultrareview_poll_failed')
     return cliError(
       `Ultrareview failed: ${errorMessage(error)}\nSession: ${result.sessionUrl}`,
     )
@@ -106,14 +113,21 @@ export async function ultrareviewHandler(
   const reviewError = getReviewError(output)
   if (options.json) {
     process.stdout.write(output + '\n')
+    if (reviewError) {
+      logFeatureBad('cli_ultrareview', 'cli_ultrareview_remote_error')
+    } else {
+      logFeatureOk('cli_ultrareview')
+    }
     process.exit(reviewError ? 1 : 0)
   }
   if (reviewError) {
+    logFeatureBad('cli_ultrareview', 'cli_ultrareview_remote_error')
     return cliError(
       `Review failed: ${reviewError}\nSession: ${result.sessionUrl}`,
     )
   }
   process.stdout.write(formatFindings(output) + '\n')
+  logFeatureOk('cli_ultrareview')
   process.exit(0)
 }
 
