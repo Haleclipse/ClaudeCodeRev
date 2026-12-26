@@ -567,10 +567,14 @@ export const CLIENT_REQUEST_ID_HEADER = 'x-client-request-id'
 
 export class StreamIdleTimeoutError extends Error {
   idleMs: number
-  constructor(idleMs: number) {
+  bytesReceived: number
+  ttfbMs: number | undefined
+  constructor(idleMs: number, bytesReceived = 0, ttfbMs?: number) {
     super(`stream idle: no bytes for ${idleMs}ms`)
     this.name = 'StreamIdleTimeoutError'
     this.idleMs = idleMs
+    this.bytesReceived = bytesReceived
+    this.ttfbMs = ttfbMs
   }
 }
 
@@ -598,6 +602,9 @@ function withStreamIdleTimeout(
   let stallTimer: ReturnType<typeof setTimeout> | null = null
   let stallStage = 0
   let bytesTotal = 0
+  const streamStartedAt = performance.now()
+  // When the first chunk that carries bytes arrived
+  let firstByteAt: number | null = null
   const stallThresholdsMs = [15000, 30000, 60000, 120000]
   const clearStallTimer = () => {
     if (stallTimer !== null) {
@@ -684,7 +691,15 @@ function withStreamIdleTimeout(
         }
       } catch {}
       try {
-        controller.error(new StreamIdleTimeoutError(idleMs))
+        controller.error(
+          new StreamIdleTimeoutError(
+            idleMs,
+            bytesTotal,
+            firstByteAt !== null
+              ? Math.round(firstByteAt - streamStartedAt)
+              : undefined,
+          ),
+        )
       } catch {}
     }, idleMs)
     timer.unref?.()
@@ -693,6 +708,9 @@ function withStreamIdleTimeout(
     new TransformStream<Uint8Array, Uint8Array>({
       start: arm,
       transform(chunk, controller) {
+        if (firstByteAt === null && chunk.byteLength > 0) {
+          firstByteAt = performance.now()
+        }
         bytesTotal += chunk.byteLength
         arm(controller)
         controller.enqueue(chunk)

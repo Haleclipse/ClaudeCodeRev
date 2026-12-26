@@ -388,6 +388,39 @@ function logToolUseToolResultMismatch(
       }
     }
 
+    // Role and content block types/ids of one normalized message
+    const describeMessageBlocks = (
+      msg: UserMessage | AssistantMessage | undefined,
+    ) => {
+      if (!msg) return '<none>'
+      const content = msg.message.content
+      if (!Array.isArray(content)) return `${msg.message.role}:string`
+      return `${msg.message.role}:[${content
+        .map(block =>
+          block.type === 'tool_use'
+            ? `tool_use:${block.id}`
+            : block.type === 'tool_result'
+              ? `tool_result:${block.tool_use_id}`
+              : block.type,
+        )
+        .join(',')}]`
+    }
+    // How often the id occurs in the normalized messages
+    let toolUseOccurrences = 0
+    let toolResultOccurrences = 0
+    for (const msg of messagesForAPI) {
+      const content = msg.message.content
+      if (!Array.isArray(content)) continue
+      for (const block of content) {
+        if (block.type === 'tool_use' && block.id === toolUseId) {
+          toolUseOccurrences++
+        }
+        if (block.type === 'tool_result' && block.tool_use_id === toolUseId) {
+          toolResultOccurrences++
+        }
+      }
+    }
+
     // Log to Statsig
     logEvent('tengu_tool_use_tool_result_mismatch_error', {
       toolUseId:
@@ -402,6 +435,16 @@ function logToolUseToolResultMismatch(
       originalMessageCount: messages.length,
       normalizedToolUseIndex: normalizedIndex,
       originalToolUseIndex: originalIndex,
+      offendingMessageBlocks: describeMessageBlocks(
+        messagesForAPI[normalizedIndex],
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      followingMessageBlocks: (normalizedIndex === -1
+        ? '<none>'
+        : describeMessageBlocks(
+            messagesForAPI[normalizedIndex + 1],
+          )) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      toolUseOccurrences,
+      toolResultOccurrences,
     })
   } catch (_) {
     // Ignore errors in debug logging

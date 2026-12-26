@@ -2879,6 +2879,8 @@ async function* queryModel(
             'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           timeout_ms: streamingError.idleMs,
           tier: 'byte' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          bytes_received_before_stall: streamingError.bytesReceived,
+          time_to_first_byte_ms: streamingError.ttfbMs,
         })
       }
 
