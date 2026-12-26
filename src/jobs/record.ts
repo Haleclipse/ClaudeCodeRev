@@ -20,6 +20,7 @@ import { cursorPosition } from '../ink/termio/csi.js'
 import {
   logFeatureBad,
   logFeatureOk,
+  logFeatureSad,
 } from '../services/analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -230,8 +231,9 @@ export const JOB_NOT_RUNNING_MESSAGE =
 /**
  * Send `text` to a job: over its UDS socket for a `peer` record, otherwise
  * through the daemon. Once the daemon has taken it, the pending state is
- * written unless the caller passed a state, which it then takes care of.
- * Returns null, or the error to show.
+ * written unless the caller passed a state, which it then takes care of; a
+ * reply through the daemon with such a state is not reported. Returns null, or
+ * the error to show.
  */
 export async function replyToJob(
   short: string,
@@ -281,25 +283,30 @@ export async function replyToJob(
       const latest = (await readJobState(dir)) ?? state
       void writeJobState(dir, withPendingReply(latest, text)).catch(logError)
     }
-    logEvent('tengu_bg_agent_action', {
-      action: 'reply' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      agent: (state?.template ??
-        'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      wasTerminal: state ? isTerminalJobState(state.state) : false,
-      daemon: true,
-    })
-    logFeatureOk('job_reply')
+    if (!writtenState) {
+      logEvent('tengu_bg_agent_action', {
+        action:
+          'reply' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        agent: (state?.template ??
+          'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        wasTerminal: state ? isTerminalJobState(state.state) : false,
+        daemon: true,
+      })
+      logFeatureOk('job_reply')
+    }
     return null
   }
   if (response.code === 'ENOJOB') {
-    logFeatureBad('job_reply', 'job_reply_not_running')
+    if (!writtenState) logFeatureSad('job_reply', 'job_reply_not_running')
     return JOB_NOT_RUNNING_MESSAGE
   }
   if (response.code === 'ENOCONN' || response.code === 'ETIMEOUT') {
-    logFeatureBad('job_reply', 'job_reply_daemon_unreachable')
+    if (!writtenState) {
+      logFeatureBad('job_reply', 'job_reply_daemon_unreachable')
+    }
     return `Couldn't reach the ${bgSupervisorNoun()} — it may be restarting. Press Enter to retry`
   }
-  logFeatureBad('job_reply', 'job_reply_send_failed')
+  if (!writtenState) logFeatureBad('job_reply', 'job_reply_send_failed')
   return `Couldn't send your message — ${response.error}`
 }
 
@@ -409,7 +416,7 @@ export async function attachToJob(
                 : 'That session ended — back to the list',
         }
       }
-      logFeatureBad('job_attach', 'job_attach_crashed')
+      logFeatureSad('job_attach', 'job_attach_crashed')
       return {
         kind: 'error',
         orphaned: true,
@@ -435,7 +442,7 @@ export async function attachToJob(
   }
   if (result.outcome === 'error') {
     if (result.msg?.includes('ENOJOB')) {
-      logFeatureBad('job_attach', 'job_attach_orphaned')
+      logFeatureSad('job_attach', 'job_attach_orphaned')
       return {
         kind: 'error',
         orphaned: true,
@@ -485,6 +492,7 @@ export async function deleteJob(
       `deleteJob: kill unconfirmed for ${short} — skipping jobdir/worktree removal to avoid stranding a live worker`,
       { level: 'warn' },
     )
+    if (!options.internal) logFeatureBad('job_delete', 'kill_unconfirmed')
     return { removed: false, error: stopped.error }
   }
   let keptWorktree: string | undefined
@@ -546,5 +554,9 @@ export async function deleteJob(
   }
   await rm(getJobDir(short), { recursive: true, force: true }).catch(() => {})
   invalidateJobState(getJobDir(short))
+  if (!options.internal) {
+    if (keptReason) logFeatureSad('job_delete', keptReason)
+    else logFeatureOk('job_delete')
+  }
   return { removed: true, keptWorktree }
 }

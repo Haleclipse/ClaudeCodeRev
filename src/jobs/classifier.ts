@@ -10,6 +10,10 @@ import {
   needsInputSignal,
   type PendingAction,
 } from '../hooks/toolPermission/permissionQueueSignal.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -562,15 +566,31 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
       ],
     }).catch(() => null)
     const block = response?.content.find(b => b.type === 'text')
-    if (block?.type !== 'text') return
+    if (block?.type !== 'text') {
+      logFeatureSad('job_name', 'side_query_failed')
+      return
+    }
     name = truncate(block.text.trim().toLowerCase(), 40)
-    if (!name || PLACEHOLDER_NAME_RE.test(name)) return
+    if (!name || PLACEHOLDER_NAME_RE.test(name)) {
+      logFeatureSad('job_name', 'degenerate_label')
+      return
+    }
     if (!taken.has(name)) break
     taken.add(name)
   }
-  if (taken.has(name)) return
+  if (taken.has(name)) {
+    logFeatureSad('job_name', 'all_names_taken')
+    return
+  }
   const record = await readJobState(dir)
-  if (!record || record.name) return
+  if (!record) {
+    logFeatureSad('job_name', 'state_gone_after_gen')
+    return
+  }
+  if (record.name) {
+    logFeatureOk('job_name')
+    return
+  }
   await saveJobState(
     dir,
     {
@@ -589,6 +609,7 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
     getMaterializedSessionFile() ?? getTranscriptPath(),
     'auto',
   ).catch(logError)
+  logFeatureOk('job_name')
 }
 
 /** Classify the turn and write the result, one classification at a time. */

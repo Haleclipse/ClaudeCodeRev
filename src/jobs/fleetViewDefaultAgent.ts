@@ -192,7 +192,10 @@ export async function dispatchFleetViewJob(
     )
   if (!spawned.ok) {
     // A session already running under this id keeps its job
-    if (spawned.alive) return { ok: false, error: spawned.error }
+    if (spawned.alive) {
+      logFeatureSad('job_dispatch', 'alive_collision')
+      return { ok: false, error: spawned.error }
+    }
     // deleteJob keeps the directory of a job it cannot confirm stopped
     await stopJob(short).catch(() => {})
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
@@ -252,16 +255,20 @@ export async function prewarmSpareSession(
       )
       if (!spawned.ok) {
         await deleteJob(short, { internal: true }).catch(() => {})
+        logFeatureBad('job_spare_ensure', 'spawn_failed')
         return
       }
       if (spareDisabled) {
         await deleteJob(short, { internal: true })
+        logFeatureSad('job_spare_ensure', 'discarded_after_spawn')
         return
       }
       spareSession = { jobId: short, sessionId, cwd: spareCwd, ready: false }
       logForDebugging(`[PERF:bg-spare-spawned] ${short}`)
+      logFeatureOk('job_spare_ensure')
     } catch {
       await deleteJob(short, { internal: true }).catch(() => {})
+      logFeatureBad('job_spare_ensure', 'spawn_failed')
     }
   })()
   try {
@@ -410,7 +417,7 @@ export async function respawnJob(
   // A worker that was running is not replaced while it may still be up
   if (alive && !stopped.confirmed) {
     logEvent('tengu_bg_respawn_unconfirmed_bail', {})
-    logFeatureBad('job_respawn', 'job_respawn_kill_unconfirmed')
+    logFeatureSad('job_respawn', 'job_respawn_kill_unconfirmed')
     return {
       ok: false,
       alive,
@@ -458,7 +465,8 @@ export async function respawnJob(
       bridgeReattachEnv(latest.bridgeSessionId, latest.bridgeSessionSeq),
     )
   if (!spawned.ok) {
-    logFeatureBad('job_respawn', 'job_respawn_spawn_failed')
+    if (spawned.alive) logFeatureSad('job_respawn', 'already_alive')
+    else logFeatureBad('job_respawn', 'job_respawn_spawn_failed')
     return {
       ok: false,
       error: spawned.error,

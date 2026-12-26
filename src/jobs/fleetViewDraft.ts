@@ -4,6 +4,7 @@ import { createHash } from 'crypto'
 import { mkdir, readdir, readFile, unlink } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod/v4'
+import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import { atomicWriteFile, atomicWriteFileSync } from '../utils/atomicWrite.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
@@ -67,25 +68,28 @@ export async function readDraft(key: string): Promise<Draft | undefined> {
 
 /** Remove the draft files that are too old or unreadable. */
 export async function sweepExpiredDrafts(): Promise<void> {
-  let names: string[]
-  try {
-    names = await readdir(getJobsDir())
-  } catch {
-    return
-  }
-  const now = Date.now()
-  await Promise.all(
-    names
-      .filter(name => name.startsWith('.draft-'))
-      .map(async name => {
-        const path = join(getJobsDir(), name)
-        try {
-          const parsed = draftSchema().safeParse(
-            jsonParse(await readFile(path, 'utf8')),
-          )
-          if (parsed.success && now - parsed.data.ts <= DRAFT_MAX_AGE_MS) return
-        } catch {}
-        await unlink(path).catch(() => {})
-      }),
-  )
+  return withFeatureHealth('job_sweep_drafts', async () => {
+    let names: string[]
+    try {
+      names = await readdir(getJobsDir())
+    } catch {
+      return
+    }
+    const now = Date.now()
+    await Promise.all(
+      names
+        .filter(name => name.startsWith('.draft-'))
+        .map(async name => {
+          const path = join(getJobsDir(), name)
+          try {
+            const parsed = draftSchema().safeParse(
+              jsonParse(await readFile(path, 'utf8')),
+            )
+            if (parsed.success && now - parsed.data.ts <= DRAFT_MAX_AGE_MS)
+              return
+          } catch {}
+          await unlink(path).catch(() => {})
+        }),
+    )
+  })
 }
