@@ -700,6 +700,13 @@ export type Attachment =
       type: 'structured_output'
       data: unknown
     }
+  | {
+      type: 'goal_status'
+      met: boolean
+      cleared?: boolean
+      condition: string
+      reason?: string
+    }
   | TeammateMailboxAttachment
   | TeamContextAttachment
   | HookAttachment
