@@ -1762,6 +1762,7 @@ export const connectToServer = memoize(
       }
     } catch (error) {
       const connectionDurationMs = Date.now() - connectStartTime
+      const message = errorMessage(error)
       const errorCode =
         error &&
         typeof error === 'object' &&
@@ -1773,16 +1774,15 @@ export const connectToServer = memoize(
         status: 'failed',
         durationMs: connectionDurationMs,
         errorCode,
-        error: errorMessage(error),
+        error: message,
       })
-      logFeatureBad(
-        'mcp_connect',
+      const failureCode =
         errorCode === 'ECONNREFUSED'
           ? 'mcp_connect_refused'
-          : errorMessage(error).includes('timed out')
+          : message.includes('timed out')
             ? 'mcp_connect_timeout'
-            : 'mcp_connect_failed',
-      )
+            : 'mcp_connect_failed'
+      logFeatureSad('mcp_connect', `${failureCode}_${serverRef.type ?? 'stdio'}`)
       logEvent('tengu_mcp_server_connection_failed', {
         connectionDurationMs,
         errorCode:
@@ -1803,9 +1803,9 @@ export const connectToServer = memoize(
       })
       logMCPDebug(
         name,
-        `Connection failed after ${connectionDurationMs}ms: ${errorMessage(error)}`,
+        `Connection failed after ${connectionDurationMs}ms: ${message}`,
       )
-      logMCPError(name, `Connection failed: ${errorMessage(error)}`)
+      logMCPError(name, `Connection failed: ${message}`)
 
       if (inProcessServer) {
         inProcessServer.close().catch(() => {})
@@ -1814,7 +1814,7 @@ export const connectToServer = memoize(
         name,
         type: 'failed' as const,
         config: serverRef,
-        error: errorMessage(error),
+        error: message,
         errorCode,
       }
     }

@@ -13,6 +13,7 @@ import {
 } from '../../utils/hooks.js'
 import { logMCPDebug, logMCPError } from '../../utils/log.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -103,6 +104,7 @@ export function registerElicitationHandler(
             action:
               hookResponse.action as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           })
+          logFeatureOk('mcp_elicitation_handle')
           return hookResponse
         }
 
@@ -163,9 +165,11 @@ export function registerElicitationHandler(
           mode,
           elicitationId,
         )
+        logFeatureOk('mcp_elicitation_handle')
         return result
       } catch (error) {
         logMCPError(serverName, `Elicitation error: ${error}`)
+        logFeatureBad('mcp_elicitation_handle', 'handler_error')
         return { action: 'cancel' as const }
       }
     })

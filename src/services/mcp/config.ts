@@ -1686,4 +1686,5 @@ export function setMcpServerEnabled(name: string, enabled: boolean): void {
       enabled,
     })
   }
+  logFeatureOk('mcp_server_toggle')
 }

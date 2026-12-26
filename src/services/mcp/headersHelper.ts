@@ -6,6 +6,7 @@ import { errorMessage } from '../../utils/errors.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
 import { logError, logMCPDebug, logMCPError } from '../../utils/log.js'
 import { jsonParse } from '../../utils/slowOperations.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { logEvent } from '../analytics/index.js'
 import { expandEnvVarsInString } from './envExpansion.js'
 import type {
@@ -54,6 +55,7 @@ export async function getMcpHeadersFromHelper(
       )
       logAntError('MCP headersHelper invoked before trust check', error)
       logEvent('tengu_mcp_headersHelper_missing_trust', {})
+      logFeatureBad('mcp_headers_helper', 'missing_trust')
       return null
     }
   }
@@ -72,18 +74,26 @@ export async function getMcpHeadersFromHelper(
       },
     })
     if (execResult.code !== 0 || !execResult.stdout) {
+      logFeatureBad('mcp_headers_helper', 'exec_failed')
       throw new Error(
         `headersHelper for MCP server '${serverName}' did not return a valid value`,
       )
     }
     const result = execResult.stdout.trim()
 
-    const headers = jsonParse(result)
+    let headers
+    try {
+      headers = jsonParse(result)
+    } catch (error) {
+      logFeatureBad('mcp_headers_helper', 'parse_failed')
+      throw error
+    }
     if (
       typeof headers !== 'object' ||
       headers === null ||
       Array.isArray(headers)
     ) {
+      logFeatureBad('mcp_headers_helper', 'non_object')
       throw new Error(
         `headersHelper for MCP server '${serverName}' must return a JSON object with string key-value pairs`,
       )
@@ -92,6 +102,7 @@ export async function getMcpHeadersFromHelper(
     // Validate all values are strings
     for (const [key, value] of Object.entries(headers)) {
       if (typeof value !== 'string') {
+        logFeatureBad('mcp_headers_helper', 'non_string_value')
         throw new Error(
           `headersHelper for MCP server '${serverName}' returned non-string value for key "${key}": ${typeof value}`,
         )
@@ -102,6 +113,7 @@ export async function getMcpHeadersFromHelper(
       serverName,
       `Successfully retrieved ${Object.keys(headers).length} headers from headersHelper`,
     )
+    logFeatureOk('mcp_headers_helper')
     return headers as Record<string, string>
   } catch (error) {
     logMCPError(

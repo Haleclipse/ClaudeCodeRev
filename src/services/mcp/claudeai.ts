@@ -14,6 +14,7 @@ import { getGlobalConfig, saveGlobalConfig } from 'src/utils/config.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { isEnvDefinedFalsy } from 'src/utils/envUtils.js'
 import { withOAuth401Retry } from 'src/utils/http.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { normalizeNameForMCP } from './normalization.js'
 import {
   type McpClaudeAIProxyServerConfig,
@@ -185,6 +186,7 @@ export const fetchClaudeAIMcpConfigsIfEligible = memoize(
         state:
           'eligible' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureOk('mcp_claudeai_fetch_configs')
       return configs
     } catch (error) {
       const status = axios.isAxiosError(error)
@@ -197,6 +199,7 @@ export const fetchClaudeAIMcpConfigsIfEligible = memoize(
         status:
           status as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureBad('mcp_claudeai_fetch_configs', 'fetch_failed')
       // A failure is not kept in the memo cache: the next call fetches again
       fetchClaudeAIMcpConfigsIfEligible.cache.clear?.()
       return {}

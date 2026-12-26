@@ -28,6 +28,7 @@ import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
 import { sleep } from '../../utils/sleep.js'
 import type { TaskRegistry } from '../../utils/task/framework.js'
 import { escapeXml } from '../../utils/xml.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { isMcpTasksEnabled } from './mcpTasksEnabled.js'
 import type { MCPServerConnection } from './types.js'
 
@@ -183,6 +184,7 @@ async function pollMcpTask({
     MAX_POLL_INTERVAL_MS,
   )
   let failures = 0
+  let failureCode: string | undefined
   try {
     while (!isTerminalMcpStatus(status)) {
       if (status === 'input_required') {
@@ -219,6 +221,7 @@ async function pollMcpTask({
         if (failures >= MAX_POLL_FAILURES) {
           status = 'failed'
           statusMessage = `Task polling failed repeatedly: ${String(error)}`
+          failureCode = 'poll_failed_repeatedly'
           break
         }
       }
@@ -240,6 +243,7 @@ async function pollMcpTask({
       } catch (error) {
         status = 'failed'
         statusMessage = `Failed to fetch task result: ${String(error)}`
+        failureCode = 'result_fetch_failed'
       }
     }
     if (taskRegistry.get(id)?.status === 'killed') {
@@ -250,6 +254,13 @@ async function pollMcpTask({
         )
       void removeMetadata(id)
       return
+    }
+    if (status === 'completed') {
+      logFeatureOk('mcp_task_complete')
+    } else if (status === 'cancelled') {
+      logFeatureBad('mcp_task_complete', 'cancelled_by_server')
+    } else {
+      logFeatureBad('mcp_task_complete', failureCode ?? 'failed')
     }
     taskRegistry.update<McpTaskState>(id, task => ({
       ...task,
@@ -290,6 +301,7 @@ export async function restoreMcpTasks(
   try {
     metadata = await listMcpTaskMetadata()
   } catch (error) {
+    logFeatureBad('mcp_task_restore', 'list_failed')
     logForDebugging(`restoreMcpTasks list failed: ${String(error)}`)
     return
   }
@@ -298,6 +310,7 @@ export async function restoreMcpTasks(
       logForDebugging(`restoreMcpTasks ${meta.taskId}: ${String(error)}`),
     )
   }
+  logFeatureOk('mcp_task_restore')
 }
 
 async function resumeMcpTask(

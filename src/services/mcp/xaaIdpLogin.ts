@@ -27,6 +27,7 @@ import { getPlatform } from '../../utils/platform.js'
 import { getSecureStorage } from '../../utils/secureStorage/index.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { jsonParse } from '../../utils/slowOperations.js'
+import { withFeatureHealth } from '../analytics/featureHealth.js'
 import { buildRedirectUri, findAvailablePort } from './oauthPort.js'
 
 export function isXaaEnabled(): boolean {
@@ -401,85 +402,90 @@ function waitForCallback(
 export async function acquireIdpIdToken(
   opts: IdpLoginOptions,
 ): Promise<string> {
-  const { idpIssuer, idpClientId } = opts
+  return withFeatureHealth('mcp_xaa_idp_login', async () => {
+    const { idpIssuer, idpClientId } = opts
 
-  const cached = getCachedIdpIdToken(idpIssuer)
-  if (cached) {
-    logMCPDebug('xaa', `Using cached id_token for ${idpIssuer}`)
-    return cached
-  }
+    const cached = getCachedIdpIdToken(idpIssuer)
+    if (cached) {
+      logMCPDebug('xaa', `Using cached id_token for ${idpIssuer}`)
+      return cached
+    }
 
-  logMCPDebug('xaa', `No cached id_token for ${idpIssuer}; starting OIDC login`)
+    logMCPDebug(
+      'xaa',
+      `No cached id_token for ${idpIssuer}; starting OIDC login`,
+    )
 
-  const metadata = await discoverOidc(idpIssuer)
-  const port = opts.callbackPort ?? (await findAvailablePort())
-  const redirectUri = buildRedirectUri(port)
-  const state = randomBytes(32).toString('base64url')
-  const clientInformation: OAuthClientInformation = {
-    client_id: idpClientId,
-    ...(opts.idpClientSecret && { client_secret: opts.idpClientSecret }),
-  }
+    const metadata = await discoverOidc(idpIssuer)
+    const port = opts.callbackPort ?? (await findAvailablePort())
+    const redirectUri = buildRedirectUri(port)
+    const state = randomBytes(32).toString('base64url')
+    const clientInformation: OAuthClientInformation = {
+      client_id: idpClientId,
+      ...(opts.idpClientSecret && { client_secret: opts.idpClientSecret }),
+    }
 
-  const { authorizationUrl, codeVerifier } = await startAuthorization(
-    idpIssuer,
-    {
+    const { authorizationUrl, codeVerifier } = await startAuthorization(
+      idpIssuer,
+      {
+        metadata,
+        clientInformation,
+        redirectUrl: redirectUri,
+        scope: 'openid',
+        state,
+      },
+    )
+
+    // Open the browser only after the socket is actually bound — listen() is
+    // async, and on the fixed-callbackPort path EADDRINUSE otherwise surfaces
+    // after a spurious tab has already popped. Mirrors the auth.ts pattern of
+    // wrapping sdkAuth inside server.listen's callback.
+    const authorizationCode = await waitForCallback(
+      port,
+      state,
+      opts.abortSignal,
+      () => {
+        opts.onAuthorizationUrl(authorizationUrl.toString())
+        if (!opts.skipBrowserOpen) {
+          logMCPDebug('xaa', `Opening browser to IdP authorization endpoint`)
+          void openBrowser(authorizationUrl.toString())
+        }
+      },
+    )
+
+    const tokens = await exchangeAuthorization(idpIssuer, {
       metadata,
       clientInformation,
-      redirectUrl: redirectUri,
-      scope: 'openid',
-      state,
-    },
-  )
+      authorizationCode,
+      codeVerifier,
+      redirectUri,
+      fetchFn: (url, init) =>
+        // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
+        fetch(url, {
+          ...init,
+          signal: AbortSignal.timeout(IDP_REQUEST_TIMEOUT_MS),
+        }),
+    })
+    if (!tokens.id_token) {
+      throw new Error(
+        'XAA IdP: token response missing id_token (check scope=openid)',
+      )
+    }
 
-  // Open the browser only after the socket is actually bound — listen() is
-  // async, and on the fixed-callbackPort path EADDRINUSE otherwise surfaces
-  // after a spurious tab has already popped. Mirrors the auth.ts pattern of
-  // wrapping sdkAuth inside server.listen's callback.
-  const authorizationCode = await waitForCallback(
-    port,
-    state,
-    opts.abortSignal,
-    () => {
-      opts.onAuthorizationUrl(authorizationUrl.toString())
-      if (!opts.skipBrowserOpen) {
-        logMCPDebug('xaa', `Opening browser to IdP authorization endpoint`)
-        void openBrowser(authorizationUrl.toString())
-      }
-    },
-  )
+    // Prefer the id_token's own exp claim; fall back to expires_in.
+    // expires_in is for the access_token and may differ from the id_token
+    // lifetime. If neither is present, default to 1h.
+    const expFromJwt = jwtExp(tokens.id_token)
+    const expiresAt = expFromJwt
+      ? expFromJwt * 1000
+      : Date.now() + (tokens.expires_in ?? 3600) * 1000
 
-  const tokens = await exchangeAuthorization(idpIssuer, {
-    metadata,
-    clientInformation,
-    authorizationCode,
-    codeVerifier,
-    redirectUri,
-    fetchFn: (url, init) =>
-      // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-      fetch(url, {
-        ...init,
-        signal: AbortSignal.timeout(IDP_REQUEST_TIMEOUT_MS),
-      }),
-  })
-  if (!tokens.id_token) {
-    throw new Error(
-      'XAA IdP: token response missing id_token (check scope=openid)',
+    saveIdpIdToken(idpIssuer, tokens.id_token, expiresAt)
+    logMCPDebug(
+      'xaa',
+      `Cached id_token for ${idpIssuer} (expires ${new Date(expiresAt).toISOString()})`,
     )
-  }
 
-  // Prefer the id_token's own exp claim; fall back to expires_in.
-  // expires_in is for the access_token and may differ from the id_token
-  // lifetime. If neither is present, default to 1h.
-  const expFromJwt = jwtExp(tokens.id_token)
-  const expiresAt = expFromJwt
-    ? expFromJwt * 1000
-    : Date.now() + (tokens.expires_in ?? 3600) * 1000
-
-  saveIdpIdToken(idpIssuer, tokens.id_token, expiresAt)
-  logMCPDebug(
-    'xaa',
-    `Cached id_token for ${idpIssuer} (expires ${new Date(expiresAt).toISOString()})`,
-  )
-
-  return tokens.id_token
+    return tokens.id_token
+  })
 }

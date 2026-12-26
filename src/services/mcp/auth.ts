@@ -47,6 +47,7 @@ import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
 import {
   logFeatureBad,
   logFeatureOk,
+  logFeatureSad,
 } from '../analytics/featureHealth.js'
 import { logEvent } from '../analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/metadata.js'
@@ -514,10 +515,14 @@ export async function revokeServerTokens(
 ): Promise<void> {
   const storage = getSecureStorage()
   const existingData = storage.read()
-  if (!existingData?.mcpOAuth) return
+  if (!existingData?.mcpOAuth) {
+    logFeatureOk('mcp_oauth_revoke')
+    return
+  }
 
   const serverKey = getServerKey(serverName, serverConfig)
   const tokenData = existingData.mcpOAuth[serverKey]
+  let failureReason: string | undefined
 
   // Attempt server-side revocation if there are tokens to revoke (best-effort)
   if (tokenData?.accessToken || tokenData?.refreshToken) {
@@ -534,6 +539,7 @@ export async function revokeServerTokens(
 
       if (!metadata) {
         logMCPDebug(serverName, 'No OAuth metadata found')
+        failureReason = 'no_metadata'
       } else {
         const revocationEndpoint =
           'revocation_endpoint' in metadata
@@ -541,6 +547,7 @@ export async function revokeServerTokens(
             : null
         if (!revocationEndpoint) {
           logMCPDebug(serverName, 'Server does not support token revocation')
+          failureReason = 'no_revocation_endpoint'
         } else {
           const revocationEndpointStr = String(revocationEndpoint)
           // RFC 7009 defines revocation_endpoint_auth_methods_supported
@@ -582,6 +589,7 @@ export async function revokeServerTokens(
                 serverName,
                 `Failed to revoke refresh token: ${errorMessage(error)}`,
               )
+              failureReason = 'server_revoke_failed'
             }
           }
 
@@ -603,6 +611,7 @@ export async function revokeServerTokens(
                 serverName,
                 `Failed to revoke access token: ${errorMessage(error)}`,
               )
+              failureReason = 'server_revoke_failed'
             }
           }
         }
@@ -610,6 +619,7 @@ export async function revokeServerTokens(
     } catch (error: unknown) {
       // Log error but don't throw - revocation is best-effort
       logMCPDebug(serverName, `Failed to revoke tokens: ${errorMessage(error)}`)
+      failureReason = 'server_revoke_failed'
     }
   } else {
     logMCPDebug(serverName, 'No tokens to revoke')
@@ -654,6 +664,11 @@ export async function revokeServerTokens(
     }
     storage.update(updatedData)
     logMCPDebug(serverName, 'Preserved step-up auth state across revocation')
+  }
+  if (failureReason) {
+    logFeatureSad('mcp_oauth_revoke', failureReason)
+  } else {
+    logFeatureOk('mcp_oauth_revoke')
   }
 }
 

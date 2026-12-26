@@ -2,6 +2,7 @@ import axios from 'axios'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
+import { logFeatureOk, logFeatureSad } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -157,6 +158,7 @@ export async function prefetchOfficialMcpUrls(): Promise<void> {
   const visibility = getRegistryVisibility()
   if (visibility.length === 0) {
     officialRegistryState.urls = new Set()
+    logFeatureOk('mcp_registry_fetch')
     logEvent('tengu_mcp_registry_fetch', {
       source,
       success: true,
@@ -176,6 +178,7 @@ export async function prefetchOfficialMcpUrls(): Promise<void> {
     logForDebugging(
       `[mcp-registry] Loaded ${urls.size} official MCP URLs (${useBff ? 'bff' : 'legacy'})`,
     )
+    logFeatureOk('mcp_registry_fetch')
     logEvent('tengu_mcp_registry_fetch', {
       source,
       success: true,
@@ -186,6 +189,7 @@ export async function prefetchOfficialMcpUrls(): Promise<void> {
     logForDebugging(`Failed to fetch MCP registry: ${errorMessage(error)}`, {
       level: 'error',
     })
+    logFeatureSad('mcp_registry_fetch', 'fetch_failed')
     logEvent('tengu_mcp_registry_fetch', {
       source,
       success: false,
