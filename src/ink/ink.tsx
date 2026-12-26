@@ -20,6 +20,7 @@ import { logForDebugging } from 'src/utils/debug.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
 import { logError } from 'src/utils/log.js'
 import { format } from 'util'
+import { safeSetRawMode } from '../utils/setRawMode.js'
 import { colorize } from './colorize.js'
 import App from './components/App.js'
 import type {
@@ -1299,8 +1300,8 @@ export default class Ink {
       setRawMode?: (m: boolean) => void
     }
     this.drainStdin()
-    if (stdin.isTTY && stdin.isRaw && stdin.setRawMode) {
-      stdin.setRawMode(false)
+    if (stdin.isTTY && stdin.isRaw) {
+      safeSetRawMode(stdin, false)
     }
     // Remove all stdin listeners and pause / unref the stream (and
     // process.stdin when it is a different object).
@@ -1770,8 +1771,8 @@ export default class Ink {
       isRaw?: boolean
       setRawMode?: (mode: boolean) => void
     }
-    if (stdinWithRaw.isRaw && stdinWithRaw.setRawMode) {
-      stdinWithRaw.setRawMode(false)
+    if (stdinWithRaw.isRaw) {
+      safeSetRawMode(stdinWithRaw, false)
       this.wasRawMode = true
     }
   }
@@ -1799,12 +1800,7 @@ export default class Ink {
 
     // Re-enable raw mode if it was enabled before
     if (this.wasRawMode) {
-      const stdinWithRaw = stdin as NodeJS.ReadStream & {
-        setRawMode?: (mode: boolean) => void
-      }
-      if (stdinWithRaw.setRawMode) {
-        stdinWithRaw.setRawMode(true)
-      }
+      safeSetRawMode(stdin, true)
       this.wasRawMode = false
     }
   }

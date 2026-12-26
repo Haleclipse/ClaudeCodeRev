@@ -6,6 +6,7 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 import { reportRenderError } from '../../utils/errorFingerprint.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { logError } from '../../utils/log.js'
+import { safeSetRawMode } from '../../utils/setRawMode.js'
 import { EventEmitter } from '../events/emitter.js'
 import { InputEvent } from '../events/input-event.js'
 import { TerminalFocusEvent } from '../events/terminal-focus-event.js'
@@ -325,7 +326,7 @@ export default class App extends PureComponent<Props, State> {
         stopCapturingEarlyInput()
         this.props.onRawModeEnter?.()
         stdin.ref()
-        stdin.setRawMode(true)
+        safeSetRawMode(stdin, true)
         stdin.addListener('readable', this.handleReadable)
         // Enable bracketed paste mode
         this.props.stdout.write(EBP)
@@ -366,7 +367,7 @@ export default class App extends PureComponent<Props, State> {
       this.props.stdout.write(DTN)
       // Disable bracketed paste mode
       this.props.stdout.write(DBP)
-      stdin.setRawMode(false)
+      safeSetRawMode(stdin, false)
       stdin.removeListener('readable', this.handleReadable)
       stdin.unref()
     }
