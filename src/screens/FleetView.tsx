@@ -29,6 +29,7 @@ import { EXIT_COMMAND_ALIASES } from '../commands/exit/index.js'
 import { resolveLauncher } from '../commands/update/update.js'
 import { getSkillToolCommands } from '../commands.js'
 import { AutoUpdaterWrapper } from '../components/AutoUpdaterWrapper.js'
+import { Badge } from '../components/design-system/Badge.js'
 import { Byline } from '../components/design-system/Byline.js'
 import { DiffStat } from '../components/design-system/DiffStat.js'
 import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortcutHint.js'
@@ -156,6 +157,10 @@ import {
 import { AppStateProvider } from '../state/AppState.js'
 import { useAppState } from '../state/appStoreContext.js'
 import type { AppState } from '../state/AppStateStore.js'
+import {
+  AGENT_COLOR_TO_THEME_COLOR,
+  isAgentColor,
+} from '../tools/AgentTool/agentColorManager.js'
 import { TOOL_SEARCH_TOOL_NAME } from '../tools/ToolSearchTool/prompt.js'
 import type { Theme } from '../utils/theme.js'
 import { parseAntspaceFrameId } from '../utils/antspaceFrame.js'
@@ -461,8 +466,11 @@ function columnWidths(
       40,
       Math.max(
         12,
-        ...jobs.map(job =>
-          stringWidth(jobLabel(job.state, job.id === originId)),
+        ...jobs.map(
+          job =>
+            stringWidth(jobLabel(job.state, job.id === originId)) +
+            // A colored name is padded by the badge
+            (isAgentColor(job.state.color) ? 2 : 0),
         ),
       ),
     )
@@ -1992,6 +2000,10 @@ function JobRow({
               job.state.detail,
           )
   const label = jobLabel(job.state, isOrigin)
+  // A job given a color shows its name as a badge in it
+  const tagColor = isAgentColor(job.state.color)
+    ? AGENT_COLOR_TO_THEME_COLOR[job.state.color]
+    : undefined
   const reveal = useNameReveal(label, !!job.state.name)
   const coloredChildren = childRows.filter(
     child => child.color !== undefined && !isFrameChild(child),
@@ -2014,7 +2026,11 @@ function JobRow({
           >
             {symbol ?? <SpinnerGlyph />}
           </Text>{' '}
-          {renaming ? (
+          {tagColor && !renaming ? (
+            <Badge color={tagColor} bold={isFocused} padded>
+              {href ? <Link url={href}>{label}</Link> : label}
+            </Badge>
+          ) : renaming ? (
             renderRename(renaming.draft, renaming.cursor, cols.label)
           ) : reveal ? (
             <>
@@ -4529,6 +4545,10 @@ export function FleetView({
             !(focusedJob.state.backend === 'peer' && !focusedJob.state.sock)
           }
           canPin={!!focusedJob && !isFocusedPending}
+          altOpenCount={Math.min(
+            9,
+            count(rows, r => r.kind === 'job' && r.origin === focusedOrigin),
+          )}
         />
       ) : showDetails && !isPeeking ? (
         <JobDetails job={focusedJob} />
@@ -4720,11 +4740,14 @@ function ShortcutsPanel({
   canReorder,
   canRename,
   canPin,
+  altOpenCount,
 }: {
   focusedPinned: boolean
   canReorder: boolean
   canRename: boolean
   canPin: boolean
+  /** How many jobs of the focused directory alt+digit can open. */
+  altOpenCount: number
 }): React.ReactNode {
   const shortcuts: string[] = []
   if (canReorder) {
@@ -4734,6 +4757,11 @@ function ShortcutsPanel({
   shortcuts.push('ctrl+s to switch views')
   if (canPin) {
     shortcuts.push(`ctrl+t to ${focusedPinned ? 'unpin' : 'pin to top'}`)
+  }
+  if (altOpenCount > 0) {
+    shortcuts.push(
+      `alt+1${altOpenCount > 1 ? `-${altOpenCount}` : ''} to open`,
+    )
   }
   shortcuts.push('? to close')
   const columns: string[][] = []
