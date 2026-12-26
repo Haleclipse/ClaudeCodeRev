@@ -1,4 +1,6 @@
 import { feature } from 'bun:bundle'
+import { stat, writeFile } from 'fs/promises'
+import { join } from 'path'
 import { enableMemoryLastReadStamps } from '../memdir/memoryStamps.js'
 import { initAutoDream } from '../services/autoDream/autoDream.js'
 
@@ -16,8 +18,8 @@ import {
   cleanupOldVersionsThrottled,
 } from './cleanup.js'
 import { ensureDeepLinkProtocolRegistered } from './deepLink/registerProtocol.js'
-// Side-effect import; no visible usage.
-import './log.js'
+import { getClaudeConfigHomeDir } from './envUtils.js'
+import { logError } from './log.js'
 import { cleanupOldVersions } from './nativeInstaller/index.js'
 import { autoUpdateMarketplacesAndPluginsInBackground } from './plugins/pluginAutoupdate.js'
 
@@ -25,7 +27,23 @@ import { autoUpdateMarketplacesAndPluginsInBackground } from './plugins/pluginAu
 const RECURRING_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 // 10 minutes after start.
-const DELAY_VERY_SLOW_OPERATIONS_THAT_HAPPEN_EVERY_SESSION = 10 * 60 * 1000
+export const DELAY_VERY_SLOW_OPERATIONS_THAT_HAPPEN_EVERY_SESSION =
+  10 * 60 * 1000
+
+// First run: soon after start, so a short session catches up on stale cleanup
+export const STALE_CLEANUP_CATCHUP_DELAY_MS = 5000
+
+/** Whether `.last-cleanup` was written within the last 24 hours. */
+export async function isLastCleanupSentinelFresh(): Promise<boolean> {
+  try {
+    const sentinel = await stat(
+      join(getClaudeConfigHomeDir(), '.last-cleanup'),
+    )
+    return Date.now() - sentinel.mtimeMs < RECURRING_CLEANUP_INTERVAL_MS
+  } catch {
+    return false
+  }
+}
 
 export function startBackgroundHousekeeping(): void {
   if (feature('EXTRACT_MEMORIES')) {
@@ -38,7 +56,8 @@ export function startBackgroundHousekeeping(): void {
     void ensureDeepLinkProtocolRegistered()
   }
 
-  let needsCleanup = true
+  let needsCleanup = true,
+    sentinelChecked = false
   async function runVerySlowOps(): Promise<void> {
     // If the user did something in the last minute, don't make them wait for these slow operations to run.
     if (
@@ -53,8 +72,23 @@ export function startBackgroundHousekeeping(): void {
     }
 
     if (needsCleanup) {
+      // The first pass waits another round while the sentinel is fresh
+      if (!sentinelChecked) {
+        sentinelChecked = true
+        if (await isLastCleanupSentinelFresh()) {
+          setTimeout(
+            runVerySlowOps,
+            DELAY_VERY_SLOW_OPERATIONS_THAT_HAPPEN_EVERY_SESSION,
+          ).unref()
+          return
+        }
+      }
       needsCleanup = false
       await cleanupOldMessageFilesInBackground()
+      await writeFile(
+        join(getClaudeConfigHomeDir(), '.last-cleanup'),
+        new Date().toISOString(),
+      ).catch(logError)
     }
 
     // If the user did something in the last minute, don't make them wait for these slow operations to run.
@@ -72,10 +106,7 @@ export function startBackgroundHousekeeping(): void {
     await cleanupOldVersions()
   }
 
-  setTimeout(
-    runVerySlowOps,
-    DELAY_VERY_SLOW_OPERATIONS_THAT_HAPPEN_EVERY_SESSION,
-  ).unref()
+  setTimeout(runVerySlowOps, STALE_CLEANUP_CATCHUP_DELAY_MS).unref()
 
   // For long-running sessions, schedule recurring cleanup every 24 hours.
   // Both cleanup functions use marker files and locks to throttle to once per day
