@@ -12,6 +12,7 @@ import { getClaudeConfigHomeDir, isEnvTruthy } from './utils/envUtils.js'
 import { getErrnoCode } from './utils/errors.js'
 import { readLinesReverse } from './utils/fsOperations.js'
 import { lock } from './utils/lockfile.js'
+import { logError } from './utils/log.js'
 import {
   hashPastedText,
   retrievePastedText,
@@ -362,6 +363,8 @@ async function immediateFlushHistory(): Promise<void> {
         retries: 3,
         minTimeout: 50,
       },
+      // The default handler throws
+      onCompromised: err => logError(err),
     })
 
     const jsonLines = pendingEntries.map(entry => jsonStringify(entry) + '\n')
@@ -374,7 +377,7 @@ async function immediateFlushHistory(): Promise<void> {
     logFeatureSad('history_save', 'history_save_write_failed')
   } finally {
     if (release) {
-      await release()
+      await release().catch(logError)
     }
   }
 }
