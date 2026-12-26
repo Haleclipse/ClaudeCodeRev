@@ -1,5 +1,6 @@
 import { isClaudeAISubscriber } from './auth.js'
 import { has1mContext } from './context.js'
+import { isOpus47FastModeEnabled } from './fastMode.js'
 import {
   getDefaultMainLoopModel,
   parseUserSpecifiedModel,
@@ -20,7 +21,9 @@ export function isBilledAsExtraUsage(
   const isOpus47 = m.includes('opus-4-7')
   const isSonnet46 = m.includes('sonnet-4-6')
 
-  if (isOpus46 && isFastMode) return true
+  if ((isOpus46 || (isOpus47FastModeEnabled() && isOpus47)) && isFastMode) {
+    return true
+  }
   if (!has1mContext(m)) return false
 
   if (isOpus46 && isOpus1mMerged) return false

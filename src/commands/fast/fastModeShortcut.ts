@@ -10,8 +10,8 @@ import {
 import type { AppState } from '../../state/AppStateStore.js'
 import {
   clearFastModeCooldown,
-  FAST_MODE_MODEL_DISPLAY,
   getFastModeModel,
+  getFastModeModelDisplay,
   getFastModeUnavailableReason,
   isFastModeSupportedByModel,
 } from '../../utils/fastMode.js'
@@ -76,7 +76,7 @@ export async function handleFastModeShortcut(
   if (enable) {
     const fastIcon = getFastIconString(true)
     const modelUpdated = !isFastModeSupportedByModel(mainLoopModel)
-      ? ` · model set to ${FAST_MODE_MODEL_DISPLAY}`
+      ? ` · model set to ${getFastModeModelDisplay()}`
       : ''
     const pricing = formatModelPricing(getOpus46CostTier(true))
     return `${fastIcon} Fast mode ON${modelUpdated} · ${pricing}`

@@ -3,7 +3,7 @@ import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 
 import { logEvent } from 'src/services/analytics/index.js'
 import { setHasUnknownModelCost } from '../bootstrap/state.js'
 import { getGlobalConfig } from './config.js'
-import { isFastModeEnabled } from './fastMode.js'
+import { isFastModeEnabled, isOpus47FastModeEnabled } from './fastMode.js'
 import {
   CLAUDE_3_5_HAIKU_CONFIG,
   CLAUDE_3_5_V2_SONNET_CONFIG,
@@ -147,10 +147,17 @@ function tokensToUSDCost(modelCosts: ModelCosts, usage: Usage): number {
 
 export function getModelCosts(model: string, usage: Usage): ModelCosts {
   const shortName = getCanonicalName(model)
+  const opus46Name = firstPartyNameToCanonical(
+    CLAUDE_OPUS_4_6_CONFIG.firstParty,
+  )
+  const opus47Name = firstPartyNameToCanonical(
+    CLAUDE_OPUS_4_7_CONFIG.firstParty,
+  )
 
-  // Check if this is an Opus 4.6 model with fast mode active.
+  // Opus 4.6, and Opus 4.7 with its fast mode enabled, are priced by speed
   if (
-    shortName === firstPartyNameToCanonical(CLAUDE_OPUS_4_6_CONFIG.firstParty)
+    shortName === opus46Name ||
+    (isOpus47FastModeEnabled() && shortName === opus47Name)
   ) {
     const isFastMode = usage.speed === 'fast'
     return getOpus46CostTier(isFastMode)

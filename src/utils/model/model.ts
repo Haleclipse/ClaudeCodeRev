@@ -33,6 +33,7 @@ import {
 } from '../settings/settings.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { getAPIProvider, isFirstPartyLikeProvider } from './providers.js'
+import { isOpus47FastModeEnabled } from '../fastMode.js'
 import { LIGHTNING_BOLT } from '../../constants/figures.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import { type ModelAlias, isModelAlias } from './aliases.js'
@@ -317,13 +318,14 @@ export function getCanonicalName(fullModelName: ModelName): ModelShortName {
 
 // @[MODEL LAUNCH]: Update the default model description strings shown to users.
 export function getClaudeAiUserDefaultModelDescription(
-  _fastMode = false,
+  fastMode = false,
 ): string {
   if (isMaxSubscriber() || isTeamPremiumSubscriber()) {
+    const showFastPricing = fastMode && isOpus47FastModeEnabled()
     if (isOpus1mMergeEnabled()) {
-      return 'Opus 4.7 with 1M context · Most capable for complex work'
+      return `Opus 4.7 with 1M context · Most capable for complex work${showFastPricing ? getOpus46PricingSuffix(true) : ''}`
     }
-    return 'Opus 4.7 · Most capable for complex work'
+    return `Opus 4.7 · Most capable for complex work${showFastPricing ? getOpus46PricingSuffix(true) : ''}`
   }
   return 'Sonnet 4.6 · Best for everyday tasks'
 }

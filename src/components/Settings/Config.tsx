@@ -138,7 +138,7 @@ import { useSearchInput } from '../../hooks/useSearchInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import {
   clearFastModeCooldown,
-  FAST_MODE_MODEL_DISPLAY,
+  getFastModeModelDisplay,
   isFastModeAvailable,
   isFastModeEnabled,
   getFastModeModel,
@@ -522,7 +522,7 @@ export function Config({
       ? [
           {
             id: 'fastMode',
-            label: `Fast mode (${FAST_MODE_MODEL_DISPLAY} only)`,
+            label: `Fast mode (${getFastModeModelDisplay()} only)`,
             value: !!isFastMode,
             type: 'boolean' as const,
             onChange(enabled: boolean) {
@@ -531,15 +531,20 @@ export function Config({
                 fastMode: enabled ? true : undefined,
               })
               if (enabled) {
+                // Only switch model if current model doesn't support fast mode
+                const needsModelSwitch =
+                  !isFastModeSupportedByModel(mainLoopModel)
                 setAppState(prev => ({
                   ...prev,
-                  mainLoopModel: getFastModeModel(),
-                  mainLoopModelForSession: null,
+                  ...(needsModelSwitch && {
+                    mainLoopModel: getFastModeModel(),
+                    mainLoopModelForSession: null,
+                  }),
                   fastMode: true,
                 }))
                 setChanges(prev => ({
                   ...prev,
-                  model: getFastModeModel(),
+                  ...(needsModelSwitch && { model: getFastModeModel() }),
                   'Fast mode': 'ON',
                 }))
               } else {
@@ -572,7 +577,8 @@ export function Config({
           },
         ]
       : []),
-    ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', true)
+    ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', true) &&
+    !getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern_holdback', false)
       ? [
           {
             id: 'awaySummaryEnabled',

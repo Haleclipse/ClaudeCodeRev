@@ -19,7 +19,7 @@ import {
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import {
-  FAST_MODE_MODEL_DISPLAY,
+  getFastModeModelDisplay,
   getFastModeRuntimeState,
   getFastModeUnavailableReason,
   isFastModeEnabled,
@@ -60,7 +60,7 @@ export function FastModePicker({
     if (enableFastMode) {
       const fastIcon = getFastIconString(enableFastMode)
       const modelUpdated = !isFastModeSupportedByModel(model)
-        ? ` · model set to ${FAST_MODE_MODEL_DISPLAY}`
+        ? ` · model set to ${getFastModeModelDisplay()}`
         : ''
       onDone(`${fastIcon} Fast mode ON${modelUpdated} · ${pricing}`)
     } else {
@@ -110,7 +110,7 @@ export function FastModePicker({
   return (
     <Dialog
       title={title}
-      subtitle={`High-speed mode for ${FAST_MODE_MODEL_DISPLAY}. Billed as extra usage at a premium rate. Separate rate limits apply.`}
+      subtitle={`High-speed mode for ${getFastModeModelDisplay()}. Billed as extra usage at a premium rate. Separate rate limits apply.`}
       onCancel={handleCancel}
       color="fastMode"
       inputGuide={
