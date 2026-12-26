@@ -9,9 +9,6 @@ import '../utils/debug.js'
 import { applyPrUrlTemplate, type PrReviewState } from '../utils/ghPrStatus.js'
 
 // Gated; contents not visible.
-const enum GatedEffect {
-  Enabled = 0,
-}
 const gatedEffectFlag = false
 
 type Props = {
@@ -30,9 +27,10 @@ export function PrBadge({
   const url = applyPrUrlTemplate(rawUrl, useSettings()?.prUrlTemplate)
   const statusColor = getPrStatusColor(reviewState)
   // Gated; contents not visible. The effect returns at once: the cleanup after
-  // that line is never created, and only keeps what the gated body captures.
+  // that line is never created, and only keeps the memo scope and the module
+  // constant the bundle shows.
   useEffect(() => {
-    if (!GatedEffect.Enabled) return
+    if (!(0 as number)) return
     return () => void [url, rawUrl, gatedEffectFlag]
   }, [url, rawUrl])
   const label = (
