@@ -1448,10 +1448,13 @@ function saveConfigWithLock<A extends object>(
 
 // Flag to track if config reading is allowed
 let configReadingAllowed = false
+// What the first strict read of the global config threw, if it did
+let configReadError: unknown = null
 
 export function enableConfigs(): void {
   if (configReadingAllowed) {
     // Ensure this is idempotent
+    if (configReadError !== null) throw configReadError
     return
   }
 
@@ -1462,11 +1465,16 @@ export function enableConfigs(): void {
   // to prevent us from adding config reading during module initialization
   configReadingAllowed = true
   // We only check the global config because currently all the configs share a file
-  getConfig(
-    getGlobalClaudeFile(),
-    createDefaultGlobalConfig,
-    true /* throw on invalid */,
-  )
+  try {
+    getConfig(
+      getGlobalClaudeFile(),
+      createDefaultGlobalConfig,
+      true /* throw on invalid */,
+    )
+  } catch (error) {
+    configReadError = error
+    throw error
+  }
 
   logForDiagnosticsNoPII('info', 'enable_configs_completed', {
     duration_ms: Date.now() - startTime,
