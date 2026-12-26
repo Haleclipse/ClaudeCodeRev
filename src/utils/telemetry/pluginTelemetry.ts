@@ -25,6 +25,7 @@ import type {
   PluginError,
   PluginManifest,
 } from '../../types/plugin.js'
+import { THIRD_PARTY_NAME } from '../messageAttribution.js'
 import {
   isOfficialMarketplaceName,
   parsePluginIdentifier,
@@ -81,6 +82,12 @@ export function getTelemetryPluginScope(
   if (isOfficialMarketplaceName(marketplace)) return 'official'
   if (managedNames?.has(name)) return 'org'
   return 'user-local'
+}
+
+// Both official marketplaces and builtin plugins are Anthropic-controlled
+// — safe to expose real names in the redacted columns.
+function isAnthropicControlledScope(scope: TelemetryPluginScope): boolean {
+  return scope === 'official' || scope === 'default-bundle'
 }
 
 /**
@@ -214,10 +221,7 @@ export function buildPluginTelemetryFields(
   is_official_plugin: boolean
 } {
   const scope = getTelemetryPluginScope(name, marketplace, managedNames)
-  // Both official marketplaces and builtin plugins are Anthropic-controlled
-  // — safe to expose real names in the redacted columns.
-  const isAnthropicControlled =
-    scope === 'official' || scope === 'default-bundle'
+  const isAnthropicControlled = isAnthropicControlledScope(scope)
   return {
     plugin_id_hash: hashPluginId(
       name,
@@ -227,10 +231,10 @@ export function buildPluginTelemetryFields(
       scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     plugin_name_redacted: (isAnthropicControlled
       ? name
-      : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      : THIRD_PARTY_NAME) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     marketplace_name_redacted: (isAnthropicControlled && marketplace
       ? marketplace
-      : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      : THIRD_PARTY_NAME) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     is_official_plugin: isAnthropicControlled,
   }
 }
