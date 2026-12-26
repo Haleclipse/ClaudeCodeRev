@@ -241,8 +241,8 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       // cmd+c only fires on terminals using the kitty keyboard
       // protocol (kitty/WezTerm/ghostty/iTerm2) where the super
       // modifier actually reaches the pty — inert elsewhere.
-      // Esc-to-clear and contextual ctrl+c are handled via raw
-      // useInput so they can conditionally propagate.
+      // Esc-to-clear and contextual ctrl+c are handled by a
+      // pre-dispatch handler so they can conditionally propagate.
       'ctrl+shift+c': 'selection:copy',
       'cmd+c': 'selection:copy',
       // Extend the selection

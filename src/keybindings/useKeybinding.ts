@@ -1,10 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react'
-import type { InputEvent } from '../ink/events/input-event.js'
-import { type Key, useInput } from '../ink.js'
-import { uniq } from '../utils/array.js'
-import { isDomKeybindingDispatchEnabled } from './isDomDispatchEnabled.js'
+import { useEffect, useRef } from 'react'
+import type { Key } from '../ink.js'
 import { useOptionalKeybindingContext } from './KeybindingContext.js'
-import { logKeybindingFired } from './telemetry.js'
 import type { KeybindingContextName } from './types.js'
 
 type Options = {
@@ -14,20 +10,16 @@ type Options = {
   isActive?: boolean
 }
 
-// Given to useInput while ChordInterceptor handles the keys on DOM events
-const ignoreInput = () => {}
-
 /**
  * Ink-native hook for handling a keybinding.
  *
  * The handler stays in the component (React way).
  * The binding (keystroke → action) comes from config.
  *
- * Supports chord sequences (e.g., "ctrl+k ctrl+s"). When a chord is started,
- * the hook will manage the pending state automatically.
- *
- * Uses stopImmediatePropagation() to prevent other handlers from firing
- * once this binding is handled.
+ * The handler is registered with KeybindingProvider; ChordInterceptor
+ * resolves keys (including chord sequences such as "ctrl+k ctrl+s") and
+ * invokes it. Unless it returns false, the event is consumed and later
+ * handlers do not see it.
  *
  * @example
  * ```tsx
@@ -43,6 +35,8 @@ export function useKeybinding(
 ): void {
   const { context = 'Global', isActive = true } = options
   const keybindingContext = useOptionalKeybindingContext()
+  const handlerRef = useRef(handler)
+  handlerRef.current = handler
 
   // Register handler with the context for ChordInterceptor to invoke
   useEffect(() => {
@@ -50,71 +44,14 @@ export function useKeybinding(
     return keybindingContext.registerHandler({
       action,
       context,
-      handler,
+      handler: () => handlerRef.current(),
       singleKey: true,
     })
-  }, [action, context, handler, keybindingContext, isActive])
-
-  const handleInput = useCallback(
-    (input: string, key: Key, event: InputEvent) => {
-      // If no keybinding context available, skip resolution
-      if (!keybindingContext) return
-
-      // Build context list: registered active contexts + this context + Global
-      // More specific contexts (registered ones) take precedence over Global
-      const contextsToCheck: KeybindingContextName[] = [
-        ...keybindingContext.activeContexts,
-        context,
-        'Global',
-      ]
-      // Deduplicate while preserving order (first occurrence wins for priority)
-      const uniqueContexts = uniq(contextsToCheck)
-
-      const result = keybindingContext.resolve(input, key, uniqueContexts)
-
-      switch (result.type) {
-        case 'match':
-          // Chord completed (if any) - clear pending state
-          keybindingContext.setPendingChord(null)
-          if (result.action === action) {
-            if (handler() !== false) {
-              logKeybindingFired(result.action)
-              event.stopImmediatePropagation()
-            }
-          }
-          break
-        case 'chord_started':
-          // User started a chord sequence - update pending state
-          keybindingContext.setPendingChord(result.pending)
-          event.stopImmediatePropagation()
-          break
-        case 'chord_cancelled':
-          // Chord was cancelled (escape or invalid key)
-          keybindingContext.setPendingChord(null)
-          break
-        case 'unbound':
-          // Explicitly unbound - clear any pending chord and let other
-          // handlers see the key
-          keybindingContext.setPendingChord(null)
-          break
-        case 'none':
-          // No match - let other handlers try
-          break
-      }
-    },
-    [action, context, handler, keybindingContext],
-  )
-
-  useInput(isDomKeybindingDispatchEnabled() ? ignoreInput : handleInput, {
-    isActive,
-  })
+  }, [action, context, keybindingContext, isActive])
 }
 
 /**
- * Handle multiple keybindings in one hook (reduces useInput calls).
- *
- * Supports chord sequences. When a chord is started, the hook will
- * manage the pending state automatically.
+ * Handle multiple keybindings in one hook.
  *
  * @example
  * ```tsx
@@ -164,70 +101,13 @@ export function useKeybindings(
       }
     }
   }, [context, actionNames, keybindingContext, isActive])
-
-  const handleInput = useCallback(
-    (input: string, key: Key, event: InputEvent) => {
-      // If no keybinding context available, skip resolution
-      if (!keybindingContext) return
-
-      // Build context list: registered active contexts + this context + Global
-      // More specific contexts (registered ones) take precedence over Global
-      const contextsToCheck: KeybindingContextName[] = [
-        ...keybindingContext.activeContexts,
-        context,
-        'Global',
-      ]
-      // Deduplicate while preserving order (first occurrence wins for priority)
-      const uniqueContexts = uniq(contextsToCheck)
-
-      const result = keybindingContext.resolve(input, key, uniqueContexts)
-
-      switch (result.type) {
-        case 'match':
-          // Chord completed (if any) - clear pending state
-          keybindingContext.setPendingChord(null)
-          if (result.action in handlersRef.current) {
-            const handler = handlersRef.current[result.action]
-            if (handler && handler() !== false) {
-              logKeybindingFired(result.action)
-              event.stopImmediatePropagation()
-            }
-          }
-          break
-        case 'chord_started':
-          // User started a chord sequence - update pending state
-          keybindingContext.setPendingChord(result.pending)
-          event.stopImmediatePropagation()
-          break
-        case 'chord_cancelled':
-          // Chord was cancelled (escape or invalid key)
-          keybindingContext.setPendingChord(null)
-          break
-        case 'unbound':
-          // Explicitly unbound - clear any pending chord and let other
-          // handlers see the key
-          keybindingContext.setPendingChord(null)
-          break
-        case 'none':
-          // No match - let other handlers try
-          break
-      }
-    },
-    [context, keybindingContext],
-  )
-
-  useInput(isDomKeybindingDispatchEnabled() ? ignoreInput : handleInput, {
-    isActive,
-  })
 }
 
 /**
  * Handle a key before keybinding resolution. The handler returns true to
  * consume the key.
  *
- * Inside KeybindingProvider the handler is registered as a pre-dispatch
- * handler; it also listens through useInput unless keys are dispatched from
- * DOM events.
+ * The handler is registered with KeybindingProvider as a pre-dispatch handler.
  */
 export function usePreDispatch(
   handler: (input: string, key: Key, sequence: string) => boolean | void,
@@ -243,18 +123,4 @@ export function usePreDispatch(
       handlerRef.current(input, key, sequence),
     )
   }, [isActive, keybindingContext])
-
-  useInput(
-    isDomKeybindingDispatchEnabled()
-      ? ignoreInput
-      : (input, key, event) => {
-          if (
-            handlerRef.current(input, key, event.keypress.sequence ?? '') ===
-            true
-          ) {
-            event.stopImmediatePropagation()
-          }
-        },
-    { isActive },
-  )
 }

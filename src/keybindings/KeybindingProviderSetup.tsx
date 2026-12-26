@@ -15,20 +15,15 @@ import React, {
 } from 'react'
 import { useNotifications } from '../context/notifications.js'
 import type { DOMElement } from '../ink/dom.js'
-import type { InputEvent } from '../ink/events/input-event.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { WheelEvent } from '../ink/events/wheel-event.js'
 import { getFocusManager } from '../ink/focus.js'
-// ChordInterceptor intentionally uses useInput to intercept all keystrokes before
-// other handlers process them - this is required for chord sequence support
-// eslint-disable-next-line custom-rules/prefer-use-keybindings
-import { Box, type Key, useInput } from '../ink.js'
+import { Box, type Key } from '../ink.js'
 import { count } from '../utils/array.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import { plural } from '../utils/stringUtils.js'
 import { eventToInput } from './eventToInput.js'
-import { isDomKeybindingDispatchEnabled } from './isDomDispatchEnabled.js'
 import {
   KeybindingProvider,
   type PreDispatchHandler,
@@ -261,38 +256,23 @@ function KeybindingSetupProvider({ children }: Props): React.ReactNode {
       handlerRegistryRef={handlerRegistryRef}
       preDispatchRef={preDispatchRef}
     >
-      {isDomKeybindingDispatchEnabled() ? (
-        <ChordInterceptor
-          bindings={bindings}
-          pendingChordRef={pendingChordRef}
-          setPendingChord={setPendingChord}
-          activeContexts={activeContextsRef.current}
-          handlerRegistryRef={handlerRegistryRef}
-          preDispatchRef={preDispatchRef}
-        >
-          {children}
-        </ChordInterceptor>
-      ) : (
-        <>
-          <ChordInterceptor
-            bindings={bindings}
-            pendingChordRef={pendingChordRef}
-            setPendingChord={setPendingChord}
-            activeContexts={activeContextsRef.current}
-            handlerRegistryRef={handlerRegistryRef}
-            preDispatchRef={preDispatchRef}
-          />
-          {children}
-        </>
-      )}
+      <ChordInterceptor
+        bindings={bindings}
+        pendingChordRef={pendingChordRef}
+        setPendingChord={setPendingChord}
+        activeContexts={activeContextsRef.current}
+        handlerRegistryRef={handlerRegistryRef}
+        preDispatchRef={preDispatchRef}
+      >
+        {children}
+      </ChordInterceptor>
     </KeybindingProvider>
   )
 }
 
 /**
- * Global keybinding dispatcher. It registers useInput FIRST (before children),
- * or, when keys are dispatched from DOM events, wraps the children in a Box
- * that captures their key and wheel events.
+ * Global keybinding dispatcher: wraps the children in a Box that captures
+ * their key and wheel events.
  *
  * This component intercepts keystrokes that are part of chord sequences and
  * stops propagation before other handlers (like PromptInput) can see them.
@@ -325,16 +305,9 @@ export function ChordInterceptor({
   preDispatchRef: React.RefObject<Set<PreDispatchHandler>>
   children?: React.ReactNode
 }): React.ReactNode {
-  // Shared by the useInput path and the DOM event path (isDom). `stop`
-  // consumes the event on whichever path called.
+  // Resolves one key or wheel event; `stop` consumes it
   const dispatchKey = useCallback(
-    (
-      input: string,
-      key: Key,
-      sequence: string,
-      stop: () => void,
-      isDom: boolean,
-    ) => {
+    (input: string, key: Key, sequence: string, stop: () => void) => {
       // Build context list from registered handlers + activeContexts + Global
       // This ensures we can resolve chords for all contexts that have handlers
       const registry = handlerRegistryRef.current
@@ -420,7 +393,7 @@ export function ChordInterceptor({
           break
       }
 
-      if (!isDom || !registry) return
+      if (!registry) return
 
       // Pre-dispatch handlers see the key before single-key resolution;
       // returning true consumes the event.
@@ -435,8 +408,8 @@ export function ChordInterceptor({
         }
       }
 
-      // DOM path: single-key handlers registered by useKeybinding(s) are
-      // resolved per handler context and consumed directly.
+      // Single-key handlers registered by useKeybinding(s) are resolved per
+      // handler context and consumed directly.
       const actionByContext = new Map<KeybindingContextName, string | null>()
       for (const handlers of registry.values()) {
         for (const registration of handlers) {
@@ -473,35 +446,10 @@ export function ChordInterceptor({
     ],
   )
 
-  const handleInput = useCallback(
-    (input: string, key: Key, event: InputEvent) => {
-      // Wheel events can never start chord sequences — scroll:lineUp/Down are
-      // single-key bindings handled by per-component useKeybindings hooks, not
-      // here. Skip the registry scan. Mid-chord wheel still falls through so
-      // scrolling cancels the pending chord like any other non-matching key.
-      if ((key.wheelUp || key.wheelDown) && pendingChordRef.current === null) {
-        return
-      }
-      dispatchKey(
-        input,
-        key,
-        event.keypress.sequence ?? '',
-        () => event.stopImmediatePropagation(),
-        false,
-      )
-    },
-    [dispatchKey, pendingChordRef],
-  )
-
-  const consume = (event: KeyboardEvent | WheelEvent) => {
-    event.preventDefault()
-    event.stopImmediatePropagation()
-  }
-
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       const { input, key } = eventToInput(event)
-      dispatchKey(input, key, event.sequence, () => consume(event), true)
+      dispatchKey(input, key, event.sequence, () => consume(event))
     },
     [dispatchKey],
   )
@@ -530,18 +478,15 @@ export function ChordInterceptor({
         fn: false,
         super: false,
       }
-      dispatchKey('', key, '', () => consume(event), true)
+      dispatchKey('', key, '', () => consume(event))
     },
     [dispatchKey],
   )
-
-  useInput(isDomKeybindingDispatchEnabled() ? () => {} : handleInput)
 
   const ref = useRef<DOMElement>(null)
   // Take focus whenever no element holds it, or an ancestor of the Box does,
   // so key events pass through the Box
   useLayoutEffect(() => {
-    if (!isDomKeybindingDispatchEnabled()) return
     if (!ref.current) return
     const focusManager = getFocusManager(ref.current)
     const focusIfUnfocused = () => {
@@ -564,19 +509,21 @@ export function ChordInterceptor({
     return focusManager.subscribe(focusIfUnfocused)
   }, [])
 
-  if (isDomKeybindingDispatchEnabled()) {
-    return (
-      <Box
-        ref={ref}
-        tabIndex={-1}
-        flexDirection="column"
-        flexGrow={1}
-        onKeyDownCapture={handleKeyDown}
-        onWheelCapture={handleWheel}
-      >
-        {children}
-      </Box>
-    )
-  }
-  return <>{children}</>
+  return (
+    <Box
+      ref={ref}
+      tabIndex={-1}
+      flexDirection="column"
+      flexGrow={1}
+      onKeyDownCapture={handleKeyDown}
+      onWheelCapture={handleWheel}
+    >
+      {children}
+    </Box>
+  )
+}
+
+function consume(event: KeyboardEvent | WheelEvent): void {
+  event.preventDefault()
+  event.stopImmediatePropagation()
 }

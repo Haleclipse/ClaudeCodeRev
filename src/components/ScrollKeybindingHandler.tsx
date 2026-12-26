@@ -607,8 +607,8 @@ export function ScrollKeybindingHandler({
     { context: 'Scroll', isActive: isEnabled },
   )
 
-  // Runs a pager action by name (Scroll-context page keys, Transcript-context
-  // keys, and coalesced key-repeat in transcript mode).
+  // Runs a pager action by name (Scroll-context page keys and
+  // Transcript-context keys).
   function runPagerAction(action: ModalPagerAction): void {
     const s = scrollRef.current
     if (!s) return
@@ -620,18 +620,6 @@ export function ScrollKeybindingHandler({
     const sticky = applyModalPagerAction(s, action, isTracked)
     if (sticky === null) return
     onScroll?.(sticky, s)
-  }
-
-  // Key-repeat: stdin coalesces held-down printables into one multi-char
-  // string (e.g. 'jjj'); apply the action once per char.
-  function runRepeatedPagerInput(
-    input: string,
-    key: Pick<Key, 'ctrl' | 'meta' | 'shift'>,
-  ): boolean {
-    const action = modalPagerAction(input, key)
-    if (!action) return false
-    for (let i = 0; i < input.length; i++) runPagerAction(action)
-    return true
   }
 
   // scroll:halfPage*/fullPage* have no default key bindings in the Scroll
@@ -744,7 +732,6 @@ export function ScrollKeybindingHandler({
   // clear selection as a side-effect.
   usePreDispatch(
     (input, key) => {
-      if (isModal && runRepeatedPagerInput(input, key)) return true
       if (!selection.hasSelection()) return
       if (key.escape) {
         selection.clearSelection()
@@ -1060,51 +1047,6 @@ export type ModalPagerAction =
   | 'fullPageDown'
   | 'top'
   | 'bottom'
-
-/**
- * Maps a coalesced key-repeat batch to a modal pager action. Exported for
- * testing. Single keys go through the Transcript keybindings; this only
- * handles multi-char input. Returns null for input the modal pager doesn't
- * handle (it falls through).
- *
- * Key-repeat: stdin coalesces held-down printables into one multi-char
- * string (e.g. 'ggg'). Only uniform-char batches are handled — mixed input
- * like 'gG' isn't key-repeat. G arrives as input='G' shift=false on legacy
- * terminals, or input='g' shift=true on kitty-protocol terminals. Lowercase
- * g needs the !shift guard so it doesn't also match kitty-G.
- */
-export function modalPagerAction(
-  input: string,
-  key: Pick<Key, 'ctrl' | 'meta' | 'shift'>,
-): ModalPagerAction | null {
-  if (input.length < 2) return null
-  // Bare letters. Key-repeat batches: only act on uniform runs.
-  const c = input[0]
-  if (!c || input !== c.repeat(input.length)) return null
-  if (key.ctrl || key.meta) return null
-  // kitty sends G as input='g' shift=true; legacy as 'G' shift=false.
-  // Check BEFORE the shift-gate so both hit 'bottom'.
-  if (c === 'G' || (c === 'g' && key.shift)) return 'bottom'
-  if (key.shift) return null
-  switch (c) {
-    case 'g':
-      return 'top'
-    // j/k re-added per Tom Mar 18 — reversal of Mar 16 removal. Works
-    // during search nav (fine-adjust after n/N lands) since isModal is
-    // independent of searchOpen.
-    case 'j':
-      return 'lineDown'
-    case 'k':
-      return 'lineUp'
-    // less: space = page down, b = page up.
-    case ' ':
-      return 'fullPageDown'
-    case 'b':
-      return 'fullPageUp'
-    default:
-      return null
-  }
-}
 
 /**
  * Applies a modal pager action to a ScrollBox. Returns the resulting sticky
