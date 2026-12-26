@@ -218,6 +218,7 @@ export function withPendingReply(state: JobState, text: string): JobState {
     tempo: 'active',
     needs: undefined,
     block: undefined,
+    suggestedReply: undefined,
     output: null,
     updatedAt: new Date().toISOString(),
   }

@@ -31,6 +31,8 @@ type UseSearchInputOptions = {
   multiline?: boolean
   /** Called on Space while the query is empty (the space is not inserted). */
   onSpaceOnEmpty?: () => void
+  /** Called on Tab while the query is empty. */
+  onTabOnEmpty?: () => void
   killRing?: KillRingStore
 }
 
@@ -99,6 +101,7 @@ export function useSearchInput({
   backspaceExitsOnEmpty = true,
   multiline = false,
   onSpaceOnEmpty,
+  onTabOnEmpty,
   killRing: killRingProp,
 }: UseSearchInputOptions): UseSearchInputReturn {
   const contextKillRing = useKillRing()
@@ -413,10 +416,11 @@ export function useSearchInput({
       return
     }
 
-    // Tab: ignore (preventDefault so the focus manager doesn't treat it as
-    // focus navigation)
+    // Tab: preventDefault so the focus manager doesn't treat it as focus
+    // navigation; on an empty query it goes to `onTabOnEmpty`
     if (e.name === 'tab') {
       e.preventDefault()
+      if (onTabOnEmpty && query === '') onTabOnEmpty()
       return
     }
 

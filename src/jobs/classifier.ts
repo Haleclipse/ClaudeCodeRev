@@ -90,6 +90,9 @@ export type ClassifiedResult = Classification & {
 /** How the classification is produced: the model, or the rules alone. */
 export type ClassifierEngine = 'llm' | 'heuristic'
 
+/** What the latest end-of-turn classification left the job at. */
+export type ClassifierLastResult = Pick<JobState, 'tempo' | 'block' | 'needs'>
+
 export type ClassifierJobState = {
   prevState: string
   prevStateSince: number
@@ -106,6 +109,8 @@ export type ClassifierJobState = {
   permissionBridgeSubscribed: boolean
   bridgeWriteChain: Promise<void>
   lastEmittedDetail: string
+  /** Set by the end-of-turn classification of a background session. */
+  lastResult: ClassifierLastResult | null
   /** Receives each classification; set by the stop hooks every turn. */
   onClassified?: (result: ClassifiedResult, midturn: boolean) => void
 }
@@ -143,6 +148,7 @@ export function createClassifierJobState(): ClassifierJobState {
     permissionBridgeSubscribed: false,
     bridgeWriteChain: Promise.resolve(),
     lastEmittedDetail: '',
+    lastResult: null,
   }
 }
 
@@ -308,6 +314,7 @@ async function setJobActive(jobId: string, prompt?: string): Promise<void> {
       inFlight: getInflightWork(),
       needs: undefined,
       block: undefined,
+      suggestedReply: undefined,
       output: null,
       updatedAt: now,
     },
@@ -361,6 +368,7 @@ export async function setPermissionBlock(
       inFlight: getInflightWork(),
       needs: needs ?? undefined,
       block: action?.questions ? { questions: action.questions } : undefined,
+      suggestedReply: undefined,
       updatedAt: new Date().toISOString(),
     },
     { tempo, needs: needs ?? '' },
@@ -819,6 +827,15 @@ async function classifySession(
         : result.tempo === 'blocked'
           ? result.needs
           : undefined
+  if (!midturn)
+    state.lastResult = {
+      tempo,
+      block:
+        isTerminalJobState(result.state) || !blockedMeanwhile
+          ? undefined
+          : latest?.block,
+      needs,
+    }
   await saveJobState(
     dir,
     {

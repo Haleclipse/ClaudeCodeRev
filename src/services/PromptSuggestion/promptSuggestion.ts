@@ -1,5 +1,13 @@
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 import { getTerminalFocusState } from '../../ink/terminal-focus-state.js'
+import type { ClassifierJobState } from '../../jobs/classifier.js'
+import {
+  getJobDir,
+  getJobShortId,
+  invalidateJobState,
+  readJobState,
+  writeJobState,
+} from '../../jobs/state.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type { Message } from '../../types/message.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
@@ -18,6 +26,7 @@ import {
   createUserMessage,
   getLastAssistantMessage,
 } from '../../utils/messages.js'
+import { redact } from '../../utils/redact.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { isTeammate } from '../../utils/teammate.js'
 import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
@@ -186,12 +195,15 @@ export async function tryGenerateSuggestion(
 
 export async function executePromptSuggestion(
   context: REPLHookContext,
+  jobState?: ClassifierJobState['lastResult'],
 ): Promise<void> {
   if (context.querySource !== 'repl_main_thread') return
-  // Nobody is looking: a detached bg session, or the terminal lost focus
+  // Nobody is looking: a detached bg session, or the terminal lost focus. A bg
+  // session blocked without questions gets a suggestion either way
   const focus = getTerminalFocusState(),
-    bg = isBgSession()
-  if (bg ? focus !== 'focused' : focus === 'blurred') {
+    bg = isBgSession(),
+    blockedInBg = bg && jobState?.tempo === 'blocked' && !jobState.block
+  if (bg ? focus !== 'focused' && !blockedInBg : focus === 'blurred') {
     logSuggestionSuppressed(
       bg ? 'bg_unattached' : 'unfocused',
       undefined,
@@ -226,7 +238,17 @@ export async function executePromptSuggestion(
       },
     }))
 
-    if (isSpeculationEnabled() && result.suggestion) {
+    if (blockedInBg) {
+      void persistSuggestedReply(result.suggestion, jobState?.needs).catch(
+        logError,
+      )
+    }
+
+    if (
+      (!bg || getTerminalFocusState() === 'focused') &&
+      isSpeculationEnabled() &&
+      result.suggestion
+    ) {
       void startSpeculation(
         result.suggestion,
         context,
@@ -250,6 +272,28 @@ export async function executePromptSuggestion(
       currentAbortController = null
     }
   }
+}
+
+/**
+ * Keep a suggestion in the job record as the reply to offer, while the job is
+ * still blocked on the same `needs`. One that redaction would change is not
+ * kept.
+ */
+async function persistSuggestedReply(
+  suggestion: string,
+  needs: string | undefined,
+): Promise<void> {
+  if (redact(suggestion) !== suggestion) return
+  const dir = getJobDir(getJobShortId())
+  invalidateJobState(dir)
+  const record = await readJobState(dir)
+  if (
+    record?.tempo !== 'blocked' ||
+    record.needs !== needs ||
+    record.suggestedReply === suggestion
+  )
+    return
+  await writeJobState(dir, { ...record, suggestedReply: suggestion })
 }
 
 const MAX_PARENT_UNCACHED_TOKENS = 10_000
@@ -297,6 +341,8 @@ NEVER SUGGEST:
 - Multiple sentences
 
 Stay silent if the next step isn't obvious from what the user said.
+
+Stay silent if a suggestion could be unsafe or inappropriate — including any sensitive topic (security incidents, credentials, harm, private data). Even when the user is doing legitimate security or cybersecurity work, do not predict potentially unsafe actions.
 
 Format: 2-12 words, match the user's style. Or nothing.
 
