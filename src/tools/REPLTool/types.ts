@@ -1,5 +1,4 @@
 import type { Context } from 'vm'
-import type { ToolProgress } from '../../Tool.js'
 
 export type ReplProgressData = {
   type: 'repl_tool_call'
@@ -11,7 +10,11 @@ export type ReplProgressData = {
   error?: string
 }
 
-export type ReplProgress = ToolProgress<ReplProgressData>
+export type ReplProgress = {
+  type: 'progress'
+  toolUseID: string
+  data: ReplProgressData
+}
 
 export type ReplProgressCallback = (progress: ReplProgress) => void
 
