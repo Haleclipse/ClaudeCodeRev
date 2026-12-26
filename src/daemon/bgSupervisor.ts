@@ -3,6 +3,7 @@
 // state of ended sessions.
 
 import { mkdir, readdir, readFile, rm, unlink } from 'fs/promises'
+import { freemem } from 'os'
 import { join } from 'path'
 import {
   getJobDir,
@@ -63,7 +64,9 @@ import {
 } from './spare.js'
 
 /** How long a settled worker stays before it is retired. */
-const RETIRE_GRACE_MS = 3600000
+const RETIRE_GRACE_MS = 3600000,
+  // The same while free memory is low
+  LOW_MEMORY_RETIRE_GRACE_MS = 60000
 
 export type BgSupervisorOptions = {
   spawnPty?: PtySpawner
@@ -75,6 +78,19 @@ export type BgSupervisorOptions = {
   onYield?: () => boolean
   /** Runs when the number of leases or live sessions may have changed. */
   onKeepAliveChange?: () => void
+}
+
+/**
+ * Free memory in bytes below which settled workers are retired early and no
+ * spare is kept; 0 on macOS, where neither applies.
+ */
+function getLowMemoryThreshold(): number {
+  if (getPlatform() === 'macos') return 0
+  return (
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_low_mem_mb', 1024) *
+    1024 *
+    1024
+  )
 }
 
 /**
@@ -104,6 +120,14 @@ export async function startBgSupervisor(
     const prepareSpare = () => {
       // With the flag off, a host already running goes too
       if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_spare_enable', true)) {
+        if (spare) {
+          spare.dispose()
+          spare = null
+        }
+        return
+      }
+      const threshold = getLowMemoryThreshold()
+      if (threshold > 0 && freemem() < threshold) {
         if (spare) {
           spare.dispose()
           spare = null
@@ -189,6 +213,32 @@ export async function startBgSupervisor(
         } else {
           logFeatureOk('daemon_bg_session_create')
         }
+        return
+      }
+      const freeMemory = freemem()
+      const threshold = getLowMemoryThreshold()
+      if (threshold > 0 && freeMemory < threshold && workers.size > 0) {
+        const freeMb = Math.round(freeMemory / 1024 / 1024)
+        log(
+          `bg: low memory (${freeMb}MB free) — retiring settled workers before spawning ${entry.short}`,
+        )
+        logEvent('tengu_bg_dispatch_low_mem', {
+          free_mb: freeMb,
+          handles: workers.size,
+        })
+        for (const worker of workers.values()) {
+          worker
+            .retireIfSettled(LOW_MEMORY_RETIRE_GRACE_MS)
+            .catch(error => logError(error))
+        }
+      }
+      // A spare dispatch only warms a session up
+      if (
+        entry.source === 'spare' &&
+        threshold > 0 &&
+        freeMemory < threshold
+      ) {
+        log(`bg: low memory — skipping spare dispatch ${entry.short}`)
         return
       }
       // A restart for an upgrade is not handed to the spare
@@ -391,13 +441,20 @@ export async function startBgSupervisor(
     if (workers.size > 0) spareWanted = true
     prepareSpare()
     const retireTimer = setInterval(
-      (handles: Map<string, BgWorker>) => {
+      (handles: Map<string, BgWorker>, replenishSpare: () => void) => {
+        const threshold = getLowMemoryThreshold()
+        const grace =
+          threshold > 0 && freemem() < threshold
+            ? LOW_MEMORY_RETIRE_GRACE_MS
+            : RETIRE_GRACE_MS
         for (const worker of handles.values()) {
-          worker.retireIfSettled(RETIRE_GRACE_MS).catch(error => logError(error))
+          worker.retireIfSettled(grace).catch(error => logError(error))
         }
+        replenishSpare()
       },
       60000,
       workers,
+      prepareSpare,
     )
     retireTimer.unref()
     return {
