@@ -5646,8 +5646,9 @@ export async function getLogByIndex(index: number): Promise<LogOption | null> {
 export async function findUnresolvedToolUse(
   toolUseId: string,
 ): Promise<AssistantMessage | null> {
+  let transcriptPath: string | undefined
   try {
-    const transcriptPath = getTranscriptPath()
+    transcriptPath = getTranscriptPath()
     const { messages } = await loadTranscriptFile(transcriptPath)
 
     let toolUseMessage = null
@@ -5680,8 +5681,18 @@ export async function findUnresolvedToolUse(
       }
     }
 
+    if (!toolUseMessage) {
+      logForDebugging(
+        `findUnresolvedToolUse: tool_use ${toolUseId} not present in transcript ${transcriptPath} (${messages.size} messages)`,
+        { level: 'warn' },
+      )
+    }
     return toolUseMessage
-  } catch {
+  } catch (e) {
+    logForDebugging(
+      `findUnresolvedToolUse: failed to read transcript${transcriptPath ? ` ${transcriptPath}` : ''} for tool_use ${toolUseId}: ${e}`,
+      { level: 'warn' },
+    )
     return null
   }
 }
