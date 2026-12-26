@@ -239,6 +239,10 @@ async function fetchPrStatusViaRest(
       listChanged = true
       const parsed = pullListSchema().safeParse(await response.json()),
         first = parsed.success ? parsed.data[0] : undefined
+      // Another PR's decision does not carry over
+      if (first && restCache.pr?.number !== first.number) {
+        restCache.reviewDecision = ''
+      }
       restCache.pr = first
         ? { number: first.number, url: first.html_url, isDraft: first.draft }
         : null
@@ -261,12 +265,16 @@ async function fetchPrStatusViaRest(
     listChanged ||
     Date.now() - restCache.lastReviewFetchAt >= REVIEW_REFRESH_MS
   if (reviewIsStale) {
-    restCache.reviewDecision = await fetchReviewDecision(
+    const decision = await fetchReviewDecision(
       { host: origin.host, owner: base.owner, repo: base.repo },
       token,
       restCache.pr.number,
     )
-    restCache.lastReviewFetchAt = Date.now()
+    // After a failure the old decision stays and the next poll asks again
+    if (decision !== null) {
+      restCache.reviewDecision = decision
+      restCache.lastReviewFetchAt = Date.now()
+    }
   }
   return {
     number: restCache.pr.number,
@@ -278,12 +286,15 @@ async function fetchPrStatusViaRest(
   }
 }
 
-/** The PR's reviewDecision over GraphQL; '' on any failure. */
+/**
+ * The PR's reviewDecision over GraphQL: '' when it has none, null on any
+ * failure.
+ */
 async function fetchReviewDecision(
   repo: HostedRepo,
   token: string,
   number: number,
-): Promise<string> {
+): Promise<string | null> {
   const url =
       repo.host === 'github.com'
         ? 'https://api.github.com/graphql'
@@ -306,13 +317,13 @@ async function fetchReviewDecision(
       redirect: 'error',
       signal: AbortSignal.timeout(GH_TIMEOUT_MS),
     })
-    if (!response.ok) return ''
+    if (!response.ok) return null
     const parsed = reviewDecisionSchema().safeParse(await response.json())
     return parsed.success
       ? (parsed.data.data.repository?.pullRequest?.reviewDecision ?? '')
-      : ''
+      : null
   } catch {
-    return ''
+    return null
   }
 }
 
@@ -340,8 +351,8 @@ const parentRepoSchema = lazySchema(() =>
   }),
 )
 
-/** Resolved once per process. */
-let baseRepo: Repo | undefined
+/** The last one resolved, with the origin it was resolved for. */
+let baseRepo: (Repo & { forOrigin: string }) | undefined
 
 /**
  * The repository PRs are opened against: the `upstream` remote on the same
@@ -351,16 +362,18 @@ async function resolveBaseRepo(
   origin: HostedRepo,
   token: string,
 ): Promise<Repo> {
-  if (baseRepo) return baseRepo
+  const forOrigin = `${origin.host}/${origin.owner}/${origin.repo}`
+  if (baseRepo?.forOrigin === forOrigin) return baseRepo
   const upstreamUrl = await getUpstreamRemoteUrl(),
     upstream = upstreamUrl ? parseRemoteRepo(upstreamUrl) : null
   if (upstream && upstream.host === origin.host) {
-    baseRepo = { owner: upstream.owner, repo: upstream.repo }
+    baseRepo = { forOrigin, owner: upstream.owner, repo: upstream.repo }
     return baseRepo
   }
-  baseRepo = (await fetchParentRepo(origin, token)) ?? {
-    owner: origin.owner,
-    repo: origin.repo,
+  const parent = await fetchParentRepo(origin, token)
+  baseRepo = {
+    forOrigin,
+    ...(parent ?? { owner: origin.owner, repo: origin.repo }),
   }
   return baseRepo
 }

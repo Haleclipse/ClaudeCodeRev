@@ -102,7 +102,12 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
       lastFetchRef.current = start
       const needsAuth = result === 'needs-auth',
         pr = needsAuth ? null : result
-      emptyStreakRef.current = pr === null ? emptyStreakRef.current + 1 : 0
+      // Waiting for a login does not lengthen the backoff
+      emptyStreakRef.current = needsAuth
+        ? 1
+        : pr === null
+          ? emptyStreakRef.current + 1
+          : 0
 
       setPrStatus(prev => {
         if (
