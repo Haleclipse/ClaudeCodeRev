@@ -234,7 +234,8 @@ function startDetachedPoll(
         // would kill mid-execution) and skip the choice dialog (already chose).
         // Guard on task status so a poll that resolves after stopUltraplan
         // doesn't notify for a killed session.
-        if (taskRegistry.get(taskId)?.status !== 'running') return
+        const task = taskRegistry.get(taskId)
+        if (task?.status !== 'running') return
         // Completed here — drop the sidecar so a resumed session doesn't
         // restore the task.
         void deleteRemoteAgentMetadata(taskId).catch(e =>
@@ -276,7 +277,8 @@ function startDetachedPoll(
       // If the task was stopped (stopUltraplan sets status=killed), the poll
       // erroring is expected — skip the failure notification and cleanup
       // (kill() already archived; stopUltraplan cleared the URL).
-      if (taskRegistry.get(taskId)?.status !== 'running') return
+      const task = taskRegistry.get(taskId)
+      if (task?.status !== 'running') return
       failed = true
       const now = Date.now()
       const stats = e instanceof UltraplanPollError ? e.eventStats : undefined

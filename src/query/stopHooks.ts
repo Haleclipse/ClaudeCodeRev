@@ -372,11 +372,10 @@ export async function* handleStopHooks(
     // The hook itself when it is one of the session's Stop hooks
     const findSessionStopHook = (hook?: PromptHook) => {
       if (!hook) return
-      return (
+      const hooks = (
         getSessionHooks(appState, getSessionId(), 'Stop').get('Stop') ?? []
-      )
-        .flatMap(matcher => matcher.hooks)
-        .some(sessionHook => isHookEqual(sessionHook, hook))
+      ).flatMap(matcher => matcher.hooks)
+      return hooks.some(sessionHook => isHookEqual(sessionHook, hook))
         ? hook
         : undefined
     }

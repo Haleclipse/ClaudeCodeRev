@@ -36,9 +36,10 @@ export function GoalStatusIndicator({
     const rgb = parseRGB(theme.permission)
     if (!rgb) return null
     return Array.from({ length: PULSE_FRAMES }, (_, i) => {
-      const brightness =
-        1 -
-        PULSE_DEPTH * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / PULSE_FRAMES))
+      const dip =
+        PULSE_DEPTH *
+        (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / PULSE_FRAMES))
+      const brightness = 1 - dip
       return toRGBColor({
         r: Math.round(rgb.r * brightness),
         g: Math.round(rgb.g * brightness),

@@ -31,15 +31,11 @@ export function mergeStandaloneAgentContext(
   patch: Partial<NonNullable<AppState['standaloneAgentContext']>>,
 ): AppState {
   const context = appState.standaloneAgentContext
-  if (
-    !Object.keys(patch).some(
-      key =>
-        context?.[key as keyof typeof patch] !==
-        patch[key as keyof typeof patch],
-    )
-  ) {
-    return appState
-  }
+  const changed = Object.keys(patch).some(
+    key =>
+      context?.[key as keyof typeof patch] !== patch[key as keyof typeof patch],
+  )
+  if (!changed) return appState
   return {
     ...appState,
     standaloneAgentContext: {
