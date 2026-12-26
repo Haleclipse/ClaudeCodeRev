@@ -7,6 +7,7 @@ import {
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { format } from 'util'
 import { shutdownDatadog } from '../../services/analytics/datadog.js'
+import { withFeatureHealth } from '../../services/analytics/featureHealth.js'
 import { shutdown1PEventLogging } from '../../services/analytics/firstPartyEventLogger.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -237,32 +238,34 @@ export function createChromeContext(
 }
 
 export async function runClaudeInChromeMcpServer(): Promise<void> {
-  enableConfigs()
-  initializeAnalyticsSink()
-  const context = createChromeContext()
+  return withFeatureHealth('chrome_mcp_server_start', async () => {
+    enableConfigs()
+    initializeAnalyticsSink()
+    const context = createChromeContext()
 
-  const server = createClaudeForChromeMcpServer(context)
-  const transport = new StdioServerTransport()
+    const server = createClaudeForChromeMcpServer(context)
+    const transport = new StdioServerTransport()
 
-  // Exit when parent process dies (stdin pipe closes).
-  // Flush analytics before exiting so final-batch events (e.g. disconnect) aren't lost.
-  let exiting = false
-  const shutdownAndExit = async (): Promise<void> => {
-    if (exiting) {
-      return
+    // Exit when parent process dies (stdin pipe closes).
+    // Flush analytics before exiting so final-batch events (e.g. disconnect) aren't lost.
+    let exiting = false
+    const shutdownAndExit = async (): Promise<void> => {
+      if (exiting) {
+        return
+      }
+      exiting = true
+      await shutdown1PEventLogging()
+      await shutdownDatadog()
+      // eslint-disable-next-line custom-rules/no-process-exit
+      process.exit(0)
     }
-    exiting = true
-    await shutdown1PEventLogging()
-    await shutdownDatadog()
-    // eslint-disable-next-line custom-rules/no-process-exit
-    process.exit(0)
-  }
-  process.stdin.on('end', () => void shutdownAndExit())
-  process.stdin.on('error', () => void shutdownAndExit())
+    process.stdin.on('end', () => void shutdownAndExit())
+    process.stdin.on('error', () => void shutdownAndExit())
 
-  logForDebugging('[Claude in Chrome] Starting MCP server')
-  await server.connect(transport)
-  logForDebugging('[Claude in Chrome] MCP server started')
+    logForDebugging('[Claude in Chrome] Starting MCP server')
+    await server.connect(transport)
+    logForDebugging('[Claude in Chrome] MCP server started')
+  })
 }
 
 class DebugLogger implements Logger {

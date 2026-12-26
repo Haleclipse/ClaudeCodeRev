@@ -18,6 +18,7 @@ import { createServer, type Server, type Socket } from 'net'
 import { homedir, platform } from 'os'
 import { join } from 'path'
 import { z } from 'zod'
+import { withFeatureHealth } from '../../services/analytics/featureHealth.js'
 import { lazySchema } from '../lazySchema.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { getSecureSocketPath, getSocketDir } from './common.js'
@@ -56,28 +57,30 @@ export function sendChromeMessage(message: string): void {
 }
 
 export async function runChromeNativeHost(): Promise<void> {
-  log('Initializing...')
+  return withFeatureHealth('chrome_native_host_run', async () => {
+    log('Initializing...')
 
-  const host = new ChromeNativeHost()
-  const messageReader = new ChromeMessageReader()
+    const host = new ChromeNativeHost()
+    const messageReader = new ChromeMessageReader()
 
-  // Start the native host server
-  await host.start()
+    // Start the native host server
+    await host.start()
 
-  // Process messages from Chrome until stdin closes
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  while (true) {
-    const message = await messageReader.read()
-    if (message === null) {
-      // stdin closed, Chrome disconnected
-      break
+    // Process messages from Chrome until stdin closes
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    while (true) {
+      const message = await messageReader.read()
+      if (message === null) {
+        // stdin closed, Chrome disconnected
+        break
+      }
+
+      await host.handleMessage(message)
     }
 
-    await host.handleMessage(message)
-  }
-
-  // Stop the server
-  await host.stop()
+    // Stop the server
+    await host.stop()
+  })
 }
 
 const messageSchema = lazySchema(() =>

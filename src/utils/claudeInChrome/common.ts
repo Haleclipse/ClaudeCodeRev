@@ -2,6 +2,10 @@ import { readdirSync } from 'fs'
 import { stat } from 'fs/promises'
 import { homedir, platform, userInfo } from 'os'
 import { join } from 'path'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { normalizeNameForMCP } from '../../services/mcp/normalization.js'
 import { logForDebugging } from '../debug.js'
 import { isFsInaccessible } from '../errors.js'
@@ -435,6 +439,7 @@ export async function openInChrome(url: string): Promise<boolean> {
 
   if (!browser) {
     logForDebugging('[Claude in Chrome] No compatible browser found')
+    logFeatureBad('chrome_open_url', 'no_browser')
     return false
   }
 
@@ -447,24 +452,37 @@ export async function openInChrome(url: string): Promise<boolean> {
         config.macos.appName,
         url,
       ])
-      return code === 0
+      if (code === 0) {
+        logFeatureOk('chrome_open_url')
+        return true
+      }
+      logFeatureBad('chrome_open_url', 'exec_failed')
+      return false
     }
     case 'windows': {
       // Use rundll32 to avoid cmd.exe metacharacter issues with URLs containing & | > <
       const { code } = await execFileNoThrow('rundll32', ['url,OpenURL', url])
-      return code === 0
+      if (code === 0) {
+        logFeatureOk('chrome_open_url')
+        return true
+      }
+      logFeatureBad('chrome_open_url', 'exec_failed')
+      return false
     }
     case 'wsl':
     case 'linux': {
       for (const binary of config.linux.binaries) {
         const { code } = await execFileNoThrow(binary, [url])
         if (code === 0) {
+          logFeatureOk('chrome_open_url')
           return true
         }
       }
+      logFeatureBad('chrome_open_url', 'exec_failed')
       return false
     }
     default:
+      logFeatureBad('chrome_open_url', 'exec_failed')
       return false
   }
 }
