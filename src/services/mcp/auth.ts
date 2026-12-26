@@ -44,6 +44,10 @@ import { clearKeychainCache } from '../../utils/secureStorage/macOsKeychainHelpe
 import type { SecureStorageData } from '../../utils/secureStorage/types.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../analytics/featureHealth.js'
 import { logEvent } from '../analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/metadata.js'
 import { getServerKey } from './authStorage.js'
@@ -865,11 +869,13 @@ async function performMCPXaaAuth(
         'xaa' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       idTokenCacheHit,
     })
+    logFeatureOk('mcp_oauth_flow')
   } catch (e) {
     // User-initiated cancel (Esc during IdP browser pop) isn't a failure.
     if (e instanceof AuthenticationCancelledError) {
       throw e
     }
+    logFeatureBad('mcp_oauth_flow', 'mcp_oauth_xaa_failed')
     logEvent('tengu_mcp_oauth_flow_failure', {
       authMethod:
         'xaa' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1331,6 +1337,7 @@ export async function performMCPOAuthFlow(
           ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         }),
       })
+      logFeatureOk('mcp_oauth_flow')
     } else {
       throw new Error('Unexpected auth result: ' + result)
     }
@@ -1396,6 +1403,9 @@ export async function performMCPOAuthFlow(
       }
     }
 
+    if (reason !== 'cancelled') {
+      logFeatureBad('mcp_oauth_flow', 'mcp_oauth_flow_failed')
+    }
     logEvent('tengu_mcp_oauth_flow_error', {
       flowAttemptId:
         flowAttemptId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -2417,6 +2427,10 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
         if (!metadata) {
           logMCPDebug(this.serverName, `Failed to discover OAuth metadata`)
           emitRefreshEvent('failure', 'metadata_discovery_failed')
+          logFeatureBad(
+            'mcp_oauth_refresh',
+            'mcp_oauth_refresh_metadata_failed',
+          )
           return undefined
         }
         // Cache for future refreshes
@@ -2426,6 +2440,10 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
         if (!clientInfo) {
           logMCPDebug(this.serverName, `No client information available`)
           emitRefreshEvent('failure', 'no_client_info')
+          logFeatureBad(
+            'mcp_oauth_refresh',
+            'mcp_oauth_refresh_no_client_info',
+          )
           return undefined
         }
 
@@ -2444,11 +2462,13 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
           logMCPDebug(this.serverName, `Token refresh successful`)
           await this.saveTokens(newTokens)
           emitRefreshEvent('success')
+          logFeatureOk('mcp_oauth_refresh')
           return newTokens
         }
 
         logMCPDebug(this.serverName, `Token refresh returned no tokens`)
         emitRefreshEvent('failure', 'no_tokens_returned')
+        logFeatureBad('mcp_oauth_refresh', 'mcp_oauth_refresh_no_tokens')
         return undefined
       } catch (error) {
         // Invalid grant means the refresh token itself is invalid/revoked/expired.
@@ -2494,6 +2514,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
           )
           await this.invalidateCredentials('tokens')
           emitRefreshEvent('failure', 'invalid_grant')
+          logFeatureBad('mcp_oauth_refresh', 'mcp_oauth_refresh_invalid_grant')
           return undefined
         }
 
@@ -2516,6 +2537,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
             'failure',
             isRetryable ? 'transient_retries_exhausted' : 'request_failed',
           )
+          logFeatureBad('mcp_oauth_refresh', 'mcp_oauth_refresh_request_failed')
           return undefined
         }
 

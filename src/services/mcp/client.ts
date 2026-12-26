@@ -109,7 +109,6 @@ import { getImageLimits } from '../../utils/model/imageLimits.js'
 import { getWebSocketTLSOptions } from '../../utils/mtls.js'
 import {
   getProxyFetchOptions,
-  getWebSocketProxyAgent,
   getWebSocketProxyUrl,
 } from '../../utils/proxy.js'
 import { recursivelySanitizeUnicode } from '../../utils/sanitization.js'
@@ -124,6 +123,11 @@ import {
   isPersistError,
   persistToolResult,
 } from '../../utils/toolResultStorage.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 // Side-effect import; no visible usage.
 import '../analytics/growthbook.js'
 import {
@@ -505,6 +509,7 @@ function handleRemoteAuthFailure(
     name,
     serverRef.type === 'claudeai-proxy' ? serverRef.id : undefined,
   )
+  logFeatureSad('mcp_connect', 'mcp_connect_needs_auth')
   return { name, type: 'needs-auth', config: serverRef }
 }
 
@@ -579,31 +584,6 @@ export function createClaudeAiProxyFetch(innerFetch: FetchLike): FetchLike {
       return response
     }
   }
-}
-
-// Minimal interface for WebSocket instances passed to mcpWebSocketTransport
-type WsClientLike = {
-  readonly readyState: number
-  close(): void
-  send(data: string): void
-}
-
-/**
- * Create a ws.WebSocket client with the MCP protocol.
- * Bun's ws shim types lack the 3-arg constructor (url, protocols, options)
- * that the real ws package supports, so we cast the constructor here.
- */
-async function createNodeWsClient(
-  url: string,
-  options: Record<string, unknown>,
-): Promise<WsClientLike> {
-  const wsModule = await import('ws')
-  const WS = wsModule.default as unknown as new (
-    url: string,
-    protocols: string[],
-    options: Record<string, unknown>,
-  ) => WsClientLike
-  return new WS(url, ['mcp'], options)
 }
 
 const IMAGE_MIME_TYPES = new Set([
@@ -857,23 +837,14 @@ export const connectToServer = memoize(
           }),
         }
 
-        let wsClient: WsClientLike
-        if (typeof Bun !== 'undefined') {
-          // Bun's WebSocket supports headers/proxy/tls options but the DOM typings don't
-          // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-          wsClient = new globalThis.WebSocket(serverRef.url, {
-            protocols: ['mcp'],
-            headers: wsHeaders,
-            proxy: getWebSocketProxyUrl(serverRef.url),
-            tls: tlsOptions || undefined,
-          } as unknown as string[])
-        } else {
-          wsClient = await createNodeWsClient(serverRef.url, {
-            headers: wsHeaders,
-            agent: getWebSocketProxyAgent(serverRef.url),
-            ...(tlsOptions || {}),
-          })
-        }
+        // Bun's WebSocket supports headers/proxy/tls options but the DOM typings don't
+        // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
+        const wsClient = new globalThis.WebSocket(serverRef.url, {
+          protocols: ['mcp'],
+          headers: wsHeaders,
+          proxy: getWebSocketProxyUrl(serverRef.url),
+          tls: tlsOptions || undefined,
+        } as unknown as string[])
         transport = new WebSocketTransport(wsClient)
       } else if (serverRef.type === 'ws') {
         logMCPDebug(
@@ -906,23 +877,14 @@ export const connectToServer = memoize(
           })}`,
         )
 
-        let wsClient: WsClientLike
-        if (typeof Bun !== 'undefined') {
-          // Bun's WebSocket supports headers/proxy/tls options but the DOM typings don't
-          // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-          wsClient = new globalThis.WebSocket(serverRef.url, {
-            protocols: ['mcp'],
-            headers: wsHeaders,
-            proxy: getWebSocketProxyUrl(serverRef.url),
-            tls: tlsOptions || undefined,
-          } as unknown as string[])
-        } else {
-          wsClient = await createNodeWsClient(serverRef.url, {
-            headers: wsHeaders,
-            agent: getWebSocketProxyAgent(serverRef.url),
-            ...(tlsOptions || {}),
-          })
-        }
+        // Bun's WebSocket supports headers/proxy/tls options but the DOM typings don't
+        // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
+        const wsClient = new globalThis.WebSocket(serverRef.url, {
+          protocols: ['mcp'],
+          headers: wsHeaders,
+          proxy: getWebSocketProxyUrl(serverRef.url),
+          tls: tlsOptions || undefined,
+        } as unknown as string[])
         transport = new WebSocketTransport(wsClient)
       } else if (serverRef.type === 'http') {
         logMCPDebug(name, `Initializing HTTP transport to ${serverRef.url}`)
@@ -1785,6 +1747,7 @@ export const connectToServer = memoize(
         wsIdeCount: serverStats?.wsIdeCount,
         ...mcpBaseUrlAnalytics(serverRef),
       })
+      logFeatureOk('mcp_connect')
       return {
         name,
         client,
@@ -1811,6 +1774,14 @@ export const connectToServer = memoize(
         errorCode,
         error: errorMessage(error),
       })
+      logFeatureBad(
+        'mcp_connect',
+        errorCode === 'ECONNREFUSED'
+          ? 'mcp_connect_refused'
+          : errorMessage(error).includes('timed out')
+            ? 'mcp_connect_timeout'
+            : 'mcp_connect_failed',
+      )
       logEvent('tengu_mcp_server_connection_failed', {
         connectionDurationMs,
         errorCode:
@@ -2264,8 +2235,10 @@ export const fetchToolsForClient = memoizeWithLRU(
           ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         }),
       })
+      logFeatureOk('mcp_list_tools')
       return tools
     } catch (error) {
+      logFeatureBad('mcp_list_tools', 'mcp_list_tools_failed')
       logMCPError(client.name, `Failed to fetch tools: ${errorMessage(error)}`)
       return []
     }
@@ -2291,12 +2264,14 @@ export const fetchResourcesForClient = memoizeWithLRU(
 
       if (!result.resources) return []
 
+      logFeatureOk('mcp_list_resources')
       // Add server name to each resource
       return result.resources.map(resource => ({
         ...resource,
         server: client.name,
       }))
     } catch (error) {
+      logFeatureBad('mcp_list_resources', 'mcp_list_resources_failed')
       logMCPError(
         client.name,
         `Failed to fetch resources: ${errorMessage(error)}`,
@@ -2327,6 +2302,7 @@ export const fetchResourceTemplatesForClient = memoizeWithLRU(
       logEvent('tengu_mcp_resource_templates_fetched', {
         template_count: templates.length,
       })
+      logFeatureOk('mcp_list_resource_templates')
 
       // Add server name to each resource template
       return templates.map(template => ({
@@ -2396,8 +2372,13 @@ export async function completeResourceTemplateArgument(
           ? { arguments: resolvedArgs }
           : undefined,
     })
+    logFeatureOk('mcp_complete_resource_template')
     return result.completion.values
   } catch (error) {
+    logFeatureBad(
+      'mcp_complete_resource_template',
+      'mcp_complete_resource_template_failed',
+    )
     logMCPDebug(
       client.name,
       `Failed to complete resource template: ${errorMessage(error)}`,
@@ -2427,6 +2408,7 @@ export const fetchCommandsForClient = memoizeWithLRU(
       // Sanitize prompt data from MCP server
       const promptsToProcess = recursivelySanitizeUnicode(result.prompts)
 
+      logFeatureOk('mcp_list_prompts')
       // Convert MCP prompts to our Command format
       return promptsToProcess.map(prompt => {
         const argNames = Object.values(prompt.arguments ?? {}).map(k => k.name)
@@ -2465,8 +2447,10 @@ export const fetchCommandsForClient = memoizeWithLRU(
                   ),
                 ),
               )
+              logFeatureOk('mcp_get_prompt')
               return transformed.flat()
             } catch (error) {
+              logFeatureBad('mcp_get_prompt', 'mcp_get_prompt_failed')
               logMCPError(
                 client.name,
                 `Error running command '${prompt.name}': ${errorMessage(error)}`,
@@ -2477,6 +2461,7 @@ export const fetchCommandsForClient = memoizeWithLRU(
         }
       })
     } catch (error) {
+      logFeatureBad('mcp_list_prompts', 'mcp_list_prompts_failed')
       logMCPError(
         client.name,
         `Failed to fetch commands: ${errorMessage(error)}`,
@@ -2549,6 +2534,7 @@ export async function reconnectMcpServerImpl(
     }
 
     if (client.type !== 'connected') {
+      logFeatureSad('mcp_reconnect', 'mcp_reconnect_not_connected')
       return {
         client,
         tools: [],
@@ -2589,6 +2575,7 @@ export async function reconnectMcpServerImpl(
       }
     }
 
+    logFeatureOk('mcp_reconnect')
     return {
       client,
       tools: [...tools, ...resourceTools],
@@ -2599,6 +2586,7 @@ export async function reconnectMcpServerImpl(
     }
   } catch (error) {
     // Handle errors gracefully - connection might have closed during fetch
+    logFeatureBad('mcp_reconnect', 'mcp_reconnect_failed')
     logMCPError(name, `Error during reconnection: ${errorMessage(error)}`)
 
     // Return with failed status
@@ -3965,12 +3953,14 @@ export async function setupSdkMcpClients(
           serverTools.push(...sdkTools)
         }
 
+        logFeatureOk('mcp_sdk_connect')
         return {
           client: connectedClient,
           tools: serverTools,
         }
       } catch (error) {
         // If connection fails, return failed server
+        logFeatureBad('mcp_sdk_connect', 'mcp_sdk_connect_failed')
         logMCPError(name, `Failed to connect SDK MCP server: ${error}`)
         return {
           client: {

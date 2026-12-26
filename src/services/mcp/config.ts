@@ -44,6 +44,10 @@ import type { ValidationError } from '../../utils/settings/validation.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { urlMatchesPattern } from '../../utils/urlPattern.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
@@ -832,6 +836,7 @@ export async function addMcpConfig(
       try {
         await writeMcpjsonFile(mcpConfig)
       } catch (error) {
+        logFeatureBad('mcp_config_add', 'mcp_config_write_failed')
         throw new Error(`Failed to write to .mcp.json: ${error}`)
       }
       break
@@ -862,6 +867,7 @@ export async function addMcpConfig(
     default:
       throw new Error(`Cannot add MCP server to scope: ${scope}`)
   }
+  logFeatureOk('mcp_config_add')
 }
 
 /**
@@ -896,6 +902,7 @@ export async function removeMcpConfig(
       try {
         await writeMcpjsonFile(mcpConfig)
       } catch (error) {
+        logFeatureBad('mcp_config_remove', 'mcp_config_write_failed')
         throw new Error(`Failed to remove from .mcp.json: ${error}`)
       }
       break
@@ -935,6 +942,7 @@ export async function removeMcpConfig(
     default:
       throw new Error(`Cannot remove MCP server from scope: ${scope}`)
   }
+  logFeatureOk('mcp_config_remove')
 }
 
 /**
@@ -1525,6 +1533,7 @@ export function parseMcpConfigFromFilePath(params: {
       `MCP config read error for ${filePath} (scope=${scope}): ${error}`,
       { level: 'error' },
     )
+    logFeatureBad('mcp_config_parse', 'mcp_config_read_failed')
     return {
       config: null,
       errors: [
@@ -1549,6 +1558,7 @@ export function parseMcpConfigFromFilePath(params: {
       `MCP config is not valid JSON: ${filePath} (scope=${scope}, length=${configContent.length}, first100=${jsonStringify(configContent.slice(0, 100))})`,
       { level: 'error' },
     )
+    logFeatureBad('mcp_config_parse', 'mcp_config_invalid_json')
     return {
       config: null,
       errors: [
@@ -1566,6 +1576,7 @@ export function parseMcpConfigFromFilePath(params: {
     }
   }
 
+  logFeatureOk('mcp_config_parse')
   return parseMcpConfig({
     configObject: parsedJson,
     expandVars,
