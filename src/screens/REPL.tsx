@@ -600,6 +600,7 @@ import { useIDEStatusIndicator } from 'src/hooks/notifs/useIDEStatusIndicator.js
 import { useTeammateLifecycleNotification } from 'src/hooks/notifs/useTeammateShutdownNotification.js'
 import { useFastModeNotification } from 'src/hooks/notifs/useFastModeNotification.js'
 import { useAdvisorNotification } from 'src/hooks/notifs/useAdvisorNotification.js'
+import { useStartupNotice } from 'src/hooks/notifs/useStartupNotice.js'
 import {
   AutoRunIssueNotification,
   shouldAutoRunIssue,
@@ -1540,6 +1541,7 @@ export function REPL({
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  useStartupNotice()
 
   const [showUndercoverCallout, setShowUndercoverCallout] = useState(false)
   useEffect(() => {
