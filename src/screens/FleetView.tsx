@@ -139,6 +139,7 @@ import { KeybindingSetup } from '../keybindings/KeybindingProviderSetup.js'
 // Side-effect import; no visible usage.
 import '../routines/loadRoutines.js'
 import '../routines/triggers.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -2676,7 +2677,10 @@ export function FleetView({
         ),
       [refresh],
     )
-  useEffect(() => logForDebugging('[PERF:bg-remount-end]'), [])
+  useEffect(() => {
+    logForDebugging('[PERF:bg-remount-end]')
+    logFeatureOk('screen_fleet_view')
+  }, [])
   useEffect(() => () => void removeFleetViewHeartbeat(), [])
   const stateWatcherRef = useRef<(() => void) | null>(null)
   useEffect(() => () => stateWatcherRef.current?.(), [])

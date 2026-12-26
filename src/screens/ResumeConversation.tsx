@@ -14,6 +14,10 @@ import { setClipboard } from '../ink/termio/osc.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -174,8 +178,13 @@ export function ResumeConversation({
         logCountRef.current = result.logs.length
         setLogs(result.logs)
         setLoading(false)
+        logFeatureOk('screen_resume_conversation')
       })
       .catch(error => {
+        logFeatureBad(
+          'screen_resume_conversation',
+          'resume_conversation_load_failed',
+        )
         logError(error)
         setLoading(false)
       })

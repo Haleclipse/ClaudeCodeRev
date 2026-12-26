@@ -31,6 +31,7 @@ import {
   getKeybindingsPath,
 } from '../keybindings/loadUserBindings.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { useAppState } from '../state/appStoreContext.js'
 import { getPluginErrorMessage, type PluginError } from '../types/plugin.js'
 import {
@@ -185,6 +186,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   }, [])
 
   useEffect(() => {
+    logFeatureOk('screen_doctor')
     void getDoctorDiagnostic({ probeKeychain: true }).then(setDiagnostic)
 
     void (async () => {
