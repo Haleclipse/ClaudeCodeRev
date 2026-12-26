@@ -463,7 +463,6 @@ function baseCreateAssistantMessage({
       container: null,
       model: SYNTHETIC_MODEL,
       role: 'assistant',
-      stop_details: null,
       stop_reason: 'stop_sequence',
       stop_sequence: '',
       type: 'message',
@@ -1412,9 +1411,13 @@ export function buildMessageLookups(
             (content as { tool_use_id: string }).tool_use_id,
           )
         }
-        if (content.type === 'advisor_tool_result') {
-          if (content.content.type === 'advisor_tool_result_error') {
-            erroredToolUseIDs.add(content.tool_use_id)
+        if ((content.type as string) === 'advisor_tool_result') {
+          const result = content as {
+            tool_use_id: string
+            content: { type: string }
+          }
+          if (result.content.type === 'advisor_tool_result_error') {
+            erroredToolUseIDs.add(result.tool_use_id)
           }
         }
       }
@@ -3403,7 +3406,6 @@ export function handleMessageFromStream(
         case 'bash_code_execution_tool_result':
         case 'text_editor_code_execution_tool_result':
         case 'tool_search_tool_result':
-        case 'advisor_tool_result':
         case 'compaction':
           onSetStreamMode('tool-input')
           return
