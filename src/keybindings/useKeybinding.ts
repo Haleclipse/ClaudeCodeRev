@@ -226,7 +226,7 @@ export function useKeybindings(
  * DOM events.
  */
 export function usePreDispatch(
-  handler: (input: string, key: Key) => boolean | void,
+  handler: (input: string, key: Key, sequence: string) => boolean | void,
   { isActive = true }: { isActive?: boolean } = {},
 ): void {
   const keybindingContext = useOptionalKeybindingContext()
@@ -235,8 +235,8 @@ export function usePreDispatch(
 
   useEffect(() => {
     if (!isActive || !keybindingContext) return
-    return keybindingContext.registerPreDispatch((input, key) =>
-      handlerRef.current(input, key),
+    return keybindingContext.registerPreDispatch((input, key, sequence) =>
+      handlerRef.current(input, key, sequence),
     )
   }, [isActive, keybindingContext])
 
@@ -244,7 +244,10 @@ export function usePreDispatch(
     isDomKeybindingDispatchEnabled()
       ? ignoreInput
       : (input, key, event) => {
-          if (handlerRef.current(input, key) === true) {
+          if (
+            handlerRef.current(input, key, event.keypress.sequence ?? '') ===
+            true
+          ) {
             event.stopImmediatePropagation()
           }
         },

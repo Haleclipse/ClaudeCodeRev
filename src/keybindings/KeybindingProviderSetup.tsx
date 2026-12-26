@@ -328,7 +328,13 @@ export function ChordInterceptor({
   // Shared by the useInput path and the DOM event path (isDom). `stop`
   // consumes the event on whichever path called.
   const dispatchKey = useCallback(
-    (input: string, key: Key, stop: () => void, isDom: boolean) => {
+    (
+      input: string,
+      key: Key,
+      sequence: string,
+      stop: () => void,
+      isDom: boolean,
+    ) => {
       // Build context list from registered handlers + activeContexts + Global
       // This ensures we can resolve chords for all contexts that have handlers
       const registry = handlerRegistryRef.current
@@ -420,7 +426,7 @@ export function ChordInterceptor({
       // returning true consumes the event.
       for (const preDispatch of preDispatchRef.current) {
         try {
-          if (preDispatch(input, key) === true) {
+          if (preDispatch(input, key, sequence) === true) {
             stop()
             return
           }
@@ -476,7 +482,13 @@ export function ChordInterceptor({
       if ((key.wheelUp || key.wheelDown) && pendingChordRef.current === null) {
         return
       }
-      dispatchKey(input, key, () => event.stopImmediatePropagation(), false)
+      dispatchKey(
+        input,
+        key,
+        event.keypress.sequence ?? '',
+        () => event.stopImmediatePropagation(),
+        false,
+      )
     },
     [dispatchKey, pendingChordRef],
   )
@@ -489,7 +501,7 @@ export function ChordInterceptor({
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       const { input, key } = eventToInput(event)
-      dispatchKey(input, key, () => consume(event), true)
+      dispatchKey(input, key, event.sequence, () => consume(event), true)
     },
     [dispatchKey],
   )
@@ -518,7 +530,7 @@ export function ChordInterceptor({
         fn: false,
         super: false,
       }
-      dispatchKey('', key, () => consume(event), true)
+      dispatchKey('', key, '', () => consume(event), true)
     },
     [dispatchKey],
   )

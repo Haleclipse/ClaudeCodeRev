@@ -29,8 +29,13 @@ type HandlerRegistration = {
 
 /**
  * Sees a key before keybinding resolution; returning true consumes the key.
+ * `sequence` is the raw input sequence of the key ('' for wheel events).
  */
-export type PreDispatchHandler = (input: string, key: Key) => boolean | void
+export type PreDispatchHandler = (
+  input: string,
+  key: Key,
+  sequence: string,
+) => boolean | void
 
 type KeybindingContextValue = {
   /** Resolve a key input to an action name (with chord support) */
