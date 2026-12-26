@@ -32,6 +32,7 @@
  * - Error collection and reporting
  */
 
+import { createWriteStream } from 'fs'
 import {
   copyFile,
   readdir,
@@ -45,7 +46,12 @@ import {
 } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join, relative, resolve, sep } from 'path'
-import { getInlinePlugins } from '../../bootstrap/state.js'
+import { Readable } from 'stream'
+import { pipeline } from 'stream/promises'
+import {
+  getInlinePlugins,
+  getInlinePluginUrls,
+} from '../../bootstrap/state.js'
 import {
   BUILTIN_MARKETPLACE_NAME,
   getBuiltinPlugins,
@@ -79,6 +85,7 @@ import { getFsImplementation } from '../fsOperations.js'
 import { gitExe } from '../git.js'
 import { lazySchema } from '../lazySchema.js'
 import { logError } from '../log.js'
+import { getProxyFetchOptions } from '../proxy.js'
 import { getSettings_DEPRECATED } from '../settings/settings.js'
 import {
   clearPluginSettingsBase,
@@ -3370,88 +3377,172 @@ async function finishLoadingPluginFromPath(
   return plugin
 }
 
+// Limits for the archives downloaded for --plugin-url
+const PLUGIN_URL_FETCH_TIMEOUT_MS = 30_000
+const PLUGIN_URL_MAX_BYTES = 268_435_456 // 256 MiB
+
+/** A plugin given on the command line: a --plugin-dir path or a --plugin-url. */
+type SessionPluginSpec = { kind: 'path' | 'url'; value: string }
+
 /**
- * Load session-only plugins from --plugin-dir CLI flag.
+ * Load session-only plugins from the --plugin-dir and --plugin-url CLI flags.
  *
  * These plugins are loaded directly without going through the marketplace system.
  * They appear with source='plugin-name@inline' and are always enabled for the current session.
+ * A URL is downloaded into the session plugin cache first and loaded from there
+ * as a .zip archive.
  *
- * @param sessionPluginPaths - Array of plugin directory paths from CLI
+ * @param sessionPlugins - Plugin directory paths and URLs from CLI
  * @returns LoadedPlugin objects and any errors encountered
  */
 async function loadSessionOnlyPlugins(
-  sessionPluginPaths: Array<string>,
+  sessionPlugins: SessionPluginSpec[],
 ): Promise<{ plugins: LoadedPlugin[]; errors: PluginError[] }> {
-  if (sessionPluginPaths.length === 0) {
+  if (sessionPlugins.length === 0) {
     return { plugins: [], errors: [] }
   }
 
-  const plugins: LoadedPlugin[] = []
-  const errors: PluginError[] = []
+  const results = await Promise.all(
+    sessionPlugins.map(
+      async (
+        spec,
+        index,
+      ): Promise<{
+        plugin: LoadedPlugin | undefined
+        errors: PluginError[]
+      }> => {
+        try {
+          let resolvedPath: string
+          if (spec.kind === 'url') {
+            const sessionCachePath = await getSessionPluginCachePath()
+            const url = new URL(spec.value)
+            // The query string is left out of logs and errors
+            const displayUrl = url.origin + url.pathname
+            const archiveName =
+              basename(url.pathname).replace(/\.zip$/i, '') || 'download'
+            resolvedPath = join(
+              sessionCachePath,
+              `url-${index}-${archiveName.replace(/[^a-zA-Z0-9\-_]/g, '-')}.zip`,
+            )
+            try {
+              const response = await fetch(spec.value, {
+                ...getProxyFetchOptions({ url: spec.value }),
+                signal: AbortSignal.timeout(PLUGIN_URL_FETCH_TIMEOUT_MS),
+              })
+              if (!response.ok || !response.body) {
+                throw new Error(
+                  `HTTP ${response.status} ${response.statusText} from ${displayUrl}`,
+                )
+              }
+              const contentLength = Number(
+                response.headers.get('content-length'),
+              )
+              if (contentLength > PLUGIN_URL_MAX_BYTES) {
+                throw new Error(
+                  `Plugin archive too large (${contentLength} bytes, max ${PLUGIN_URL_MAX_BYTES}) from ${displayUrl}`,
+                )
+              }
+              let received = 0
+              const body = Readable.fromWeb(
+                response.body as import('stream/web').ReadableStream,
+              )
+              body.on('data', (chunk: Buffer) => {
+                received += chunk.byteLength
+                if (received > PLUGIN_URL_MAX_BYTES) {
+                  body.destroy(
+                    new Error(
+                      `Plugin archive exceeded ${PLUGIN_URL_MAX_BYTES} bytes from ${displayUrl}`,
+                    ),
+                  )
+                }
+              })
+              const partPath = `${resolvedPath}.part`
+              await pipeline(body, createWriteStream(partPath))
+              await rename(partPath, resolvedPath)
+              logForDebugging(`Downloaded inline plugin from ${displayUrl}`)
+            } catch (error) {
+              if (!(await pathExists(resolvedPath))) throw error
+              logForDebugging(
+                `Re-fetch of inline plugin from ${displayUrl} failed; reusing cached ${resolvedPath}`,
+                { level: 'warn' },
+              )
+            }
+          } else {
+            resolvedPath = resolve(spec.value)
+            if (!(await pathExists(resolvedPath))) {
+              logForDebugging(
+                `Plugin path does not exist: ${resolvedPath}, skipping`,
+                { level: 'warn' },
+              )
+              return {
+                plugin: undefined,
+                errors: [
+                  {
+                    type: 'path-not-found',
+                    source: `inline[${index}]`,
+                    path: resolvedPath,
+                    component: 'commands',
+                  },
+                ],
+              }
+            }
+          }
 
-  for (const [index, pluginPath] of sessionPluginPaths.entries()) {
-    try {
-      let resolvedPath = resolve(pluginPath)
+          // A .zip plugin is unpacked into the session plugin cache and loaded
+          // from there, named after the archive
+          const isZip = resolvedPath.toLowerCase().endsWith('.zip')
+          const dirName = isZip
+            ? basename(resolvedPath).replace(/\.zip$/i, '')
+            : basename(resolvedPath)
+          if (isZip) {
+            const sessionCachePath = await getSessionPluginCachePath()
+            const extractPath = join(
+              sessionCachePath,
+              `inline-${index}-${dirName.replace(/[^a-zA-Z0-9\-_]/g, '-')}`,
+            )
+            await rm(extractPath, { recursive: true, force: true })
+            await extractZipToDirectory(resolvedPath, extractPath)
+            logForDebugging(`Extracted inline plugin zip to ${extractPath}`)
+            resolvedPath = extractPath
+          }
+          const { plugin, errors: pluginErrors } = await createPluginFromPath(
+            resolvedPath,
+            `${dirName}@${INLINE_MARKETPLACE_NAME}`, // temporary, will be updated after we know the real name
+            true, // always enabled
+            dirName,
+          )
 
-      if (!(await pathExists(resolvedPath))) {
-        logForDebugging(
-          `Plugin path does not exist: ${resolvedPath}, skipping`,
-          { level: 'warn' },
-        )
-        errors.push({
-          type: 'path-not-found',
-          source: `inline[${index}]`,
-          path: resolvedPath,
-          component: 'commands',
-        })
-        continue
-      }
+          // Update source to use the actual plugin name from manifest
+          plugin.source = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
+          plugin.repository = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
 
-      // A .zip plugin is unpacked into the session plugin cache and loaded
-      // from there, named after the archive
-      const isZip = resolvedPath.toLowerCase().endsWith('.zip')
-      const dirName = isZip
-        ? basename(resolvedPath).replace(/\.zip$/i, '')
-        : basename(resolvedPath)
-      if (isZip) {
-        const sessionCachePath = await getSessionPluginCachePath()
-        const extractPath = join(
-          sessionCachePath,
-          `inline-${index}-${dirName.replace(/[^a-zA-Z0-9\-_]/g, '-')}`,
-        )
-        await rm(extractPath, { recursive: true, force: true })
-        await extractZipToDirectory(resolvedPath, extractPath)
-        logForDebugging(`Extracted inline plugin zip to ${extractPath}`)
-        resolvedPath = extractPath
-      }
-      const { plugin, errors: pluginErrors } = await createPluginFromPath(
-        resolvedPath,
-        `${dirName}@${INLINE_MARKETPLACE_NAME}`, // temporary, will be updated after we know the real name
-        true, // always enabled
-        dirName,
-      )
-
-      // Update source to use the actual plugin name from manifest
-      plugin.source = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
-      plugin.repository = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
-
-      plugins.push(plugin)
-      errors.push(...pluginErrors)
-
-      logForDebugging(`Loaded inline plugin from path: ${plugin.name}`)
-    } catch (error) {
-      const errorMsg = errorMessage(error)
-      logForDebugging(
-        `Failed to load session plugin from ${pluginPath}: ${errorMsg}`,
-        { level: 'warn' },
-      )
-      errors.push({
-        type: 'generic-error',
-        source: `inline[${index}]`,
-        error: `Failed to load plugin: ${errorMsg}`,
-      })
-    }
-  }
+          logForDebugging(`Loaded inline plugin from path: ${plugin.name}`)
+          return { plugin, errors: pluginErrors }
+        } catch (error) {
+          const stripQuery = (text: string) => text.replace(/\?[^\s"']*/g, '')
+          const errorMsg = stripQuery(errorMessage(error))
+          logForDebugging(
+            `Failed to load session plugin from ${spec.kind === 'url' ? stripQuery(spec.value) : spec.value}: ${errorMsg}`,
+            { level: 'warn' },
+          )
+          return {
+            plugin: undefined,
+            errors: [
+              {
+                type: 'generic-error',
+                source: `inline[${index}]`,
+                error: `Failed to load plugin: ${errorMsg}`,
+              },
+            ],
+          }
+        }
+      },
+    ),
+  )
+  const plugins = results.flatMap(result =>
+    result.plugin ? [result.plugin] : [],
+  )
+  const errors = results.flatMap(result => result.errors)
 
   if (plugins.length > 0) {
     logForDebugging(
@@ -3463,9 +3554,10 @@ async function loadSessionOnlyPlugins(
 }
 
 /**
- * Merge plugins from session (--plugin-dir), marketplace (installed), and
- * builtin sources. Session plugins override marketplace plugins with the
- * same name — the user explicitly pointed at a directory for this session.
+ * Merge plugins from session (--plugin-dir / --plugin-url), marketplace
+ * (installed), and builtin sources. Session plugins override marketplace
+ * plugins with the same name — the user explicitly pointed at them for this
+ * session.
  *
  * Exception: marketplace plugins locked by managed settings (policySettings)
  * cannot be overridden. Enterprise admin intent beats local dev convenience.
@@ -3668,13 +3760,17 @@ async function assemblePluginLoadResult(
   }>,
 ): Promise<PluginLoadResult> {
   // Load marketplace plugins and session-only plugins in parallel.
-  // getInlinePlugins() is a synchronous state read with no dependency on
-  // marketplace loading, so these two sources can be fetched concurrently.
-  const inlinePlugins = getInlinePlugins()
+  // getInlinePlugins() and getInlinePluginUrls() are synchronous state reads
+  // with no dependency on marketplace loading, so these two sources can be
+  // fetched concurrently.
+  const sessionPlugins = [
+    ...getInlinePlugins().map(value => ({ kind: 'path' as const, value })),
+    ...getInlinePluginUrls().map(value => ({ kind: 'url' as const, value })),
+  ]
   const [marketplaceResult, sessionResult, skillResult] = await Promise.all([
     marketplaceLoader(),
-    inlinePlugins.length > 0
-      ? loadSessionOnlyPlugins(inlinePlugins)
+    sessionPlugins.length > 0
+      ? loadSessionOnlyPlugins(sessionPlugins)
       : Promise.resolve({ plugins: [], errors: [] }),
     // Skill plugin source; it has no loader.
     Promise.resolve({ plugins: [], errors: [] }),
@@ -3682,7 +3778,7 @@ async function assemblePluginLoadResult(
   // 3. Load built-in plugins that ship with the CLI
   const builtinResult = getBuiltinPlugins()
 
-  // Session plugins (--plugin-dir) override installed ones by name,
+  // Session plugins (--plugin-dir / --plugin-url) override installed ones by name,
   // UNLESS the installed plugin is locked by managed settings
   // (policySettings). See mergePluginSources() for details.
   const { plugins: allPlugins, errors: mergeErrors } = mergePluginSources({

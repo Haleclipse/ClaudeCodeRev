@@ -1,6 +1,10 @@
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join } from 'path'
-import { getInlinePlugins, getSessionId } from '../../bootstrap/state.js'
+import {
+  getInlinePlugins,
+  getInlinePluginUrls,
+  getSessionId,
+} from '../../bootstrap/state.js'
 import {
   logFeatureBad,
   logFeatureOk,
@@ -489,11 +493,16 @@ function createPluginCommand(
 }
 
 export const getPluginCommands = memoize(async (): Promise<Command[]> => {
-  // --bare: skip marketplace plugin auto-load. Explicit --plugin-dir still
-  // works — getInlinePlugins() is set by main.tsx from --plugin-dir.
+  // --bare: skip marketplace plugin auto-load. Explicit --plugin-dir and
+  // --plugin-url still work — main.tsx records them for getInlinePlugins() and
+  // getInlinePluginUrls().
   // loadAllPluginsCacheOnly already short-circuits to inline-only when
   // inlinePlugins.length > 0.
-  if (isBareMode() && getInlinePlugins().length === 0) {
+  if (
+    isBareMode() &&
+    getInlinePlugins().length === 0 &&
+    getInlinePluginUrls().length === 0
+  ) {
     return []
   }
   // Only load commands from enabled plugins
@@ -935,8 +944,12 @@ async function loadSkillsFromDirectory(
 
 export const getPluginSkills = memoize(async (): Promise<Command[]> => {
   // --bare: same gate as getPluginCommands above — honor explicit
-  // --plugin-dir, skip marketplace auto-load.
-  if (isBareMode() && getInlinePlugins().length === 0) {
+  // --plugin-dir and --plugin-url, skip marketplace auto-load.
+  if (
+    isBareMode() &&
+    getInlinePlugins().length === 0 &&
+    getInlinePluginUrls().length === 0
+  ) {
     return []
   }
   // Only load skills from enabled plugins

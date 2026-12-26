@@ -8,6 +8,7 @@ import {
   getChromeFlagOverride,
   getFlagSettingsPath,
   getInlinePlugins,
+  getInlinePluginUrls,
   getMainLoopModelOverride,
   getSessionId,
 } from '../../bootstrap/state.js'
@@ -243,6 +244,9 @@ function buildInheritedCliFlags(options?: {
   const inlinePlugins = getInlinePlugins()
   for (const pluginDir of inlinePlugins) {
     flags.push(`--plugin-dir ${quote([pluginDir])}`)
+  }
+  for (const pluginUrl of getInlinePluginUrls()) {
+    flags.push(`--plugin-url ${quote([pluginUrl])}`)
   }
 
   // Propagate --chrome / --no-chrome if explicitly set on the CLI

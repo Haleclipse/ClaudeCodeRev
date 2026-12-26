@@ -533,7 +533,7 @@ export async function pluginListHandler(
   }
 
   if (inlinePlugins.length > 0 || inlineLoadErrors.length > 0) {
-    lines.push('Session-only plugins (--plugin-dir):', '')
+    lines.push('Session-only plugins (--plugin-dir / --plugin-url):', '')
     for (const p of inlinePlugins) {
       // Same dirName≠manifestName fallback as the JSON path above — error
       // sources use the dir basename but p.source uses the manifest name.
