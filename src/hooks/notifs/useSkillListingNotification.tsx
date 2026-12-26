@@ -22,7 +22,7 @@ export function useSkillListingNotification(): void {
     getSkillToolCommands(getOriginalCwd())
       .then(skills => {
         if (cancelled) return
-        const nameOnlyNames = new Set(
+        const nameOnlyNames = new Set<string>(
           skills
             .filter(skill => getSkillOverride(skill) === 'name-only')
             .map(skill => skill.name),
