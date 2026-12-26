@@ -266,14 +266,13 @@ async function consumePrecompute(
   const statusAtPTL = entry.status
   if (entry.status === 'pending') {
     logForDebugging(`precomputed compact: awaiting in-flight (${key})`)
-    if (
-      await Promise.race([
-        entry.settled.then(() => false),
-        new Promise<boolean>(resolve => {
-          signal.addEventListener('abort', () => resolve(true), { once: true })
-        }),
-      ])
-    ) {
+    const turnAborted = await Promise.race([
+      entry.settled.then(() => false),
+      new Promise<boolean>(resolve => {
+        signal.addEventListener('abort', () => resolve(true), { once: true })
+      }),
+    ])
+    if (turnAborted) {
       logForDebugging(
         `precomputed compact: turn aborted while awaiting (${key}) — leaving entry`,
       )
@@ -304,13 +303,11 @@ export async function takePrecomputedSwap(params: {
   emittedEarlyCompactStart: boolean
 }> {
   const { toolUseContext, messages, ptlDetectedAt } = params
-  if (
-    !(
-      params.isWithheld413 &&
-      !params.hasAttemptedReactiveCompact &&
-      isPrecomputedCompactEnabled()
-    )
-  ) {
+  const eligible =
+    params.isWithheld413 &&
+    !params.hasAttemptedReactiveCompact &&
+    isPrecomputedCompactEnabled()
+  if (!eligible) {
     return { swap: undefined, emittedEarlyCompactStart: false }
   }
   const isPending =
