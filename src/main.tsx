@@ -785,6 +785,12 @@ export function startDeferredPrefetches(): void {
     void prefetchAwsCredentialsAndBedRockInfoIfSafe()
   }
   if (
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE) &&
+    !isEnvTruthy(process.env.CLAUDE_CODE_SKIP_MANTLE_AUTH)
+  ) {
+    void prefetchAwsCredentialsAndBedRockInfoIfSafe()
+  }
+  if (
     isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) &&
     !isEnvTruthy(process.env.CLAUDE_CODE_SKIP_VERTEX_AUTH)
   ) {
