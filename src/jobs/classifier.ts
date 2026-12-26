@@ -374,7 +374,7 @@ export async function setWorktreeOwnership(
 
 /**
  * Follow permission prompts and worktree changes into the job state. Subscribes
- * once; writes only in a background session. A permission write waits for the
+ * once; writes only in a background session. Each write waits for the
  * classification in flight.
  */
 export function ensurePermissionBridge(state: ClassifierJobState): void {
@@ -395,11 +395,14 @@ export function ensurePermissionBridge(state: ClassifierJobState): void {
   worktreeStateSignal.subscribe(worktreeSession => {
     if (!isBgSession()) return
     const jobId = getJobShortId()
-    state.bridgeWriteChain = state.bridgeWriteChain.then(() =>
-      setWorktreeOwnership(jobId, worktreeSession).catch(error => {
-        if (!isENOENT(error)) logError(error)
-      }),
-    )
+    state.bridgeWriteChain = state.bridgeWriteChain
+      .then(() => state.inFlight ?? undefined)
+      .catch(() => {})
+      .then(() =>
+        setWorktreeOwnership(jobId, worktreeSession).catch(error => {
+          if (!isENOENT(error)) logError(error)
+        }),
+      )
   })
 }
 
