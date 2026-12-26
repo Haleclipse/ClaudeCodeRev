@@ -392,7 +392,7 @@ export async function branchAndResume(
     // Resume into the fork
     const titleInfo = title ? ` "${effectiveTitle}"` : ''
     const originalLabel = originalTitle ? ` ("${originalTitle}")` : ''
-    const successMessage = `Branched conversation${titleInfo}. You are now in the branch. Use /resume ${originalSessionId}${originalLabel} to return to the original.`
+    const successMessage = `Branched conversation${titleInfo}. You are now in the new branch (session ${sessionId}). Use /resume ${originalSessionId}${originalLabel} to return to the original.`
 
     if (context.resume) {
       await context.resume(sessionId, forkLog, 'fork')
