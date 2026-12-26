@@ -23,6 +23,13 @@ type DecisionReasonStrings = {
   themeColor?: keyof Theme
 }
 
+// The file to edit for a hook, going by the source label of the hook
+function getHookConfigFile(hookSource: string | undefined): string {
+  if (hookSource?.startsWith('plugin')) return 'plugin hooks.json'
+  if (hookSource?.startsWith('skill')) return 'SKILL.md'
+  return 'settings.json'
+}
+
 function stringsForDecisionReason(
   reason: PermissionDecisionReason | undefined,
   toolType: 'tool' | 'command' | 'edit' | 'read',
@@ -64,7 +71,7 @@ function stringsForDecisionReason(
         : ''
       return {
         reasonString: `Hook ${chalk.bold(reason.hookName)} requires confirmation for this ${toolType}${hookReasonString}${sourceLabel}`,
-        configString: '/hooks to update',
+        configString: `${getHookConfigFile(reason.hookSource)} to update hooks`,
       }
     }
     case 'safetyCheck':
