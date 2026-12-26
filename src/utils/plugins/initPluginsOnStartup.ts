@@ -27,6 +27,7 @@ export function initPluginsOnStartup({
 }): (() => void) | undefined {
   const start = performance.now()
   const initialized = initializeVersionedPlugins()
+  profileCheckpoint('action_after_plugins_init')
   void initialized.then(async () => {
     logEvent('tengu_timer', {
       event:
@@ -34,7 +35,6 @@ export function initPluginsOnStartup({
       durationMs: Math.round(performance.now() - start),
       headless: deferToCleanup,
     })
-    profileCheckpoint('action_after_plugins_init')
     await cleanupOrphanedPluginVersionsInBackground()
     void getGlobExclusionsForPluginCache()
   })
