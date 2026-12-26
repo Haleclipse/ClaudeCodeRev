@@ -58,7 +58,6 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   HISTORY_PICKER: true, // official 2.1.124: on (5 of the 7 tokens the flag newly adds are in the bundle — "Filter history…", tengu_history_picker_select, "No matching prompts", "No history yet", previewPosition; the other two are the dialog title "Search prompts" and " more lines", which 2.1.124 rewrites); 2.1.88–2.1.123 off: "Filter history…" and tengu_history_picker_select are not in the bundle (2.1.88: bundle token-distance search)
   HISTORY_SNIP: false, // official 2.1.88: gated modules absent from its sourcemap
   CONTEXT_COLLAPSE: false, // official 2.1.88: gated modules absent from its sourcemap
-  AUTO_THEME: true, // official 2.1.111: on (ThemePicker offers "Auto (match terminal)" and ThemeProvider's effect dynamically imports watchSystemTheme; 2.1.88–2.1.110 off: the effect is empty and systemThemeWatcher.ts is a generated stub)
   REACTIVE_COMPACT: false, // official 2.1.88: gated modules absent from its sourcemap
   CACHED_MICROCOMPACT: false, // official 2.1.88: gated modules absent from its sourcemap
   TOKEN_BUDGET: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
@@ -115,7 +114,6 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   KAIROS: isDev,
   KAIROS_BRIEF: true, // official 2.1.88: gates commands/brief.ts, present in its sourcemap (KAIROS itself is off)
   KAIROS_CHANNELS: true, // official 2.1.88: gates the channel components present in its sourcemap
-  KAIROS_DREAM: true, // official 2.1.97: on (the /dream skill module is in the bundle — registerDreamSkill, tengu_kairos_dream, tengu_dream_invoked; 2.1.88–2.1.96 off: dream.ts is a generated stub)
   KAIROS_GITHUB_WEBHOOKS: isDev,
   KAIROS_PUSH_NOTIFICATION: true, // official 2.1.110: on (PushNotificationTool and the push-notification settings text are in the bundle — "Allow Claude to push to your mobile de…", "Push to your mobile device when a perm…")
   LODESTONE: true, // official 2.1.88: gated modules present in its sourcemap
@@ -132,7 +130,6 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   SHOT_STATS: isDev,
   CCR_AUTO_CONNECT: false, // official 2.1.88: bundle token-distance search; module-presence evidence was a false positive
   CCR_MIRROR: isDev,
-  CCR_REMOTE_SETUP: true, // official 2.1.88: gated modules present in its sourcemap
   ENHANCED_TELEMETRY_BETA: true, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   COWORKER_TYPE_TELEMETRY: isDev, // 2.1.91 sources no longer reference this flag (coworker_type telemetry removed)
   MEMORY_SHAPE_TELEMETRY: isDev,
