@@ -1,5 +1,8 @@
 import type { LoadedPlugin } from '../../types/plugin.js'
 import {
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
+import {
   type CustomTheme,
   loadThemesFromPathAsync,
   pluginThemeStore,
@@ -24,6 +27,7 @@ async function collectPluginThemes(
     }
   }
   registerThemeBases(themes)
+  logFeatureOk('plugin_load_themes')
   return themes.sort((a, b) => a.name.localeCompare(b.name))
 }
 

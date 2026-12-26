@@ -3,6 +3,10 @@ import { basename } from 'path'
 import { isAutoMemoryEnabled } from '../../memdir/paths.js'
 import type { AgentColorName } from '../../tools/AgentTool/agentColorManager.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
+import {
   type AgentMemoryScope,
   loadAgentMemoryPrompt,
 } from '../../tools/AgentTool/agentMemory.js'
@@ -241,6 +245,8 @@ export const loadPluginAgents = memoize(
       )
     }
 
+    // The last directory or path that failed to load, if any
+    let failureCode: string | null = null
     // Process plugins in parallel; each plugin has its own loadedPaths scope
     const perPluginAgents = await Promise.all(
       enabled.map(async (plugin): Promise<AgentDefinition[]> => {
@@ -267,6 +273,7 @@ export const loadPluginAgents = memoize(
               )
             }
           } catch (error) {
+            failureCode = 'plugin_load_agents_dir_failed'
             logForDebugging(
               `Failed to load agents from plugin ${plugin.name} default directory: ${error}`,
               { level: 'error' },
@@ -322,6 +329,7 @@ export const loadPluginAgents = memoize(
                   }
                   return []
                 } catch (error) {
+                  failureCode = 'plugin_load_agents_path_failed'
                   logForDebugging(
                     `Failed to load agents from plugin ${plugin.name} custom path ${agentPath}: ${error}`,
                     { level: 'error' },
@@ -341,6 +349,11 @@ export const loadPluginAgents = memoize(
 
     const allAgents = perPluginAgents.flat()
     logForDebugging(`Total plugin agents loaded: ${allAgents.length}`)
+    if (failureCode) {
+      logFeatureBad('plugin_load_agents', failureCode)
+    } else {
+      logFeatureOk('plugin_load_agents')
+    }
     return allAgents
   },
 )

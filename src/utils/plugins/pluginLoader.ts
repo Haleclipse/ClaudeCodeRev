@@ -58,6 +58,11 @@ import type {
   PluginLoadResult,
   PluginManifest,
 } from '../../types/plugin.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import {
@@ -1247,6 +1252,7 @@ export async function loadPluginManifest(
       if (isENOENT(error) || getErrnoCode(error) === 'ENOTDIR') continue
 
       const errorMsg = errorMessage(error)
+      logFeatureBad('plugin_load_manifest', 'plugin_load_manifest_read_failed')
       logForDebugging(
         `Plugin ${pluginName}: failed to read manifest file at ${manifestPath}. Read error: ${errorMsg}`,
         { level: 'error' },
@@ -1263,6 +1269,7 @@ export async function loadPluginManifest(
     } catch (error) {
       const errorMsg = errorMessage(error)
 
+      logFeatureBad('plugin_load_manifest', 'plugin_load_manifest_json_invalid')
       logForDebugging(
         `Plugin ${pluginName} has a corrupt manifest file at ${manifestPath}. Parse error: ${errorMsg}`,
         { level: 'error' },
@@ -1278,6 +1285,7 @@ export async function loadPluginManifest(
 
     if (result.success) {
       // Valid manifest - return the validated data
+      logFeatureOk('plugin_load_manifest')
       return {
         manifest: result.data,
         manifestPath,
@@ -1294,6 +1302,7 @@ export async function loadPluginManifest(
       )
       .join(', ')
 
+    logFeatureBad('plugin_load_manifest', 'plugin_load_manifest_schema_invalid')
     logForDebugging(
       `Plugin ${pluginName} has an invalid manifest file at ${manifestPath}. Validation errors: ${errors}`,
       { level: 'error' },
@@ -1305,6 +1314,7 @@ export async function loadPluginManifest(
   }
 
   // No manifest: create a minimal one to allow the plugin to function
+  logFeatureOk('plugin_load_manifest')
   return {
     manifest: {
       name: pluginName,
@@ -2097,6 +2107,8 @@ async function loadPluginSettings(
 ): Promise<Record<string, unknown> | undefined> {
   // Try loading settings.json from the plugin directory
   const settingsJsonPath = join(pluginPath, 'settings.json')
+  // Set when settings.json is there but can't be read or parsed
+  let parseFailed = false
   try {
     const content = await readFile(settingsJsonPath, { encoding: 'utf-8' })
     const parsed = jsonParse(content)
@@ -2106,12 +2118,14 @@ async function loadPluginSettings(
         logForDebugging(
           `Loaded settings from settings.json for plugin ${manifest.name}`,
         )
+        logFeatureOk('plugin_load_settings')
         return filtered
       }
     }
   } catch (e: unknown) {
     // Missing/inaccessible is expected - settings.json is optional
     if (!isFsInaccessible(e)) {
+      parseFailed = true
       logForDebugging(
         `Failed to parse settings.json for plugin ${manifest.name}: ${e}`,
         { level: 'warn' },
@@ -2128,10 +2142,23 @@ async function loadPluginSettings(
       logForDebugging(
         `Loaded settings from manifest for plugin ${manifest.name}`,
       )
+      if (parseFailed) {
+        logFeatureSad(
+          'plugin_load_settings',
+          'plugin_load_settings_parse_failed',
+        )
+      } else {
+        logFeatureOk('plugin_load_settings')
+      }
       return filtered
     }
   }
 
+  if (parseFailed) {
+    logFeatureSad('plugin_load_settings', 'plugin_load_settings_parse_failed')
+  } else {
+    logFeatureOk('plugin_load_settings')
+  }
   return undefined
 }
 
@@ -3654,6 +3681,14 @@ async function assemblePluginLoadResult(
 
   // 3. Cache plugin settings for synchronous access by the settings cascade
   cachePluginSettings(enabledPlugins)
+
+  if (allErrors.length > 0 && allPlugins.length === 0) {
+    logFeatureBad('plugin_load_all', 'plugin_load_total_failure')
+  } else if (allErrors.length > 0) {
+    logFeatureSad('plugin_load_all', 'plugin_load_partial_failures')
+  } else {
+    logFeatureOk('plugin_load_all')
+  }
 
   return {
     enabled: enabledPlugins,

@@ -1,6 +1,10 @@
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join } from 'path'
 import { getInlinePlugins, getSessionId } from '../../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { internSkillContent } from '../skills/contentIntern.js'
 import type { Command } from '../../types/command.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
@@ -494,6 +498,8 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
     )
   }
 
+  // The last directory, path or inline entry that failed to load, if any
+  let failureCode: string | null = null
   // Process plugins in parallel; each plugin has its own loadedPaths scope
   const perPluginCommands = await Promise.all(
     enabled.map(async (plugin): Promise<Command[]> => {
@@ -521,6 +527,7 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
             )
           }
         } catch (error) {
+          failureCode = 'plugin_load_commands_dir_failed'
           logForDebugging(
             `Failed to load commands from plugin ${plugin.name} default directory: ${error}`,
             { level: 'error' },
@@ -653,6 +660,7 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
               }
               return []
             } catch (error) {
+              failureCode = 'plugin_load_commands_path_failed'
               logForDebugging(
                 `Failed to load commands from plugin ${plugin.name} custom path ${commandPath}: ${error}`,
                 { level: 'error' },
@@ -726,6 +734,7 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
                 )
               }
             } catch (error) {
+              failureCode = 'plugin_load_commands_inline_failed'
               logForDebugging(
                 `Failed to load inline content command ${name} from plugin ${plugin.name}: ${error}`,
                 { level: 'error' },
@@ -740,6 +749,11 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
 
   const allCommands = perPluginCommands.flat()
   logForDebugging(`Total plugin commands loaded: ${allCommands.length}`)
+  if (failureCode) {
+    logFeatureBad('plugin_load_commands', failureCode)
+  } else {
+    logFeatureOk('plugin_load_commands')
+  }
   return allCommands
 })
 
@@ -931,6 +945,8 @@ export const getPluginSkills = memoize(async (): Promise<Command[]> => {
     `getPluginSkills: Processing ${enabled.length} enabled plugins`,
   )
 
+  // The last directory or path that failed to load, if any
+  let failureCode: string | null = null
   // Process plugins in parallel; each plugin has its own loadedPaths scope
   const perPluginSkills = await Promise.all(
     enabled.map(async (plugin): Promise<Command[]> => {
@@ -961,6 +977,7 @@ export const getPluginSkills = memoize(async (): Promise<Command[]> => {
             `Loaded ${skills.length} skills from plugin ${plugin.name} default directory`,
           )
         } catch (error) {
+          failureCode = 'plugin_load_skills_dir_failed'
           logForDebugging(
             `Failed to load skills from plugin ${plugin.name} default directory: ${error}`,
             { level: 'error' },
@@ -995,6 +1012,7 @@ export const getPluginSkills = memoize(async (): Promise<Command[]> => {
               )
               return skills
             } catch (error) {
+              failureCode = 'plugin_load_skills_path_failed'
               logForDebugging(
                 `Failed to load skills from plugin ${plugin.name} custom path ${skillPath}: ${error}`,
                 { level: 'error' },
@@ -1013,6 +1031,11 @@ export const getPluginSkills = memoize(async (): Promise<Command[]> => {
 
   const allSkills = perPluginSkills.flat()
   logForDebugging(`Total plugin skills loaded: ${allSkills.length}`)
+  if (failureCode) {
+    logFeatureBad('plugin_load_skills', failureCode)
+  } else {
+    logFeatureOk('plugin_load_skills')
+  }
   return allSkills
 })
 

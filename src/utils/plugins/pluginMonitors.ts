@@ -1,4 +1,9 @@
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { expandEnvVarsInString } from '../../services/mcp/envExpansion.js'
 import type { TaskContext } from '../../Task.js'
 import { spawnShellTask } from '../../tasks/LocalShellTask/LocalShellTask.js'
@@ -69,6 +74,7 @@ function collectPluginMonitors(
   plugins: LoadedPlugin[],
 ): ResolvedPluginMonitor[] {
   const monitors: ResolvedPluginMonitor[] = []
+  let resolveFailed = false
   for (const plugin of plugins) {
     const declared = plugin.monitors
     if (!declared) continue
@@ -76,12 +82,21 @@ function collectPluginMonitors(
       try {
         monitors.push(resolvePluginMonitor(monitor, plugin))
       } catch (error) {
+        resolveFailed = true
         logForDebugging(
           `plugin ${plugin.name}: failed to resolve monitor "${monitor.name}": ${error}`,
           { level: 'error' },
         )
       }
     }
+  }
+  if (resolveFailed) {
+    logFeatureBad(
+      'plugin_load_monitors',
+      'plugin_load_monitors_resolve_failed',
+    )
+  } else {
+    logFeatureOk('plugin_load_monitors')
   }
   return monitors
 }
@@ -185,6 +200,7 @@ export async function armPluginMonitors(
 ): Promise<void> {
   if (!isMonitorToolEnabled()) return
   if (getIsNonInteractiveSession()) return
+  let armFailed = false
   for (const monitor of collectPluginMonitors(plugins)) {
     if (!filter(monitor)) continue
     const key = `${monitor.pluginName}:${monitor.name}`
@@ -194,10 +210,16 @@ export async function armPluginMonitors(
       if ((await spawn(monitor, context)) === undefined) armed.delete(key)
     } catch (error) {
       armed.delete(key)
+      armFailed = true
       logForDebugging(`plugin monitor ${key}: failed to arm: ${error}`, {
         level: 'error',
       })
     }
+  }
+  if (armFailed) {
+    logFeatureSad('plugin_arm_monitor', 'plugin_arm_monitor_failed')
+  } else {
+    logFeatureOk('plugin_arm_monitor')
   }
 }
 

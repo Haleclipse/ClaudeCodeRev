@@ -1,6 +1,10 @@
 import memoize from 'lodash-es/memoize.js'
 import { basename } from 'path'
 import type { OutputStyleConfig } from '../../constants/outputStyles.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
 import { logForDebugging } from '../debug.js'
 import {
@@ -96,6 +100,8 @@ export const loadPluginOutputStyles = memoize(
       )
     }
 
+    // The last directory or path that failed to load, if any
+    let failureCode: string | null = null
     for (const plugin of enabled) {
       // Track loaded file paths to prevent duplicates within this plugin
       const loadedPaths = new Set<string>()
@@ -116,6 +122,7 @@ export const loadPluginOutputStyles = memoize(
             )
           }
         } catch (error) {
+          failureCode = 'plugin_load_output_styles_dir_failed'
           logForDebugging(
             `Failed to load output styles from plugin ${plugin.name} default directory: ${error}`,
             { level: 'error' },
@@ -159,6 +166,7 @@ export const loadPluginOutputStyles = memoize(
               }
             }
           } catch (error) {
+            failureCode = 'plugin_load_output_styles_path_failed'
             logForDebugging(
               `Failed to load output styles from plugin ${plugin.name} custom path ${stylePath}: ${error}`,
               { level: 'error' },
@@ -169,6 +177,11 @@ export const loadPluginOutputStyles = memoize(
     }
 
     logForDebugging(`Total plugin output styles loaded: ${allStyles.length}`)
+    if (failureCode) {
+      logFeatureBad('plugin_load_output_styles', failureCode)
+    } else {
+      logFeatureOk('plugin_load_output_styles')
+    }
     return allStyles
   },
 )

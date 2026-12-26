@@ -6,6 +6,9 @@ import {
   registerHookCallbacks,
 } from '../../bootstrap/state.js'
 import type { LoadedPlugin } from '../../types/plugin.js'
+import {
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { logForDebugging } from '../debug.js'
 import { settingsChangeDetector } from '../settings/changeDetector.js'
 import {
@@ -158,6 +161,7 @@ export const loadPluginHooks = memoize(async (): Promise<void> => {
   logForDebugging(
     `Registered ${totalHooks} hooks from ${enabled.length} plugins`,
   )
+  logFeatureOk('plugin_load_hooks')
 })
 
 export function clearPluginHookCache(): void {
