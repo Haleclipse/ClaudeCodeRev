@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { getOauthConfig } from 'src/constants/oauth.js'
 import { getOrganizationUUID } from 'src/services/oauth/client.js'
+import { withFeatureHealth } from '../../services/analytics/featureHealth.js'
 import { getClaudeAIOAuthTokens } from '../auth.js'
 import { toError } from '../errors.js'
 import { withOAuth401Retry } from '../http.js'
@@ -35,46 +36,48 @@ export type EnvironmentListResponse = {
 export async function fetchEnvironments(
   token?: string,
 ): Promise<EnvironmentResource[]> {
-  const accessToken = token ?? getClaudeAIOAuthTokens()?.accessToken
-  if (!accessToken) {
-    throw new Error(
-      'Claude Code web sessions require authentication with a Claude.ai account. API key authentication is not sufficient. Please run /login to authenticate, or check your authentication status with /status.',
-    )
-  }
-
-  const orgUUID = await getOrganizationUUID()
-  if (!orgUUID) {
-    throw new Error('Unable to get organization UUID')
-  }
-
-  const url = `${getOauthConfig().BASE_API_URL}/v1/environment_providers`
-
-  try {
-    const response = await withOAuth401Retry(() =>
-      axios.get<EnvironmentListResponse>(url, {
-        headers: {
-          ...getOAuthHeaders(
-            getClaudeAIOAuthTokens()?.accessToken ?? accessToken,
-          ),
-          'x-organization-uuid': orgUUID,
-        },
-        timeout: 15000,
-      }),
-    )
-
-    if (response.status !== 200) {
+  return withFeatureHealth('teleport_environments_list', async () => {
+    const accessToken = token ?? getClaudeAIOAuthTokens()?.accessToken
+    if (!accessToken) {
       throw new Error(
-        `Failed to fetch environments: ${response.status} ${response.statusText}`,
+        'Claude Code web sessions require authentication with a Claude.ai account. API key authentication is not sufficient. Please run /login to authenticate, or check your authentication status with /status.',
       )
     }
 
-    return response.data.environments
-  } catch (error) {
-    const err = toError(error)
-    logError(err)
-    // Rethrow as-is so callers can inspect the HTTP status (e.g. 401)
-    throw err
-  }
+    const orgUUID = await getOrganizationUUID()
+    if (!orgUUID) {
+      throw new Error('Unable to get organization UUID')
+    }
+
+    const url = `${getOauthConfig().BASE_API_URL}/v1/environment_providers`
+
+    try {
+      const response = await withOAuth401Retry(() =>
+        axios.get<EnvironmentListResponse>(url, {
+          headers: {
+            ...getOAuthHeaders(
+              getClaudeAIOAuthTokens()?.accessToken ?? accessToken,
+            ),
+            'x-organization-uuid': orgUUID,
+          },
+          timeout: 15000,
+        }),
+      )
+
+      if (response.status !== 200) {
+        throw new Error(
+          `Failed to fetch environments: ${response.status} ${response.statusText}`,
+        )
+      }
+
+      return response.data.environments
+    } catch (error) {
+      const err = toError(error)
+      logError(err)
+      // Rethrow as-is so callers can inspect the HTTP status (e.g. 401)
+      throw err
+    }
+  })
 }
 
 /**
@@ -86,46 +89,48 @@ export async function createDefaultCloudEnvironment(
   signal?: AbortSignal,
   token?: string,
 ): Promise<EnvironmentResource> {
-  const accessToken = token ?? getClaudeAIOAuthTokens()?.accessToken
-  if (!accessToken) {
-    throw new Error('No access token available')
-  }
-  const orgUUID = await getOrganizationUUID()
-  if (!orgUUID) {
-    throw new Error('Unable to get organization UUID')
-  }
+  return withFeatureHealth('teleport_default_environment_create', async () => {
+    const accessToken = token ?? getClaudeAIOAuthTokens()?.accessToken
+    if (!accessToken) {
+      throw new Error('No access token available')
+    }
+    const orgUUID = await getOrganizationUUID()
+    if (!orgUUID) {
+      throw new Error('Unable to get organization UUID')
+    }
 
-  const url = `${getOauthConfig().BASE_API_URL}/v1/environment_providers/cloud/create`
-  const response = await axios.post<EnvironmentResource>(
-    url,
-    {
-      name,
-      kind: 'anthropic_cloud',
-      description: 'Default - trusted network access',
-      config: {
-        environment_type: 'anthropic',
-        cwd: '/home/user',
-        init_script: null,
-        environment: {},
-        languages: [
-          { name: 'python', version: '3.11' },
-          { name: 'node', version: '20' },
-        ],
-        network_config: {
-          allowed_hosts: [],
-          allow_default_hosts: true,
+    const url = `${getOauthConfig().BASE_API_URL}/v1/environment_providers/cloud/create`
+    const response = await axios.post<EnvironmentResource>(
+      url,
+      {
+        name,
+        kind: 'anthropic_cloud',
+        description: 'Default - trusted network access',
+        config: {
+          environment_type: 'anthropic',
+          cwd: '/home/user',
+          init_script: null,
+          environment: {},
+          languages: [
+            { name: 'python', version: '3.11' },
+            { name: 'node', version: '20' },
+          ],
+          network_config: {
+            allowed_hosts: [],
+            allow_default_hosts: true,
+          },
         },
       },
-    },
-    {
-      headers: {
-        ...getOAuthHeaders(accessToken),
-        'anthropic-beta': 'ccr-byoc-2025-07-29',
-        'x-organization-uuid': orgUUID,
+      {
+        headers: {
+          ...getOAuthHeaders(accessToken),
+          'anthropic-beta': 'ccr-byoc-2025-07-29',
+          'x-organization-uuid': orgUUID,
+        },
+        timeout: 15000,
+        signal,
       },
-      timeout: 15000,
-      signal,
-    },
-  )
-  return response.data
+    )
+    return response.data
+  })
 }

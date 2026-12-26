@@ -4,6 +4,7 @@ import { getOauthConfig } from 'src/constants/oauth.js'
 import { getOrganizationUUID } from 'src/services/oauth/client.js'
 import { getClientPlatform } from 'src/utils/http.js'
 import z from 'zod/v4'
+import { withFeatureHealth } from '../../services/analytics/featureHealth.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
@@ -256,65 +257,67 @@ export async function prepareApiRequest(): Promise<{
 export async function fetchCodeSessionsFromSessionsAPI(): Promise<
   CodeSession[]
 > {
-  const { accessToken } = await prepareApiRequest()
+  return withFeatureHealth('teleport_sessions_list', async () => {
+    const { accessToken } = await prepareApiRequest()
 
-  const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions`
+    const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions`
 
-  try {
-    const response = await axiosGetWithRetry<{ data: CodeSessionRecord[] }>(
-      url,
-      { headers: getOAuthHeaders(accessToken) },
-    )
-
-    if (response.status !== 200) {
-      throw new Error(`Failed to fetch code sessions: ${response.statusText}`)
-    }
-
-    // Transform the records to CodeSession[] format
-    const sessions: CodeSession[] = response.data.data.map(session => {
-      // Extract repository info from git sources
-      const gitSource = session.config?.sources?.find(
-        (source): source is GitSource => source.type === 'git_repository',
+    try {
+      const response = await axiosGetWithRetry<{ data: CodeSessionRecord[] }>(
+        url,
+        { headers: getOAuthHeaders(accessToken) },
       )
 
-      let repo: CodeSession['repo'] = null
-      if (gitSource?.url) {
-        // Parse GitHub URL using the existing utility function
-        const repoPath = parseGitHubRepository(gitSource.url)
-        if (repoPath) {
-          const [owner, name] = repoPath.split('/')
-          if (owner && name) {
-            repo = {
-              name,
-              owner: {
-                login: owner,
-              },
-              default_branch: gitSource.revision || undefined,
+      if (response.status !== 200) {
+        throw new Error(`Failed to fetch code sessions: ${response.statusText}`)
+      }
+
+      // Transform the records to CodeSession[] format
+      const sessions: CodeSession[] = response.data.data.map(session => {
+        // Extract repository info from git sources
+        const gitSource = session.config?.sources?.find(
+          (source): source is GitSource => source.type === 'git_repository',
+        )
+
+        let repo: CodeSession['repo'] = null
+        if (gitSource?.url) {
+          // Parse GitHub URL using the existing utility function
+          const repoPath = parseGitHubRepository(gitSource.url)
+          if (repoPath) {
+            const [owner, name] = repoPath.split('/')
+            if (owner && name) {
+              repo = {
+                name,
+                owner: {
+                  login: owner,
+                },
+                default_branch: gitSource.revision || undefined,
+              }
             }
           }
         }
-      }
 
-      return {
-        id: session.id,
-        title: session.title || 'Untitled',
-        description: '', // The record doesn't have a description field
-        status: (session.status === 'archived'
-          ? 'archived'
-          : (session.worker_status ?? 'idle')) as CodeSession['status'],
-        repo,
-        turns: [], // The record doesn't have a turns field
-        created_at: session.created_at,
-        updated_at: session.last_event_at,
-      }
-    })
+        return {
+          id: session.id,
+          title: session.title || 'Untitled',
+          description: '', // The record doesn't have a description field
+          status: (session.status === 'archived'
+            ? 'archived'
+            : (session.worker_status ?? 'idle')) as CodeSession['status'],
+          repo,
+          turns: [], // The record doesn't have a turns field
+          created_at: session.created_at,
+          updated_at: session.last_event_at,
+        }
+      })
 
-    return sessions
-  } catch (error) {
-    const err = toError(error)
-    logError(err)
-    throw error
-  }
+      return sessions
+    } catch (error) {
+      const err = toError(error)
+      logError(err)
+      throw error
+    }
+  })
 }
 
 /**

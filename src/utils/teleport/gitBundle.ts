@@ -14,6 +14,11 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { type FilesApiConfig, uploadFile } from '../../services/api/filesApi.js'
 import { getCwd } from '../cwd.js'
@@ -280,6 +285,7 @@ export async function createAndUploadGitBundle(
   const workdir = opts?.cwd ?? getCwd()
   const gitRoot = findGitRoot(workdir)
   if (!gitRoot) {
+    logFeatureBad('teleport_git_bundle_upload', 'empty_repo')
     return { success: false, error: 'Not in a git repository' }
   }
 
@@ -305,6 +311,7 @@ export async function createAndUploadGitBundle(
       outcome:
         'empty_repo' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    logFeatureBad('teleport_git_bundle_upload', 'empty_repo')
     return {
       success: false,
       error: 'Repository has no commits yet',
@@ -337,6 +344,7 @@ export async function createAndUploadGitBundle(
         outcome:
           'stash_failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureBad('teleport_git_bundle_upload', 'stash_failed')
       return {
         success: false,
         error: `Could not capture uncommitted changes (git stash create: ${firstLineOf(stashResult.stderr.trim())}). Run \`git add .\` or commit, then retry.`,
@@ -375,6 +383,7 @@ export async function createAndUploadGitBundle(
           bundle.failReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         max_bytes: maxBytes,
       })
+      logFeatureBad('teleport_git_bundle_upload', bundle.failReason)
       return {
         success: false,
         error: bundle.error,
@@ -392,6 +401,7 @@ export async function createAndUploadGitBundle(
         outcome:
           'failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureBad('teleport_git_bundle_upload', 'upload_failed')
       return { success: false, error: upload.error }
     }
 
@@ -406,6 +416,13 @@ export async function createAndUploadGitBundle(
         bundle.scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       has_wip: hasWip,
     })
+    if (bundle.scope === 'head') {
+      logFeatureSad('teleport_git_bundle_upload', 'fallback_head')
+    } else if (bundle.scope === 'squashed') {
+      logFeatureSad('teleport_git_bundle_upload', 'fallback_squashed')
+    } else {
+      logFeatureOk('teleport_git_bundle_upload')
+    }
     return {
       success: true,
       fileId: upload.fileId,
