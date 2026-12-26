@@ -16,6 +16,10 @@
  * gateway.NewWebSocketStreamAdapter on the server side.
  */
 
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getWebSocketTLSOptions } from '../utils/mtls.js'
 import { getWebSocketProxyUrl } from '../utils/proxy.js'
@@ -331,6 +335,10 @@ function handleData(
       if (st.connectBuf.length > 8192) {
         sock.write('HTTP/1.1 400 Bad Request\r\n\r\n')
         sock.end()
+        logFeatureBad(
+          'egress_gateway_request',
+          'egress_gateway_request_header_too_long',
+        )
       }
       return
     }
@@ -340,6 +348,10 @@ function handleData(
     if (!m) {
       sock.write('HTTP/1.1 405 Method Not Allowed\r\n\r\n')
       sock.end()
+      logFeatureBad(
+        'egress_gateway_request',
+        'egress_gateway_request_not_connect',
+      )
       return
     }
     // Stash any bytes that arrived after the CONNECT header so they can be
@@ -371,6 +383,10 @@ function queuePending(sock: ClientSocket, st: ConnState, data: Buffer): void {
     logForDebugging(
       `[egress-gateway] pending buffer cap (${st.limits.pendingBytesCap}) exceeded; aborting request`,
       { level: 'warn' },
+    )
+    logFeatureBad(
+      'egress_gateway_request',
+      'egress_gateway_request_pending_overflow',
     )
     if (!st.established) {
       sock.write('HTTP/1.1 502 Bad Gateway\r\n\r\n')
@@ -528,6 +544,7 @@ function bindTunnelHandlers(
     if (payload && payload.length > 0) {
       if (!st.established) {
         st.established = true
+        logFeatureOk('egress_gateway_request')
       }
       sock.write(payload)
     }
@@ -539,6 +556,10 @@ function bindTunnelHandlers(
     if (st.closed) return
     st.closed = true
     if (!st.established) {
+      logFeatureBad(
+        'egress_gateway_request',
+        'egress_gateway_request_ws_error',
+      )
       sock.write('HTTP/1.1 502 Bad Gateway\r\n\r\n')
     }
     sock.end()
@@ -638,6 +659,7 @@ function openTunnel(
       `[egress-gateway] ws open failed (${reason}); attempts exhausted`,
     )
     st.closed = true
+    logFeatureBad('egress_gateway_request', 'egress_gateway_request_ws_error')
     sock.write('HTTP/1.1 502 Bad Gateway\r\n\r\n')
     sock.end()
     cleanupConn(st)

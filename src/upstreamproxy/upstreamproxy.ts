@@ -25,6 +25,10 @@
 import { mkdir, readFile, unlink, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
@@ -119,6 +123,7 @@ export async function initEgressGateway(opts?: {
       '[egress-gateway] CLAUDE_CODE_REMOTE_SESSION_ID unset; proxy disabled',
       { level: 'warn' },
     )
+    logFeatureBad('egress_gateway_init', 'egress_gateway_init_no_session_id')
     return state
   }
 
@@ -130,6 +135,7 @@ export async function initEgressGateway(opts?: {
   if (!token) token = getSessionIngressAuthToken()
   if (!token && !agentProxyToken) {
     logForDebugging('[egress-gateway] no session token; proxy disabled')
+    logFeatureBad('egress_gateway_init', 'egress_gateway_init_no_token')
     return state
   }
   logForDebugging(
@@ -176,6 +182,7 @@ export async function initEgressGateway(opts?: {
       noProxy: agentProxyUrl ? NO_PROXY_LIST_WITHOUT_PRIVATE : NO_PROXY_LIST,
     }
     logForDebugging(`[egress-gateway] enabled on 127.0.0.1:${relay.port}`)
+    logFeatureOk('egress_gateway_init')
     // Only unlink after the listener is up: if CA download or listen()
     // fails, a supervisor restart can retry with the token still on disk.
     // Only the token file is removed; an ingress-auth token is left alone.
@@ -190,6 +197,10 @@ export async function initEgressGateway(opts?: {
     logForDebugging(
       `[egress-gateway] relay start failed: ${err instanceof Error ? err.message : String(err)}; proxy disabled`,
       { level: 'warn' },
+    )
+    logFeatureBad(
+      'egress_gateway_init',
+      'egress_gateway_init_relay_start_failed',
     )
   }
 
@@ -339,6 +350,10 @@ async function downloadCaBundle(
           `[egress-gateway] ca-cert fetch ${resp.status}; proxy disabled`,
           { level: 'warn' },
         )
+        logFeatureBad(
+          'egress_gateway_init',
+          'egress_gateway_init_ca_http_error',
+        )
         return { ok: false }
       }
       const ccrCa = await resp.text()
@@ -356,6 +371,7 @@ async function downloadCaBundle(
   logForDebugging('[egress-gateway] ca-cert fetch exhausted; proxy disabled', {
     level: 'warn',
   })
+  logFeatureBad('egress_gateway_init', 'egress_gateway_init_ca_exhausted')
   return { ok: false }
 }
 
