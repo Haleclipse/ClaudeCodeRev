@@ -499,7 +499,18 @@ export async function* runPreToolUseHooks(
       tool.getToolUseSummary?.(processedInput),
     )) {
       try {
-        if (result.message) {
+        // For JSON {decision:"block"} hooks, executeHooks yields two results:
+        // {blockingError} and {message: hook_blocking_error attachment}. The
+        // blockingError path below denies the call with the same reason, so
+        // skip the attachment here to avoid reporting the block twice. The
+        // exit-code-2 path only yields {blockingError}, so it's unaffected.
+        if (
+          result.message &&
+          !(
+            result.message.type === 'attachment' &&
+            result.message.attachment.type === 'hook_blocking_error'
+          )
+        ) {
           yield { type: 'message', message: { message: result.message } }
         }
         if (result.blockingError) {
