@@ -1058,7 +1058,7 @@ function getPreviousMessageIdFromMessages(
 ): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i]!
-    if (msg.type === 'assistant' && msg.requestId) {
+    if (msg.type === 'assistant' && msg.requestId && !msg.isApiErrorMessage) {
       return msg.message.id
     }
   }
