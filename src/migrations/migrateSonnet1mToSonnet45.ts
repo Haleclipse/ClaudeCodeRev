@@ -2,6 +2,7 @@ import {
   getMainLoopModelOverride,
   setMainLoopModelOverride,
 } from '../bootstrap/state.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import {
   getSettingsForSource,
@@ -28,21 +29,26 @@ export function migrateSonnet1mToSonnet45(): void {
     return
   }
 
+  // Whether a setting or the runtime override was rewritten
+  let migrated = false
   const model = getSettingsForSource('userSettings')?.model
   if (model === 'sonnet[1m]') {
     updateSettingsForSource('userSettings', {
       model: 'sonnet-4-5-20250929[1m]',
     })
+    migrated = true
   }
 
   // Also migrate the in-memory override if already set
   const override = getMainLoopModelOverride()
   if (override === 'sonnet[1m]') {
     setMainLoopModelOverride('sonnet-4-5-20250929[1m]')
+    migrated = true
   }
 
   saveGlobalConfig(current => ({
     ...current,
     sonnet1m45MigrationComplete: true,
   }))
+  if (migrated) logFeatureOk('migration_sonnet1m_to_sonnet45')
 }

@@ -1,4 +1,8 @@
 import { logEvent } from 'src/services/analytics/index.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { uniq } from '../utils/array.js'
 import {
   getCurrentProjectConfig,
@@ -107,9 +111,14 @@ export function migrateEnableAllProjectMcpServersToSettings(): void {
     logEvent('tengu_migrate_mcp_approval_fields_success', {
       migratedCount: fieldsToRemove.length,
     })
+    logFeatureOk('migration_mcp_servers_to_settings')
   } catch (e: unknown) {
     // Log migration failure but don't throw to avoid breaking startup
     logError(e)
     logEvent('tengu_migrate_mcp_approval_fields_error', {})
+    logFeatureBad(
+      'migration_mcp_servers_to_settings',
+      'migration_mcp_servers_write_failed',
+    )
   }
 }

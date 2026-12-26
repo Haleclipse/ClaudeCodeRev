@@ -1,3 +1,4 @@
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -54,4 +55,5 @@ export function migrateLegacyOpusToCurrent(): void {
     from_model:
       model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
+  logFeatureOk('migration_legacy_opus_to_current')
 }

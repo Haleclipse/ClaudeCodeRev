@@ -1,5 +1,9 @@
 import { feature } from 'bun:bundle'
 import { logEvent } from 'src/services/analytics/index.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { logError } from '../utils/log.js'
 import { getAutoModeEnabledState } from '../utils/permissions/permissionSetup.js'
@@ -38,6 +42,7 @@ export function resetAutoModeOptInForDefaultOffer(): void {
           skipAutoPermissionPrompt: undefined,
         })
         logEvent('tengu_migrate_reset_auto_opt_in_for_default_offer', {})
+        logFeatureOk('migration_reset_auto_mode_opt_in')
       }
 
       saveGlobalConfig(c => {
@@ -46,6 +51,10 @@ export function resetAutoModeOptInForDefaultOffer(): void {
       })
     } catch (error) {
       logError(new Error(`Failed to reset auto mode opt-in: ${error}`))
+      logFeatureBad(
+        'migration_reset_auto_mode_opt_in',
+        'migration_reset_auto_mode_write_failed',
+      )
     }
   }
 }

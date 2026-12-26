@@ -1,3 +1,7 @@
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { logEvent } from '../services/analytics/index.js'
 import { DEFAULT_GLOBAL_CONFIG, getGlobalConfig } from '../utils/config.js'
 import { logError } from '../utils/log.js'
@@ -29,7 +33,12 @@ export function migrateUserIntentToSettings(): void {
     logEvent('tengu_migrate_user_intent_to_settings', {
       migrated_count: Object.keys(migrated).length,
     })
+    logFeatureOk('migration_user_intent_to_settings')
   } catch (error) {
     logError(new Error(`Failed to migrate user-intent settings: ${error}`))
+    logFeatureBad(
+      'migration_user_intent_to_settings',
+      'migration_user_intent_write_failed',
+    )
   }
 }

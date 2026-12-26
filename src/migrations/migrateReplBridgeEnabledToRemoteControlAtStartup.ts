@@ -1,3 +1,4 @@
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { saveGlobalConfig } from '../utils/config.js'
 
 /**
@@ -8,6 +9,7 @@ import { saveGlobalConfig } from '../utils/config.js'
  * Idempotent — only acts when the old key exists and the new one doesn't.
  */
 export function migrateReplBridgeEnabledToRemoteControlAtStartup(): void {
+  let migrated = false
   saveGlobalConfig(prev => {
     // The old key is no longer in the GlobalConfig type, so access it via
     // an untyped cast. Only migrate if the old key exists and the new key
@@ -17,6 +19,8 @@ export function migrateReplBridgeEnabledToRemoteControlAtStartup(): void {
     if (prev.remoteControlAtStartup !== undefined) return prev
     const next = { ...prev, remoteControlAtStartup: Boolean(oldValue) }
     delete (next as Record<string, unknown>)['replBridgeEnabled']
+    migrated = true
     return next
   })
+  if (migrated) logFeatureOk('migration_repl_bridge_to_remote_control')
 }

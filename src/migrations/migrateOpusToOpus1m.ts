@@ -1,3 +1,4 @@
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { logEvent } from '../services/analytics/index.js'
 import {
   getDefaultMainLoopModelSetting,
@@ -40,4 +41,5 @@ export function migrateOpusToOpus1m(): void {
   updateSettingsForSource('userSettings', { model: modelToSet })
 
   logEvent('tengu_opus_to_opus1m_migration', {})
+  logFeatureOk('migration_opus_to_opus1m')
 }

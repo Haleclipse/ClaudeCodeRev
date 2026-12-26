@@ -1,4 +1,5 @@
 import { logEvent } from 'src/services/analytics/index.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { isProSubscriber } from '../utils/auth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { getAPIProvider } from '../utils/model/providers.js'
@@ -48,4 +49,5 @@ export function resetProToOpusDefault(): void {
       had_custom_model: true,
     })
   }
+  logFeatureOk('migration_reset_pro_to_opus_default')
 }

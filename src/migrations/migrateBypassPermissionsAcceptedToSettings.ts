@@ -1,4 +1,8 @@
 import { logEvent } from 'src/services/analytics/index.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { logError } from '../utils/log.js'
 import {
@@ -32,9 +36,14 @@ export function migrateBypassPermissionsAcceptedToSettings(): void {
       const { bypassPermissionsModeAccepted: _, ...updatedConfig } = current
       return updatedConfig
     })
+    logFeatureOk('migration_bypass_permissions_to_settings')
   } catch (error) {
     logError(
       new Error(`Failed to migrate bypass permissions accepted: ${error}`),
+    )
+    logFeatureBad(
+      'migration_bypass_permissions_to_settings',
+      'migration_bypass_permissions_write_failed',
     )
   }
 }

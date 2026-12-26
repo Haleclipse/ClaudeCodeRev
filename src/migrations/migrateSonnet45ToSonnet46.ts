@@ -1,3 +1,4 @@
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -64,4 +65,5 @@ export function migrateSonnet45ToSonnet46(): void {
       model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     has_1m: has1m,
   })
+  logFeatureOk('migration_sonnet45_to_sonnet46')
 }

@@ -1,3 +1,4 @@
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import {
   type GlobalConfig,
   getGlobalConfig,
@@ -27,4 +28,5 @@ export function migrateLegacySeenNotifications(): void {
       ? current
       : { ...current, seenNotifications },
   )
+  logFeatureOk('migration_notification_dismissals')
 }
