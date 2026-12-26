@@ -5,7 +5,7 @@
  * This component renders nothing - it just registers the keybinding handlers.
  */
 import { feature } from 'bun:bundle'
-import { useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 // Side-effect import; no visible usage.
 import '../bootstrap/state.js'
 import { useNotifications } from '../context/notifications.js'
@@ -60,7 +60,7 @@ export function GlobalKeybindingHandlers({
   const { addNotification } = useNotifications()
 
   // Toggle todo list (ctrl+t) - cycles through views
-  const handleToggleTodos = useCallback(() => {
+  const handleToggleTodos = () => {
     logEvent('tengu_toggle_todos', {
       is_expanded: expandedView === 'tasks',
     })
@@ -95,7 +95,7 @@ export function GlobalKeybindingHandlers({
             : ('tasks' as const),
       }
     })
-  }, [expandedView, setAppState])
+  }
 
   // Toggle transcript mode (ctrl+o). Two-way prompt ↔ transcript.
   // Brief view has its own dedicated toggle on ctrl+shift+b.
@@ -122,7 +122,7 @@ export function GlobalKeybindingHandlers({
       return onGrowthBookRefresh(clearStaleBriefView)
     }
   }, [setAppState])
-  const handleToggleTranscript = useCallback(() => {
+  const handleToggleTranscript = () => {
     if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
       // Escape hatch: GB kill-switch while defaultView=chat was persisted
       // can leave isBriefOnly stuck on, showing a blank filterForBriefTool
@@ -155,29 +155,19 @@ export function GlobalKeybindingHandlers({
     } else {
       onExitTranscript()
     }
-  }, [
-    screen,
-    setScreen,
-    isBriefOnly,
-    showAllInTranscript,
-    setShowAllInTranscript,
-    messageCount,
-    setAppState,
-    onEnterTranscript,
-    onExitTranscript,
-  ])
+  }
 
   // Toggle showing all messages in transcript mode (ctrl+e)
-  const handleToggleShowAll = useCallback(() => {
+  const handleToggleShowAll = () => {
     logEvent('tengu_transcript_toggle_show_all', {
       is_expanding: !showAllInTranscript,
       message_count: messageCount,
     })
     setShowAllInTranscript(prev => !prev)
-  }, [showAllInTranscript, setShowAllInTranscript, messageCount])
+  }
 
   // Exit transcript mode (ctrl+c or escape)
-  const handleExitTranscript = useCallback(() => {
+  const handleExitTranscript = () => {
     logEvent('tengu_transcript_exit', {
       show_all: showAllInTranscript,
       message_count: messageCount,
@@ -185,19 +175,13 @@ export function GlobalKeybindingHandlers({
     setScreen('prompt')
     setShowAllInTranscript(false)
     onExitTranscript()
-  }, [
-    setScreen,
-    showAllInTranscript,
-    setShowAllInTranscript,
-    messageCount,
-    onExitTranscript,
-  ])
+  }
 
   // Toggle brief-only view (ctrl+shift+b). Pure display filter toggle —
   // does not touch opt-in state. Asymmetric gate (mirrors /brief): OFF
   // transition always allowed so the same key that got you in gets you
   // out even if the GB kill-switch fires mid-session.
-  const handleToggleBrief = useCallback(() => {
+  const handleToggleBrief = () => {
     if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
       /* eslint-disable @typescript-eslint/no-require-imports */
       const { isBriefEnabled } =
@@ -216,7 +200,7 @@ export function GlobalKeybindingHandlers({
         return { ...prev, isBriefOnly: next }
       })
     }
-  }, [isBriefOnly, setAppState])
+  }
 
   // Register keybinding handlers
   useKeybinding('app:toggleTodos', handleToggleTodos, {
@@ -248,25 +232,33 @@ export function GlobalKeybindingHandlers({
 
   // Toggle built-in terminal panel (meta+j).
   // toggle() blocks in spawnSync until the user detaches from tmux.
-  const handleToggleTerminal = useCallback(() => {
-    if (feature('TERMINAL_PANEL')) {
-      if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_terminal_panel', false)) {
-        return
+  useKeybinding(
+    'app:toggleTerminal',
+    () => {
+      if (feature('TERMINAL_PANEL')) {
+        if (
+          !getFeatureValue_CACHED_MAY_BE_STALE('tengu_terminal_panel', false)
+        ) {
+          return
+        }
+        getTerminalPanel().toggle()
       }
-      getTerminalPanel().toggle()
-    }
-  }, [addNotification])
-  useKeybinding('app:toggleTerminal', handleToggleTerminal, {
-    context: 'Global',
-  })
+    },
+    {
+      context: 'Global',
+    },
+  )
 
   // Clear screen and force full redraw (ctrl+l). Recovery path when the
   // terminal was cleared externally (macOS Cmd+K) and Ink's diff engine
   // thinks unchanged cells don't need repainting.
-  const handleRedraw = useCallback(() => {
-    instances.get(process.stdout)?.forceRedraw()
-  }, [])
-  useKeybinding('app:redraw', handleRedraw, { context: 'Global' })
+  useKeybinding(
+    'app:redraw',
+    () => {
+      instances.get(process.stdout)?.forceRedraw()
+    },
+    { context: 'Global' },
+  )
 
   // Transcript-specific bindings (only active when in transcript mode)
   const isInTranscript = screen === 'transcript'
