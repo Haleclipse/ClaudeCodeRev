@@ -20,7 +20,7 @@ import {
   collectClearedReadPaths,
 } from './services/compact/microCompact.js'
 import {
-  isReactiveCompactEnabled,
+  isReactiveCompactAllowed,
   isWithheldMediaSizeError,
   isWithheldPromptTooLong,
   tryReactiveCompact,
@@ -771,10 +771,9 @@ async function* queryLoop(
         (contextCollapse?.isContextCollapseEnabled() ?? false) &&
         isAutoCompactEnabled()
     }
-    const mainLoopModel = toolUseContext.options.mainLoopModel
     // Not when the user set the auto-compact window explicitly
     const reactiveSkip =
-      isReactiveCompactEnabled(mainLoopModel) &&
+      isReactiveCompactAllowed() &&
       isAutoCompactEnabled() &&
       !isAutoCompactWindowUserConfigured(
         toolUseContext.options.mainLoopModel,

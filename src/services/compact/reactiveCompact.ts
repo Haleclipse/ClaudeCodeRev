@@ -97,17 +97,26 @@ export type ReactiveCompactOutcome =
   | { ok: false; reason: GroupedSummaryFailureReason; detail?: string }
 
 /**
- * Reactive-only mode (GrowthBook tengu_cobalt_raccoon): proactive autocompact
- * is suppressed and prompt-too-long is handled by tryReactiveCompact.
- * Off for non-interactive sessions, for models whose context window is not
- * 1M, and for models with a served auto-compact window.
+ * Whether reactive compaction applies (GrowthBook tengu_cobalt_raccoon):
+ * tryReactiveCompact handles a prompt-too-long or media-size error. Off for
+ * non-interactive sessions.
+ */
+export function isReactiveCompactAllowed(): boolean {
+  if (getIsNonInteractiveSession()) return false
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_raccoon', false)
+}
+
+/**
+ * Reactive-only mode: proactive autocompact is suppressed and prompt-too-long
+ * is handled by tryReactiveCompact. Also off for models whose context window is
+ * not 1M, and for models with a served auto-compact window.
  */
 export function isReactiveCompactEnabled(model: string): boolean {
-  if (getIsNonInteractiveSession()) return false
+  if (!isReactiveCompactAllowed()) return false
   if (getContextWindowForModel(model, getSdkBetas()) !== 1_000_000) return false
   const canonicalModel = getCanonicalName(model)
   if (getServedAutoCompactWindow(canonicalModel) !== undefined) return false
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_raccoon', false)
+  return true
 }
 
 export { isReactiveCompactEnabled as isReactiveOnlyMode }
@@ -141,13 +150,12 @@ export async function tryReactiveCompact(params: {
 }): Promise<CompactionResult | null> {
   const { hasAttempted, querySource, aborted, messages, cacheSafeParams } =
     params
-  const model = cacheSafeParams.toolUseContext.options.mainLoopModel
   const shouldAttempt =
     !hasAttempted &&
     querySource !== 'compact' &&
     isAutoCompactEnabled() &&
     !aborted &&
-    isReactiveCompactEnabled(model)
+    isReactiveCompactAllowed()
   if (!shouldAttempt) return null
 
   const { toolUseContext } = cacheSafeParams
