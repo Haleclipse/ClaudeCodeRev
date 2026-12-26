@@ -141,12 +141,16 @@ export function isThinkingReminderEnabled(model: string): boolean {
 
 function getCommunicationStyleSection(model: string): string | null {
   if (isLeanPromptEnabled(model)) {
-    // Lean prompts drop the section; these models get one sentence on code style
+    // Lean prompts drop the section; these models get one sentence on code
+    // style, further-lean models and claude-opus-4-7 one on text output too
     if (
-      isAdditionalLeanPromptModel(model) ||
       isFurtherLeanPromptModel(model) ||
       getCanonicalName(model) === 'claude-opus-4-7'
     ) {
+      return `Write code that reads like the surrounding code: match its comment density, naming, and idiom.
+Each sentence of text output should change what the reader knows or does next.`
+    }
+    if (isAdditionalLeanPromptModel(model)) {
       return 'Write code that reads like the surrounding code: match its comment density, naming, and idiom.'
     }
     return null
