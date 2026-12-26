@@ -442,8 +442,8 @@ export async function* withRetry<T>(
               provider: getAPIProviderForStatsig(),
             })
 
-            // Throw special error to indicate fallback was triggered
             logFeatureSad('api_request', 'api_request_fallback_triggered')
+            // Throw special error to indicate fallback was triggered
             throw new FallbackTriggeredError(
               options.model,
               options.fallbackModel,
