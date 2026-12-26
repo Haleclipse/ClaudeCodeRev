@@ -1,7 +1,8 @@
 /**
  * Model discovery for a custom ANTHROPIC_BASE_URL: fetches the gateway's
  * /v1/models once at startup, caches the Claude models it lists to disk, and
- * offers them in the model picker.
+ * offers them in the model picker. Opt-in through
+ * CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY.
  */
 
 import { readFileSync } from 'fs'
@@ -12,7 +13,7 @@ import { join } from 'path'
 import { z } from 'zod/v4'
 import { getAnthropicApiKey } from '../auth.js'
 import { logForDebugging } from '../debug.js'
-import { getClaudeConfigHomeDir } from '../envUtils.js'
+import { getClaudeConfigHomeDir, isEnvTruthy } from '../envUtils.js'
 import { safeParseJSON } from '../json.js'
 import { lazySchema } from '../lazySchema.js'
 import { isEssentialTrafficOnly } from '../privacyLevel.js'
@@ -43,6 +44,8 @@ const CacheFileSchema = lazySchema(() =>
 )
 
 function isGatewayModelDiscoveryEnabled(): boolean {
+  if (!isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY))
+    return false
   if (getAPIProvider() !== 'firstParty') return false
   if (isFirstPartyAnthropicBaseUrl()) return false
   if (!process.env.ANTHROPIC_BASE_URL) return false
