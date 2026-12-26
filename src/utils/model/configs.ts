@@ -1,7 +1,10 @@
 import type { ModelName } from './model.js'
 import type { APIProvider } from './providers.js'
 
-export type ModelConfig = Record<APIProvider, ModelName | null>
+export type ModelConfig = Record<APIProvider, ModelName | null> & {
+  /** Providers where this model takes fine-grained tool streaming by default */
+  eagerInputStreaming?: { bedrock?: boolean; vertex?: boolean }
+}
 
 // @[MODEL LAUNCH]: Add a new CLAUDE_*_CONFIG constant here. Double check the correct model strings
 // here since the pattern may change.
@@ -31,6 +34,9 @@ export const CLAUDE_3_5_HAIKU_CONFIG = {
   foundry: 'claude-3-5-haiku',
   anthropicAws: 'claude-3-5-haiku-20241022',
   mantle: null,
+  eagerInputStreaming: {
+    vertex: true,
+  },
 } as const satisfies ModelConfig
 
 export const CLAUDE_HAIKU_4_5_CONFIG = {
@@ -49,6 +55,9 @@ export const CLAUDE_SONNET_4_CONFIG = {
   foundry: 'claude-sonnet-4',
   anthropicAws: 'claude-sonnet-4-20250514',
   mantle: null,
+  eagerInputStreaming: {
+    vertex: true,
+  },
 } as const satisfies ModelConfig
 
 export const CLAUDE_SONNET_4_5_CONFIG = {
@@ -58,6 +67,9 @@ export const CLAUDE_SONNET_4_5_CONFIG = {
   foundry: 'claude-sonnet-4-5',
   anthropicAws: 'claude-sonnet-4-5-20250929',
   mantle: null,
+  eagerInputStreaming: {
+    vertex: true,
+  },
 } as const satisfies ModelConfig
 
 export const CLAUDE_SONNET_4_6_CONFIG = {
@@ -67,6 +79,10 @@ export const CLAUDE_SONNET_4_6_CONFIG = {
   foundry: 'claude-sonnet-4-6',
   anthropicAws: 'claude-sonnet-4-6',
   mantle: null,
+  eagerInputStreaming: {
+    bedrock: true,
+    vertex: true,
+  },
 } as const satisfies ModelConfig
 
 export const CLAUDE_OPUS_4_CONFIG = {
@@ -94,6 +110,9 @@ export const CLAUDE_OPUS_4_5_CONFIG = {
   foundry: 'claude-opus-4-5',
   anthropicAws: 'claude-opus-4-5-20251101',
   mantle: null,
+  eagerInputStreaming: {
+    vertex: true,
+  },
 } as const satisfies ModelConfig
 
 export const CLAUDE_OPUS_4_6_CONFIG = {
@@ -103,6 +122,9 @@ export const CLAUDE_OPUS_4_6_CONFIG = {
   foundry: 'claude-opus-4-6',
   anthropicAws: 'claude-opus-4-6',
   mantle: null,
+  eagerInputStreaming: {
+    vertex: true,
+  },
 } as const satisfies ModelConfig
 
 export const CLAUDE_OPUS_4_7_CONFIG = {
@@ -112,6 +134,10 @@ export const CLAUDE_OPUS_4_7_CONFIG = {
   foundry: 'claude-opus-4-7',
   anthropicAws: 'claude-opus-4-7',
   mantle: 'anthropic.claude-opus-4-7',
+  eagerInputStreaming: {
+    bedrock: true,
+    vertex: true,
+  },
 } as const satisfies ModelConfig
 
 // @[MODEL LAUNCH]: Register the new config here.

@@ -45,7 +45,9 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { createUserMessage } from './messages.js'
+import { ALL_MODEL_CONFIGS, type ModelConfig } from './model/configs.js'
 import { isLeanPromptEnabled } from './model/leanPrompt.js'
+import { getCanonicalName } from './model/model.js'
 import {
   getAPIProvider,
   isFirstPartyAnthropicBaseUrl,
@@ -83,6 +85,18 @@ export type CacheScope = 'global' | 'org'
 export type SystemPromptBlock = {
   text: string
   cacheScope: CacheScope | null
+}
+
+// Model configs keyed by canonical name, built on first use
+let modelConfigsByCanonicalName: Record<string, ModelConfig> | undefined
+function getModelConfigByCanonicalName(model: string): ModelConfig | undefined {
+  modelConfigsByCanonicalName ??= Object.fromEntries(
+    Object.values(ALL_MODEL_CONFIGS).map(config => [
+      getCanonicalName(config.firstParty),
+      config,
+    ]),
+  )
+  return modelConfigsByCanonicalName[getCanonicalName(model)]
 }
 
 // Fields to filter from tool schemas when swarms are not enabled
@@ -164,9 +178,20 @@ export async function toolToAPISchema(
   // PR#25424). MCP tools also set inputJSONSchema but each has a stable schema,
   // so including it preserves their GB-flip cache stability.
   // Lean-prompt models get their own "L:" entries: their descriptions differ.
+  // So do Vertex / Bedrock models with fine-grained streaming on by config ("F:").
+  const provider = getAPIProvider()
+  const modelConfig = options.model
+    ? getModelConfigByCanonicalName(options.model)
+    : undefined
   const keyPrefix = isLeanPromptEnabled(options.model) ? 'L:' : ''
+  const streamingPrefix =
+    (provider === 'vertex' && modelConfig?.eagerInputStreaming?.vertex) ||
+    (provider === 'bedrock' && modelConfig?.eagerInputStreaming?.bedrock)
+      ? 'F:'
+      : ''
   const cacheKey =
     keyPrefix +
+    streamingPrefix +
     ('inputJSONSchema' in tool && tool.inputJSONSchema
       ? `${tool.name}:${stringifySchemaCached(tool.inputJSONSchema)}`
       : tool.name)
@@ -212,17 +237,25 @@ export async function toolToAPISchema(
     // Enable fine-grained tool streaming via per-tool API field.
     // Without FGTS, the API buffers entire tool input parameters before sending
     // input_json_delta events, causing multi-minute hangs on large tool inputs.
-    // Gated to direct api.anthropic.com: proxies (LiteLLM etc.) and Bedrock/Vertex
-    // with Claude 4.5 reject this field with 400. See GH#32742, PR #21729.
-    // A falsy CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING turns it off.
+    // On for direct api.anthropic.com (tengu_fgts) and for Vertex / Bedrock
+    // models whose config lists the provider, without a custom base URL:
+    // proxies (LiteLLM etc.) may reject the field with 400. See GH#32742,
+    // PR #21729. A truthy CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING turns
+    // it on for any provider and base URL, a falsy one off.
+    const fineGrainedEnv =
+      process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING
     if (
-      getAPIProvider() === 'firstParty' &&
-      isFirstPartyAnthropicBaseUrl() &&
-      !isEnvDefinedFalsy(
-        process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING,
-      ) &&
-      (getFeatureValue_CACHED_MAY_BE_STALE('tengu_fgts', false) ||
-        isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING))
+      !isEnvDefinedFalsy(fineGrainedEnv) &&
+      ((provider === 'firstParty' &&
+        isFirstPartyAnthropicBaseUrl() &&
+        getFeatureValue_CACHED_MAY_BE_STALE('tengu_fgts', false)) ||
+        (provider === 'vertex' &&
+          !process.env.ANTHROPIC_VERTEX_BASE_URL &&
+          modelConfig?.eagerInputStreaming?.vertex) ||
+        (provider === 'bedrock' &&
+          !process.env.ANTHROPIC_BEDROCK_BASE_URL &&
+          modelConfig?.eagerInputStreaming?.bedrock) ||
+        isEnvTruthy(fineGrainedEnv))
     ) {
       base.eager_input_streaming = true
     }
