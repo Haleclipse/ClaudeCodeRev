@@ -13,6 +13,10 @@
 
 import { realpath } from 'fs/promises'
 import { homedir } from 'os'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { logForDebugging } from '../debug.js'
 import {
   filterExistingPaths,
@@ -44,6 +48,7 @@ export async function handleDeepLinkUri(uri: string): Promise<number> {
     const message = error instanceof Error ? error.message : String(error)
     // biome-ignore lint/suspicious/noConsole: intentional error output
     console.error(`Deep link error: ${message}`)
+    logFeatureBad('deep_link_handle', 'parse_failed')
     return 1
   }
 
@@ -73,6 +78,7 @@ export async function handleDeepLinkUri(uri: string): Promise<number> {
     const message = error instanceof Error ? error.message : String(error)
     // biome-ignore lint/suspicious/noConsole: intentional error output
     console.error(`Deep link error: ${message}`)
+    logFeatureBad('deep_link_handle', 'launch_error')
     return 1
   }
   if (!launched) {
@@ -80,9 +86,11 @@ export async function handleDeepLinkUri(uri: string): Promise<number> {
     console.error(
       'Failed to open a terminal. Make sure a supported terminal emulator is installed.',
     )
+    logFeatureBad('deep_link_handle', 'no_terminal')
     return 1
   }
 
+  logFeatureOk('deep_link_handle')
   return 0
 }
 
