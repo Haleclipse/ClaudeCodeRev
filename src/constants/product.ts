@@ -61,10 +61,13 @@ export function getClaudeAiBaseUrl(
  * off. No-op for IDs already in `session_*` form. See toCompatSessionId in
  * src/bridge/sessionIdCompat.ts for the canonical helper (lazy-required here
  * to keep constants/ leaf-of-DAG at module-load time).
+ *
+ * `query` is appended as the query string.
  */
 export function getRemoteSessionUrl(
   sessionId: string,
   ingressUrl?: string,
+  query?: Record<string, string>,
 ): string {
   /* eslint-disable @typescript-eslint/no-require-imports */
   const { toCompatSessionId } =
@@ -72,5 +75,6 @@ export function getRemoteSessionUrl(
   /* eslint-enable @typescript-eslint/no-require-imports */
   const compatId = toCompatSessionId(sessionId)
   const baseUrl = getClaudeAiBaseUrl(compatId, ingressUrl)
-  return `${baseUrl}/code/${compatId}`
+  const url = `${baseUrl}/code/${compatId}`
+  return query ? `${url}?${new URLSearchParams(query)}` : url
 }

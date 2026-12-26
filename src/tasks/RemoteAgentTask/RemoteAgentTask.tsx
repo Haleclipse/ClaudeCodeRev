@@ -1143,5 +1143,7 @@ export const RemoteAgentTask: Task = {
  * Get the session URL for a remote task.
  */
 export function getRemoteTaskSessionUrl(sessionId: string): string {
-  return getRemoteSessionUrl(sessionId, process.env.SESSION_INGRESS_URL)
+  return getRemoteSessionUrl(sessionId, process.env.SESSION_INGRESS_URL, {
+    from: 'cli',
+  })
 }

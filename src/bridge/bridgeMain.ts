@@ -1123,7 +1123,9 @@ export async function runBridgeLoop(
           // first render tick shows the correct count and bullet list in sync.
           logger.addSession(
             compatSessionId,
-            getRemoteSessionUrl(compatSessionId, config.sessionIngressUrl),
+            getRemoteSessionUrl(compatSessionId, config.sessionIngressUrl, {
+              from: 'cli',
+            }),
           )
 
           // Start live status updates and transition to "Attached" state.

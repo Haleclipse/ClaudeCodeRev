@@ -388,7 +388,9 @@ export async function stopUltraplan(
         }
       : prev,
   )
-  const url = getRemoteSessionUrl(sessionId, process.env.SESSION_INGRESS_URL)
+  const url = getRemoteSessionUrl(sessionId, process.env.SESSION_INGRESS_URL, {
+    from: 'cli',
+  })
   enqueuePendingNotification({
     value: `Ultraplan stopped.\n\nSession: ${url}`,
     mode: 'task-notification',
@@ -409,7 +411,9 @@ export async function stopRemoteReview(
 ): Promise<void> {
   await RemoteAgentTask.kill(taskId, taskRegistry, setAppState)
   logEvent('tengu_review_remote_stopped', {})
-  const url = getRemoteSessionUrl(sessionId, process.env.SESSION_INGRESS_URL)
+  const url = getRemoteSessionUrl(sessionId, process.env.SESSION_INGRESS_URL, {
+    from: 'cli',
+  })
   enqueuePendingNotification({
     value: `Ultrareview stopped.\n\nSession: ${url}`,
     mode: 'task-notification',
@@ -598,7 +602,11 @@ async function launchDetached(opts: {
     }
     sessionId = session.id
 
-    const url = getRemoteSessionUrl(session.id, process.env.SESSION_INGRESS_URL)
+    const url = getRemoteSessionUrl(
+      session.id,
+      process.env.SESSION_INGRESS_URL,
+      { from: 'cli' },
+    )
     setAppState(prev => ({
       ...prev,
       ultraplanSessionUrl: url,
