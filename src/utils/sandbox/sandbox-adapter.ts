@@ -51,6 +51,7 @@ import {
 } from '../settings/settings.js'
 import type { SettingsJson } from '../settings/types.js'
 import { isScrubEnabled, isScrubSandboxAvailable } from '../subprocessEnv.js'
+import { getBwrapPath, getSocatPath } from './binaryPaths.js'
 
 // ============================================================================
 // Settings Converter
@@ -416,6 +417,8 @@ export function convertToSandboxRuntimeConfig(
       settings.sandbox?.enableWeakerNetworkIsolation,
     ripgrep: ripgrepConfig,
     seccomp: getEmbeddedSeccompConfig(),
+    bwrapPath: getBwrapPath(),
+    socatPath: getSocatPath(),
   }
 }
 
@@ -488,6 +491,16 @@ async function detectWorktreeMainRepoPath(cwd: string): Promise<string | null> {
  * Returns { errors, warnings } - errors mean sandbox cannot run
  */
 const checkDependencies = memoize((): SandboxDependencyCheck => {
+  // The runtime dependency check reads bwrapPath / socatPath from its config
+  try {
+    BaseSandboxManager.updateConfig(
+      convertToSandboxRuntimeConfig(getSettings_DEPRECATED() ?? {}),
+    )
+  } catch (error) {
+    logForDebugging(
+      `checkDependencies: settings unavailable, skipping SRT config seed: ${error}`,
+    )
+  }
   const { rgPath, rgArgs } = ripgrepCommand()
   return BaseSandboxManager.checkDependencies({
     command: rgPath,

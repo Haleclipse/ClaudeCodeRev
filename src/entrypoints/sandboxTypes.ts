@@ -5,6 +5,7 @@
  * Both the SDK and the settings validation import from here.
  */
 
+import { isAbsolute } from 'path'
 import { z } from 'zod/v4'
 import { lazySchema } from '../utils/lazySchema.js'
 
@@ -163,6 +164,29 @@ export const SandboxSettingsSchema = lazySchema(() =>
         })
         .optional()
         .describe('Custom ripgrep configuration for bundled ripgrep support'),
+      // A value that is not an absolute path string counts as unset
+      bwrapPath: z
+        .preprocess(
+          value =>
+            typeof value === 'string' && isAbsolute(value) ? value : undefined,
+          z.string(),
+        )
+        .optional()
+        .catch(undefined)
+        .describe(
+          'Linux/WSL only: Absolute path to the bwrap (bubblewrap) binary. Overrides auto-detection via PATH. Only honored from admin-controlled managed settings.',
+        ),
+      socatPath: z
+        .preprocess(
+          value =>
+            typeof value === 'string' && isAbsolute(value) ? value : undefined,
+          z.string(),
+        )
+        .optional()
+        .catch(undefined)
+        .describe(
+          'Linux/WSL only: Absolute path to the socat binary used for the sandbox network proxy. Overrides auto-detection via PATH. Only honored from admin-controlled managed settings.',
+        ),
     })
     .passthrough(),
 )

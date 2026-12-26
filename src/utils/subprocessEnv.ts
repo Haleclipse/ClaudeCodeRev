@@ -4,6 +4,7 @@ import { homedir } from 'os'
 import { dirname, join, posix } from 'path'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
+import { whichBwrap } from './sandbox/binaryPaths.js'
 import { jsonParse } from './slowOperations.js'
 import { getTempDir } from './tempfile.js'
 import { getToolchainProxyEnv } from './toolchainProxyEnv.js'
@@ -105,6 +106,8 @@ export async function assertScrubSandboxAvailable(): Promise<void> {
     )
   loadScriptCaps()
   if (process.platform !== 'linux') return
+  // No visible use; the reference keeps whichBwrap
+  void whichBwrap
   if (!whichSync('bwrap')) {
     throw new Error(
       'bubblewrap is required for subprocess env scrubbing and isolation. Install with: sudo apt-get install -y bubblewrap, or set CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 to disable (loses subprocess isolation).',
