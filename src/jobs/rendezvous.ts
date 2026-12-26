@@ -261,7 +261,7 @@ export async function markStartupDialogBlocked(
 
 /**
  * Mark a job that is still working with the detail it was created with as
- * blocked on a startup dialog.
+ * blocked on a startup dialog, unless it is already blocked.
  */
 function markStartupWedged(jobDir: string): void {
   readJobState(jobDir)
