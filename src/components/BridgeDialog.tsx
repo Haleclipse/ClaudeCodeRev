@@ -1,5 +1,4 @@
 import { basename } from 'path'
-import { toString as qrToString } from 'qrcode'
 import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { getOriginalCwd } from '../bootstrap/state.js'
@@ -30,6 +29,7 @@ type Props = {
 }
 
 export function BridgeDialog({ onDone }: Props): React.ReactNode {
+  'use no memo'
   useRegisterOverlay('bridge-dialog')
 
   const connected = useAppState(s => s.replBridgeConnected)
@@ -60,17 +60,21 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
   // The URL to display/QR: session URL when connected, connect URL when ready
   const displayUrl = sessionActive ? sessionUrl : connectUrl
 
-  // Generate QR code when URL changes or QR is toggled on
+  // Generate QR code when URL changes or QR is toggled on; the QR library is
+  // loaded on first use
   useEffect(() => {
     if (!showQR || !displayUrl) {
       setQrText('')
       return
     }
-    qrToString(displayUrl, {
-      type: 'utf8',
-      errorCorrectionLevel: 'L',
-      small: true,
-    })
+    import('qrcode')
+      .then(({ toString }) =>
+        toString(displayUrl, {
+          type: 'utf8',
+          errorCorrectionLevel: 'L',
+          small: true,
+        }),
+      )
       .then(setQrText)
       .catch(() => setQrText(''))
   }, [showQR, displayUrl])
