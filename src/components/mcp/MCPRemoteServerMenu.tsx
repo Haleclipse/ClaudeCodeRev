@@ -781,7 +781,12 @@ export function MCPRemoteServerMenu({
                   {color('inactive', theme)(figures.radioOff)} disabled
                 </Text>
               ) : server.client.type === 'connected' ? (
-                server.client.capabilities?.tools && serverToolsCount === 0 ? (
+                server.client.toolsListError ? (
+                  <Text>
+                    <StatusIcon status="warning" withSpace />
+                    connected · tools fetch failed
+                  </Text>
+                ) : server.client.capabilities?.tools && serverToolsCount === 0 ? (
                   <Text>
                     <StatusIcon status="warning" withSpace />
                     connected · no tools
@@ -853,6 +858,14 @@ export function MCPRemoteServerMenu({
               </Text>
             </Box>
           )}
+
+          {server.client.type === 'connected' &&
+            server.client.toolsListError && (
+              <Box flexDirection="column">
+                <Text bold>Issue: </Text>
+                <Text dimColor>{server.client.toolsListError}</Text>
+              </Box>
+            )}
         </Box>
 
         {error && (

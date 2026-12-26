@@ -217,6 +217,8 @@ export type ConnectedMCPServer = {
     /** One entry per in-flight tool call; armedAt stays 0 until a transport error */
     activeCallWatchdogs: Set<{ armedAt: number }>
   }
+  /** Why the last tools/list request failed; cleared once one succeeds */
+  toolsListError?: string
 }
 
 export type FailedMCPServer = {

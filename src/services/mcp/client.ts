@@ -1974,11 +1974,32 @@ export const fetchToolsForClient = memoizeWithLRU(
       }
 
       const listStartTime = Date.now()
-      const result = (await client.client.request(
-        { method: 'tools/list' },
-        ListToolsResultSchema,
-        { timeout: getConnectionTimeoutMs() },
-      )) as ListToolsResult
+      let result: ListToolsResult
+      // A failed request is retried once, unless it timed out
+      try {
+        result = (await client.client.request(
+          { method: 'tools/list' },
+          ListToolsResultSchema,
+          { timeout: getConnectionTimeoutMs() },
+        )) as ListToolsResult
+      } catch (error) {
+        if (
+          error instanceof McpError &&
+          error.code === ErrorCode.RequestTimeout
+        ) {
+          throw error
+        }
+        logMCPDebug(
+          client.name,
+          `tools/list failed (${errorMessage(error)}); retrying once`,
+        )
+        result = (await client.client.request(
+          { method: 'tools/list' },
+          ListToolsResultSchema,
+          { timeout: getConnectionTimeoutMs() },
+        )) as ListToolsResult
+      }
+      client.toolsListError = undefined
 
       // Sanitize tool data from MCP server
       const toolsToProcess = recursivelySanitizeUnicode(result.tools)
@@ -2294,7 +2315,16 @@ export const fetchToolsForClient = memoizeWithLRU(
       return tools
     } catch (error) {
       logFeatureBad('mcp_list_tools', 'mcp_list_tools_failed')
-      logMCPError(client.name, `Failed to fetch tools: ${errorMessage(error)}`)
+      const message = errorMessage(error)
+      logMCPError(client.name, `Failed to fetch tools: ${message}`)
+      client.toolsListError = message
+      logEvent('tengu_mcp_degraded', {
+        reason:
+          'tools_list_failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        transportType: (client.config.type ??
+          'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        ...mcpBaseUrlAnalytics(client.config),
+      })
       return []
     }
   },
