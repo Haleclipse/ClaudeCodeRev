@@ -13,10 +13,10 @@ import type {
   Transport,
 } from '@anthropic-ai/claude-agent-sdk'
 import { AbortError } from '../entrypoints/agentSdkTypes.js'
-import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import { SdkControlServerTransport } from '../services/mcp/SdkControlTransport.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { Stream } from '../utils/stream.js'
+import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import { randomUUID } from '../utils/crypto.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
