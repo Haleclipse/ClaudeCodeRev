@@ -284,6 +284,7 @@ async function awaitAck(
         short,
         pid: worker.record.pid,
         messagingSock: worker.record.messagingSock ?? '',
+        via: worker.via,
       })
     }
     usable = undefined
@@ -297,6 +298,7 @@ async function awaitAck(
         short,
         pid: usable.record.pid,
         messagingSock: usable.record.messagingSock ?? '',
+        via: usable.via,
       })
     }
     return replyAndClose(socket, {

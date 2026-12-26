@@ -474,26 +474,19 @@ export async function respawnJob(
   })
   invalidateJobState(jobDir)
   const current = (await readJobState(jobDir)) ?? latest
-  const base = opts?.initialPrompt
-    ? withPendingReply(current, opts.initialPrompt)
-    : current
   const respawned = {
-    ...base,
+    // A prompt to run puts the job back to work
+    ...(prompt ? withPendingReply(current, prompt) : current),
     // As it was before the previous worker was stopped
     state: latest.state,
-    tempo: latest.tempo,
-    detail: latest.detail,
-    // A prompt to run puts the job back to work; a bare resume keeps where it
-    // was, with nothing in flight
+    // A bare resume keeps where it was, with nothing in flight
     ...(prompt
-      ? {
-          tempo: 'active' as const,
-          needs: undefined,
-          block: undefined,
-          output: null,
-          inFlight: undefined,
-        }
-      : { inFlight: { tasks: 0, queued: 0, kinds: [] } }),
+      ? { inFlight: undefined }
+      : {
+          tempo: latest.tempo,
+          detail: latest.detail,
+          inFlight: { tasks: 0, queued: 0, kinds: [] },
+        }),
     ...(hasConversation ? {} : { firstTerminalAt: null }),
     updatedAt: new Date().toISOString(),
     backend: 'daemon' as const,

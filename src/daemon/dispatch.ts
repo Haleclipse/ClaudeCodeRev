@@ -8,6 +8,10 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
@@ -127,11 +131,15 @@ export async function watchDispatchDir(
       logForDebugging(`[bg-dispatch] ${error}`, { level: 'error' }),
     )
   })
-  watcher.on('error', error =>
+  watcher.on('error', error => {
     logForDebugging(`[bg-dispatch] watcher error: ${error}`, {
       level: 'error',
-    }),
-  )
+    })
+    logEvent('tengu_bg_dispatch_watcher_failed', {
+      errno: (getErrnoCode(error) ??
+        'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+  })
   await withTimeout(
     once(watcher, 'ready'),
     5000,
@@ -139,10 +147,14 @@ export async function watchDispatchDir(
   ).catch(error =>
     logForDebugging(`[bg-dispatch] watcher ready wait: ${error}`),
   )
-  await drainDispatchDir(onDispatch).catch(error =>
+  await drainDispatchDir(onDispatch).catch(error => {
     logForDebugging(`[bg-dispatch] cold-start drain: ${error}`, {
       level: 'error',
-    }),
-  )
+    })
+    logEvent('tengu_bg_dispatch_watcher_failed', {
+      errno: (getErrnoCode(error) ??
+        'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+  })
   return { close: () => watcher.close() }
 }

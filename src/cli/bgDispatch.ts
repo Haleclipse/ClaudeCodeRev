@@ -45,6 +45,8 @@ export async function dispatchBgSession(
   dispatch: Dispatch,
   /** Set when starting over after the daemon went away. */
   retried = false,
+  /** When the first attempt started; the events report the time since. */
+  startedAt = Date.now(),
 ): Promise<DispatchResult> {
   // After a successful dispatch the daemon is assumed to be running
   const viaSocket = dispatchedBefore
@@ -60,6 +62,7 @@ export async function dispatchBgSession(
         'daemon-unreachable',
         daemon.reason,
         dispatch.source,
+        startedAt,
       )
       return { ok: false, reason: 'daemon-unreachable', detail: daemon.reason }
     }
@@ -82,10 +85,21 @@ export async function dispatchBgSession(
         { timeoutMs: 6000 },
       )
       if (response.ok && response.op === 'dispatch') {
-        return recordDispatch(dispatch, response.pid, response.messagingSock)
+        return recordDispatch(
+          dispatch,
+          response.pid,
+          response.messagingSock,
+          startedAt,
+          response.via,
+        )
       }
       if ('code' in response && response.code === 'EALIVE') {
-        recordDispatchFallback('short-alive', response.error, dispatch.source)
+        recordDispatchFallback(
+          'short-alive',
+          response.error,
+          dispatch.source,
+          startedAt,
+        )
         return {
           ok: false,
           reason: 'short-alive',
@@ -145,7 +159,13 @@ export async function dispatchBgSession(
       )
     }
     if (ack.ok && ack.op === 'await-ack') {
-      return recordDispatch(dispatch, ack.pid, ack.messagingSock)
+      return recordDispatch(
+        dispatch,
+        ack.pid,
+        ack.messagingSock,
+        startedAt,
+        ack.via,
+      )
     }
     await unlink(dispatchFile).catch(() => {})
     const code = 'code' in ack ? ack.code : undefined
@@ -167,9 +187,9 @@ export async function dispatchBgSession(
   // The daemon is gone: start over once, ensuring it first
   if (!retried && reason === 'enoconn') {
     dispatchedBefore = false
-    return dispatchBgSession(dispatch, true)
+    return dispatchBgSession(dispatch, true, startedAt)
   }
-  recordDispatchFallback(reason, detail, dispatch.source)
+  recordDispatchFallback(reason, detail, dispatch.source, startedAt)
   logForDebugging(`bg: daemon dispatch fallback (${reason}): ${detail}`, {
     level: 'warn',
   })
@@ -180,6 +200,9 @@ function recordDispatch(
   dispatch: Dispatch,
   pid: number,
   messagingSock: string | undefined,
+  startedAt: number,
+  /** How the daemon got the worker. */
+  via: string | undefined,
 ): DispatchResult {
   dispatchedBefore = true
   logEvent('tengu_bg_dispatch', {
@@ -191,6 +214,8 @@ function recordDispatch(
     source_respawn: dispatch.source === 'respawn',
     has_worktree: dispatch.worktree !== undefined,
     has_agent: dispatch.agent !== undefined,
+    ms: Date.now() - startedAt,
+    via: via as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
   return { ok: true, pid, messagingSock }
 }
@@ -199,6 +224,7 @@ function recordDispatchFallback(
   reason: DispatchFailureReason,
   detail: string,
   source: Dispatch['source'],
+  startedAt: number,
 ): void {
   const platform = getPlatform(),
     // Only the error codes of the message are kept, not those inside a path
@@ -212,6 +238,7 @@ function recordDispatchFallback(
           ? '<path-bearing>'
           : detail.slice(0, 80)
   logEvent('tengu_bg_dispatch_fallback', {
+    ms: Date.now() - startedAt,
     reason_unreachable: reason === 'daemon-unreachable',
     reason_ack_timeout: reason === 'ack-timeout',
     reason_write: reason === 'dispatch-write',
