@@ -11,9 +11,7 @@ import { getPlatform } from '../utils/platform.js'
 import { plainTextStorage } from '../utils/secureStorage/plainTextStorage.js'
 import { getRelaunchCommand } from '../utils/relaunchCommand.js'
 
-type WmiSpawnResult =
-  | { ok: true }
-  | { ok: false; reason: string; rc?: number }
+type WmiSpawnResult = { ok: boolean; reason?: string; rc?: number }
 
 /**
  * Run this CLI detached with `args`. Returns the error of a direct spawn that
