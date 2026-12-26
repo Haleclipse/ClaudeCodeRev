@@ -24,6 +24,7 @@ function buildVertexEnv(
     CLAUDE_CODE_USE_BEDROCK: undefined,
     CLAUDE_CODE_USE_FOUNDRY: undefined,
     CLAUDE_CODE_USE_ANTHROPIC_AWS: undefined,
+    CLAUDE_CODE_USE_MANTLE: undefined,
     ANTHROPIC_VERTEX_PROJECT_ID: data.projectId,
     CLOUD_ML_REGION: data.region,
     GOOGLE_APPLICATION_CREDENTIALS: undefined,

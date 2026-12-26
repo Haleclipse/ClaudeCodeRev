@@ -81,6 +81,12 @@ export function getFeedbackUnavailableReason(): string | null {
   if (isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY)) {
     return `/feedback is not available when using Microsoft Foundry. Report issues at ${ISSUES_URL}`
   }
+  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS)) {
+    return `/feedback is not available when using Claude Platform on AWS. Report issues at ${ISSUES_URL}`
+  }
+  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)) {
+    return `/feedback is not available when using Amazon Bedrock (Mantle). Report issues at ${ISSUES_URL}`
+  }
   if (isEnvTruthy(process.env.DISABLE_FEEDBACK_COMMAND)) {
     return '/feedback has been disabled via the DISABLE_FEEDBACK_COMMAND environment variable'
   }
