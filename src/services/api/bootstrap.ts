@@ -13,9 +13,14 @@ import {
   saveGlobalConfig,
 } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { getKnownEntrypoint } from '../../utils/entrypoint.js'
 import { withOAuth401Retry } from '../../utils/http.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { logError } from '../../utils/log.js'
+import {
+  getMainLoopModel,
+  normalizeModelStringForAPI,
+} from '../../utils/model/model.js'
 import { getAPIProvider } from '../../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
@@ -160,6 +165,10 @@ async function fetchBootstrapAPI(): Promise<BootstrapResponse | null> {
           'Content-Type': 'application/json',
           'User-Agent': getClaudeCodeUserAgent(),
           ...authHeaders,
+        },
+        params: {
+          entrypoint: getKnownEntrypoint(),
+          model: normalizeModelStringForAPI(getMainLoopModel()),
         },
         timeout: 5000,
       })
