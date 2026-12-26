@@ -5875,7 +5875,7 @@ export function REPL({
 
   useEffect(() => {
     if (submitCount === 1) {
-      startBackgroundHousekeeping()
+      void startBackgroundHousekeeping()
     }
   }, [submitCount])
 

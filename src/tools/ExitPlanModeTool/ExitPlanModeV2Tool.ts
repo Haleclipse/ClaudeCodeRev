@@ -50,15 +50,6 @@ import {
   renderToolUseRejectedMessage,
 } from './UI.js'
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
-  ? (require('../../utils/permissions/autoModeState.js') as typeof import('../../utils/permissions/autoModeState.js'))
-  : null
-const permissionSetupModule = feature('TRANSCRIPT_CLASSIFIER')
-  ? (require('../../utils/permissions/permissionSetup.js') as typeof import('../../utils/permissions/permissionSetup.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
-
 /**
  * Schema for prompt-based permission requests.
  * Used by Claude to request semantic permissions when exiting plan mode.
@@ -244,6 +235,18 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
   renderToolResultMessage,
   renderToolUseRejectedMessage,
   async call(input, context, _canUseTool, _parentMessage, onProgress) {
+    let autoModeStateModule:
+        | typeof import('../../utils/permissions/autoModeState.js')
+        | null = null,
+      permissionSetupModule:
+        | typeof import('../../utils/permissions/permissionSetup.js')
+        | null = null
+    if (feature('TRANSCRIPT_CLASSIFIER')) {
+      ;[autoModeStateModule, permissionSetupModule] = await Promise.all([
+        import('../../utils/permissions/autoModeState.js'),
+        import('../../utils/permissions/permissionSetup.js'),
+      ])
+    }
     const isAgent = !!context.agentId
 
     const filePath = getPlanFilePath(context.agentId)

@@ -94,19 +94,20 @@ import {
 const deniedToolUseModule = null as {
   isToolUseDeniedMessage(message: AssistantMessage): boolean
 } | null
-const skillPrefetch = feature('EXPERIMENTAL_SKILL_SEARCH')
-  ? (require('./services/skillSearch/prefetch.js') as typeof import('./services/skillSearch/prefetch.js'))
+const getSkillPrefetch = feature('EXPERIMENTAL_SKILL_SEARCH')
+  ? () =>
+      require('./services/skillSearch/prefetch.js') as typeof import('./services/skillSearch/prefetch.js')
   : null
-const jobClassifier =
+const getJobClassifier = () =>
   require('./jobs/classifier.js') as typeof import('./jobs/classifier.js')
-// Not read in this file
-const classifierSummaryModule =
-  require('./jobs/classifierSummary.js') as typeof import('./jobs/classifierSummary.js')
 /* eslint-enable @typescript-eslint/no-require-imports */
-// Passed to handleStopHooks on every turn
-const classifierJobState = jobClassifier
-  ? jobClassifier.createClassifierJobState()
-  : null
+// Undefined until getClassifierJobState() first creates it
+let classifierJobState:
+  | ReturnType<
+      typeof import('./jobs/classifier.js').createClassifierJobState
+    >
+  | null
+  | undefined
 import { cleanupComputerUseAfterTurn } from './utils/computerUse/cleanup.js'
 import { getSessionId } from './bootstrap/state.js'
 import { getJobShortId } from './jobs/state.js'
@@ -164,6 +165,16 @@ const snipModule = feature('HISTORY_SNIP')
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
+// The job classifier's state for this process, passed to handleStopHooks on
+// every turn
+function getClassifierJobState() {
+  if (classifierJobState === undefined) {
+    classifierJobState =
+      getJobClassifier?.().createClassifierJobState() ?? null
+  }
+  return classifierJobState
+}
+
 function* yieldMissingToolResultBlocks(
   assistantMessages: AssistantMessage[],
   errorMessage: string,
@@ -198,18 +209,16 @@ function onTurnAborted(
   toolUseContext: ToolUseContext,
   querySource: QuerySource,
 ): void {
+  const state = getClassifierJobState()
   if (
-    !jobClassifier ||
-    !classifierJobState ||
+    !getJobClassifier ||
+    !state ||
     !isBgSession() ||
     !querySource.startsWith('repl_main_thread') ||
     toolUseContext.agentId
   )
     return
-  jobClassifier.markTurnAborted(
-    classifierJobState,
-    getJobShortId(),
-  )
+  getJobClassifier().markTurnAborted(state, getJobShortId())
 }
 
 // Records on a background session's job that a turn ended on a surfaced API
@@ -219,17 +228,18 @@ function onStopFailure(
   querySource: QuerySource,
   message: AssistantMessage | undefined,
 ): void {
+  const state = getClassifierJobState()
   if (
-    !jobClassifier ||
-    !classifierJobState ||
+    !getJobClassifier ||
+    !state ||
     !isBgSession() ||
     !querySource.startsWith('repl_main_thread') ||
     toolUseContext.agentId
   )
     return
-  jobClassifier
+  getJobClassifier()
     .markApiFailure(
-      classifierJobState,
+      state,
       getJobShortId(),
       message!.error,
       getAssistantMessageText(message!) ?? message!.errorDetails ?? '',
@@ -465,11 +475,12 @@ async function* queryLoop(
     // nothing in prod). Turn-0 user-input discovery still blocks in
     // userInputAttachments — that's the one signal where there's no prior
     // work to hide under.
-    const pendingSkillPrefetch = skillPrefetch?.startSkillDiscoveryPrefetch(
-      null,
-      messages,
-      toolUseContext,
-    )
+    const pendingSkillPrefetch =
+      getSkillPrefetch?.().startSkillDiscoveryPrefetch(
+        null,
+        messages,
+        toolUseContext,
+      )
 
     yield { type: 'stream_request_start' }
 
@@ -1316,7 +1327,7 @@ async function* queryLoop(
 
     // A background session's job shows active once a response is in
     if (
-      jobClassifier &&
+      getJobClassifier &&
       isBgSession() &&
       querySource.startsWith('repl_main_thread') &&
       !toolUseContext.agentId
@@ -1327,8 +1338,8 @@ async function* queryLoop(
           !m.isMeta &&
           typeof m.message.content === 'string',
       )
-      jobClassifier.markTurnActive(
-        classifierJobState!,
+      getJobClassifier().markTurnActive(
+        getClassifierJobState()!,
         getJobShortId(),
         prompt?.type === 'user' && typeof prompt.message.content === 'string'
           ? prompt.message.content
@@ -1606,15 +1617,15 @@ async function* queryLoop(
       // error → hook blocking → retry → error → …
       if (lastMessage?.isApiErrorMessage) {
         if (
-          jobClassifier &&
-          classifierJobState &&
+          getJobClassifier &&
+          getClassifierJobState() &&
           isBgSession() &&
           querySource.startsWith('repl_main_thread') &&
           !toolUseContext.agentId
         ) {
           const errorText = getAssistantMessageText(lastMessage) ?? ''
-          await jobClassifier.markApiFailure(
-            classifierJobState,
+          await getJobClassifier().markApiFailure(
+            getClassifierJobState()!,
             getJobShortId(),
             lastMessage.error,
             errorText,
@@ -1634,7 +1645,7 @@ async function* queryLoop(
         toolUseContext,
         querySource,
         stopHookActive,
-        classifierJobState,
+        getClassifierJobState(),
       )
 
       if (stopHookResult.preventContinuation) {
@@ -2113,9 +2124,11 @@ async function* queryLoop(
     // Inject prefetched skill discovery. collectSkillDiscoveryPrefetch emits
     // hidden_by_main_turn — true when the prefetch resolved before this point
     // (should be >98% at AKI@250ms / Haiku@573ms vs turn durations of 2-30s).
-    if (skillPrefetch && pendingSkillPrefetch) {
+    if (getSkillPrefetch && pendingSkillPrefetch) {
       const skillAttachments =
-        await skillPrefetch.collectSkillDiscoveryPrefetch(pendingSkillPrefetch)
+        await getSkillPrefetch().collectSkillDiscoveryPrefetch(
+          pendingSkillPrefetch,
+        )
       for (const att of skillAttachments) {
         const msg = createAttachmentMessage(att)
         yield msg

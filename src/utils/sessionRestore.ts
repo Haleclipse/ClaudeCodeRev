@@ -260,10 +260,10 @@ export function restoreAgentFromSession(
  * bypassPermissions are never restored; auto only while the auto-mode gate
  * still allows it (and then auto mode is re-activated).
  */
-function restorePermissionModeFromSession(
+async function restorePermissionModeFromSession(
   persistedMode: PermissionMode | undefined,
   permissionModeCliSet: boolean | undefined,
-): PermissionMode | undefined {
+): Promise<PermissionMode | undefined> {
   if (permissionModeCliSet || !persistedMode) return
   const mode = permissionModeFromString(persistedMode)
   // Unknown mode strings parse to 'default' — nothing to restore
@@ -271,12 +271,12 @@ function restorePermissionModeFromSession(
   if (mode === 'plan' || mode === 'bypassPermissions') return
   if (mode === 'default') return
   if (mode === 'auto') {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const { isAutoModeGateEnabled } =
-      require('./permissions/permissionSetup.js') as typeof import('./permissions/permissionSetup.js')
-    const { setAutoModeActive } =
-      require('./permissions/autoModeState.js') as typeof import('./permissions/autoModeState.js')
-    /* eslint-enable @typescript-eslint/no-require-imports */
+    const { isAutoModeGateEnabled } = await import(
+      './permissions/permissionSetup.js'
+    )
+    const { setAutoModeActive } = await import(
+      './permissions/autoModeState.js'
+    )
     if (!isAutoModeGateEnabled()) return
     setAutoModeActive(true)
   }
@@ -586,7 +586,7 @@ export async function processResumedConversation(
   }
 
   // Compute initial state before render (per CLAUDE.md guidelines)
-  const restoredPermissionMode = restorePermissionModeFromSession(
+  const restoredPermissionMode = await restorePermissionModeFromSession(
     result.permissionMode,
     context.permissionModeCliSet,
   )

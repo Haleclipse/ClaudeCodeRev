@@ -4,13 +4,6 @@ import { join } from 'path'
 import { enableMemoryLastReadStamps } from '../memdir/memoryStamps.js'
 import { initAutoDream } from '../services/autoDream/autoDream.js'
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const extractMemoriesModule = feature('EXTRACT_MEMORIES')
-  ? (require('../services/extractMemories/extractMemories.js') as typeof import('../services/extractMemories/extractMemories.js'))
-  : null
-
-/* eslint-enable @typescript-eslint/no-require-imports */
-
 import { getIsInteractive, getLastInteractionTime } from '../bootstrap/state.js'
 import {
   cleanupNpmCacheForAnthropicPackages,
@@ -45,9 +38,12 @@ export async function isLastCleanupSentinelFresh(): Promise<boolean> {
   }
 }
 
-export function startBackgroundHousekeeping(): void {
+export async function startBackgroundHousekeeping(): Promise<void> {
   if (feature('EXTRACT_MEMORIES')) {
-    extractMemoriesModule!.initExtractMemories()
+    const { initExtractMemories } = await import(
+      '../services/extractMemories/extractMemories.js'
+    )
+    initExtractMemories()
   }
   enableMemoryLastReadStamps()
   initAutoDream()
