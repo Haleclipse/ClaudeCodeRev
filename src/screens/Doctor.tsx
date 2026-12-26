@@ -610,7 +610,7 @@ function getSandboxDependencyErrors(): string[] {
     : []
 }
 
-function IneffectivePluginDisablesSection({
+export function IneffectivePluginDisablesSection({
   disables,
 }: {
   disables: IneffectivePluginDisable[]
