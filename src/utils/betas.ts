@@ -272,6 +272,13 @@ export function shouldIncludeFirstPartyOnlyBetas(): boolean {
   )
 }
 
+/** Whether this model takes system messages in the middle of the conversation */
+export const isMidConversationSystemEnabled = memoize(
+  (_model: string): boolean => {
+    return false
+  },
+)
+
 /**
  * Global-scope prompt caching is firstParty only. Foundry is excluded because
  * GrowthBook never bucketed Foundry users into the rollout experiment — the
@@ -283,13 +290,6 @@ export function shouldUseGlobalCacheScope(): boolean {
   const provider = getAPIProvider()
   return provider === 'firstParty' || provider === 'anthropicAws'
 }
-
-/** Whether this model takes system messages in the middle of the conversation */
-export const isMidConversationSystemEnabled = memoize(
-  (_model: string): boolean => {
-    return false
-  },
-)
 
 export const getAllModelBetas = memoize((model: string): string[] => {
   const betaHeaders = []
