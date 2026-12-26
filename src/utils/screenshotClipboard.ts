@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn } from 'child_process'
 import { mkdir, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import {
@@ -12,7 +13,7 @@ import { getUserTempDir } from './tempfile.js'
 
 /**
  * Copies an image (from ANSI text) to the system clipboard.
- * Supports macOS, Linux (with xclip/xsel), and Windows.
+ * Supports macOS, Linux (with xclip), and Windows.
  *
  * Pure-TS pipeline: ANSI text → bitmap-font render → PNG encode. No WASM,
  * no system fonts, so this works in every build (native and JS).
@@ -77,32 +78,23 @@ async function copyPngToClipboard(
   }
 
   if (platform === 'linux') {
-    // Linux: Try xclip first, then xsel
-    const xclipResult = await execFileNoThrowWithCwd(
-      'xclip',
-      ['-selection', 'clipboard', '-t', 'image/png', '-i', pngPath],
-      { timeout: 5000 },
-    )
-
-    if (xclipResult.code === 0) {
-      return { success: true, message: 'Screenshot copied to clipboard' }
-    }
-
-    // Try xsel as fallback
-    const xselResult = await execFileNoThrowWithCwd(
-      'xsel',
-      ['--clipboard', '--input', '--type', 'image/png'],
-      { timeout: 5000 },
-    )
-
-    if (xselResult.code === 0) {
+    if (
+      (await runDetached('xclip', [
+        '-selection',
+        'clipboard',
+        '-t',
+        'image/png',
+        '-i',
+        pngPath,
+      ])) === 0
+    ) {
       return { success: true, message: 'Screenshot copied to clipboard' }
     }
 
     return {
       success: false,
       message:
-        'Failed to copy to clipboard. Please install xclip or xsel: sudo apt install xclip',
+        'Failed to copy to clipboard. Please install xclip: sudo apt install xclip',
     }
   }
 
@@ -128,4 +120,44 @@ async function copyPngToClipboard(
     success: false,
     message: `Screenshot to clipboard is not supported on ${platform}`,
   }
+}
+
+/**
+ * Runs a command detached with no pipes, waiting only for its exit: xclip
+ * stays in the background to serve the clipboard. Resolves with the exit code,
+ * or null when it cannot start, errors or exceeds the timeout.
+ */
+function runDetached(
+  command: string,
+  args: string[],
+  timeoutMs = 5000,
+): Promise<number | null> {
+  return new Promise(resolve => {
+    let child: ChildProcess
+    try {
+      child = spawn(command, args, {
+        cwd: undefined,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      })
+    } catch {
+      resolve(null)
+      return
+    }
+    let settled = false
+    function finish(code: number | null): void {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(code)
+    }
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      finish(null)
+    }, timeoutMs)
+    child.once('exit', code => finish(code))
+    child.once('error', () => finish(null))
+    child.unref()
+  })
 }
