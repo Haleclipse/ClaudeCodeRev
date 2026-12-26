@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import mergeWith from 'lodash-es/mergeWith.js'
+import pick from 'lodash-es/pick.js'
 import { dirname, join, resolve } from 'path'
 import { z } from 'zod/v4'
 import {
@@ -249,20 +250,48 @@ export function parseSettingsFile(path: string): {
   }
 }
 
+// The MDM tier (HKLM / macOS plist); null when it has no settings
+function getMdmPolicyTier(): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  const mdmResult = getMdmSettings()
+  return {
+    settings:
+      Object.keys(mdmResult.settings).length > 0 ? mdmResult.settings : null,
+    errors: mdmResult.errors,
+  }
+}
+
 /**
  * Remote managed settings from the sync cache, after filtering invalid
  * permission rules and unknown hook events and validating against the schema.
- * Returns null when the cache is empty, invalid, or empty after validation.
+ * settings is null when the cache is empty, invalid, or empty after validation.
  */
-function getValidatedRemoteManagedSettings(): SettingsJson | null {
+function getValidatedRemoteManagedSettings(): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
   const remoteSettings = getRemoteManagedSettingsSyncFromCache()
-  if (!remoteSettings || Object.keys(remoteSettings).length === 0) return null
+  if (!remoteSettings || Object.keys(remoteSettings).length === 0) {
+    return { settings: null, errors: [] }
+  }
   const data = clone(remoteSettings)
-  filterInvalidSettingsEntries(data, 'remote managed settings')
+  const warnings = filterInvalidSettingsEntries(data, 'remote managed settings')
   const result = SettingsSchema().safeParse(data)
-  return result.success && Object.keys(result.data).length > 0
-    ? result.data
-    : null
+  if (!result.success) {
+    return {
+      settings: null,
+      errors: [
+        ...warnings,
+        ...formatZodError(result.error, 'remote managed settings'),
+      ],
+    }
+  }
+  return {
+    settings: Object.keys(result.data).length > 0 ? result.data : null,
+    errors: warnings,
+  }
 }
 
 /**
@@ -438,9 +467,125 @@ export function getSettingsForSource(
   return result
 }
 
+// The parent (--managed-settings) tier applies when there is no managed tier,
+// or when the highest-priority one opts in
+export function shouldIncludeParentTier(admin: SettingsJson | null): boolean {
+  return !admin || admin.parentSettingsBehavior === 'merge'
+}
+
+// What the managed tiers set between them; decides which parent keys survive
+type ManagedTierSummary = Pick<
+  SettingsJson,
+  | 'allowManagedPermissionRulesOnly'
+  | 'forceLoginOrgUUID'
+  | 'allowedMcpServers'
+  | 'sandbox'
+>
+
+/**
+ * The parent tier cut down to restrictions, plus the allow-lists the managed
+ * tiers leave open; every other key is dropped.
+ */
+function filterParentSettings(
+  parent: SettingsJson,
+  managed: ManagedTierSummary,
+): SettingsJson {
+  const result: SettingsJson = {}
+  if (parent.allowManagedHooksOnly === true) result.allowManagedHooksOnly = true
+  if (parent.allowManagedMcpServersOnly === true) {
+    result.allowManagedMcpServersOnly = true
+  }
+  if (parent.allowManagedPermissionRulesOnly === true) {
+    result.allowManagedPermissionRulesOnly = true
+  }
+  const strictPluginOnly = parent.strictPluginOnlyCustomization
+  if (
+    strictPluginOnly === true ||
+    (Array.isArray(strictPluginOnly) && strictPluginOnly.length > 0)
+  ) {
+    result.strictPluginOnlyCustomization = strictPluginOnly
+  }
+  if (parent.deniedMcpServers) {
+    result.deniedMcpServers = parent.deniedMcpServers
+  }
+  if (managed.forceLoginOrgUUID === undefined && parent.forceLoginOrgUUID) {
+    result.forceLoginOrgUUID = parent.forceLoginOrgUUID
+  }
+  if (managed.allowedMcpServers === undefined && parent.allowedMcpServers) {
+    result.allowedMcpServers = parent.allowedMcpServers
+  }
+  if (parent.permissions) {
+    const permissions: NonNullable<SettingsJson['permissions']> = pick(
+      parent.permissions,
+      ['deny', 'ask'],
+    )
+    if (parent.permissions.disableBypassPermissionsMode === 'disable') {
+      permissions.disableBypassPermissionsMode = 'disable'
+    }
+    if (managed.allowManagedPermissionRulesOnly !== true) {
+      const { allow, additionalDirectories } = parent.permissions
+      if (allow && managed.sandbox?.network?.allowManagedDomainsOnly !== true) {
+        permissions.allow = allow
+      }
+      if (additionalDirectories) {
+        permissions.additionalDirectories = additionalDirectories
+      }
+    }
+    if (Object.keys(permissions).length > 0) result.permissions = permissions
+  }
+  if (parent.sandbox) {
+    const { network, filesystem } = parent.sandbox
+    const sandbox: NonNullable<SettingsJson['sandbox']> = {}
+    if (parent.sandbox.enabled === true) sandbox.enabled = true
+    if (parent.sandbox.failIfUnavailable === true) {
+      sandbox.failIfUnavailable = true
+    }
+    if (parent.sandbox.allowUnsandboxedCommands === false) {
+      sandbox.allowUnsandboxedCommands = false
+    }
+    if (parent.sandbox.autoAllowBashIfSandboxed === false) {
+      sandbox.autoAllowBashIfSandboxed = false
+    }
+    if (network) {
+      const limits: NonNullable<typeof network> = pick(network, [
+        'deniedDomains',
+      ])
+      if (network.allowManagedDomainsOnly === true) {
+        limits.allowManagedDomainsOnly = true
+      }
+      if (
+        managed.sandbox?.network?.allowManagedDomainsOnly !== true &&
+        network.allowedDomains
+      ) {
+        limits.allowedDomains = network.allowedDomains
+      }
+      if (Object.keys(limits).length > 0) sandbox.network = limits
+    }
+    if (filesystem) {
+      const limits: NonNullable<typeof filesystem> = pick(filesystem, [
+        'denyRead',
+        'denyWrite',
+      ])
+      if (filesystem.allowManagedReadPathsOnly === true) {
+        limits.allowManagedReadPathsOnly = true
+      }
+      if (
+        managed.sandbox?.filesystem?.allowManagedReadPathsOnly !== true &&
+        filesystem.allowRead
+      ) {
+        limits.allowRead = filesystem.allowRead
+      }
+      if (Object.keys(limits).length > 0) sandbox.filesystem = limits
+    }
+    if (Object.keys(sandbox).length > 0) result.sandbox = sandbox
+  }
+  return result
+}
+
 /**
  * Settings of every managed tier that has content, highest priority first
- * (remote > HKLM/plist > file > parent). HKCU is not included.
+ * (remote > HKLM/plist > file), followed by the parent tier's restrictions
+ * when they apply. HKCU is not included.
  */
 export function getAllPolicyTierSettings(): SettingsJson[] {
   const cached = getCachedPolicyTierSettings()
@@ -450,34 +595,95 @@ export function getAllPolicyTierSettings(): SettingsJson[] {
   return tiers
 }
 
+// Reads every managed source; parentSlice is what survives of the parent tier
+function loadPolicyTiers(): {
+  tiers: SettingsJson[]
+  admin: SettingsJson | null
+  parentSlice: SettingsJson | null
+  errors: ValidationError[]
+} {
+  const errors: ValidationError[] = []
+  const { settings: remoteSettings, errors: remoteErrors } =
+    getValidatedRemoteManagedSettings()
+  errors.push(...remoteErrors)
+  const { settings: mdmSettings, errors: mdmErrors } = getMdmPolicyTier()
+  errors.push(...mdmErrors)
+  const { settings: fileSettings, errors: fileErrors } =
+    loadManagedFileSettings()
+  errors.push(...fileErrors)
+  const { settings: parentSettings, errors: parentErrors } =
+    parseParentManagedSettings()
+  errors.push(...parentErrors)
+
+  const tiers = [remoteSettings, mdmSettings, fileSettings].filter(
+    t => t !== null,
+  )
+  const admin = tiers[0] ?? null
+  const managed = {
+    allowManagedPermissionRulesOnly:
+      tiers.some(t => t.allowManagedPermissionRulesOnly === true) || undefined,
+    forceLoginOrgUUID: tiers.find(t => t.forceLoginOrgUUID !== undefined)
+      ?.forceLoginOrgUUID,
+    allowedMcpServers: tiers.find(t => t.allowedMcpServers !== undefined)
+      ?.allowedMcpServers,
+    sandbox: {
+      network: {
+        allowManagedDomainsOnly:
+          tiers.some(
+            t => t.sandbox?.network?.allowManagedDomainsOnly === true,
+          ) || undefined,
+      },
+      filesystem: {
+        allowManagedReadPathsOnly:
+          tiers.some(
+            t => t.sandbox?.filesystem?.allowManagedReadPathsOnly === true,
+          ) || undefined,
+      },
+    },
+  }
+  const parentSlice =
+    parentSettings && shouldIncludeParentTier(admin)
+      ? filterParentSettings(parentSettings, managed)
+      : null
+  return { tiers, admin, parentSlice, errors }
+}
+
 function collectPolicyTierSettings(): SettingsJson[] {
-  const tiers: SettingsJson[] = []
-  const remoteSettings = getValidatedRemoteManagedSettings()
-  if (remoteSettings) tiers.push(remoteSettings)
+  const { tiers, parentSlice } = loadPolicyTiers()
+  return parentSlice ? [...tiers, parentSlice] : tiers
+}
 
-  const mdmResult = getMdmSettings()
-  if (Object.keys(mdmResult.settings).length > 0) tiers.push(mdmResult.settings)
-
-  const { settings: fileSettings } = loadManagedFileSettings()
-  if (fileSettings) tiers.push(fileSettings)
-
-  const { settings: parentSettings } = parseParentManagedSettings()
-  if (parentSettings) tiers.push(parentSettings)
-  return tiers
+/**
+ * The policySettings layer: the highest-priority managed tier merged over the
+ * parent tier's restrictions, or HKCU when there is neither.
+ */
+function loadPolicySettings(): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  const { admin, parentSlice, errors } = loadPolicyTiers()
+  if (!admin && !parentSlice) {
+    const hkcu = getHkcuSettings()
+    return {
+      settings: Object.keys(hkcu.settings).length > 0 ? hkcu.settings : null,
+      errors: [...errors, ...hkcu.errors],
+    }
+  }
+  return {
+    settings: mergeWith(
+      {},
+      parentSlice ?? {},
+      admin ?? {},
+      settingsMergeCustomizer,
+    ) as SettingsJson,
+    errors,
+  }
 }
 
 function getSettingsForSourceUncached(
   source: SettingSource,
 ): SettingsJson | null {
-  // For policySettings: first source wins
-  // (remote > HKLM/plist > file > parent > HKCU)
-  if (source === 'policySettings') {
-    const hkcu = getHkcuSettings()
-    return (
-      getAllPolicyTierSettings()[0] ??
-      (Object.keys(hkcu.settings).length > 0 ? hkcu.settings : null)
-    )
-  }
+  if (source === 'policySettings') return loadPolicySettings().settings
 
   const settingsFilePath = getSettingsFilePathForSource(source)
   const { settings: fileSettings } = settingsFilePath
@@ -513,35 +719,28 @@ export function getPolicySettingsOrigin():
   | 'hkcu'
   | null {
   // 1. Remote (highest)
-  if (getValidatedRemoteManagedSettings()) {
+  if (getValidatedRemoteManagedSettings().settings) {
     return 'remote'
   }
 
   // 2. Admin-only MDM (HKLM / macOS plist)
-  const mdmResult = getMdmSettings()
-  if (Object.keys(mdmResult.settings).length > 0) {
+  if (getMdmPolicyTier().settings) {
     return getPlatform() === 'macos' ? 'plist' : 'hklm'
   }
 
   // 3. managed-settings.json + managed-settings.d/ (file-based, requires admin)
-  const { settings: fileSettings } = loadManagedFileSettings()
-  if (fileSettings) {
+  if (loadManagedFileSettings().settings) {
     return 'file'
   }
 
   // 4. SDK parent process (--managed-settings)
-  const { settings: parentSettings } = parseParentManagedSettings()
-  if (parentSettings) {
+  if (parseParentManagedSettings().settings) {
     return 'parent'
   }
 
   // 5. HKCU (lowest — user-writable)
   const hkcu = getHkcuSettings()
-  if (Object.keys(hkcu.settings).length > 0) {
-    return 'hkcu'
-  }
-
-  return null
+  return Object.keys(hkcu.settings).length > 0 ? 'hkcu' : null
 }
 
 /**
@@ -849,70 +1048,13 @@ function loadSettingsFromDisk(): SettingsWithErrors {
 
     // Merge settings from each source in priority order with deep merging
     for (const source of getEnabledSettingSources()) {
-      // policySettings: "first source wins" — use the highest-priority source
-      // that has content. Priority: remote > HKLM/plist > managed-settings.json
-      // > parent > HKCU
+      // policySettings: the highest-priority managed tier merged over the
+      // parent tier's restrictions, or HKCU when there is neither
       if (source === 'policySettings') {
-        let policySettings: SettingsJson | null = null
-        const policyErrors: ValidationError[] = []
+        const { settings: policySettings, errors: policyErrors } =
+          loadPolicySettings()
 
-        // 1. Remote (highest priority)
-        const remoteSettings = getRemoteManagedSettingsSyncFromCache()
-        if (remoteSettings && Object.keys(remoteSettings).length > 0) {
-          const data = clone(remoteSettings)
-          policyErrors.push(
-            ...filterInvalidSettingsEntries(data, 'remote managed settings'),
-          )
-          const result = SettingsSchema().safeParse(data)
-          if (result.success) {
-            if (Object.keys(result.data).length > 0) {
-              policySettings = result.data
-            }
-          } else {
-            // Remote exists but is invalid — surface errors even as we fall through
-            policyErrors.push(
-              ...formatZodError(result.error, 'remote managed settings'),
-            )
-          }
-        }
-
-        // 2. Admin-only MDM (HKLM / macOS plist)
-        if (!policySettings) {
-          const mdmResult = getMdmSettings()
-          if (Object.keys(mdmResult.settings).length > 0) {
-            policySettings = mdmResult.settings
-          }
-          policyErrors.push(...mdmResult.errors)
-        }
-
-        // 3. managed-settings.json + managed-settings.d/ (file-based, requires admin)
-        if (!policySettings) {
-          const { settings, errors } = loadManagedFileSettings()
-          if (settings) {
-            policySettings = settings
-          }
-          policyErrors.push(...errors)
-        }
-
-        // 4. SDK parent process (--managed-settings)
-        if (!policySettings) {
-          const { settings, errors } = parseParentManagedSettings()
-          if (settings) {
-            policySettings = settings
-          }
-          policyErrors.push(...errors)
-        }
-
-        // 5. HKCU (lowest — user-writable, only if nothing above exists)
-        if (!policySettings) {
-          const hkcu = getHkcuSettings()
-          if (Object.keys(hkcu.settings).length > 0) {
-            policySettings = hkcu.settings
-          }
-          policyErrors.push(...hkcu.errors)
-        }
-
-        // Merge the winning policy source into the settings chain
+        // Merge the policy settings into the settings chain
         if (policySettings) {
           mergedSettings = mergeWith(
             mergedSettings,

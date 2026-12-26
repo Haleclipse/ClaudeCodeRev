@@ -8,8 +8,9 @@
  *   and `HKCU\SOFTWARE\Policies\ClaudeCode` (user-writable, lowest priority)
  * - Linux: No MDM equivalent (uses /etc/claude-code/managed-settings.json instead)
  *
- * Policy settings use "first source wins" — the highest-priority source that exists
- * provides all policy settings. Priority (highest to lowest):
+ * Among the managed sources the highest-priority one that exists wins, over the
+ * parent (--managed-settings) tier's restrictions when it opts in; HKCU applies
+ * only when there is neither. Priority (highest to lowest):
  *   remote → HKLM/plist → managed-settings.json → HKCU
  *
  * On WSL the Windows sources are read only when an admin-only Windows source
