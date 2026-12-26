@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useResolvedTheme } from '../components/design-system/ThemeProvider.js'
 import type { useSelection } from '../ink/hooks/use-selection.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { getGlobalConfig } from '../utils/config.js'
 
 type Selection = ReturnType<typeof useSelection>
@@ -75,6 +76,7 @@ export function useCopyOnSelect(
         return
       }
       copiedRef.current = true
+      logFeatureOk('clipboard_write')
       onCopiedRef.current?.(text)
     })
     return unsubscribe

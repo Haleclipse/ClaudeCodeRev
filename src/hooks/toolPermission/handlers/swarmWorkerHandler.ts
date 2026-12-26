@@ -1,5 +1,9 @@
 import { feature } from 'bun:bundle'
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../../services/analytics/featureHealth.js'
 import type { PendingClassifierCheck } from '../../../types/permissions.js'
 import { isAgentSwarmsEnabled } from '../../../utils/agentSwarmsEnabled.js'
 import { toError } from '../../../utils/errors.js'
@@ -146,9 +150,11 @@ async function handleSwarmWorkerPermission(
       )
     })
 
+    logFeatureOk('permission_swarm_forward')
     return decision
   } catch (error) {
     // If swarm permission submission fails, fall back to local handling
+    logFeatureBad('permission_swarm_forward', 'permission_swarm_forward_failed')
     logError(toError(error))
     // Continue to local UI handling below
     return null

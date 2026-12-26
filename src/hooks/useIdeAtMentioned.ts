@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { logError } from 'src/utils/log.js'
 import { z } from 'zod/v4'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import type {
   ConnectedMCPServer,
   MCPServerConnection,
@@ -64,8 +68,10 @@ export function useIdeAtMentioned(
               lineStart: lineStart,
               lineEnd: lineEnd,
             })
+            logFeatureOk('ide_at_mention')
           } catch (error) {
             logError(error as Error)
+            logFeatureBad('ide_at_mention', 'ide_at_mention_failed')
           }
         },
       )

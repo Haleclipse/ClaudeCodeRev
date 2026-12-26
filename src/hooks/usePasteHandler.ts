@@ -1,5 +1,9 @@
 import { basename } from 'path'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  logFeatureBad,
+  logFeatureSad,
+} from 'src/services/analytics/featureHealth.js'
 import { logError } from 'src/utils/log.js'
 import { useDebounceCallback } from 'usehooks-ts'
 import { KeyboardEvent } from '../ink/events/keyboard-event.js'
@@ -78,6 +82,7 @@ export function usePasteHandler({
       })
       .catch(error => {
         if (isMountedRef.current) {
+          logFeatureBad('input_image_paste', 'clipboard_read_failed')
           logError(error as Error)
         }
       })
@@ -221,6 +226,7 @@ export function usePasteHandler({
           // For temporary screenshot files that no longer exist, try clipboard
           checkClipboardForImage()
         } else {
+          logFeatureSad('input_image_drag', 'read_failed')
           deliverPastedText(pastedText)
           pastePendingRef.current = false
           returnPendingRef.current = false
@@ -229,6 +235,7 @@ export function usePasteHandler({
       }).catch(error => {
         // Reading an image threw: paste the text and leave the pasting state
         if (!isMountedRef.current) return
+        logFeatureBad('input_image_drag', 'read_threw')
         logError(error)
         deliverPastedText(pastedText)
         pastePendingRef.current = false

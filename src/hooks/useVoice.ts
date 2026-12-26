@@ -12,6 +12,10 @@ import { normalizeLanguageForSTT } from 'src/utils/primitives/index.js'
 import { useSetVoiceState } from '../context/voice.js'
 import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -434,6 +438,7 @@ export function useVoice({
           logForDebugging(
             `[voice] Injecting transcript (${String(text.length)} chars)`,
           )
+          logFeatureOk('voice_transcription')
           onTranscriptRef.current(text)
         } else if (focusFlushedChars === 0 && recordingDurationMs > 2000) {
           // Only warn about empty transcript if nothing was flushed in focus
@@ -442,15 +447,27 @@ export function useVoice({
           if (!wsConnected) {
             // WS never connected → audio never reached backend. Not a silent
             // drop; a connection failure (slow OAuth refresh, network, etc).
+            logFeatureBad(
+              'voice_transcription',
+              'voice_transcription_connection_failed',
+            )
             onErrorRef.current(
               'Voice connection failed. Check your network and try again.',
             )
           } else if (!hadAudioSignal) {
             // Distinguish silent mic (capture issue) from speech not recognized.
+            logFeatureBad(
+              'voice_transcription',
+              'voice_transcription_no_audio_signal',
+            )
             onErrorRef.current(
               'No audio detected from microphone. Check that the correct input device is selected and that Claude Code has microphone access.',
             )
           } else {
+            logFeatureBad(
+              'voice_transcription',
+              'voice_transcription_no_speech',
+            )
             onErrorRef.current('No speech detected.')
           }
         }
@@ -463,6 +480,10 @@ export function useVoice({
         updateState('idle')
       })
       .catch(err => {
+        logFeatureBad(
+          'voice_transcription',
+          'voice_transcription_finalize_failed',
+        )
         logError(toError(err))
         if (!isStale()) updateState('idle')
       })
@@ -622,6 +643,7 @@ export function useVoice({
   // ── Start a new recording session (voice_stream connect + audio) ──
   async function startRecordingSession(): Promise<void> {
     if (!voiceModule) {
+      logFeatureBad('voice_start', 'voice_start_module_not_loaded')
       onErrorRef.current(
         'Voice module not loaded yet. Try again in a moment.',
       )
@@ -679,6 +701,7 @@ export function useVoice({
       logForDebugging(
         `[voice] Recording not available: ${availability.reason ?? 'unknown'}`,
       )
+      logFeatureBad('voice_start', 'voice_start_recording_unavailable')
       onErrorRef.current(
         availability.reason ?? 'Audio recording is not available.',
       )
@@ -748,6 +771,7 @@ export function useVoice({
     )
 
     if (!started) {
+      logFeatureBad('voice_start', 'voice_start_capture_failed')
       logError(new Error('[voice] Recording failed — no audio tool found'))
       onErrorRef.current(
         'Failed to start audio capture. Check that your microphone is accessible.',
@@ -764,6 +788,7 @@ export function useVoice({
 
     const rawLanguage = getInitialSettings().language
     const stt = normalizeLanguageForSTT(rawLanguage)
+    logFeatureOk('voice_start')
     logEvent('tengu_voice_recording_started', {
       focusTriggered: focusTriggeredRef.current,
       sttLanguage:
@@ -813,6 +838,7 @@ export function useVoice({
                 logForDebugging(
                   `[voice] Focus mode: flushing final transcript immediately: "${text.trim()}"`,
                 )
+                logFeatureOk('voice_transcription')
                 onTranscriptRef.current(text.trim())
                 focusFlushedCharsRef.current += text.trim().length
                 setVoiceState(prev => {
@@ -918,6 +944,10 @@ export function useVoice({
             // (ws fires error then close 1006) is swallowed above.
             attemptGenRef.current++
             if (!sawTranscript) recordEarlyFailure()
+            logFeatureBad(
+              'voice_stream_connect',
+              'voice_stream_connection_error',
+            )
             logError(new Error(`[voice] voice_stream error: ${error}`))
             onErrorRef.current(`Voice stream error: ${error}`)
             // Clear the audio buffer on error to avoid memory leaks
@@ -943,6 +973,7 @@ export function useVoice({
             // subsequent audio callbacks send directly instead of buffering.
             connectionRef.current = conn
             everConnectedRef.current = true
+            logFeatureOk('voice_stream_connect')
 
             // Flush all audio chunks that were buffered while the WebSocket
             // was connecting.  This is safe because onReady fires from the
@@ -1012,6 +1043,7 @@ export function useVoice({
           logForDebugging(
             '[voice] Failed to connect to voice_stream (no OAuth token?)',
           )
+          logFeatureBad('voice_stream_connect', 'voice_stream_no_auth')
           onErrorRef.current(
             'Voice mode requires a Claude.ai account. Please run /login to sign in.',
           )
@@ -1183,6 +1215,7 @@ export function useVoice({
   const cancelRecording = useCallback((): void => {
     if (stateRef.current === 'idle') return
     logForDebugging('[voice] cancelRecording: discarding without submit')
+    logFeatureOk('voice_cancel')
     cleanup()
     updateState('idle')
   }, [cleanup])

@@ -7,6 +7,7 @@ import {
 import { makeHistoryReader } from '../history.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { useKeybinding, useKeybindings } from '../keybindings/useKeybinding.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import type { PromptInputMode } from '../types/textInputTypes.js'
 import type { HistoryEntry } from '../utils/config.js'
 import { isFullscreenActive } from '../utils/fullscreen.js'
@@ -149,6 +150,7 @@ export function useHistorySearch(
 
   // Handler: Start history search (when not searching)
   const handleStartSearch = useCallback(() => {
+    logFeatureOk('history_search_open')
     setIsSearching(true)
     setOriginalInput(currentInput)
     setOriginalCursorOffset(currentCursorOffset)
@@ -172,6 +174,7 @@ export function useHistorySearch(
   // Handler: Accept current match and exit search
   const handleAccept = useCallback(() => {
     if (historyMatch) {
+      logFeatureOk('history_search_accept')
       const mode = getModeFromInput(historyMatch.display)
       const value = getValueFromInput(historyMatch.display)
       onInputChange(value)
@@ -215,6 +218,7 @@ export function useHistorySearch(
         pastedContents: originalPastedContents,
       })
     } else if (historyMatch) {
+      logFeatureOk('history_search_execute')
       const mode = getModeFromInput(historyMatch.display)
       const value = getValueFromInput(historyMatch.display)
       onModeChange(mode)

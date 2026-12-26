@@ -12,6 +12,7 @@ import { useNotifications } from '../context/notifications.js'
 import instances from '../ink/instances.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import type { Screen } from '../screens/REPL.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import {
   getFeatureValue_CACHED_MAY_BE_STALE,
   onGrowthBookRefresh,
@@ -63,6 +64,7 @@ export function GlobalKeybindingHandlers({
     logEvent('tengu_toggle_todos', {
       is_expanded: expandedView === 'tasks',
     })
+    logFeatureOk('todo_toggle_panel')
     setAppState(prev => {
       const { getAllInProcessTeammateTasks } =
         // eslint-disable-next-line @typescript-eslint/no-require-imports

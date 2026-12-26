@@ -6,6 +6,10 @@ import { getAllowedChannels } from '../../../bootstrap/state.js'
 import type { BridgePermissionCallbacks } from '../../../bridge/bridgePermissionCallbacks.js'
 import { getTerminalFocused } from '../../../ink/terminal-focus-state.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../../services/analytics/featureHealth.js'
+import {
   CHANNEL_PERMISSION_REQUEST_METHOD,
   type ChannelPermissionRequestParams,
   findChannelEntry,
@@ -269,6 +273,7 @@ function handleInteractivePermission(
       bridgeRequestId,
       response => {
         if (!claim()) return // Local user/hook/classifier already responded
+        logFeatureOk('permission_bridge_relay')
         if (bridgeUnsubscribe) {
           signal.removeEventListener('abort', bridgeUnsubscribe)
         }
@@ -360,6 +365,10 @@ function handleInteractivePermission(
             params,
           })
           .catch(e => {
+            logFeatureBad(
+              'permission_channel_relay',
+              'permission_channel_relay_send_failed',
+            )
             logForDebugging(
               `Channel permission_request failed for ${client.name}: ${errorMessage(e)}`,
               { level: 'error' },
@@ -378,6 +387,7 @@ function handleInteractivePermission(
         channelRequestId,
         response => {
           if (!claim()) return // Another racer won
+          logFeatureOk('permission_channel_relay')
           channelUnsubscribe?.() // both: map delete + listener remove
           clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
           clearClassifierIndicator()

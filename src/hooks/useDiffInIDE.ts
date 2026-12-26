@@ -9,6 +9,10 @@ import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js
 import { readFileSync } from 'src/utils/fileRead.js'
 import { expandPath } from 'src/utils/path.js'
 import type { PermissionOption } from '../components/permissions/FilePermissionDialog/permissionOptions.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import type {
   MCPServerConnection,
   McpSSEIDEServerConfig,
@@ -116,6 +120,7 @@ export function useDiffInIDE({
       if (newEdits.length === 0) {
         // No changes -- edit was rejected (eg. reverted)
         logEvent('tengu_ext_diff_rejected', eventData)
+        logFeatureOk('ide_diff_view')
         // We close the tab here because 'no' no longer auto-closes
         const ideClient = getConnectedIdeClient(
           toolUseContext.options.mcpClients,
@@ -136,6 +141,7 @@ export function useDiffInIDE({
 
       // File was modified - edit was accepted
       logEvent('tengu_ext_diff_accepted', eventData)
+      logFeatureOk('ide_diff_view')
       onChange(
         { type: 'accept-once' },
         {
@@ -152,6 +158,7 @@ export function useDiffInIDE({
         return
       }
       logError(error as Error)
+      logFeatureSad('ide_diff_view', 'ide_diff_view_failed')
       setHasError(true)
     }
   }
@@ -356,8 +363,10 @@ async function closeTabInIDE(
 
     // Use direct RPC to close the tab
     await callIdeRpc('close_tab', { tab_name: tabName }, ideClient)
+    logFeatureOk('ide_close_diff_tab')
   } catch (error) {
     logError(error as Error)
+    logFeatureSad('ide_close_diff_tab', 'ide_close_diff_tab_failed')
     // Don't throw - this is a cleanup operation
   }
 }

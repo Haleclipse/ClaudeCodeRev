@@ -1,4 +1,8 @@
 import { feature } from 'bun:bundle'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../../services/analytics/featureHealth.js'
 import type { PendingClassifierCheck } from '../../../types/permissions.js'
 import { logError } from '../../../utils/log.js'
 import type { PermissionDecision } from '../../../utils/permissions/PermissionResult.js'
@@ -27,6 +31,7 @@ async function handleCoordinatorPermission(
   params: CoordinatorPermissionParams,
 ): Promise<PermissionDecision | null> {
   const { ctx, updatedInput, suggestions, permissionMode } = params
+  let checkFailed = false
 
   try {
     // 1. Try permission hooks first (fast, local)
@@ -49,10 +54,20 @@ async function handleCoordinatorPermission(
     // so the user can decide manually. Non-Error throws get a context prefix
     // so the log is traceable — intentionally NOT toError(), which would drop
     // the prefix.
+    checkFailed = true
     if (error instanceof Error) {
       logError(error)
     } else {
       logError(new Error(`Automated permission check failed: ${String(error)}`))
+    }
+  } finally {
+    if (checkFailed) {
+      logFeatureBad(
+        'permission_coordinator_check',
+        'permission_coordinator_check_failed',
+      )
+    } else {
+      logFeatureOk('permission_coordinator_check')
     }
   }
 
