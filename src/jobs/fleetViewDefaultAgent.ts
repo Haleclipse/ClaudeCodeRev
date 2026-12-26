@@ -313,6 +313,7 @@ export async function claimSpareSession(
       })
       if (!removed) {
         logFeatureBad('job_claim_spare', 'job_claim_spare_delete_failed')
+        logFeatureBad('fleet_view_dispatch', 'spare_delete_failed')
         return {
           ok: false,
           error: error ?? detail ?? 'Background service unreachable',
@@ -352,6 +353,7 @@ export async function claimSpareSession(
   await writeJobState(getJobDir(spare.jobId), state).catch(logError)
   logForDebugging('[PERF:bg-claim-end]')
   logFeatureOk('job_claim_spare')
+  logFeatureOk('fleet_view_dispatch')
   return { ok: true, jobId: spare.jobId }
 }
 

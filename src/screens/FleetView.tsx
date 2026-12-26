@@ -147,7 +147,6 @@ import '../routines/triggers.js'
 import {
   logFeatureBad,
   logFeatureOk,
-  logFeatureSad,
 } from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
@@ -3463,7 +3462,7 @@ export function FleetView({
         setError(
           "Can't attach — this session is running in another terminal",
         )
-        logFeatureBad('fleet_view_open', 'peer_unsupported')
+        logFeatureOk('fleet_view_open')
         return
       }
       setAttachingId(job.id)
@@ -3769,7 +3768,7 @@ export function FleetView({
         }
         if (focusedJob.state.backend === 'peer') {
           setError("Can't pin a session that's running in another terminal")
-          logFeatureBad('fleet_view_pin_toggle', 'peer_unsupported')
+          logFeatureOk('fleet_view_pin_toggle')
           return
         }
         const id = focusedJob.id,
@@ -4052,11 +4051,7 @@ export function FleetView({
           ).then(
             result => {
               if (useSpare) void prewarmSpareSession(cwd)
-              if (!result.ok) {
-                logFeatureBad('fleet_view_dispatch', 'spawn_failed')
-                return fail(result.error)
-              }
-              logFeatureOk('fleet_view_dispatch')
+              if (!result.ok) return fail(result.error)
               markAgentsFleetUsed()
               if (useSpare) {
                 replyingRef.current.add(sessionId)
@@ -4680,8 +4675,7 @@ export function FleetView({
                   return { ...job, state, activity: deriveActivity(state) }
                 })
               })
-              let failure: Awaited<ReturnType<typeof replyToJob>>,
-                respawnedForReply = false
+              let failure: Awaited<ReturnType<typeof replyToJob>>
               try {
                 failure = await replyToJob(
                   focusedJob.id,
@@ -4697,16 +4691,13 @@ export function FleetView({
                     initialPrompt: message,
                   })
                   failure = respawned.ok ? null : respawned.error
-                  respawnedForReply = respawned.ok
                 }
                 if (failure) replyingRef.current.delete(sessionId)
               } finally {
                 release()
               }
               if (failure === null) {
-                if (respawnedForReply) {
-                  logFeatureSad('fleet_view_reply', 'respawned')
-                } else logFeatureOk('fleet_view_reply')
+                logFeatureOk('fleet_view_reply')
                 markAgentsFleetUsed()
               } else logFeatureBad('fleet_view_reply', 'send_failed')
               void refresh()
@@ -4984,8 +4975,6 @@ export async function mountFleetView(root: Root): Promise<void> {
           'fleet_view_open',
           recovered ? 'orphan_recovery_failed' : 'attach_failed',
         )
-      } else if (recovered) {
-        logFeatureSad('fleet_view_open', 'orphan_recovered')
       } else logFeatureOk('fleet_view_open')
       logAgentAction('detach', action.job.state, {
         attachDurationMs: Date.now() - attachedAt,

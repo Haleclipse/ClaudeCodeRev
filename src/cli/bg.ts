@@ -34,8 +34,11 @@ import '../routines/loadRoutines.js'
 import { formatTriggers } from '../routines/triggers.js'
 import {
   logFeatureBad,
+  logFeatureBadAsync,
   logFeatureOk,
+  logFeatureOkAsync,
   logFeatureSad,
+  logFeatureSadAsync,
 } from '../services/analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -431,12 +434,19 @@ export async function handleBgFlag(argv: string[]): Promise<void> {
     stdinText ? withStdinPositional(rest, stdinText) : rest,
   )
   if (!result.ok) {
+    await logFeatureBadAsync(
+      'cli_bg_dispatch',
+      result.reason ?? 'spawn_failed',
+    )
     process.stderr.write(`${result.error}\n`)
     // The exit code is left to the entrypoint, so the events get sent first
     process.exitCode = 1
     return
   }
   markAgentsFleetUsed()
+  if (result.rescued) {
+    await logFeatureSadAsync('cli_bg_dispatch', 'rescued')
+  } else await logFeatureOkAsync('cli_bg_dispatch')
   process.stdout.write(
     formatBgHints(result.short, result.idle ? IDLE_DETAIL : undefined) + '\n',
   )
