@@ -190,7 +190,6 @@ ${args}`
 }
 
 function buildDynamicUsageMessage(): string {
-  // The trailing ${''} is the remnant of gated text.
   return `Usage: /loop [interval] <prompt>
 
 Run a prompt or slash command on a recurring interval — or with no interval, let the model self-pace based on the task.
@@ -203,7 +202,7 @@ Examples:
   /loop 30m check the deploy
   /loop 1h /standup 1
   /loop check the deploy          (dynamic — model picks delays)
-  /loop check the deploy every 20m${''}`
+  /loop check the deploy every 20m`
 }
 
 function buildDynamicPrompt(args: string): string {
@@ -270,7 +269,7 @@ export function registerLoopSkill(): void {
       'When the user wants to set up a recurring task, poll for status, or run something repeatedly on an interval (e.g. "check the deploy every 5 minutes", "keep running /babysit-prs"). Do NOT invoke for one-off tasks.',
     get argumentHint() {
       if (feature('LOOP_DYNAMIC') && loopFireModule!.isLoopDefaultPromptEnabled()) {
-        return '[interval | until <condition>] [prompt]'
+        return '[interval] [prompt]'
       }
       return '[interval] <prompt>'
     },
@@ -278,8 +277,6 @@ export function registerLoopSkill(): void {
     isEnabled: isKairosCronEnabled,
     async getPromptForCommand(args, context) {
       const trimmed = args.trim()
-      // Result is not used.
-      const untilMatch = trimmed.match(/^until\s+(.+)$/is)
       if (feature('LOOP_DYNAMIC')) {
         // Empty input or a bare interval: run the loop.md tasks, or the
         // autonomous default when there is no loop.md.

@@ -39,6 +39,7 @@ import { IdeStatusIndicator } from '../IdeStatusIndicator.js'
 import { MemoryUsageIndicator } from '../MemoryUsageIndicator.js'
 import { SentryErrorBoundary } from '../SentryErrorBoundary.js'
 import { TokenWarning } from '../TokenWarning.js'
+import { GoalStatusIndicator } from './GoalStatusIndicator.js'
 import { SandboxPromptFooterHint } from './SandboxPromptFooterHint.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -192,25 +193,45 @@ export function Notifications({
   return (
     <SentryErrorBoundary>
       <Box
-        flexDirection="column"
+        flexDirection="row"
+        justifyContent="flex-end"
         alignItems="flex-end"
         flexShrink={0}
         overflowX="hidden"
       >
-        <NotificationContent
-          ideSelection={ideSelection}
-          mcpClients={mcpClients}
-          notifications={notifications}
-          isInOverageMode={isInOverageMode ?? false}
-          isTeamOrEnterprise={isTeamOrEnterprise}
-          apiKeyStatus={apiKeyStatus}
-          debug={debug}
-          verbose={verbose}
-          tokenUsage={tokenUsage}
-          shouldShowAutoUpdater={shouldShowAutoUpdater}
-          isAutoUpdating={isAutoUpdating}
-          isShowingCompactMessage={isShowingCompactMessage}
-          onChangeIsUpdating={onChangeIsUpdating}
+        <Box
+          flexDirection="column"
+          alignItems="flex-end"
+          flexShrink={1}
+          overflowX="hidden"
+        >
+          <NotificationContent
+            ideSelection={ideSelection}
+            mcpClients={mcpClients}
+            notifications={notifications}
+            isInOverageMode={isInOverageMode ?? false}
+            isTeamOrEnterprise={isTeamOrEnterprise}
+            apiKeyStatus={apiKeyStatus}
+            debug={debug}
+            verbose={verbose}
+            tokenUsage={tokenUsage}
+            shouldShowAutoUpdater={shouldShowAutoUpdater}
+            isAutoUpdating={isAutoUpdating}
+            isShowingCompactMessage={isShowingCompactMessage}
+            onChangeIsUpdating={onChangeIsUpdating}
+          />
+        </Box>
+        <GoalStatusIndicator
+          withSeparator={Boolean(
+            notifications.current ||
+              shouldShowIdeSelection ||
+              (isInOverageMode && !isTeamOrEnterprise) ||
+              apiKeyStatus === 'invalid' ||
+              apiKeyStatus === 'missing' ||
+              debug ||
+              verbose ||
+              isAutoUpdating,
+          )}
         />
       </Box>
     </SentryErrorBoundary>

@@ -276,7 +276,7 @@ function LoopRow({
   return (
     <ListItem isFocused={focused}>
       <Text>
-        until <Text bold>{truncate(loop.condition, MAX_ITEM_TEXT_LENGTH)}</Text>
+        goal: <Text bold>{truncate(loop.condition, MAX_ITEM_TEXT_LENGTH)}</Text>
         <Text dimColor> · stop-hook</Text>
       </Text>
     </ListItem>

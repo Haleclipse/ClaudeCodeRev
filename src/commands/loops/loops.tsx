@@ -13,8 +13,11 @@ import {
   listAllCronTasks,
   removeCronTasks,
 } from '../../utils/cronTasks.js'
-import { getSessionHooks } from '../../utils/hooks/sessionHooks.js'
-import type { PromptHook } from '../../utils/settings/types.js'
+import {
+  clearGoal,
+  getGoalHooks,
+  setGoal,
+} from '../../utils/sessionGoal.js'
 
 const INTERVAL_RE = /^(\d+)([smhd])$/i
 
@@ -52,19 +55,8 @@ function intervalToCron(interval: string): string | null {
 
 export const call: LocalJSXCommandCall = async (onDone, context) => {
   logEvent('tengu_loops_command', {})
-  const { sessionHooksRegistry } = context
-  const sessionId = getSessionId()
   const cronTasks = await listAllCronTasks()
-  const stopMatchers =
-    getSessionHooks(context.getAppState(), sessionId, 'Stop').get('Stop') ?? []
-  // Prompt-type Stop hooks with an empty matcher in the current session.
-  const stopHooks: PromptHook[] = []
-  for (const matcher of stopMatchers) {
-    if (matcher.matcher !== '') continue
-    for (const hook of matcher.hooks) {
-      if (hook.type === 'prompt') stopHooks.push(hook)
-    }
-  }
+  const stopHooks = getGoalHooks(context.getAppState(), getSessionId())
   const loops: LoopEntry[] = [
     ...cronTasks.map(task => ({
       kind: 'cron' as const,
@@ -90,13 +82,10 @@ export const call: LocalJSXCommandCall = async (onDone, context) => {
       }
       return
     }
-    const hook = stopHooks.find(h => h.prompt === loop.condition)
-    if (hook) {
-      sessionHooksRegistry.remove(sessionId, 'Stop', hook)
-      onDone('Stop hook cleared', { display: 'system' })
-    } else {
-      onDone('Stop hook not found', { display: 'system' })
-    }
+    const cleared = clearGoal(context)
+    onDone(cleared === null ? 'Stop hook not found' : 'Stop hook cleared', {
+      display: 'system',
+    })
   }
 
   async function handleCreate(loop: NewLoop): Promise<void> {
@@ -112,15 +101,8 @@ export const call: LocalJSXCommandCall = async (onDone, context) => {
       })
       return
     }
-    // A new stop-hook loop replaces the existing prompt-type Stop hooks.
-    for (const hook of stopHooks) {
-      sessionHooksRegistry.remove(sessionId, 'Stop', hook)
-    }
-    sessionHooksRegistry.add(sessionId, 'Stop', '', {
-      type: 'prompt',
-      prompt: loop.condition,
-    })
-    logEvent('tengu_stop_hook_added', { promptLength: loop.condition.length })
+    // A new stop-hook loop becomes the session goal, replacing any goal
+    setGoal(loop.condition, context)
     onDone('Stop hook set', { display: 'system' })
   }
 

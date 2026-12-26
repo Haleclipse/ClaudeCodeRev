@@ -226,6 +226,7 @@ Always include a "reason" field.`
       return {
         hook,
         outcome: 'success',
+        stopReason: parsed.data.reason,
         message: createAttachmentMessage({
           type: 'hook_success',
           hookName,

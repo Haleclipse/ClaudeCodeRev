@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { getSessionId } from '../bootstrap/state.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { isExtractModeActive } from '../memdir/paths.js'
 import {
@@ -27,6 +28,10 @@ import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import type { REPLHookContext } from '../utils/hooks/postSamplingHooks.js'
 import {
+  getSessionHooks,
+  isHookEqual,
+} from '../utils/hooks/sessionHooks.js'
+import {
   executeStopHooks,
   executeTaskCompletedHooks,
   executeTeammateIdleHooks,
@@ -41,6 +46,7 @@ import {
   createUserMessage,
 } from '../utils/messages.js'
 import { enqueueSdkEvent } from '../utils/sdkEventQueue.js'
+import type { PromptHook } from '../utils/settings/types.js'
 import type { SystemPrompt } from '../utils/systemPromptType.js'
 import { getTaskListId, listTasks } from '../utils/tasks.js'
 import { getAgentName, getTeamName, isTeammate } from '../utils/teammate.js'
@@ -198,7 +204,7 @@ export async function* handleStopHooks(
         agent?.agentType ?? 'bg',
         '',
         assistantHistory,
-        hasRunningAgentTasks(toolUseContext.getAppState().tasks),
+        hasRunningAgentTasks(toolUseContext.taskRegistry.all()),
         engine,
         surfaces!,
       )
@@ -255,7 +261,10 @@ export async function* handleStopHooks(
   if (!isBareMode()) {
     // Inline env check for dead code elimination in external builds
     if (!isEnvDefinedFalsy(process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION)) {
-      void executePromptSuggestion(stopHookContext)
+      void executePromptSuggestion(
+        stopHookContext,
+        classifierJobState?.lastResult,
+      )
     }
     if (
       feature('EXTRACT_MEMORIES') &&
@@ -360,6 +369,17 @@ export async function* handleStopHooks(
     if (followUpReminder) blockingErrors.push(followUpReminder)
     const appState = toolUseContext.getAppState()
     const permissionMode = appState.toolPermissionContext.mode
+    // The hook itself when it is one of the session's Stop hooks
+    const findSessionStopHook = (hook?: PromptHook) => {
+      if (!hook) return
+      return (
+        getSessionHooks(appState, getSessionId(), 'Stop').get('Stop') ?? []
+      )
+        .flatMap(matcher => matcher.hooks)
+        .some(sessionHook => isHookEqual(sessionHook, hook))
+        ? hook
+        : undefined
+    }
 
     const generator = executeStopHooks(
       permissionMode,
@@ -424,6 +444,32 @@ export async function* handleStopHooks(
               ) {
                 hasOutput = true
               }
+              // A session prompt hook that passed is done: remove it, and
+              // when it carries the goal, clear the goal too
+              const passedHook = findSessionStopHook(result.hook)
+              if (attachment.hookEvent === 'Stop' && passedHook) {
+                toolUseContext.sessionHooksRegistry.remove(
+                  getSessionId(),
+                  'Stop',
+                  passedHook,
+                )
+                if (
+                  toolUseContext.getAppState().activeGoal?.condition ===
+                  passedHook.prompt
+                ) {
+                  toolUseContext.setActiveGoal(undefined)
+                  yield createAttachmentMessage({
+                    type: 'goal_status',
+                    met: true,
+                    condition: passedHook.prompt,
+                    reason: result.stopReason,
+                  })
+                  logEvent('tengu_goal_achieved', {
+                    promptLength: passedHook.prompt.length,
+                  })
+                  logFeatureOk('goal_met')
+                }
+              }
             }
             // Extract per-hook duration for timing visibility.
             // Hooks run in parallel; match by command + first unassigned entry.
@@ -448,8 +494,24 @@ export async function* handleStopHooks(
         blockingErrors.push(userMessage)
         yield userMessage
         hasOutput = true
-        // Add to hookErrors so it appears in the summary
-        hookErrors.push(result.blockingError.blockingError)
+        const blockingHook = findSessionStopHook(result.hook),
+          activeGoal = toolUseContext.getAppState().activeGoal
+        if (blockingHook && activeGoal?.condition === blockingHook.prompt) {
+          // The goal is still open: count the turn instead of reporting an error
+          toolUseContext.setActiveGoal({
+            ...activeGoal,
+            iterations: activeGoal.iterations + 1,
+          })
+          yield createAttachmentMessage({
+            type: 'goal_status',
+            met: false,
+            condition: blockingHook.prompt,
+            reason: result.stopReason,
+          })
+        } else {
+          // Add to hookErrors so it appears in the summary
+          hookErrors.push(result.blockingError.blockingError)
+        }
       }
       // Check if hook wants to prevent continuation
       if (result.preventContinuation) {

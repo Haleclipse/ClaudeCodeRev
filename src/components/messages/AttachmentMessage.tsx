@@ -18,6 +18,7 @@ import { plural, textBefore } from '../../utils/stringUtils.js'
 import { isShutdownApproved } from '../../utils/teammateMailbox.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
 import { DiagnosticsDisplay } from '../DiagnosticsDisplay.js'
+import { StatusIcon } from '../design-system/StatusIcon.js'
 import { FilePathLink } from '../FilePathLink.js'
 import { MessageResponse } from '../MessageResponse.js'
 import type { NullRenderingAttachmentType } from './nullRenderingAttachments.js'
@@ -450,6 +451,29 @@ export function AttachmentMessage({
           {attachment.hookName} deferred {attachment.toolName} · resume with -p
           --resume to continue
         </Line>
+      )
+    case 'goal_status':
+      if (attachment.cleared) return null
+      return (
+        <Box flexDirection="column" marginTop={1}>
+          <Box flexDirection="row">
+            <StatusIcon
+              status={attachment.met ? 'success' : 'pending'}
+              withSpace
+            />
+            <Text color={attachment.met ? 'success' : 'inactive'}>
+              {attachment.met ? 'Goal achieved' : 'Goal not yet met'} —{' '}
+              {attachment.condition}
+            </Text>
+          </Box>
+          {verbose && attachment.reason ? (
+            <Box paddingLeft={2}>
+              <Text dimColor wrap="wrap">
+                {attachment.reason}
+              </Text>
+            </Box>
+          ) : null}
+        </Box>
       )
     case 'hook_system_message':
       return (

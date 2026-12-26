@@ -104,6 +104,7 @@ import type {
   McpToolHook,
   PluginHookMatcher,
   SkillHookMatcher,
+  PromptHook,
 } from './settings/types.js'
 import { getHookDisplayText } from './hooks/hooksSettings.js'
 import { logForDebugging } from './debug.js'
@@ -398,6 +399,8 @@ export type AggregatedHookResult = {
   suppressOriginalPrompt?: boolean
   preventContinuation?: boolean
   stopReason?: string
+  /** The prompt hook behind a blocking error or message, for the stop hooks */
+  hook?: PromptHook
   hookPermissionDecisionReason?: string
   hookSource?: string
   permissionBehavior?: PermissionResult['behavior'] | 'defer'
@@ -3215,17 +3218,23 @@ export async function* executeHooks({
     }
 
     // Handle different result types
+    // A prompt hook's results carry the hook and its reason
+    const promptHookFields =
+      result.hook?.type === 'prompt'
+        ? { hook: result.hook, stopReason: result.stopReason }
+        : {}
     if (result.blockingError) {
       yield {
         blockingError: result.blockingError,
         suppressOriginalPrompt: result.suppressOriginalPrompt,
+        ...promptHookFields,
       }
       // A blocking error (exit 2) counts as deny in the aggregate
       permissionBehavior = 'deny'
     }
 
     if (result.message) {
-      yield { message: result.message }
+      yield { message: result.message, ...promptHookFields }
     }
 
     resultIndex++

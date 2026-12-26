@@ -1,0 +1,71 @@
+import chalk from 'chalk'
+import React, { useMemo, useState } from 'react'
+import { useInterval } from 'usehooks-ts'
+import { GOAL_ICON } from '../../constants/figures.js'
+import { Box, Text } from '../../ink.js'
+import { useAppState } from '../../state/appStoreContext.js'
+import { formatDuration } from '../../utils/format.js'
+import { useResolvedTheme } from '../design-system/ThemeProvider.js'
+import { parseRGB, toRGBColor } from '../Spinner/utils.js'
+
+/** One breath of the indicator, its depth and its frame count. */
+const PULSE_PERIOD_MS = 4000
+const PULSE_DEPTH = 0.18
+const PULSE_FRAMES = 20
+
+type Props = {
+  /** Whether something precedes it in the footer */
+  withSeparator: boolean
+}
+
+/** The footer's "/goal active" indicator, shown while a goal is set. */
+export function GoalStatusIndicator({
+  withSeparator,
+}: Props): React.ReactNode {
+  const setAt = useAppState(s => s.activeGoal?.setAt)
+  const active = setAt !== undefined
+
+  // Re-render once a minute for the elapsed time
+  const [, setTick] = useState(0)
+  useInterval(() => setTick(n => n + 1), active ? 60_000 : null)
+
+  // The permission color breathing, when the terminal can show the shades
+  const theme = useResolvedTheme()
+  const pulseColors = useMemo(() => {
+    if (chalk.level < 3) return null
+    const rgb = parseRGB(theme.permission)
+    if (!rgb) return null
+    return Array.from({ length: PULSE_FRAMES }, (_, i) => {
+      const brightness =
+        1 -
+        PULSE_DEPTH * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / PULSE_FRAMES))
+      return toRGBColor({
+        r: Math.round(rgb.r * brightness),
+        g: Math.round(rgb.g * brightness),
+        b: Math.round(rgb.b * brightness),
+      })
+    })
+  }, [theme.permission])
+
+  const [frame, setFrame] = useState(0)
+  useInterval(
+    () => setFrame(f => (f + 1) % PULSE_FRAMES),
+    active && pulseColors ? PULSE_PERIOD_MS / PULSE_FRAMES : null,
+  )
+
+  if (!active) return null
+
+  const elapsed =
+    Date.now() - setAt < 60_000
+      ? '<1m'
+      : formatDuration(Date.now() - setAt, { mostSignificantOnly: true })
+
+  return (
+    <Box flexShrink={0}>
+      {withSeparator ? <Text dimColor> · </Text> : null}
+      <Text color={pulseColors?.[frame] ?? 'permission'}>
+        {GOAL_ICON} /goal active ({elapsed})
+      </Text>
+    </Box>
+  )
+}

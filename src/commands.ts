@@ -95,6 +95,10 @@ const gatedSlashCommand1: Command | null = null
 const gatedSlashCommand2: Command | null = null
 const gatedSlashCommand3: Command | null = null
 const gatedSlashCommand4: Command | null = null
+const goalModule =
+  require('./commands/goal/index.js') as typeof import('./commands/goal/index.js')
+const goal = goalModule.default
+const { goalNonInteractive } = goalModule
 const workflowsCmd = feature('WORKFLOW_SCRIPTS')
   ? (
       require('./commands/workflows/index.js') as typeof import('./commands/workflows/index.js')
@@ -375,6 +379,8 @@ const COMMANDS = memoize((): Command[] => [
   plan,
   powerup,
   privacySettings,
+  goal,
+  goalNonInteractive,
   hooks,
   loops,
   exportCommand,
@@ -763,6 +769,7 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   version,
   clear, // Clear screen
   compact,
+  goalNonInteractive,
   stickers,
   breakCache,
   env,
@@ -790,6 +797,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   clear, // Wipe transcript
   usageNonInteractive, // Show session cost
   contextNonInteractive,
+  goalNonInteractive,
   exitNonInteractive,
   ...(stopCmdNonInteractive ? [stopCmdNonInteractive] : []),
   versionNonInteractive,
