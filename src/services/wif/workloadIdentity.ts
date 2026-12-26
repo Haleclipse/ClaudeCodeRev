@@ -1,17 +1,5 @@
-// Workload Identity Federation credentials for the CLI, on top of the SDK
-// credential chain.
-import {
-  type AnthropicConfig,
-  getCredentialsPath,
-  loadConfig,
-} from '@anthropic-ai/sdk/core/credentials'
-import { resolveCredentialsFromConfig } from '@anthropic-ai/sdk/lib/credentials/credential-chain'
-import { TokenCache } from '@anthropic-ai/sdk/lib/credentials/token-cache'
-import {
-  type CredentialResult,
-  WorkloadIdentityError,
-  writeCredentialsFileAtomic,
-} from '@anthropic-ai/sdk/lib/credentials/types'
+// Workload Identity Federation credentials for the CLI, on top of the vendored
+// SDK credential chain.
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
@@ -20,6 +8,19 @@ import {
   logFeatureOk,
   withFeatureHealth,
 } from '../analytics/featureHealth.js'
+import { resolveCredentialsFromConfig } from './sdkCredentials/credential-chain.js'
+import {
+  getCredentialsPath,
+  loadConfig,
+} from './sdkCredentials/credentials.js'
+import { readEnv } from './sdkCredentials/runtime.js'
+import { TokenCache } from './sdkCredentials/token-cache.js'
+import {
+  type CredentialResult,
+  type CredentialsConfig,
+  WorkloadIdentityError,
+  writeCredentialsFileAtomic,
+} from './sdkCredentials/types.js'
 import {
   clearWIFPrecedenceSourceCache,
   getWIFPrecedenceSource,
@@ -27,20 +28,20 @@ import {
 import { withCredentialsLock } from './wifLock.js'
 
 export {
+  defaultCredentials,
+  resolveCredentialsFromConfig,
+} from './sdkCredentials/credential-chain.js'
+export {
   getCredentialsPath,
   loadConfig,
   loadCredentials,
-} from '@anthropic-ai/sdk/core/credentials'
-export {
-  defaultCredentials,
-  resolveCredentialsFromConfig,
-} from '@anthropic-ai/sdk/lib/credentials/credential-chain'
-export { TokenCache } from '@anthropic-ai/sdk/lib/credentials/token-cache'
+} from './sdkCredentials/credentials.js'
+export { TokenCache } from './sdkCredentials/token-cache.js'
 export {
   FEDERATION_BETA_HEADER,
   OAUTH_API_BETA_HEADER,
   WorkloadIdentityError,
-} from '@anthropic-ai/sdk/lib/credentials/types'
+} from './sdkCredentials/types.js'
 export {
   getWIFAuthType,
   getWIFPrecedenceSource,
@@ -51,10 +52,6 @@ export { withCredentialsLock } from './wifLock.js'
 
 let wifCredentialsPromise: Promise<CredentialResult | null> | undefined
 let wifTokenCachePromise: Promise<TokenCache | null> | undefined
-
-// Like the SDK's env reader: an empty or blank variable counts as unset
-const readEnv = (name: string): string | undefined =>
-  process.env[name]?.trim() || undefined
 
 export function getWIFCredentials(): Promise<CredentialResult | null> {
   if (wifCredentialsPromise === undefined) {
@@ -229,7 +226,7 @@ export function resetWIFSingletonsForTesting(): void {
 
 // The env-quad source builds its config from the environment alone; other
 // sources read the profile files.
-async function loadWIFConfig(): Promise<AnthropicConfig | null> {
+async function loadWIFConfig(): Promise<CredentialsConfig | null> {
   if (getWIFPrecedenceSource() === 'env-quad') {
     const federationRuleId = readEnv('ANTHROPIC_FEDERATION_RULE_ID')
     const organizationId = readEnv('ANTHROPIC_ORGANIZATION_ID')

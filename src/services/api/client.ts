@@ -176,7 +176,6 @@ export async function getAnthropicClient({
     ...(resolvedFetch && {
       fetch: resolvedFetch,
     }),
-    ...NO_DEFAULT_CREDENTIALS,
   }
   if (provider === 'bedrock') {
     const { AnthropicBedrock } = await import('@anthropic-ai/bedrock-sdk')
@@ -563,20 +562,6 @@ function getCustomHeaders(): Record<string, string> {
 
 // Reports the provider route once per process
 const logProviderRouteOnce = memoize(() => logFeatureOk('provider_route'))
-
-// A preset, empty auth state for the SDK client: with it, empty apiKey and
-// authToken do not start the SDK's default credential resolution (config
-// directory profile, federation environment variables). `__auth` is not part
-// of ClientOptions.
-const NO_DEFAULT_CREDENTIALS = {
-  __auth: {
-    provider: null,
-    tokenCache: null,
-    resolution: null,
-    error: null,
-    extraHeaders: {},
-  },
-} as object
 
 export const CLIENT_REQUEST_ID_HEADER = 'x-client-request-id'
 
