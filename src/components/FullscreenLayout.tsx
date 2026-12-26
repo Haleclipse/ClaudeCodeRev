@@ -33,6 +33,7 @@ import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import type { Message } from '../types/message.js'
 import { openBrowser, openPath } from '../utils/browser.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
+import { recordJumpToBottomClick } from '../utils/scrollStats.js'
 import { plural } from '../utils/stringUtils.js'
 import { Badge } from './design-system/Badge.js'
 import { Divider } from './design-system/Divider.js'
@@ -780,7 +781,10 @@ function NewMessagesPill({
     >
       <Box
         noSelect
-        onClick={onClick}
+        onClick={() => {
+          recordJumpToBottomClick()
+          onClick?.()
+        }}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
       >

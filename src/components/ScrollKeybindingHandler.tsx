@@ -37,6 +37,11 @@ import {
 import { getGlobalConfig } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { countGraphemes } from '../utils/intl.js'
+import {
+  recordPageJump,
+  recordScroll,
+  recordScrollbackTopReached,
+} from '../utils/scrollStats.js'
 import { useInputSelection } from './PromptInput/inputSelectionContext.js'
 
 type Props = {
@@ -526,20 +531,25 @@ export function ScrollKeybindingHandler({
     if (text) showCopiedToast(text)
   }
 
+  // Only views with an onScroll callback count towards the scroll stats
+  const isTracked = onScroll != null
+
   useKeybindings(
     {
       'scroll:pageUp': () => {
         const s = scrollRef.current
         if (!s) return
+        if (isTracked) recordPageJump()
         const d = -Math.max(1, Math.floor(s.getViewportHeight() / 2))
-        const sticky = jumpBy(s, d)
+        const sticky = jumpBy(s, d, isTracked)
         onScroll?.(sticky, s)
       },
       'scroll:pageDown': () => {
         const s = scrollRef.current
         if (!s) return
+        if (isTracked) recordPageJump()
         const d = Math.max(1, Math.floor(s.getViewportHeight() / 2))
-        const sticky = jumpBy(s, d)
+        const sticky = jumpBy(s, d, isTracked)
         onScroll?.(sticky, s)
       },
       'scroll:lineUp': () => {
@@ -554,12 +564,13 @@ export function ScrollKeybindingHandler({
           wheelConfigRef.current = getScrollWheelConfig()
           wheelAccel.current = null
         }
+        if (isTracked) recordScroll()
         wheelAccel.current ??= initAndLogWheelAccel()
         const now = performance.now()
         const step = computeWheelStep(wheelAccel.current, -1, now)
         recordViewport(s)
         recordScrollInput(-1, step, wheelAccel.current, now)
-        scrollUp(s, step)
+        scrollUp(s, step, isTracked)
         onScroll?.(false, s)
       },
       'scroll:lineDown': () => {
@@ -569,6 +580,7 @@ export function ScrollKeybindingHandler({
           wheelConfigRef.current = getScrollWheelConfig()
           wheelAccel.current = null
         }
+        if (isTracked) recordScroll()
         wheelAccel.current ??= initAndLogWheelAccel()
         const now = performance.now()
         const step = computeWheelStep(wheelAccel.current, 1, now)
@@ -580,6 +592,7 @@ export function ScrollKeybindingHandler({
       'scroll:top': () => {
         const s = scrollRef.current
         if (!s) return
+        if (isTracked) recordScrollbackTopReached()
         s.scrollTo(0)
         onScroll?.(false, s)
       },
@@ -599,7 +612,12 @@ export function ScrollKeybindingHandler({
   function runPagerAction(action: ModalPagerAction): void {
     const s = scrollRef.current
     if (!s) return
-    const sticky = applyModalPagerAction(s, action)
+    if (isTracked) {
+      if (action === 'lineUp' || action === 'lineDown') recordScroll()
+      else if (action === 'top') recordScrollbackTopReached()
+      else if (action !== 'bottom') recordPageJump()
+    }
+    const sticky = applyModalPagerAction(s, action, isTracked)
     if (sticky === null) return
     onScroll?.(sticky, s)
   }
@@ -977,13 +995,18 @@ export function dragScrollDirection(
 // wheel smoothness, wrong for PgUp/ctrl+u where the user expects a snap.
 // Target is relative to scrollTop+pendingDelta so a jump mid-wheel-burst
 // lands where the wheel was heading.
-export function jumpBy(s: ScrollBoxHandle, delta: number): boolean {
+export function jumpBy(
+  s: ScrollBoxHandle,
+  delta: number,
+  isTracked = true,
+): boolean {
   const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
   const target = s.getScrollTop() + s.getPendingDelta() + delta
   if (target >= max) {
     s.scrollToBottom()
     return true
   }
+  if (target <= 0 && isTracked) recordScrollbackTopReached()
   s.scrollTo(Math.max(0, target))
   return false
 }
@@ -1012,11 +1035,16 @@ function scrollDown(s: ScrollBoxHandle, amount: number): boolean {
 // useVirtualScroll's [effLo, effHi] span grows past what MAX_MOUNTED_ITEMS
 // can cover and intermediate drain frames render at scrollTops with no
 // mounted children — blank viewport.
-export function scrollUp(s: ScrollBoxHandle, amount: number): void {
+export function scrollUp(
+  s: ScrollBoxHandle,
+  amount: number,
+  isTracked = true,
+): void {
   // Include pendingDelta: scrollBy accumulates without updating scrollTop,
   // so getScrollTop() alone is stale within a batch of wheel events.
   const effectiveTop = s.getScrollTop() + s.getPendingDelta()
   if (effectiveTop - amount <= 0) {
+    if (isTracked) recordScrollbackTopReached()
     s.scrollTo(0)
     return
   }
@@ -1086,22 +1114,23 @@ export function modalPagerAction(
 export function applyModalPagerAction(
   s: ScrollBoxHandle,
   act: ModalPagerAction | null,
+  isTracked = true,
 ): boolean | null {
   switch (act) {
     case null:
       return null
     case 'lineUp':
     case 'lineDown':
-      return jumpBy(s, act === 'lineDown' ? 1 : -1)
+      return jumpBy(s, act === 'lineDown' ? 1 : -1, isTracked)
     case 'halfPageUp':
     case 'halfPageDown': {
       const half = Math.max(1, Math.floor(s.getViewportHeight() / 2))
-      return jumpBy(s, act === 'halfPageDown' ? half : -half)
+      return jumpBy(s, act === 'halfPageDown' ? half : -half, isTracked)
     }
     case 'fullPageUp':
     case 'fullPageDown': {
       const page = Math.max(1, s.getViewportHeight())
-      return jumpBy(s, act === 'fullPageDown' ? page : -page)
+      return jumpBy(s, act === 'fullPageDown' ? page : -page, isTracked)
     }
     case 'top':
       s.scrollTo(0)

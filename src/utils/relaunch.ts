@@ -11,6 +11,7 @@ import { writeExitCause } from '../daemon/workerExitCause.js'
 import { runCleanupFunctions } from './cleanupRegistry.js'
 import {
   cleanupTerminalModes,
+  emitScrollTelemetrySummary,
   claimShutdown,
 } from './gracefulShutdown.js'
 import { getRelaunchCommand } from './relaunchCommand.js'
@@ -64,6 +65,7 @@ export async function relaunchSession(
   }
   claimShutdown()
   cleanupTerminalModes()
+  emitScrollTelemetrySummary()
   await Promise.all([
     withTimeout(
       flushSessionStorage(),

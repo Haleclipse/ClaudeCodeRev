@@ -27,7 +27,9 @@ import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getErrorFingerprintFields } from './errorFingerprint.js'
+import { isFullscreenEnvEnabled } from './fullscreen.js'
 import { registerProcessOutputErrorHandlers } from './process.js'
+import { hasScrollActivity, takeScrollSummary } from './scrollStats.js'
 import { getCurrentSessionTitle, sessionIdExists } from './sessionStorage.js'
 import { sleep } from './sleep.js'
 import { profileReport } from './startupProfiler.js'
@@ -475,6 +477,23 @@ export function getPendingShutdownForTesting(): Promise<void> | undefined {
   return pendingShutdown
 }
 
+/**
+ * Logs tengu_scroll_summary when an interactive session has scrolled. Called
+ * on the way out of the process (shutdown and relaunch).
+ */
+export function emitScrollTelemetrySummary(): void {
+  try {
+    if (getIsInteractive() && hasScrollActivity()) {
+      logEvent('tengu_scroll_summary', {
+        ...takeScrollSummary(),
+        fullscreen: isFullscreenEnvEnabled(),
+      })
+    }
+  } catch {
+    // Telemetry never blocks the exit
+  }
+}
+
 // Graceful shutdown function that drains the event loop
 export async function gracefulShutdown(
   exitCode = 0,
@@ -574,6 +593,8 @@ export async function gracefulShutdown(
   } catch {
     // Ignore profiling errors during shutdown
   }
+
+  emitScrollTelemetrySummary()
 
   // Signal to inference that this session's cache can be evicted.
   // Fires before analytics flush so the event makes it to the pipeline.

@@ -2,6 +2,7 @@ import type { RefObject } from 'react'
 import {
   useCallback,
   useDeferredValue,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,6 +11,7 @@ import {
 } from 'react'
 import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import type { DOMElement } from '../ink/dom.js'
+import { recordStickyState } from '../utils/scrollStats.js'
 
 /**
  * Estimated height (rows) for items not yet measured. Intentionally LOW:
@@ -275,6 +277,12 @@ export function useVirtualScroll(
   // directly, minus the instability. Default true: before the ref attaches,
   // assume bottom (sticky will pin us there on first Ink render).
   const isSticky = scrollRef.current?.isSticky() ?? true
+
+  // Time away from the bottom, for the scroll stats
+  useEffect(() => {
+    recordStickyState(isSticky)
+    return () => recordStickyState(true)
+  }, [isSticky])
 
   // GC stale cache entries (compaction, /clear, screenToggleId bump). Only
   // runs when itemKeys identity changes — scrolling doesn't touch keys — and
