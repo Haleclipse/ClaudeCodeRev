@@ -237,15 +237,23 @@ Generate the guide immediately, then ask for revisions. Don't wait for answers f
 // Appended to the prompt when the guide can be shared as a link
 const SHARE_GUIDE_PROMPT = `
 
-After ONBOARDING.md is final, call the ${SHARE_ONBOARDING_GUIDE_TOOL_NAME} tool to upload it and get a share link. This replaces the "drop it in your team docs" close above.
+**Sharing** — call the ${SHARE_ONBOARDING_GUIDE_TOOL_NAME} tool twice:
 
-- If the tool reports an existing guide, ask whether to update that link or create a new one, then call it again with the chosen mode.
-- If the tool returns 'unavailable', use the manual close above.
-- Otherwise, close with this exact format (not numbered, not paraphrased):
+1. **Right after rendering the draft code block** (still in step 5, before the Review questions). Call with \`mode='check'\` — this uploads the draft to an existing guide (or creates a new one). Either way you get a \`share_url\` and \`short_code\`. Instead of the \`---\` / \`**Review**\` header from step 5, bridge directly from the link into the numbered questions (no horizontal rule):
 
-  Here's your onboarding guide: <share URL>
+   Here's a draft — a few quick questions to finish it up:
 
-  Send this to teammates and they'll get a guided walkthrough when they open it in Claude Code.`
+   <share URL>
+
+   Then ask the three numbered questions from step 5 as normal. Save the \`short_code\` from the tool result — you'll need it in step 2.
+
+2. **After the user answers the Review questions** and you've updated ONBOARDING.md, call it again with \`mode='update'\` and the \`short_code\` from step 1 to refresh the same link. Replace step 5's "drop it in your team docs" close with:
+
+   Here's your onboarding guide: <updated URL>
+
+   Send this to teammates and they'll get a guided walkthrough when they open it in Claude Code.
+
+If the tool returns 'unavailable' at any point, skip that call and use the manual close from step 5 instead.`
 
 const ALLOWED_TOOLS = [
   'Edit(ONBOARDING.md)',
@@ -262,6 +270,7 @@ const teamOnboarding = {
   isEnabled: () => true,
   isHidden: false,
   progressMessage: 'scanning usage data',
+  effort: 'low',
   requires: { workspace: true },
   userFacingName() {
     return 'team-onboarding'

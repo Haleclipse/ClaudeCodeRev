@@ -4,6 +4,7 @@
  */
 import axios from 'axios'
 import { getOauthConfig, OAUTH_BETA_HEADER } from '../../constants/oauth.js'
+import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
@@ -19,6 +20,7 @@ const REQUEST_TIMEOUT_MS = 10_000
 
 export function isOnboardingShareEnabled(): boolean {
   if (isEssentialTrafficOnly()) return false
+  if (!getClaudeAIOAuthTokens()?.accessToken) return false
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_flint_harbor_share', false)
 }
 
@@ -53,7 +55,7 @@ export async function updateOnboardingGuide(
   content: string,
 ): Promise<OnboardingGuide> {
   const { orgUUID, headers } = await prepareOnboardingRequest()
-  const url = `${getOauthConfig().BASE_API_URL}/api/organizations/${orgUUID}/claude_code/onboarding/${shortCode}`
+  const url = `${getOauthConfig().BASE_API_URL}/api/organizations/${orgUUID}/claude_code/onboarding/${encodeURIComponent(shortCode)}`
   const response = await axios.put<OnboardingGuide>(
     url,
     { content },
@@ -61,6 +63,13 @@ export async function updateOnboardingGuide(
   )
   logEvent('tengu_team_onboarding_share_updated', {})
   return response.data
+}
+
+export async function deleteOnboardingGuide(shortCode: string): Promise<void> {
+  const { orgUUID, headers } = await prepareOnboardingRequest()
+  const url = `${getOauthConfig().BASE_API_URL}/api/organizations/${orgUUID}/claude_code/onboarding/${encodeURIComponent(shortCode)}`
+  await axios.delete(url, { headers, timeout: REQUEST_TIMEOUT_MS })
+  logEvent('tengu_team_onboarding_share_deleted', {})
 }
 
 export async function listOnboardingGuides(): Promise<OnboardingGuide[]> {

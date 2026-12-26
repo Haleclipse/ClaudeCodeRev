@@ -55,19 +55,30 @@ export async function scanSessionsForOnboarding(
     throw error
   }
 
-  for (const entry of entries) {
-    if (extname(entry) !== '.jsonl') continue
-    const filePath = join(projectDir, entry)
-    let fileStat
-    try {
-      fileStat = await stat(filePath)
-    } catch (error) {
-      if (isFsInaccessible(error)) continue
-      throw error
-    }
-    if (!fileStat.isFile()) continue
-    if (fileStat.mtimeMs < cutoff || fileStat.size > MAX_SESSION_FILE_BYTES)
-      continue
+  // Stat the transcripts concurrently; they are read one at a time below
+  const sessionFiles = entries.filter(entry => extname(entry) === '.jsonl')
+  const recentFiles = (
+    await Promise.all(
+      sessionFiles.map(async entry => {
+        const filePath = join(projectDir, entry)
+        try {
+          const fileStat = await stat(filePath)
+          if (
+            !fileStat.isFile() ||
+            fileStat.mtimeMs < cutoff ||
+            fileStat.size > MAX_SESSION_FILE_BYTES
+          )
+            return null
+          return filePath
+        } catch (error) {
+          if (isFsInaccessible(error)) return null
+          throw error
+        }
+      }),
+    )
+  ).filter(filePath => filePath !== null)
+
+  for (const filePath of recentFiles) {
     let content: string
     try {
       content = await readFile(filePath, 'utf-8')
