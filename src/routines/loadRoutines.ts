@@ -1,5 +1,9 @@
 import memoize from 'lodash-es/memoize.js'
 import { basename } from 'path'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { coerceDescriptionToString } from '../utils/frontmatterParser.js'
 import {
@@ -27,6 +31,7 @@ export const getRoutines = memoize(async function (
 ): Promise<Routine[]> {
   const files = await loadMarkdownFilesForSubdir('routines', cwd)
   const routines = new Map<string, Routine>()
+  let skippedRoutine = false
   for (const file of files) {
     const parsed = parseRoutineTriggers(file.frontmatter)
     for (const warning of parsed.warnings) {
@@ -39,6 +44,7 @@ export const getRoutines = memoize(async function (
         `[Routines] skipping ${file.filePath}: no usable trigger (need at least one of: schedule, on)`,
         { level: 'warn' },
       )
+      skippedRoutine = true
       continue
     }
     const fileName = basename(file.filePath, '.md')
@@ -57,6 +63,11 @@ export const getRoutines = memoize(async function (
       source: file.source,
       filePath: file.filePath,
     })
+  }
+  if (skippedRoutine) {
+    logFeatureSad('routine_load', 'routine_load_no_trigger')
+  } else {
+    logFeatureOk('routine_load')
   }
   return Array.from(routines.values())
 })
