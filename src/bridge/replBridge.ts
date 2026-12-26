@@ -28,11 +28,11 @@ export type ReplBridgeHandle = {
     agentId?: string,
   ): Promise<boolean>
   unsubscribePR(repo: string, prNumber: number): Promise<boolean>
-  getPRWebhookTarget(): {
+  getPRWebhookTargets(): Array<{
     agentId: string
     repo: string
     prNumber: number
-  } | null
+  }>
   subscribeSlackThread(channel: string, threadTs: string): Promise<boolean>
   unsubscribeSlackThread(channel: string, threadTs: string): Promise<boolean>
   teardown(opts?: { skipArchive?: boolean }): Promise<void>

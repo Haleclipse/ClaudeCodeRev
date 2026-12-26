@@ -223,20 +223,12 @@ async function launchAutofixPr(
           'Remote Control disconnected before subscribe.',
           'rc_disconnected',
         )
-      const webhookTarget = handle.getPRWebhookTarget()
-      if (webhookTarget) {
-        const samePr =
-            webhookTarget.repo === repoName &&
-            webhookTarget.prNumber === number,
-          task = context.taskRegistry.get(webhookTarget.agentId),
-          stillRunning =
-            isInProcessTeammateTask(task) && task.status === 'running'
-        if (!samePr)
-          return autofixPrFailed(
-            `already monitoring ${webhookTarget.repo}#${webhookTarget.prNumber}. Run /autofix-pr stop first.`,
-            'rc_already_monitoring_other',
-          )
-        if (stillRunning) {
+      const monitored = handle
+        .getPRWebhookTargets()
+        .find(t => t.repo === repoName && t.prNumber === number)
+      if (monitored) {
+        const task = context.taskRegistry.get(monitored.agentId)
+        if (isInProcessTeammateTask(task) && task.status === 'running') {
           logEvent('tengu_autofix_pr_result', {
             result:
               'success_rc' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -249,7 +241,12 @@ async function launchAutofixPr(
           }
         }
       }
-      const teammate = startAutofixPrTeammate(initialMessage, prRef, context)
+      const teammate = startAutofixPrTeammate(
+        initialMessage,
+        prRef,
+        number,
+        context,
+      )
       if (signal.aborted) {
         teammate.abortController.abort()
         return autofixPrCancelled()
@@ -271,9 +268,13 @@ async function launchAutofixPr(
           'rc_subscribe_failed',
         )
       }
-      const unpushedWarning = unpushed
-        ? '\n\nWARNING: You have unpushed local commits, run git push so the PR reflects them'
-        : ''
+      const warnings: string[] = []
+      if (unpushed)
+        warnings.push(
+          'WARNING: You have unpushed local commits, run git push so the PR reflects them',
+        )
+      const warningText =
+        warnings.length > 0 ? '\n\n' + warnings.join('\n') : ''
       logEvent('tengu_autofix_pr_result', {
         result:
           'success_rc' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -282,7 +283,27 @@ async function launchAutofixPr(
         kind: 'ok',
         display: 'system',
         isRemoteControl: true,
-        message: `Monitoring ${prRef} in background${unpushedWarning}`,
+        message: `Monitoring ${prRef} in background${warningText}`,
+      }
+    }
+    // A PR already being monitored by a remote session is not given a second one
+    const existing = Object.values(context.taskRegistry.all()).find(
+      task =>
+        task.type === 'remote_agent' &&
+        task.remoteTaskType === 'autofix-pr' &&
+        task.status === 'running' &&
+        task.remoteTaskMetadata?.owner === owner &&
+        task.remoteTaskMetadata?.repo === repo &&
+        task.remoteTaskMetadata?.prNumber === number,
+    )
+    if (existing?.type === 'remote_agent') {
+      logEvent('tengu_autofix_pr_result', {
+        result:
+          'success' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      return {
+        kind: 'ok',
+        message: `Already monitoring ${prRef} in a remote session\n  ${figures.arrowRight} ${getRemoteSessionUrl(existing.sessionId, undefined, { from: 'cli' })}`,
       }
     }
     onProgress?.({ step: 'spawning' })
@@ -336,7 +357,9 @@ async function launchAutofixPr(
         taskRegistry: context.taskRegistry,
       },
     })
-    const sessionUrl = getRemoteSessionUrl(session.id)
+    const sessionUrl = getRemoteSessionUrl(session.id, undefined, {
+      from: 'cli',
+    })
     const warnings: string[] = []
     if (!subscribed)
       warnings.push('WARNING: Failed to turn on autofix for this PR')
@@ -391,6 +414,7 @@ function canMonitorLocally(
 function startAutofixPrTeammate(
   prompt: string,
   prRef: string,
+  prNumber: number,
   context: LocalJSXCommandContext,
 ): { taskId: string; abortController: AbortController } {
   const taskId = generateTaskId('in_process_teammate')
@@ -398,7 +422,7 @@ function startAutofixPrTeammate(
   const abortController = createAbortController()
   const identity = {
     agentId: taskId,
-    agentName: 'autofix-pr',
+    agentName: `autofix-pr-${prNumber}`,
     teamName: '_autofix',
     color: undefined,
     planModeRequired: false,
