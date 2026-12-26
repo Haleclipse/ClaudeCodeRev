@@ -214,7 +214,7 @@ export async function toolToAPISchema(
     // input_json_delta events, causing multi-minute hangs on large tool inputs.
     // Gated to direct api.anthropic.com: proxies (LiteLLM etc.) and Bedrock/Vertex
     // with Claude 4.5 reject this field with 400. See GH#32742, PR #21729.
-    // CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING=0 turns it off.
+    // A falsy CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING turns it off.
     if (
       getAPIProvider() === 'firstParty' &&
       isFirstPartyAnthropicBaseUrl() &&
