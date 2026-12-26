@@ -842,6 +842,7 @@ function collectCommands(
     // and copied into the body scope. ALWAYS VAR_PLACEHOLDER — see above.
     varScope.set(loopVar, VAR_PLACEHOLDER)
     const bodyScope = new Map(varScope)
+    markLoopAssignments(bodyScope, doGroup)
     for (const c of doGroup.children) {
       if (!c) continue
       if (c.type === 'do' || c.type === 'done' || c.type === ';') continue
@@ -899,6 +900,7 @@ function collectCommands(
         // past done). The COPY contains any `read VAR` tracking from the
         // condition (already in real varScope at this point).
         const bodyScope = new Map(varScope)
+        markLoopAssignments(bodyScope, child)
         for (const c of child.children) {
           if (!c) continue
           if (c.type === 'do' || c.type === 'done' || c.type === ';') continue
@@ -2362,6 +2364,63 @@ function resolveSimpleExpansion(
 }
 
 /**
+ * Mark every variable a loop body may assign as unknown before the body is
+ * walked, so that no reference in it resolves to the value from before the
+ * loop.
+ */
+function markLoopAssignments(
+  varScope: Map<string, string>,
+  body: Node,
+): void {
+  markAssignedVars(body, varScope)
+}
+
+// Sets VAR_PLACEHOLDER for the assignment targets, loop variables and
+// read/mapfile/readarray names anywhere under node, function bodies excepted
+function markAssignedVars(node: Node, varScope: Map<string, string>): void {
+  if (node.type === 'function_definition') return
+  if (node.type === 'variable_assignment') {
+    for (const child of node.children) {
+      if (child?.type === 'variable_name') {
+        varScope.set(child.text, VAR_PLACEHOLDER)
+        break
+      }
+    }
+  }
+  if (node.type === 'for_statement') {
+    for (const child of node.children) {
+      if (child?.type === 'variable_name') {
+        varScope.set(child.text, VAR_PLACEHOLDER)
+        break
+      }
+    }
+  }
+  if (node.type === 'command') {
+    let commandName: string | undefined
+    for (const child of node.children) {
+      if (child?.type === 'command_name') {
+        commandName = child.text
+        break
+      }
+    }
+    if (
+      commandName === 'read' ||
+      commandName === 'mapfile' ||
+      commandName === 'readarray'
+    ) {
+      for (const child of node.children) {
+        if (child?.type === 'variable_name') {
+          varScope.set(child.text, VAR_PLACEHOLDER)
+        }
+      }
+    }
+  }
+  for (const child of node.children) {
+    if (child) markAssignedVars(child, varScope)
+  }
+}
+
+/**
  * Merge a branch scope (a body/branch that may or may not have run) back into
  * the enclosing scope. Any var the branch changed or unset now has an
  * unknown value. Vars first set inside the branch don't leak out.
@@ -2687,6 +2746,7 @@ const BARE_SUBSCRIPT_NAME_BUILTINS = new Set(['read', 'unset'])
  */
 const EXEC_AFFECTING_VARS = new Set([
   'path',
+  'home',
   'bash_env',
   'env',
   'cdpath',

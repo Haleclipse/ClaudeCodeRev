@@ -285,6 +285,7 @@ export function sedCommandIsAllowedByAllowlist(
   // Also vet the argument BSD sed would run as the script after `-i`
   const bsdScript = extractBsdSedScript(command)
   if (bsdScript !== null) {
+    if (bsdScript === MULTIPLE_I_FLAGS) return false
     if (containsDangerousOperations(bsdScript)) {
       return false
     }
@@ -371,24 +372,27 @@ export function hasFileArgs(command: string): boolean {
   return false
 }
 
+// What extractBsdSedScript returns for a command with more than one -i flag
+const MULTIPLE_I_FLAGS = '__SED_MULTIPLE_I_FLAGS__'
+
 /**
  * For `sed -i X ...`, BSD sed takes X as the backup suffix, so the script it
  * runs is a later argument. Returns that script, or null when X is empty, a
- * `.ext` suffix or a flag, or when no script follows.
+ * `.ext` suffix or a flag, or when no script follows. With more than one `-i`
+ * flag it returns MULTIPLE_I_FLAGS.
  */
 function extractBsdSedScript(command: string): string | null {
   const argv = parseCommandArgv(command)
   if (argv[0] !== 'sed') return null
   const args = argv.slice(1)
-  let inPlaceIndex = -1
+  const inPlaceIndexes: number[] = []
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
-    if (arg === '-i' || /^-[Er]+i$/.test(arg)) {
-      inPlaceIndex = i
-      break
-    }
+    if (arg === '-i' || /^-[Er]+i$/.test(arg)) inPlaceIndexes.push(i)
   }
-  if (inPlaceIndex === -1) return null
+  if (inPlaceIndexes.length === 0) return null
+  if (inPlaceIndexes.length > 1) return MULTIPLE_I_FLAGS
+  const inPlaceIndex = inPlaceIndexes[0]!
   const suffix = args[inPlaceIndex + 1]
   if (suffix === undefined) return null
   if (suffix === '' || suffix.startsWith('.') || suffix.startsWith('-')) {
@@ -398,10 +402,6 @@ function extractBsdSedScript(command: string): string | null {
     const arg = args[i]!
     if (arg === '-e' || arg === '--expression') return args[i + 1] ?? null
     if (arg.startsWith('--expression=')) return arg.slice(13)
-    if (arg === '-i' || /^-[Er]+i$/.test(arg)) {
-      i++
-      continue
-    }
     if (arg.startsWith('-')) continue
     return arg
   }
@@ -516,8 +516,8 @@ function containsDangerousOperations(expression: string): boolean {
     return true
   }
 
-  // Reject newlines - multi-line commands are too complex
-  if (cmd.includes('\n')) {
+  // Reject newlines and carriage returns - multi-line commands are too complex
+  if (cmd.includes('\n') || cmd.includes('\r')) {
     return true
   }
 
