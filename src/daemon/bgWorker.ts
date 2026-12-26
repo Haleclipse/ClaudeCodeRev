@@ -65,6 +65,8 @@ const PRE_INIT_TAIL_CHARS = 200
 const PID_POLL_MS = 5000
 /** An active worker with no heartbeat for this long is reported as stalled. */
 const HEARTBEAT_STALL_MS = 120000
+/** A worker taken over from a previous supervisor is not retired this long. */
+const RECENT_ADOPT_MS = 120000
 /** Longest string of a dispatch written to the roster. */
 const ROSTER_STRING_LIMIT = 4096
 
@@ -133,6 +135,7 @@ export type RetireResult =
         | 'in-progress'
         | 'no-state'
         | 'attached'
+        | 'recent-adopt'
         | 'recent-input'
         | 'not-settled'
         | 'inflight'
@@ -380,10 +383,14 @@ export class BgWorker {
   /** The session has connected over rendezvous since its latest start. */
   private workerReady = false
   private lastInputAt?: number
+  /** When the worker was taken over from a previous supervisor. */
+  private adoptedAt?: number
   private lastRvHeartbeat?: number
   private stalledLogged = false
   /** Replies typed into the PTY, one after another. */
   private replyChain: Promise<unknown> = Promise.resolve()
+  /** The outcome recorded for a killed worker. */
+  private killOutcome: SettledOutcome = 'killed'
 
   get isKilling(): boolean {
     return this.phase.kind === 'retiring' && this.phase.reason === 'reap'
@@ -500,7 +507,9 @@ export class BgWorker {
 
   /**
    * Shut down an unattached worker whose job settled and has had no input,
-   * pending work or scheduled run for `graceMs`.
+   * pending work or scheduled run for `graceMs`. A spare with no job state,
+   * dispatched longer ago than that, is retired too; a worker adopted less
+   * than RECENT_ADOPT_MS ago is left alone.
    */
   async retireIfSettled(graceMs: number): Promise<RetireResult> {
     if (this.isTransitioning) {
@@ -512,6 +521,9 @@ export class BgWorker {
     if (this.attachers.size > 0) {
       return { retired: false, reason: 'attached' }
     }
+    if (this.adoptedAt && Date.now() - this.adoptedAt < RECENT_ADOPT_MS) {
+      return { retired: false, reason: 'recent-adopt' }
+    }
     if (this.lastInputAt && Date.now() - this.lastInputAt < graceMs) {
       return { retired: false, reason: 'recent-input' }
     }
@@ -519,7 +531,26 @@ export class BgWorker {
     if (this.isTransitioning || this.attachers.size > 0) {
       return { retired: false, reason: 'in-progress' }
     }
-    if (!state) return { retired: false, reason: 'no-state' }
+    if (!state) {
+      if (
+        this.dispatch.source === 'spare' &&
+        Date.now() - this.dispatch.createdAt > graceMs
+      ) {
+        if (!this.transitionTo({ kind: 'retiring', reason: 'grace' })) {
+          return { retired: false, reason: 'in-progress' }
+        }
+        logEvent('tengu_bg_retired', {
+          short: this.dispatch
+            .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          rvSent: this.shutdownWorker(),
+          settledForMs: Date.now() - this.dispatch.createdAt,
+          state:
+            'stale-spare' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        return { retired: true }
+      }
+      return { retired: false, reason: 'no-state' }
+    }
     if (!isSettledJob(state)) return { retired: false, reason: 'not-settled' }
     // A state without `inFlight` counts as having work in flight
     if (
@@ -720,7 +751,7 @@ export class BgWorker {
     worker.attempt = entry.attempt
     worker.procStart = entry.procStart
     worker.workerReady = true
-    worker.lastInputAt = Date.now()
+    worker.adoptedAt = Date.now()
     worker.rvSockPath = entry.rendezvousSock
     worker.ptySockPath = entry.ptySock
     if (entry.ptySock) {
@@ -978,8 +1009,14 @@ export class BgWorker {
     return this.rv?.send({ type: 'attacher-caps', caps }) ?? false
   }
 
-  kill(signal: NodeJS.Signals = 'SIGTERM'): void {
+  kill(
+    signal: NodeJS.Signals = 'SIGTERM',
+    outcome: SettledOutcome = 'killed',
+    detail?: string,
+  ): void {
     if (this.phase.kind === 'retired') return
+    this.killOutcome = outcome
+    if (detail) this.patch({ detail })
     this.transitionTo({ kind: 'retiring', reason: 'reap' })
     if (this.backoffTimer) {
       clearTimeout(this.backoffTimer)
@@ -987,7 +1024,7 @@ export class BgWorker {
     }
     if (this.unverifiedSock) {
       void sendPtyKill(this.unverifiedSock).finally(() =>
-        this.settle('killed'),
+        this.settle(this.killOutcome),
       )
       return
     }
@@ -1004,13 +1041,13 @@ export class BgWorker {
         } catch {}
       }
     }
-    if (!this.pty) this.settle('killed')
+    if (!this.pty) this.settle(this.killOutcome)
   }
 
   /** Let go of the worker; its process keeps running. */
   stop(): void {
     if (this.phase.kind === 'retiring' && this.phase.reason === 'reap') {
-      this.settle('killed')
+      this.settle(this.killOutcome)
     } else if (
       this.phase.kind === 'retiring' &&
       this.phase.reason === 'grace'
@@ -1253,7 +1290,7 @@ export class BgWorker {
     // The outcome this exit leads to, when it ends the worker
     let outcome: SettledOutcome | undefined
     if (this.phase.kind === 'retiring' && this.phase.reason === 'reap') {
-      outcome = 'killed'
+      outcome = this.killOutcome
     } else if (
       this.phase.kind === 'retiring' &&
       this.phase.reason === 'grace'
@@ -1287,7 +1324,9 @@ export class BgWorker {
         exitCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     if (this.phase.kind === 'retiring') {
-      return this.settle(this.phase.reason === 'reap' ? 'killed' : 'done')
+      return this.settle(
+        this.phase.reason === 'reap' ? this.killOutcome : 'done',
+      )
     }
     if (this.phase.kind === 'upgrading') {
       this.transitionTo({ kind: 'spawning' })
@@ -1410,6 +1449,12 @@ export class BgWorker {
     return current !== undefined && current !== this.procStart
   }
 
+  private async pidRecycledAsync(): Promise<boolean> {
+    if (!this.procStart || !this.record.pid) return false
+    const current = await getProcessStartTime(this.record.pid)
+    return current !== undefined && current !== this.procStart
+  }
+
   private pidPollTick = 0
 
   private async checkPid(fromPoll = false): Promise<void> {
@@ -1450,7 +1495,9 @@ export class BgWorker {
     if (this.pty) return
     // The poll reads the start time on every 12th tick only
     if (fromPoll && this.pidPollTick++ % 12 !== 0) return
-    if (this.pidRecycled()) {
+    if (await this.pidRecycledAsync()) {
+      // Settled, or a PTY attached, while the start time was read
+      if (this.record.outcome || this.pty) return
       this.logVanished(true, fromPoll)
       this.settle(this.isKilling ? 'killed' : 'crashed')
     }
