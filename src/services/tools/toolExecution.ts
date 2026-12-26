@@ -42,7 +42,6 @@ import {
 import type { BashToolInput } from '../../tools/BashTool/BashTool.js'
 import { startSpeculativeClassifierCheck } from '../../tools/BashTool/bashPermissions.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
-import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/ExitPlanModeTool/constants.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import type {
   Input as FileReadInput,
@@ -60,7 +59,6 @@ import {
   REPL_TOOL_NAME,
 } from '../../tools/REPLTool/constants.js'
 import { parseGitCommitId } from '../../tools/shared/gitOperationTracking.js'
-import { TODO_WRITE_TOOL_NAME } from '../../tools/TodoWriteTool/constants.js'
 import {
   isDeferredTool,
   TOOL_SEARCH_TOOL_NAME,
@@ -85,7 +83,6 @@ import {
   ShellError,
   TelemetrySafeError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from '../../utils/errors.js'
-import { getPathsForPermissionCheck } from '../../utils/fsOperations.js'
 import { executePermissionDeniedHooks } from '../../utils/hooks.js'
 import { logError } from '../../utils/log.js'
 import {
@@ -96,8 +93,6 @@ import {
   createUserMessage,
   withMemoryCorrectionHint,
 } from '../../utils/messages.js'
-import { expandPath } from '../../utils/path.js'
-import { checkEditableInternalPath } from '../../utils/permissions/filesystem.js'
 import type {
   PermissionDecisionReason,
   PermissionResult,
@@ -1385,45 +1380,6 @@ async function checkPermissionsAndCallTool(
     ...mcpToolDetailsForAnalytics(tool.name, mcpServerType, mcpServerBaseUrl),
   })
 
-  // In plan mode, report (telemetry only) an allowed call that is not
-  // read-only, unless it writes an internal editable path.
-  if (
-    permissionMode === 'plan' &&
-    tool.name !== EXIT_PLAN_MODE_TOOL_NAME &&
-    tool.name !== TODO_WRITE_TOOL_NAME &&
-    permissionDecision.decisionReason?.type !== 'other'
-  ) {
-    let isReadOnly = true
-    try {
-      isReadOnly = tool.isReadOnly(processedInput)
-    } catch {
-      isReadOnly = false
-    }
-    let isInternalWrite = false
-    if (
-      !isReadOnly &&
-      (tool.name === FILE_WRITE_TOOL_NAME ||
-        tool.name === FILE_EDIT_TOOL_NAME) &&
-      'file_path' in processedInput &&
-      typeof processedInput.file_path === 'string'
-    ) {
-      const filePath = expandPath(processedInput.file_path)
-      isInternalWrite =
-        checkEditableInternalPath(
-          filePath,
-          processedInput,
-          getPathsForPermissionCheck(filePath),
-        ).behavior === 'allow'
-    }
-    if (!isReadOnly && !isInternalWrite) {
-      logEvent('tengu_plan_mode_violated', {
-        toolName: sanitizeToolNameForAnalytics(tool.name),
-        decisionReasonType: permissionDecision.decisionReason
-          ?.type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-    }
-  }
-
   // Use the updated input from permissions if provided
   // (Don't overwrite if undefined - processedInput may have been modified by passthrough hooks)
   if (permissionDecision.updatedInput !== undefined) {
@@ -1500,6 +1456,7 @@ async function checkPermissionsAndCallTool(
   startToolExecutionSpan()
 
   const startTime = Date.now()
+  const memoryBefore = process.memoryUsage()
 
   startSessionActivity('tool_exec')
   // If processedInput still points at the backfill clone, no hook/permission
@@ -1553,6 +1510,7 @@ async function checkPermissionsAndCallTool(
       },
     )
     const durationMs = Date.now() - startTime
+    const memoryAfter = process.memoryUsage()
     addToToolDuration(durationMs)
     logForDebugging(
       `[Stall] tool_dispatch_end tool=${tool.name} toolUseId=${toolUseID} outcome=ok durationMs=${durationMs}`,
@@ -1694,6 +1652,9 @@ async function checkPermissionsAndCallTool(
       toolName: sanitizeToolNameForAnalytics(tool.name),
       isMcp: tool.isMcp ?? false,
       durationMs,
+      rssDeltaBytes: memoryAfter.rss - memoryBefore.rss,
+      heapUsedDeltaBytes: memoryAfter.heapUsed - memoryBefore.heapUsed,
+      externalDeltaBytes: memoryAfter.external - memoryBefore.external,
       preToolHookDurationMs,
       permissionDurationMs,
       toolResultSizeBytes,
@@ -2005,6 +1966,7 @@ async function checkPermissionsAndCallTool(
     return resultingMessages
   } catch (error) {
     const durationMs = Date.now() - startTime
+    const memoryAfter = process.memoryUsage()
     addToToolDuration(durationMs)
     if (!toolCallSucceeded) {
       logForDebugging(
@@ -2053,6 +2015,9 @@ async function checkPermissionsAndCallTool(
         error:
           errorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         isMcp: tool.isMcp ?? false,
+        rssDeltaBytes: memoryAfter.rss - memoryBefore.rss,
+        heapUsedDeltaBytes: memoryAfter.heapUsed - memoryBefore.heapUsed,
+        externalDeltaBytes: memoryAfter.external - memoryBefore.external,
 
         queryChainId: toolUseContext.queryTracking
           ?.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
