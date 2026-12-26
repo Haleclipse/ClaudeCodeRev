@@ -172,10 +172,11 @@ export function isFastModeSupportedByModel(
     return false
   }
   const model = modelSetting ?? getDefaultMainLoopModelSetting()
-  const parsedModel = parseUserSpecifiedModel(model).toLowerCase()
+  const parsedModel = parseUserSpecifiedModel(model)
+  const lowerModel = parsedModel.toLowerCase()
   return (
-    parsedModel.includes('opus-4-6') ||
-    (isOpus47FastModeEnabled() && parsedModel.includes('opus-4-7'))
+    lowerModel.includes('opus-4-6') ||
+    (isOpus47FastModeEnabled() && lowerModel.includes('opus-4-7'))
   )
 }
 
