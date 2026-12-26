@@ -38,7 +38,7 @@ import {
   getRequestTooLargeErrorMessage,
 } from '../services/api/errors.js'
 import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
-import type { AnyObject, Progress } from '../Tool.js'
+import type { AnyObject, Progress, ToolInputJSONSchema } from '../Tool.js'
 import { isConnectorTextBlock } from '../types/connectorText.js'
 import type {
   AssistantMessage,
@@ -2888,13 +2888,16 @@ export function normalizeContentFromAPI(
         if (typeof normalizedInput === 'object' && normalizedInput !== null) {
           const tool = findToolByName(tools, contentBlock.name)
           if (tool) {
-            const withParsedFields = decodeUnicodeEscapes(
-              parseJsonEncodedInputFields(
-                normalizedInput as { [key: string]: unknown },
-                tool.inputSchema,
-              ),
-            )
             try {
+              const withParsedFields = decodeUnicodeEscapes(
+                parseJsonEncodedInputFields(
+                  normalizedInput as { [key: string]: unknown },
+                  tool.inputSchema,
+                  tool.inputJSONSchema,
+                ),
+              )
+              // Keep the decoded input if normalization fails
+              normalizedInput = withParsedFields
               normalizedInput = normalizeToolInput(
                 tool,
                 withParsedFields,
@@ -2902,8 +2905,6 @@ export function normalizeContentFromAPI(
               )
             } catch (error) {
               logError(new Error('Error normalizing tool input: ' + error))
-              // Keep the decoded input if normalization fails
-              normalizedInput = withParsedFields
             }
           }
         }
@@ -2954,35 +2955,95 @@ type ZodDefLike = {
 
 /**
  * Parse JSON-encoded strings back into arrays / objects for top-level fields
- * whose schema type is array or object. A parsed value replaces the string
+ * whose schema type is array or object, going by the zod schema and by the
+ * properties of the JSON Schema (MCP tools). A parsed value replaces the string
  * only when its type matches the schema.
  */
 function parseJsonEncodedInputFields(
   input: { [key: string]: unknown },
   schema: unknown,
+  inputJSONSchema?: ToolInputJSONSchema,
 ): { [key: string]: unknown } {
-  const def = (schema as { _zod?: { def: ZodDefLike } })._zod?.def
-  if (def?.type !== 'object' || !def.shape) return input
   let result = input
-  for (const [key, fieldSchema] of Object.entries(def.shape)) {
-    const value = input[key]
-    if (typeof value !== 'string') continue
-    const fieldType = getUnwrappedZodType(fieldSchema._zod.def)
-    if (fieldType === 'array' || fieldType === 'object') {
-      const parsed = safeParseJSON(value, false)
-      if (
-        fieldType === 'array'
-          ? Array.isArray(parsed)
-          : parsed !== null &&
-            typeof parsed === 'object' &&
-            !Array.isArray(parsed)
-      ) {
-        if (result === input) result = { ...input }
-        result[key] = parsed
+  const parseField = (key: string, fieldType: 'array' | 'object') => {
+    const value = result[key]
+    if (typeof value !== 'string') return
+    const parsed = safeParseJSON(value, false)
+    if (
+      fieldType === 'array'
+        ? Array.isArray(parsed)
+        : parsed !== null &&
+          typeof parsed === 'object' &&
+          !Array.isArray(parsed)
+    ) {
+      if (result === input) result = { ...input }
+      result[key] = parsed
+    }
+  }
+  const def = (schema as { _zod?: { def: ZodDefLike } })._zod?.def
+  if (def?.type === 'object' && def.shape) {
+    for (const [key, fieldSchema] of Object.entries(def.shape)) {
+      const fieldType = getUnwrappedZodType(fieldSchema._zod.def)
+      if (fieldType === 'array' || fieldType === 'object') {
+        parseField(key, fieldType)
+      }
+    }
+  }
+  if (inputJSONSchema?.properties) {
+    const defs = (inputJSONSchema.$defs ?? inputJSONSchema.definitions) as
+      | Record<string, unknown>
+      | undefined
+    for (const [key, property] of Object.entries(inputJSONSchema.properties)) {
+      const fieldType = getJSONSchemaType(property, defs)
+      if (fieldType === 'array' || fieldType === 'object') {
+        parseField(key, fieldType)
       }
     }
   }
   return result
+}
+
+/**
+ * The type a JSON Schema node declares: its own `type`, else that of the
+ * `$defs` / `definitions` entry its `$ref` names, else the first non-null type
+ * among its `anyOf` / `oneOf` variants. At most 64 nodes are visited.
+ */
+function getJSONSchemaType(
+  schema: unknown,
+  defs: Record<string, unknown> | undefined,
+  seen = new Set<unknown>(),
+): string | undefined {
+  if (
+    seen.size > 64 ||
+    seen.has(schema) ||
+    schema === null ||
+    typeof schema !== 'object'
+  ) {
+    return
+  }
+  seen.add(schema)
+  const node = schema as {
+    type?: unknown
+    $ref?: unknown
+    anyOf?: unknown
+    oneOf?: unknown
+  }
+  if (typeof node.type === 'string') return node.type
+  if (typeof node.$ref === 'string' && defs) {
+    const match = node.$ref.match(/^#\/(?:\$defs|definitions)\/([^/]+)$/)
+    if (match && match[1]) {
+      return getJSONSchemaType(defs[match[1]], defs, seen)
+    }
+  }
+  for (const variants of [node.anyOf, node.oneOf]) {
+    if (Array.isArray(variants)) {
+      for (const variant of variants) {
+        const type = getJSONSchemaType(variant, defs, seen)
+        if (type && type !== 'null') return type
+      }
+    }
+  }
+  return undefined
 }
 
 /** Zod type name after unwrapping optional / nullable / default / pipe. */
