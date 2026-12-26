@@ -6,7 +6,10 @@ import {
   getSessionId,
   setMainLoopModelOverride,
 } from '../bootstrap/state.js'
-import { isPersistentRemoteSessionEnabled } from '../bridge/bridgeEnabled.js'
+import {
+  isPersistentRemoteSessionEnabled,
+  isRemoteControlInternalEventsEnabled,
+} from '../bridge/bridgeEnabled.js'
 import {
   type BridgePermissionCallbacks,
   type BridgePermissionResponse,
@@ -25,6 +28,7 @@ import {
   isBridgeExecutableCommand,
   isBridgeSafeCommand,
 } from '../commands.js'
+import { isCommandImmediate } from '../types/command.js'
 import { getRemoteSessionUrl } from '../constants/product.js'
 import { useNotifications } from '../context/notifications.js'
 import type {
@@ -117,7 +121,7 @@ function parseImmediateBridgeCommand(
   const parsed = parseSlashCommand(content)
   if (!parsed) return null
   const command = findCommand(parsed.commandName, commands as Command[])
-  if (!command?.immediate) return null
+  if (!command || !isCommandImmediate(command, parsed.args)) return null
   const target =
     command.type === 'local' && isBridgeSafeCommand(command)
       ? command
@@ -742,7 +746,9 @@ export function useReplBridge(
           getMessages: () => messagesRef.current,
           initialName: replBridgeInitialName,
           enableSessionPersistence:
-            outboundOnly || isPersistentRemoteSessionEnabled(),
+            outboundOnly ||
+            isPersistentRemoteSessionEnabled() ||
+            isRemoteControlInternalEventsEnabled(),
         })
         if (cancelled) {
           // Effect was cancelled while initReplBridge was in flight.

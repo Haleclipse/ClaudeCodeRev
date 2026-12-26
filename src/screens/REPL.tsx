@@ -136,6 +136,7 @@ import {
   getCommandName,
   isCommandEnabled,
 } from '../commands.js'
+import { isCommandImmediate } from '../types/command.js'
 import type {
   PromptInputMode,
   QueuedCommand,
@@ -290,7 +291,7 @@ import {
   logEvent,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
-import { isFgLeftArrowAgentsAvailable } from '../cli/fleetGate.js'
+import { isFgLeftArrowAgentsAvailable } from '../cli/fleetUsage.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { shouldAutoOpenProTrialExpired } from '../services/proTrial.js'
@@ -4794,7 +4795,8 @@ export function REPL({
 
         const shouldTreatAsImmediate =
           queryGuard.isActive &&
-          (matchingCommand?.immediate || options?.fromKeybinding)
+          (isCommandImmediate(matchingCommand, commandArgs) ||
+            options?.fromKeybinding)
 
         if (
           matchingCommand &&

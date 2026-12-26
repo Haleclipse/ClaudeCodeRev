@@ -47,7 +47,10 @@ import { getTeamTipAnalytics } from '../../services/tips/teamArtifacts.js'
 import type { Progress as AgentProgress } from '../../tools/AgentTool/AgentTool.js'
 import { runAgent } from '../../tools/AgentTool/runAgent.js'
 import { renderToolUseProgressMessage } from '../../tools/AgentTool/UI.js'
-import type { CommandResultDisplay } from '../../types/command.js'
+import {
+  type CommandResultDisplay,
+  isCommandImmediate,
+} from '../../types/command.js'
 import { createAbortController } from '../abortController.js'
 import { getAgentContext } from '../agentContext.js'
 import {
@@ -997,7 +1000,7 @@ async function getMessagesForSlashCommand(
                 shouldHidePromptInput: true,
                 showSpinner: false,
                 isLocalJSXCommand: true,
-                isImmediate: command.immediate === true,
+                isImmediate: isCommandImmediate(command, args),
               })
             })
             .catch(e => {

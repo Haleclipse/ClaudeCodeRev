@@ -114,7 +114,7 @@ import type {
   CommandResultDisplay,
 } from '../../commands.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
-import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetGate.js'
+import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetUsage.js'
 import {
   getPushReachability,
   restorePreferencesOnServer,
