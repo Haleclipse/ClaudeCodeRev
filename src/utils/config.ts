@@ -494,6 +494,8 @@ export type GlobalConfig = {
 
   // Left arrow on an empty prompt opens agents (undefined → true)
   leftArrowOpensAgents?: boolean
+  // Set once background sessions have been used
+  hasUsedAgentsFleet?: boolean
 
   // Last time each agent was dispatched from the agents view (ms)
   agentLastUsed?: Record<string, number>
