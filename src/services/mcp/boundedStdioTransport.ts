@@ -11,20 +11,15 @@ import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
  * buffered everything is dropped and nothing further is read.
  */
 class BoundedReadBuffer {
-  capBytes: number
-  onOverflow: (error: StdoutOverflowError) => void
   chunks: Buffer[] = []
   byteLength = 0
   overflowed = false
   overflowThrown = false
 
   constructor(
-    capBytes: number,
-    onOverflow: (error: StdoutOverflowError) => void,
-  ) {
-    this.capBytes = capBytes
-    this.onOverflow = onOverflow
-  }
+    private capBytes: number,
+    private onOverflow: (error: StdoutOverflowError) => void,
+  ) {}
 
   append(chunk: Buffer): void {
     if (this.overflowed) return
