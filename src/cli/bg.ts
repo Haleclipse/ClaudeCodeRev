@@ -486,6 +486,41 @@ export function formatBgHints(short: string, note?: string): string {
   ].join('\n')
 }
 
+/**
+ * A warning naming the arguments after the id of `claude logs`, `attach`,
+ * `stop`, `kill`, `respawn` or `rm`, debug flags aside; null when there are
+ * none.
+ */
+export function bgVerbExtraArgsNote(argv: string[]): string | null {
+  const verbs = new Set(['logs', 'attach', 'stop', 'kill', 'respawn', 'rm'])
+  if (argv.length <= 2 || !argv[0] || !verbs.has(argv[0])) return null
+  const extra: string[] = []
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i]!
+    if (
+      arg === '--debug' ||
+      arg === '-d' ||
+      arg === '--debug-to-stderr' ||
+      arg === '-d2e' ||
+      arg.startsWith('--debug=') ||
+      arg.startsWith('--debug-file=')
+    )
+      continue
+    if (arg === '--debug-file' && i + 1 < argv.length) {
+      i++
+      continue
+    }
+    extra.push(arg)
+  }
+  if (extra.length === 0) return null
+  return `warning: extra arguments ignored: ${extra.join(' ')}\n`
+}
+
+function warnAboutExtraArgs(): void {
+  const note = bgVerbExtraArgsNote(process.argv.slice(2))
+  if (note) process.stderr.write(note)
+}
+
 // The one job whose id starts with `prefix`; prints why and exits otherwise.
 // `--help` / `-h` print the usage and `description`
 async function resolveJobShort(
@@ -493,6 +528,7 @@ async function resolveJobShort(
   usage: string,
   description: string,
 ): Promise<string> {
+  warnAboutExtraArgs()
   if (prefix === '--help' || prefix === '-h') {
     process.stdout.write(`Usage: ${usage}\n\n  ${description}\n`)
     process.exit(0)
@@ -666,6 +702,7 @@ export async function attachHandler(id: string | undefined): Promise<void> {
 export async function respawnHandler(
   target: string | undefined,
 ): Promise<void> {
+  warnAboutExtraArgs()
   if (target === '--help' || target === '-h') {
     process.stdout.write(
       'Usage: claude respawn <id>|--all\n\n  Restart a background session (or all of them) so it picks up the current Claude binary.\n',
@@ -699,12 +736,14 @@ export async function respawnHandler(
       process.stdout.write('no live jobs to respawn\n')
       return
     }
+    let succeeded = 0
     for (const job of live) {
       const result = await respawnJob(job.id, {
         force: true,
         knownState: job.state,
       })
       if (result.ok) {
+        succeeded++
         process.stdout.write(
           `respawned ${job.id}${result.short !== job.id ? ` → ${result.short}` : ''}\n`,
         )
@@ -778,6 +817,7 @@ export async function stopHandler(id: string | undefined): Promise<void> {
 
 /** `claude rm <id>`: end the job and delete its worktree and state. */
 export async function rmHandler(id: string | undefined): Promise<void> {
+  warnAboutExtraArgs()
   if (id === '--help' || id === '-h') {
     process.stdout.write(
       'Usage: claude rm <id>\n\n  Delete a background session and its worktree. Unlike `stop`, works on already-exited sessions.\n',
