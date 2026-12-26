@@ -3437,10 +3437,12 @@ async function run(): Promise<CommanderCommand> {
           // Refresh GrowthBook after login to get updated feature flags (e.g., for claude.ai MCPs)
           refreshGrowthBookAfterAuthChange()
           // Clear any stale trusted device token then enroll for Remote Control.
-          // Both self-gate on tengu_sessions_elevated_auth_enforcement internally
-          // — enrollTrustedDevice() via checkGate_CACHED_OR_BLOCKING (awaits
-          // the GrowthBook reinit above), clearTrustedDeviceToken() via the
-          // sync cached check (acceptable since clear is idempotent).
+          // enrollTrustedDevice() self-gates on
+          // tengu_sessions_elevated_auth_enforcement via
+          // checkGate_CACHED_OR_BLOCKING (awaits the GrowthBook reinit above).
+          // clearTrustedDeviceToken() does nothing when proactive enrollment
+          // is turned off (sync cached check; acceptable since clear is
+          // idempotent).
           void import('./bridge/trustedDevice.js').then(m => {
             m.clearTrustedDeviceToken()
             return m.enrollTrustedDevice()
