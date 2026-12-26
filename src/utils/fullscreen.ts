@@ -127,8 +127,20 @@ export function _resetTmuxControlModeProbeForTesting(): void {
 }
 
 /**
- * Whether the fullscreen renderer is enabled. CLAUDE_CODE_NO_FLICKER decides
- * first (0 opts out, 1 opts in), then tmux -CC (off), then a background
+ * Env opt-outs: CLAUDE_CODE_NO_FLICKER set to a falsy value, or
+ * CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN set to a truthy one.
+ */
+function isFullscreenDisabledByEnv(): boolean {
+  return (
+    isEnvDefinedFalsy(process.env.CLAUDE_CODE_NO_FLICKER) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN)
+  )
+}
+
+/**
+ * Whether the fullscreen renderer is enabled. The env opt-outs decide first
+ * (CLAUDE_CODE_NO_FLICKER=0 or CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN), then
+ * CLAUDE_CODE_NO_FLICKER=1 opts in, then tmux -CC (off), then a background
  * session (on), then the `tui` setting; when that is unset, the
  * tengu_pewter_brook gate (default off, cached).
  */
@@ -136,7 +148,7 @@ export function isFullscreenEnvEnabled(
   state: FullscreenState = defaultState,
 ): boolean {
   // Explicit user opt-out always wins.
-  if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_NO_FLICKER)) return false
+  if (isFullscreenDisabledByEnv()) return false
   // Explicit opt-in overrides auto-detection (escape hatch).
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return true
   // Auto-disable under tmux -CC: alt-screen + mouse tracking corrupts
@@ -165,14 +177,14 @@ export function isFullscreenEnvEnabled(
 }
 
 /**
- * The agents view's own fullscreen decision: CLAUDE_CODE_NO_FLICKER first (0
- * off, 1 on), otherwise on except under tmux -CC. The `tui` setting and the
- * tengu_pewter_brook gate are not consulted.
+ * The agents view's own fullscreen decision: the env opt-outs first (off),
+ * then CLAUDE_CODE_NO_FLICKER=1 (on), otherwise on except under tmux -CC. The
+ * `tui` setting and the tengu_pewter_brook gate are not consulted.
  */
 export function isFleetViewFullscreen(
   state: FullscreenState = defaultState,
 ): boolean {
-  if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_NO_FLICKER)) return false
+  if (isFullscreenDisabledByEnv()) return false
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return true
   return !isTmuxControlMode(state)
 }
@@ -192,7 +204,7 @@ export function getFullscreenEntryPath(
   | 'settings_off'
   | 'gb_on'
   | 'gb_off' {
-  if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_NO_FLICKER)) return 'env_off'
+  if (isFullscreenDisabledByEnv()) return 'env_off'
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return 'env_on'
   if (isTmuxControlMode(state)) return 'tmux_cc_auto_off'
   if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return 'bg_forced_on'

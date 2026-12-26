@@ -64,6 +64,10 @@ export const call: LocalCommandCall = async args => {
   return relaunchSession({
     freshIfNoTranscript: true,
     env: { CLAUDE_CODE_TUI_JUST_SWITCHED: mode },
-    dropEnv: ['CLAUDE_CODE_NO_FLICKER', 'CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL'],
+    dropEnv: [
+      'CLAUDE_CODE_NO_FLICKER',
+      'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN',
+      'CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL',
+    ],
   })
 }
