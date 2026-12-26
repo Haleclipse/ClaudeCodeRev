@@ -1,4 +1,3 @@
-import chalk from 'chalk'
 import figures from 'figures'
 import * as React from 'react'
 import { color, Text } from '../ink.js'
@@ -7,7 +6,6 @@ import { getWIFStatusLine } from '../services/wif/wifDetect.js'
 import { uniq } from './array.js'
 import {
   getAccountInformation,
-  isClaudeAISubscriber,
   shouldUseWIFAuth,
 } from './auth.js'
 import {
@@ -29,10 +27,7 @@ import {
   isJetBrainsIde,
   toIDEDisplayName,
 } from './ide.js'
-import {
-  getClaudeAiUserDefaultModelDescription,
-  modelDisplayString,
-} from './model/model.js'
+import { modelDisplayString } from './model/model.js'
 import {
   type APIProvider,
   getAPIProvider,
@@ -565,13 +560,5 @@ export function buildAPIProviderProperties(): Property[] {
 }
 
 export function getModelDisplayLabel(mainLoopModel: string | null): string {
-  let modelLabel = modelDisplayString(mainLoopModel)
-
-  if (mainLoopModel === null && isClaudeAISubscriber()) {
-    const description = getClaudeAiUserDefaultModelDescription()
-
-    modelLabel = `${chalk.bold('Default')} ${description}`
-  }
-
-  return modelLabel
+  return modelDisplayString(mainLoopModel)
 }
