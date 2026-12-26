@@ -13,6 +13,9 @@ import {
 } from './macOsKeychainHelpers.js'
 import type { SecureStorage, SecureStorageData } from './types.js'
 
+// Timeout for the synchronous keychain read, write and delete commands
+const SECURITY_TIMEOUT_MS = 2000
+
 // `security -i` reads stdin with a 4096-byte fgets() buffer (BUFSIZ on darwin).
 // A command line longer than this is truncated mid-argument: the first 4096
 // bytes are consumed as one command (unterminated quote → fails), the overflow
@@ -38,6 +41,7 @@ export const macOsKeychainStorage = {
       const username = getUsername()
       const result = execSyncWithDefaults_DEPRECATED(
         `security find-generic-password -a "${username}" -w -s "${storageServiceName}"`,
+        { timeout: SECURITY_TIMEOUT_MS },
       )
       if (result) {
         const data = jsonParse(result)
@@ -123,6 +127,7 @@ export const macOsKeychainStorage = {
           input: command,
           stdio: ['pipe', 'pipe', 'pipe'],
           reject: false,
+          timeout: SECURITY_TIMEOUT_MS,
         })
       } else {
         logForDebugging(
@@ -141,7 +146,11 @@ export const macOsKeychainStorage = {
             '-X',
             hexValue,
           ],
-          { stdio: ['ignore', 'pipe', 'pipe'], reject: false },
+          {
+            stdio: ['ignore', 'pipe', 'pipe'],
+            reject: false,
+            timeout: SECURITY_TIMEOUT_MS,
+          },
         )
       }
 
@@ -167,6 +176,7 @@ export const macOsKeychainStorage = {
       const username = getUsername()
       execSyncWithDefaults_DEPRECATED(
         `security delete-generic-password -a "${username}" -s "${storageServiceName}"`,
+        { timeout: SECURITY_TIMEOUT_MS },
       )
       return true
     } catch (_e) {
