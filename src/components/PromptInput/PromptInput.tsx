@@ -2427,9 +2427,8 @@ function PromptInput({
     // A remote switch reports its own outcome above
     if (!switchRemote) logFeatureOk('mode_switch')
     if (nextMode === 'plan') logFeatureOk('mode_plan_enter')
-    else if (toolPermissionContext.mode === 'plan') {
+    else if (toolPermissionContext.mode === 'plan')
       logFeatureOk('mode_plan_exit')
-    }
     if (nextMode === 'auto') logFeatureOk('mode_auto_enter')
 
     // Track when user enters plan mode
