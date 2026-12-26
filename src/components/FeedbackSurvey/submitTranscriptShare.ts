@@ -1,11 +1,15 @@
 import axios from 'axios'
 import { readFile, stat } from 'fs/promises'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import type { Message } from '../../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../../utils/auth.js'
 import { buildChunkedContentPayload } from '../../utils/chunkedJsonPayload.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { errorMessage } from '../../utils/errors.js'
+import { classifyAxiosError, errorMessage } from '../../utils/errors.js'
 import { getAuthHeaders, getUserAgent } from '../../utils/http.js'
 import { normalizeMessagesForAPI } from '../../utils/messages.js'
 import {
@@ -28,6 +32,7 @@ const TRANSCRIPT_RECORD_FIELDS = new Set(['subagentTranscripts'])
 type TranscriptShareResult = {
   success: boolean
   transcriptId?: string
+  errorCode?: string
 }
 
 export type TranscriptShareTrigger =
@@ -42,7 +47,8 @@ export async function submitTranscriptShare(
   appearanceId: string,
 ): Promise<TranscriptShareResult> {
   if (!isPolicyAllowed('allow_product_feedback')) {
-    return { success: false }
+    logFeatureBad('feedback_transcript_share', 'policy_blocked')
+    return { success: false, errorCode: 'policy_blocked' }
   }
   try {
     logForDebugging('Collecting transcript for sharing', { level: 'info' })
@@ -111,7 +117,8 @@ export async function submitTranscriptShare(
 
     const authResult = getAuthHeaders()
     if (authResult.error) {
-      return { success: false }
+      logFeatureBad('feedback_transcript_share', 'auth_unavailable')
+      return { success: false, errorCode: 'auth_unavailable' }
     }
 
     const headers: Record<string, string> = {
@@ -132,17 +139,39 @@ export async function submitTranscriptShare(
     if (response.status === 200 || response.status === 201) {
       const result = response.data
       logForDebugging('Transcript shared successfully', { level: 'info' })
+      logFeatureOk('feedback_transcript_share')
       return {
         success: true,
         transcriptId: result?.transcript_id,
       }
     }
 
-    return { success: false }
+    const errorCode = `http_${response.status}`
+    logFeatureBad('feedback_transcript_share', errorCode)
+    return { success: false, errorCode }
   } catch (err) {
     logForDebugging(errorMessage(err), {
       level: 'error',
     })
-    return { success: false }
+    const errorCode = getShareErrorCode(err)
+    logFeatureBad('feedback_transcript_share', errorCode)
+    return { success: false, errorCode }
+  }
+}
+
+/** Error code of a share that threw. */
+function getShareErrorCode(error: unknown): string {
+  if (error instanceof RangeError) return 'payload_range_error'
+  const { kind, status } = classifyAxiosError(error)
+  switch (kind) {
+    case 'timeout':
+    case 'network':
+      return kind
+    case 'auth':
+    case 'http':
+      if (status !== undefined) return `http_${status}`
+      return (error as { code?: string }).code?.toLowerCase() ?? 'no_response'
+    case 'other':
+      return 'exception'
   }
 }
