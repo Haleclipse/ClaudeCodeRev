@@ -270,7 +270,8 @@ export function markMcpServerNeedsAuth(
 }
 
 /**
- * Detects whether an error is an MCP "Session not found" error (HTTP 404 + JSON-RPC code -32001).
+ * Detects whether an error is an MCP "Session not found" error (HTTP 404 with
+ * JSON-RPC code -32001 or `mcp_session_terminated` in the body).
  * Per the MCP spec, servers return 404 when a session ID is no longer valid.
  * We check both signals to avoid false positives from generic 404s (wrong URL, server gone, etc.).
  */
@@ -286,7 +287,8 @@ export function isMcpSessionExpiredError(error: Error): boolean {
   // Check for the JSON-RPC error code to distinguish from generic web server 404s.
   return (
     error.message.includes('"code":-32001') ||
-    error.message.includes('"code": -32001')
+    error.message.includes('"code": -32001') ||
+    error.message.includes('"mcp_session_terminated"')
   )
 }
 
