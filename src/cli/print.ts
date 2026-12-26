@@ -717,10 +717,8 @@ export async function runHeadless(
   })
 
   // Periodically force a full GC to keep memory usage in check
-  if (typeof Bun !== 'undefined') {
-    const gcTimer = setInterval(Bun.gc, 1000)
-    gcTimer.unref()
-  }
+  const gcTimer = setInterval(Bun.gc, 1000)
+  gcTimer.unref()
 
   // Start headless profiler for first turn
   headlessProfilerStartTurn()

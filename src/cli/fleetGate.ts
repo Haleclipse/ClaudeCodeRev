@@ -100,9 +100,7 @@ export function daemonHint(command: string): string {
 
 export function fleetGateRejected(command: string): never {
   process.stderr.write(
-    typeof Bun === 'undefined'
-      ? "Background sessions need the native Claude Code build.\nRun 'claude install' to switch.\n"
-      : `'${command}' is not enabled. If this is unexpected, retry in a moment.\n`,
+    `'${command}' is not enabled. If this is unexpected, retry in a moment.\n`,
   )
   process.exit(1)
 }
