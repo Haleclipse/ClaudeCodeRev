@@ -461,7 +461,7 @@ function isDangerousFilePathToAutoEdit(
   const fileName = pathSegments.at(-1)
 
   // Check for UNC paths (defense-in-depth to catch any patterns that might not be caught by containsVulnerableUncPath)
-  // Block anything starting with two slashes or backslashes, as these are potentially UNC paths that could access network resources
+  // Block anything starting with two slashes or backslashes outside a trusted mapped drive, as these are potentially UNC paths that could access network resources
   if (
     isUncPath(path) &&
     !isWslUncPath(path) &&
@@ -1213,7 +1213,7 @@ export function checkReadPermissionForTool(
     toolPermissionContext.trustedNetworkDirectories
 
   // 1. Defense-in-depth: Block UNC paths early (before other checks)
-  // This catches paths starting with two slashes or backslashes that could access network resources
+  // This catches paths starting with two slashes or backslashes, outside a trusted mapped drive, that could access network resources
   // This may catch some UNC patterns not detected by containsVulnerableUncPath
   for (const pathToCheck of pathsToCheck) {
     if (
