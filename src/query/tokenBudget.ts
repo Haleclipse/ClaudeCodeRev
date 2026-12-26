@@ -1,3 +1,4 @@
+// Side-effect import; no visible usage.
 import '../services/analytics/featureHealth.js'
 import { getBudgetContinuationMessage } from '../utils/tokenBudget.js'
 

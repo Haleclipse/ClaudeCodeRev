@@ -3006,7 +3006,7 @@ function parseJsonEncodedInputFields(
 /**
  * The type a JSON Schema node declares: its own `type`, else that of the
  * `$defs` / `definitions` entry its `$ref` names, else the first non-null type
- * among its `anyOf` / `oneOf` variants. At most 64 nodes are visited.
+ * among its `anyOf` / `oneOf` variants. At most 65 nodes are visited.
  */
 function getJSONSchemaType(
   schema: unknown,

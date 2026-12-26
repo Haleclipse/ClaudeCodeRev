@@ -19,7 +19,6 @@ import { BackgroundServerSection } from '../components/BackgroundServerSection.j
 import { Pane } from '../components/design-system/Pane.js'
 import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import { Tree, TreeRow } from '../components/design-system/Tree.js'
-// Side-effect import; no visible usage.
 import { SkillListingDoctorSection } from '../components/DoctorUnusedSection.js'
 import { SandboxDoctorSection } from '../components/sandbox/SandboxDoctorSection.js'
 import { ValidationErrorsList } from '../components/ValidationErrorsList.js'

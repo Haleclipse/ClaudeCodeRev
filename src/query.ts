@@ -754,8 +754,8 @@ async function* queryLoop(
     // Also skip for compact queries — these are forked agents that
     // inherit the full conversation and would deadlock if blocked here (the compact
     // agent needs to run to REDUCE the token count).
-    // Also skip when reactive compact is enabled and automatic compaction is
-    // allowed — the preempt's synthetic error returns before the API call,
+    // Also skip when reactive compact is allowed and automatic compaction is
+    // on — the preempt's synthetic error returns before the API call,
     // so reactive compact would never see a prompt-too-long to react to.
     // Widened to walrus so RC can act as fallback when proactive fails.
     //

@@ -50,7 +50,7 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const disabledRef = useRef(false)
   const lastFetchRef = useRef(0)
-  // Fetches in a row that found no PR
+  // Fetches in a row that found no PR; 1 while a login is needed
   const emptyStreakRef = useRef(0)
   const isFocused = useTerminalFocus()
   const focusedRef = useRef(isFocused)

@@ -3,9 +3,9 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growt
 import { isEnvTruthy } from './envUtils.js'
 
 /**
- * Whether local agent tasks are listed in the task panel under the prompt
- * footer (rather than folded into the background-task pill). Off in
- * non-interactive sessions.
+ * Whether local agent tasks shown in the task panel are kept out of the
+ * background-task pill and its counts (and their killed status out of the
+ * chat). Off in non-interactive sessions.
  */
 export function isAgentPanelEnabled(): boolean {
   if (getIsNonInteractiveSession()) return false

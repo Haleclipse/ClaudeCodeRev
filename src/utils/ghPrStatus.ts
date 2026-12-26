@@ -144,7 +144,7 @@ async function fetchPrStatus(defaultBranch: string): Promise<PrStatus | null> {
 type Repo = { owner: string; repo: string }
 type HostedRepo = Repo & { host: string }
 
-/** A PR's reviewDecision is fetched again after this long, if unchanged. */
+/** A PR's reviewDecision is fetched again after this long, if unchanged, or at the next poll after a failed fetch. */
 const REVIEW_REFRESH_MS = 300_000
 const GITHUB_API_VERSION = '2022-11-28'
 
