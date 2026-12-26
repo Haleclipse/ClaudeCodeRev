@@ -9,6 +9,7 @@ import {
   isSettledJob,
   type JobState,
   readJobState,
+  settleJob,
   writeJobState,
 } from '../jobs/state.js'
 import {
@@ -342,7 +343,11 @@ export async function startBgSupervisor(
             dispatch(entry.dispatch, 0, true)
             return
           }
-          void markJobFailed(short, 'process gone while supervisor was down')
+          void settleJob(
+            short,
+            'failed',
+            'process gone while supervisor was down',
+          )
           if (getPlatform() === 'windows') {
             void unlink(getPtyPidPath(short)).catch(() => {})
             void unlink(getPtyErrorPath(getDaemonPtySockPath(short))).catch(
@@ -573,32 +578,6 @@ function watchWorker(
 }
 
 /**
- * Record the job of a session left without a worker as failed, unless it has
- * already settled or is blocked. `reason` is used when the job has no detail.
- */
-function markJobFailed(short: string, reason: string): Promise<void> {
-  const jobDir = getJobDir(short)
-  return readJobState(jobDir)
-    .then(current => {
-      if (!current || isSettledJob(current) || current.state === 'blocked') {
-        return
-      }
-      const now = new Date().toISOString()
-      return writeJobState(jobDir, {
-        ...current,
-        state: 'failed',
-        detail: (current.detail || reason).replace(/; respawning$/, ''),
-        tempo: 'idle',
-        inFlight: undefined,
-        needs: undefined,
-        updatedAt: now,
-        firstTerminalAt: current.firstTerminalAt ?? now,
-      })
-    })
-    .catch(error => logError(error))
-}
-
-/**
  * Stop the PTY hosts that have no worker, found by their sockets (on Windows by
  * their pid files). Error files without a socket are removed. Their jobs are
  * marked failed, on Windows only once the kill is answered or the host process
@@ -628,12 +607,12 @@ async function reapOrphanPtys(
     const pidPath = getPtyPidPath(short)
     void sendPtyKill(getDaemonPtySockPath(short)).then(sent => {
       if (!isWindows) {
-        void markJobFailed(short, 'reaped (roster gap)')
+        void settleJob(short, 'failed', 'reaped (roster gap)')
         return
       }
       const errorPath = getPtyErrorPath(getDaemonPtySockPath(short))
       if (sent) {
-        void markJobFailed(short, 'reaped (roster gap)')
+        void settleJob(short, 'failed', 'reaped (roster gap)')
         void unlink(pidPath).catch(() => {})
         void unlink(errorPath).catch(() => {})
         return
@@ -642,7 +621,7 @@ async function reapOrphanPtys(
       void readFile(pidPath, 'utf8')
         .then(pid => {
           if (!isProcessRunning(Number(pid))) {
-            void markJobFailed(short, 'reaped (roster gap)')
+            void settleJob(short, 'failed', 'reaped (roster gap)')
             void unlink(pidPath).catch(() => {})
             void unlink(errorPath).catch(() => {})
           }

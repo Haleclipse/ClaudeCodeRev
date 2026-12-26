@@ -69,6 +69,7 @@ export const sessionStateRecordSchema = lazySchema(() =>
       initialPrompt: z.string().optional(),
       name: z.string().optional(),
       nameSource: z.enum(['user', 'auto']).optional(),
+      color: z.string().optional(),
       sessionId: z.string(),
       resumeSessionId: z.string().optional(),
       // The daemon's short id of the job's worker
@@ -346,6 +347,37 @@ export async function renameJobForSession(
     ...latest,
     name,
     nameSource: source,
+    updatedAt: new Date().toISOString(),
+  }).then(
+    () => true,
+    error => {
+      if (!isENOENT(error)) logError(error)
+      return false
+    },
+  )
+}
+
+/**
+ * Set or clear the color of the job that belongs to this session, if there is
+ * one. Returns false when there is no such job or it could not be written.
+ */
+export async function setJobColor(
+  sessionId: string,
+  color: string | undefined,
+): Promise<boolean> {
+  const isCurrent = sessionId === getSessionId(),
+    dir = getJobDir(isCurrent ? getJobShortId() : sessionId.slice(0, 8)),
+    job = await readJobState(dir)
+  if (!job || (!isCurrent && job.sessionId !== sessionId)) return false
+  if (job.color === color) return true
+  // Read again right before writing
+  invalidateJobState(dir)
+  const latest = (await readJobState(dir)) ?? job
+  if (!isCurrent && latest.sessionId !== sessionId) return false
+  if (latest.color === color) return true
+  return writeJobState(dir, {
+    ...latest,
+    color,
     updatedAt: new Date().toISOString(),
   }).then(
     () => true,
@@ -643,4 +675,42 @@ export function isSettledJob(record: {
   tempo?: string
 }): boolean {
   return isTerminalJobState(record.state) && record.tempo !== 'active'
+}
+
+/**
+ * Record the end of the job of a session without a worker as `state`, unless it
+ * has already settled; a blocked job is not marked failed. A failed job keeps
+ * its detail, with `reason` when it has none.
+ */
+export function settleJob(
+  short: string,
+  state: 'failed' | 'stopped',
+  reason: string,
+): Promise<void> {
+  const jobDir = getJobDir(short)
+  return readJobState(jobDir)
+    .then(current => {
+      if (
+        !current ||
+        isSettledJob(current) ||
+        (state === 'failed' && current.state === 'blocked')
+      ) {
+        return
+      }
+      const now = new Date().toISOString()
+      return writeJobState(jobDir, {
+        ...current,
+        state,
+        detail:
+          state === 'stopped'
+            ? 'stopped'
+            : (current.detail || reason).replace(/; respawning$/, ''),
+        tempo: 'idle',
+        inFlight: undefined,
+        needs: undefined,
+        updatedAt: now,
+        firstTerminalAt: current.firstTerminalAt ?? now,
+      })
+    })
+    .catch(error => logError(error))
 }

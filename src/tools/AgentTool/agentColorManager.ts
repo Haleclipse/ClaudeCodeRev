@@ -33,6 +33,14 @@ export const AGENT_COLOR_TO_THEME_COLOR = {
   cyan: 'cyan_FOR_SUBAGENTS_ONLY',
 } as const satisfies Record<AgentColorName, keyof Theme>
 
+export function isAgentColor(
+  color: string | undefined,
+): color is AgentColorName {
+  return (
+    color !== undefined && AGENT_COLORS.includes(color as AgentColorName)
+  )
+}
+
 export function getAgentColor(agentType: string): keyof Theme | undefined {
   if (agentType === 'general-purpose') {
     return undefined

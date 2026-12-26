@@ -4,6 +4,7 @@ import {
   getBridgeBaseUrlOverride,
   getBridgeTokenOverride,
 } from '../../bridge/bridgeConfig.js'
+import { setJobColor } from '../../jobs/state.js'
 import type { ToolUseContext } from '../../Tool.js'
 import {
   AGENT_COLORS,
@@ -64,13 +65,18 @@ export async function performSetColor(
   // in sessionStorage.ts persist the reset across session restarts
   const savedColor = isReset ? 'default' : colorArg
 
+  const color = isReset ? undefined : (colorArg as AgentColorName)
+
   // Save to transcript for persistence across sessions
   await saveAgentColor(sessionId, savedColor, fullPath)
 
   // Update AppState for immediate effect
   context.setStandaloneAgentContext({
-    color: isReset ? undefined : (colorArg as AgentColorName),
+    color,
   })
+
+  // Record it on the background job, if this session has one
+  void setJobColor(sessionId, color)
 
   syncColorToBridge(context, savedColor)
   return isReset

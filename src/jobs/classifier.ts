@@ -855,6 +855,7 @@ async function classifySession(
       initialPrompt: latest?.initialPrompt,
       name: latest?.name,
       nameSource: latest?.nameSource,
+      color: latest?.color,
       sessionId: latest?.sessionId ?? getSessionId(),
       resumeSessionId: getSessionId(),
       daemonShort: latest?.daemonShort,
