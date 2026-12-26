@@ -418,7 +418,7 @@ async function main(): Promise<void> {
         setupGracefulShutdown()
         const { mountFleetView } = await import('../screens/FleetView.js')
         const { createRoot } = await import('../ink.js')
-        // Keys typed while loading are not for the view
+        // Drop what was typed while loading
         consumeEarlyInput()
         const root = await createRoot({ exitOnCtrlC: false })
         await mountFleetView(root)

@@ -142,7 +142,7 @@ export function showSetupDialog<T = void>(
   renderer: (done: (result: T) => void) => React.ReactNode,
   options?: { onChangeAppState?: typeof onChangeAppState },
 ): Promise<T> {
-  // A background job shows as blocked while a setup dialog waits
+  // A background job is marked blocked as soon as a setup dialog comes up
   if (process.env.CLAUDE_JOB_DIR) {
     void import('./jobs/rendezvous.js')
       .then(rendezvous => rendezvous.markStartupDialogBlocked())

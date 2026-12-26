@@ -1,7 +1,7 @@
 // biome-ignore-all assist/source/organizeImports: import order follows module init order
 // Starting `claude daemon run` as a process of its own. On Windows it is
-// created through WMI, so that it is not a child of this process; if that
-// fails it is spawned directly.
+// created through WMI; if that fails it is spawned directly, and the log notes
+// that it will then not survive SSH or terminal close.
 
 import { spawn } from 'child_process'
 import { logEvent } from '../services/analytics/index.js'
@@ -119,7 +119,7 @@ function spawnViaWmi(
   })
 }
 
-// The environment of the new process is this PowerShell's, which is `env`
+// The new process gets the environment of this PowerShell, started with `env`
 function buildWmiSpawnScript(commandLine: string): string {
   return [
     '$ErrorActionPreference = "Stop"',
