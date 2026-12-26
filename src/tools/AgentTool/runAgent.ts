@@ -50,8 +50,10 @@ import type {
   UserMessage,
 } from '../../types/message.js'
 import {
+  clearSentSkillNames,
   createAttachmentMessage,
   getDeferredToolsDeltaAttachment,
+  getSkillListingAttachments,
 } from '../../utils/attachments.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { AbortError } from '../../utils/errors.js'
@@ -846,6 +848,31 @@ export async function* runAgent({
     agentToolUseContext.replHydration = override.replHydration
   }
 
+  // List the available skills in the first request. The listing is computed even
+  // when the initial messages already carry one, which records the names as
+  // sent for this agent.
+  {
+    const hasSkillListing = initialMessages.some(
+      message =>
+        message.type === 'attachment' &&
+        message.attachment.type === 'skill_listing',
+    )
+    const skillListing = await getSkillListingAttachments(
+      agentToolUseContext,
+    ).catch(error => {
+      logForDebugging(
+        `[Agent: ${agentDefinition.agentType}] Failed to compute skill listing attachment: ${error}`,
+        { level: 'error' },
+      )
+      return []
+    })
+    if (!hasSkillListing) {
+      for (const attachment of skillListing) {
+        initialMessages.push(createAttachmentMessage(attachment))
+      }
+    }
+  }
+
   // Preserve tool use results for subagents with viewable transcripts (in-process teammates)
   if (preserveToolUseResults) {
     agentToolUseContext.preserveToolUseResults = true
@@ -1100,6 +1127,11 @@ export async function* runAgent({
       {
         name: 'readFileState',
         run: () => agentToolUseContext.readFileState.clear(),
+      },
+      // Forget which skill names this agent was sent
+      {
+        name: 'sentSkillNames',
+        run: () => clearSentSkillNames(agentId),
       },
       // Release the cloned fork context messages
       {

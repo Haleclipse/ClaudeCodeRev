@@ -2757,6 +2757,11 @@ export function resetSentSkillNames(): void {
   suppressNext = false
 }
 
+// Called when a subagent finishes: forget what it was sent.
+export function clearSentSkillNames(agentId: string): void {
+  sentSkillNames.delete(agentId)
+}
+
 /**
  * Suppress the next skill-listing injection. Called by conversationRecovery
  * on --resume when a skill_listing attachment already exists in the
@@ -2801,7 +2806,7 @@ export function filterToBundledAndMcp(commands: Command[]): Command[] {
   return filtered
 }
 
-async function getSkillListingAttachments(
+export async function getSkillListingAttachments(
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
   if (process.env.NODE_ENV === 'test') {
@@ -2857,8 +2862,9 @@ async function getSkillListingAttachments(
 
   // Resume path: prior process already injected a listing; it's in the
   // transcript. Mark everything current as sent so only post-resume deltas
-  // (skills loaded later via /reload-plugins etc) get announced.
-  if (suppressNext) {
+  // (skills loaded later via /reload-plugins etc) get announced. Only the main
+  // thread consumes the flag.
+  if (suppressNext && toolUseContext.agentId === undefined) {
     suppressNext = false
     for (const cmd of allCommands) {
       sent.add(cmd.name)
