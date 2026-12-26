@@ -134,8 +134,12 @@ export function validatePermissionRule(rule: string): {
     return { valid: false, error: 'Tool name cannot be empty' }
   }
 
-  // Check tool name starts with uppercase (standard tools)
-  if (parsed.toolName[0] !== parsed.toolName[0]?.toUpperCase()) {
+  // Check tool name starts with uppercase (standard tools); names containing
+  // an underscore are exempt
+  if (
+    !parsed.toolName.includes('_') &&
+    parsed.toolName[0] !== parsed.toolName[0]?.toUpperCase()
+  ) {
     return {
       valid: false,
       error: 'Tool names must start with uppercase',

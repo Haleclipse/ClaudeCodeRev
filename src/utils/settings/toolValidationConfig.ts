@@ -99,5 +99,7 @@ export function isBashPrefixTool(toolName: string): boolean {
 
 // Helper to get custom validation for a tool
 export function getCustomValidation(toolName: string) {
-  return TOOL_VALIDATION_CONFIG.customValidation[toolName]
+  return Object.hasOwn(TOOL_VALIDATION_CONFIG.customValidation, toolName)
+    ? TOOL_VALIDATION_CONFIG.customValidation[toolName]
+    : undefined
 }
