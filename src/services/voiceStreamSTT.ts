@@ -28,6 +28,7 @@ import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 
 const KEEPALIVE_MSG = '{"type":"KeepAlive"}'
 const CLOSE_STREAM_MSG = '{"type":"CloseStream"}'
+const noop = () => {}
 
 // ─── Constants ───────────────────────────────────────────────────────
 
@@ -460,29 +461,37 @@ export async function connectVoiceStream(
   // status; the attemptGenRef guard in useVoice.ts still surfaces the
   // retry-attempt failure, the user just sees "Expected 101 status code"
   // instead of "HTTP 503". No harm — the gen fix is the load-bearing part.
-  ws.on('unexpected-response', (req: ClientRequest, res: IncomingMessage) => {
-    const status = res.statusCode ?? 0
-    // Bun's ws implementation on Windows can fire this event for a
-    // successful 101 Switching Protocols response (anthropics/claude-code#40510).
-    // 101 is never a rejection — bail before we destroy a working upgrade.
-    if (status === 101) {
+  // console.error is a no-op while the listener is being registered
+  const con = console
+  const consoleError = con.error
+  if (consoleError) con.error = noop
+  try {
+    ws.on('unexpected-response', (req: ClientRequest, res: IncomingMessage) => {
+      const status = res.statusCode ?? 0
+      // Bun's ws implementation on Windows can fire this event for a
+      // successful 101 Switching Protocols response (anthropics/claude-code#40510).
+      // 101 is never a rejection — bail before we destroy a working upgrade.
+      if (status === 101) {
+        logForDebugging(
+          '[voice_stream] unexpected-response fired with 101; ignoring',
+        )
+        return
+      }
       logForDebugging(
-        '[voice_stream] unexpected-response fired with 101; ignoring',
+        `[voice_stream] Upgrade rejected: status=${String(status)} cf-mitigated=${String(res.headers['cf-mitigated'])} cf-ray=${String(res.headers['cf-ray'])}`,
       )
-      return
-    }
-    logForDebugging(
-      `[voice_stream] Upgrade rejected: status=${String(status)} cf-mitigated=${String(res.headers['cf-mitigated'])} cf-ray=${String(res.headers['cf-ray'])}`,
-    )
-    upgradeRejected = true
-    res.resume()
-    req.destroy()
-    if (finalizing) return
-    callbacks.onError(
-      `WebSocket upgrade rejected with HTTP ${String(status)}`,
-      { fatal: status >= 400 && status < 500 },
-    )
-  })
+      upgradeRejected = true
+      res.resume()
+      req.destroy()
+      if (finalizing) return
+      callbacks.onError(
+        `WebSocket upgrade rejected with HTTP ${String(status)}`,
+        { fatal: status >= 400 && status < 500 },
+      )
+    })
+  } finally {
+    if (consoleError) con.error = consoleError
+  }
 
   ws.on('error', (err: Error) => {
     logError(err)
