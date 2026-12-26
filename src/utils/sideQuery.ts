@@ -23,6 +23,10 @@ import {
   modelSupportsTemperature,
 } from './betas.js'
 import { computeFingerprint } from './fingerprint.js'
+import {
+  getAnalyticsAttribution,
+  getMessageAttributionSafe,
+} from './messageAttribution.js'
 import { normalizeModelStringForAPI } from './model/model.js'
 
 type MessageParam = Anthropic.MessageParam
@@ -254,6 +258,10 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
       undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     timeSinceLastApiCallMs:
       lastCompletion !== null ? now - lastCompletion : undefined,
+    ...getAnalyticsAttribution(
+      opts.querySource,
+      getMessageAttributionSafe(opts.querySource, undefined, undefined),
+    ),
   })
   setLastApiCompletionTimestamp(now)
 

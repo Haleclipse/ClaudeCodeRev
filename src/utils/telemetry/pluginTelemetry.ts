@@ -25,7 +25,11 @@ import type {
   PluginError,
   PluginManifest,
 } from '../../types/plugin.js'
-import { THIRD_PARTY_NAME } from '../messageAttribution.js'
+import { logError } from '../log.js'
+import {
+  registerAttributablePlugin,
+  THIRD_PARTY_NAME,
+} from '../messageAttribution.js'
 import {
   isOfficialMarketplaceName,
   parsePluginIdentifier,
@@ -343,6 +347,30 @@ export function buildPluginCommandTelemetryFields(
     marketplace,
     managedNames,
   )
+}
+
+/**
+ * Record the enabled plugins from official marketplaces and the built-in ones
+ * as plugins whose names API event attribution may report.
+ */
+export function registerOfficialPluginsForAttribution(
+  plugins: LoadedPlugin[],
+  managedNames: Set<string> | null,
+): void {
+  for (const plugin of plugins) {
+    try {
+      const { marketplace } = parsePluginIdentifier(plugin.repository)
+      if (
+        isAnthropicControlledScope(
+          getTelemetryPluginScope(plugin.name, marketplace, managedNames),
+        )
+      ) {
+        registerAttributablePlugin(plugin.name)
+      }
+    } catch (error) {
+      logError(error)
+    }
+  }
 }
 
 /**

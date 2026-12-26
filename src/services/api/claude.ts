@@ -180,7 +180,7 @@ import {
 } from 'src/utils/fastMode.js'
 import { returnValue } from 'src/utils/generators.js'
 import { headlessProfilerCheckpoint } from 'src/utils/headlessProfiler.js'
-import { getMessageAttribution } from 'src/utils/messageAttribution.js'
+import { getMessageAttributionSafe } from 'src/utils/messageAttribution.js'
 import { calculateUSDCost } from 'src/utils/modelCost.js'
 import { endQueryProfile, queryCheckpoint } from 'src/utils/queryProfiler.js'
 import {
@@ -2322,7 +2322,7 @@ async function* queryModel(
           ),
         },
         requestId: streamRequestId ?? undefined,
-        ...getMessageAttribution(
+        ...getMessageAttributionSafe(
           options.querySource,
           options.spawnedBySkill,
           options.activeSkill,
@@ -2615,7 +2615,7 @@ async function* queryModel(
                 ),
               },
               requestId: streamRequestId ?? undefined,
-              ...getMessageAttribution(
+              ...getMessageAttributionSafe(
                 options.querySource,
                 options.spawnedBySkill,
                 options.activeSkill,
@@ -3112,7 +3112,7 @@ async function* queryModel(
           ),
         },
         requestId: streamRequestId ?? undefined,
-        ...getMessageAttribution(
+        ...getMessageAttributionSafe(
           options.querySource,
           options.spawnedBySkill,
           options.activeSkill,
@@ -3225,7 +3225,7 @@ async function* queryModel(
             ),
           },
           requestId: streamRequestId ?? undefined,
-          ...getMessageAttribution(
+          ...getMessageAttributionSafe(
             options.querySource,
             options.spawnedBySkill,
             options.activeSkill,
@@ -3291,6 +3291,11 @@ async function* queryModel(
           previousRequestId,
           connectionSummary: options.connection?.summary(),
           effort: effortLevel,
+          attribution: getMessageAttributionSafe(
+            options.querySource,
+            options.spawnedBySkill,
+            options.activeSkill,
+          ),
         })
 
         if (error instanceof APIUserAbortError) {
@@ -3351,6 +3356,11 @@ async function* queryModel(
         previousRequestId,
         connectionSummary: options.connection?.summary(),
         effort: effortLevel,
+        attribution: getMessageAttributionSafe(
+          options.querySource,
+          options.spawnedBySkill,
+          options.activeSkill,
+        ),
       })
 
       // Don't yield an assistant error message for user aborts
@@ -3467,6 +3477,11 @@ async function* queryModel(
       betas: lastRequestBetas,
       connectionSummary: options.connection?.summary(),
       effort: effortLevel,
+      attribution: getMessageAttributionSafe(
+        options.querySource,
+        options.spawnedBySkill,
+        options.activeSkill,
+      ),
     })
   })
 
