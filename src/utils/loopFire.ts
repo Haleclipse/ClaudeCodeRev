@@ -58,8 +58,8 @@ export function logAutonomousLoopActivation(): void {
 // a reason to end the loop, unless keepIdleStop is set (loop.md task ticks).
 function getTickSuffix(keepIdleStop = false): string {
   if (!isAgentPushEnabled()) return ''
-  const reasons =
-    !keepIdleStop && isLoopPersistentPreambleEnabled()
+  const dropIdle = !keepIdleStop && isLoopPersistentPreambleEnabled()
+  const reasons = dropIdle
       ? "newly blocked on a decision you won't make alone, you're ending the loop"
       : "newly blocked on a decision you won't make alone, third straight tick with nothing to do, you're ending the loop"
   return `
