@@ -1,5 +1,5 @@
 import { registerMemorySummaryOnExit } from './utils/sdkMemoryTelemetry.js'
-// These side-effects must run before all other imports:
+// These side-effects must run before the imports that follow them:
 // 1. profileCheckpoint marks entry before heavy module evaluation begins
 // 2. startMdmRawRead fires MDM subprocesses (plutil/reg query) so they run in
 //    parallel with the remaining ~135ms of imports below
@@ -3766,9 +3766,8 @@ async function run(): Promise<CommanderCommand> {
       if (isBareMode()) {
         // skip — no-op
       } else {
-        // Fire-and-forget: this is purely bookkeeping that doesn't affect
-        // runtime behavior of the current session. In headless mode the exit
-        // cleanup waits for the plugin sync.
+        // Not awaited. In headless mode the exit cleanup waits for the plugin
+        // sync.
         initPluginsOnStartup({ deferToCleanup: isNonInteractiveSession })
       }
 
