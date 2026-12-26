@@ -1,3 +1,7 @@
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { queryHaiku } from '../../services/api/claude.js'
 import { logError } from '../log.js'
 import { extractTextContent } from '../messages.js'
@@ -84,6 +88,7 @@ Parse the user's input into ISO 8601 format. Return ONLY the formatted string, o
 
     // Validate that we got something usable
     if (!parsedText || parsedText === 'INVALID') {
+      logFeatureBad('mcp_elicitation_nl_datetime_parse', 'parse_failed')
       return {
         success: false,
         error: 'Unable to parse date/time from input',
@@ -92,16 +97,21 @@ Parse the user's input into ISO 8601 format. Return ONLY the formatted string, o
 
     // Basic sanity check - should start with a digit (year)
     if (!/^\d{4}/.test(parsedText)) {
+      logFeatureBad('mcp_elicitation_nl_datetime_parse', 'parse_failed')
       return {
         success: false,
         error: 'Unable to parse date/time from input',
       }
     }
 
+    logFeatureOk('mcp_elicitation_nl_datetime_parse')
     return { success: true, value: parsedText }
   } catch (error) {
     // Log error but don't expose details to user
-    logError(error)
+    if (!signal.aborted) {
+      logFeatureBad('mcp_elicitation_nl_datetime_parse', 'haiku_error')
+      logError(error)
+    }
     return {
       success: false,
       error:
