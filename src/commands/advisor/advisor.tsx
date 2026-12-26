@@ -95,7 +95,7 @@ function AdvisorDialog({
 
   return (
     <Dialog
-      title="Advisor Tool (Experimental)"
+      title="Advisor (experimental)"
       onCancel={() => onDone(undefined, { display: 'skip' })}
     >
       <Box flexDirection="column" gap={1}>

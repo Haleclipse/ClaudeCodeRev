@@ -728,7 +728,7 @@ export function PermissionRuleList({
     >
       <Pane color="permission">
         <Tabs
-          title="Permissions:"
+          title="Permissions"
           color="permission"
           defaultTab={defaultTab}
           hidden={isHidden}
@@ -769,17 +769,16 @@ export function PermissionRuleList({
         <Box marginTop={1} paddingLeft={1}>
           <ExitHint>
             {headerFocused ? (
-              <>←/→ tab switch · ↓ return · Esc cancel</>
+              <>←/→ to switch · ↓ to select · Esc to cancel</>
             ) : isSearchMode ? (
-              <>Type to filter · Enter/↓ select · ↑ tabs · Esc clear</>
+              <>Type to filter · Enter/↓ to select · ↑ to tabs · Esc to clear</>
             ) : hasDenials && defaultTab === 'recent' ? (
               <>
-                Enter approve · r retry · ↑↓ navigate · ←/→ switch · Esc cancel
+                Enter to approve · r to retry · ↑↓ to navigate · Esc to cancel
               </>
             ) : (
               <>
-                ↑↓ navigate · Enter select · Type to search · ←/→ switch · Esc
-                cancel
+                ↑↓ to navigate · Enter to select · ←/→ to switch · Esc to cancel
               </>
             )}
           </ExitHint>

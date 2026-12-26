@@ -213,7 +213,7 @@ export function HooksConfigMenu({ toolNames, onExit }: Props): React.ReactNode {
   if (hooksDisabled) {
     return (
       <Dialog
-        title="Hook Configuration - Disabled"
+        title="Hook configuration · disabled"
         onCancel={handleExit}
         inputGuide={<KeyboardShortcutHint chord="escape" action="close" />}
       >

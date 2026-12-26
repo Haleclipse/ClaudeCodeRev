@@ -7,6 +7,7 @@ import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
 import { Select } from '../CustomSelect/select.js'
 import { DocsLink } from '../design-system/DocsLink.js'
+import { StatusRow } from '../design-system/StatusRow.js'
 import { Pane } from '../design-system/Pane.js'
 import { Tab, Tabs, useTabHeaderFocus } from '../design-system/Tabs.js'
 import { SandboxConfigTab } from './SandboxConfigTab.js'
@@ -153,7 +154,7 @@ export function SandboxSettings({
 
   return (
     <Pane color="permission">
-      <Tabs title="Sandbox:" color="permission" defaultTab="Mode">
+      <Tabs title="Sandbox" color="permission" defaultTab="Mode">
         {tabs}
       </Tabs>
     </Pane>
@@ -176,13 +177,13 @@ function SandboxModeTab({
     <Box flexDirection="column" paddingY={1}>
       {showSocketWarning && (
         <Box marginBottom={1}>
-          <Text color="warning">
+          <StatusRow status="warning">
             Cannot block unix domain sockets (see Dependencies tab)
-          </Text>
+          </StatusRow>
         </Box>
       )}
       <Box marginBottom={1}>
-        <Text bold>Configure Mode:</Text>
+        <Text bold>Configure mode</Text>
       </Box>
       <Select
         options={options}

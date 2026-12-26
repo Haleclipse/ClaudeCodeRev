@@ -352,7 +352,7 @@ export function ModelPicker({
               action="select:cancel"
               context="Select"
               fallback="Esc"
-              description="exit"
+              description="cancel"
             />
           </Byline>
         </ExitHint>

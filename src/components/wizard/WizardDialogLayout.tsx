@@ -46,21 +46,17 @@ export function WizardDialogLayout({
       >
         {children}
       </Dialog>
-      <Box marginLeft={3} marginTop={1}>
+      <Box marginLeft={2} marginTop={1}>
         <ExitHint>
           {footerText ?? (
             <Byline>
-              <KeyboardShortcutHint
-                chord={['up', 'down']}
-                format={{ arrowSep: '' }}
-                action="navigate"
-              />
+              <KeyboardShortcutHint chord={['up', 'down']} action="navigate" />
               <KeyboardShortcutHint chord="enter" action="select" />
               <ConfigurableShortcutHint
                 action="confirm:no"
                 context="Confirmation"
                 fallback="Esc"
-                description="go back"
+                description={currentStepIndex > 0 ? 'go back' : 'cancel'}
               />
             </Byline>
           )}

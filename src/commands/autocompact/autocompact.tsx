@@ -112,7 +112,7 @@ function AutoCompactDialog({ onDone, context }: Props): React.ReactNode {
 
   return (
     <Dialog
-      title="Auto-compact Window"
+      title="Auto-compact window"
       subtitle={subtitle}
       onCancel={() => onDone(`Auto-compact window unchanged: ${currentLabel}`)}
       inputGuide={

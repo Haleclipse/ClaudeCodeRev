@@ -20,7 +20,7 @@ import { Dialog } from './design-system/Dialog.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { LoadingState } from './design-system/LoadingState.js'
 
-const DIALOG_TITLE = 'Select Remote Environment'
+const DIALOG_TITLE = 'Select remote environment'
 const SETUP_HINT = `Configure environments at: https://claude.ai/code`
 
 type Props = {

@@ -11,6 +11,7 @@ import {
 } from '../hooks/useTeleportResume.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
+import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { ResumeTask } from './ResumeTask.js'
 import { Spinner } from './Spinner.js'
 
@@ -90,8 +91,8 @@ export function TeleportResumeWrapper({
         </Text>
         <Text dimColor>{error.message}</Text>
         <Box marginTop={1}>
-          <Text dimColor>
-            Press <Text bold>Esc</Text> to cancel
+          <Text dimColor italic>
+            <KeyboardShortcutHint chord="escape" action="cancel" />
           </Text>
         </Box>
       </Box>
