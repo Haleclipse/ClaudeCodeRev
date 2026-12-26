@@ -423,6 +423,7 @@ export function initTaskOutput(taskId: string): Promise<string> {
 /**
  * Initialize output file as a symlink to another file (e.g., agent transcript).
  * Tries to create the symlink first; if a file already exists, removes it and retries.
+ * Other errors fall back to a regular output file.
  */
 export function initTaskOutputAsSymlink(
   taskId: string,
@@ -436,7 +437,8 @@ export function initTaskOutputAsSymlink(
 
         try {
           await symlink(targetPath, outputPath)
-        } catch {
+        } catch (e) {
+          if (getErrnoCode(e) !== 'EEXIST') throw e
           await unlink(outputPath)
           await symlink(targetPath, outputPath)
         }
