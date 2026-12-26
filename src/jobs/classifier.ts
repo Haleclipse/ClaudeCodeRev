@@ -62,7 +62,7 @@ import {
   stateForApiError,
 } from './classifierHeuristics.js'
 import { getInflightWork } from './inflightWork.js'
-import { sendRv } from './rendezvous.js'
+import { disarmStartupWedgeWatchdog, sendRv } from './rendezvous.js'
 import {
   getJobDir,
   getJobShortId,
@@ -239,6 +239,7 @@ export function markTurnActive(
   prompt: string | undefined,
 ): void {
   ensurePermissionBridge(state)
+  disarmStartupWedgeWatchdog()
   if (state.kicked) return
   state.kicked = true
   state.bridgeWriteChain = state.bridgeWriteChain

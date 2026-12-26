@@ -265,6 +265,9 @@ let pendingWrite = Promise.resolve()
 /** How long a new job may be missing from the live ids before it counts as failed. */
 const ORPHAN_GRACE_MS = 5000
 
+/** `detail` of a job record created without one. */
+export const STARTING_DETAIL = 'starting…'
+
 export function getPinsPath(): string {
   return join(getJobsDir(), 'pins.json')
 }
@@ -517,7 +520,7 @@ export function createJobRecord(opts: {
   return {
     state: 'working',
     detail:
-      opts.detail !== undefined ? redact(opts.detail) : 'starting…',
+      opts.detail !== undefined ? redact(opts.detail) : STARTING_DETAIL,
     tempo: opts.tempo ?? 'active',
     output: null,
     children: null,

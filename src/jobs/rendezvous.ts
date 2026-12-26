@@ -20,11 +20,18 @@ import { enqueue } from '../utils/messageQueueManager.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { answerWithPeerReply } from './peerReplyAnswer.js'
-import { readJobState, writeJobState } from './state.js'
+import { readJobState, STARTING_DETAIL, writeJobState } from './state.js'
 
 let server: Server | undefined
 let client: Socket | undefined
 let heartbeatTimer: ReturnType<typeof setInterval> | undefined
+// Watches for a session that never gets past startup
+let startupWedgeTimer: ReturnType<typeof setTimeout> | undefined
+// Set once a turn has started
+let startupWedgeDisarmed = false
+
+const STARTUP_WEDGE_DETAIL = 'stuck on a startup dialog'
+const STARTUP_WEDGE_NEEDS = 'open this session to continue setup'
 
 /**
  * Listen on `CLAUDE_BG_RENDEZVOUS_SOCK`, removing it from the environment.
@@ -79,6 +86,9 @@ export function stopRendezvousServer(): void {
     clearInterval(heartbeatTimer)
     heartbeatTimer = undefined
   }
+  clearTimeout(startupWedgeTimer)
+  startupWedgeTimer = undefined
+  startupWedgeDisarmed = false
   client?.destroy()
   client = undefined
   server?.close()
@@ -168,7 +178,8 @@ function handleLine(line: string): void {
 /**
  * In a background job, once this process's Ink instance is up, a record still
  * shown as starting, resuming, adopted or crashed, and neither active nor
- * blocked, is set to running and idle.
+ * blocked, is set to running and idle. A record still working with the detail
+ * it was created with arms the startup watchdog.
  */
 async function settleRespawnedJob(): Promise<void> {
   const jobDir = process.env.CLAUDE_JOB_DIR
@@ -180,8 +191,11 @@ async function settleRespawnedJob(): Promise<void> {
     await sleep(500)
   }
   const record = await readJobState(jobDir)
+  if (!record) return
+  if (record.state === 'working' && record.detail === STARTING_DETAIL) {
+    armStartupWedgeWatchdog(jobDir)
+  }
   if (
-    !record ||
     record.tempo === 'active' ||
     record.tempo === 'blocked' ||
     (record.state !== 'starting' &&
@@ -197,6 +211,60 @@ async function settleRespawnedJob(): Promise<void> {
     updatedAt: new Date().toISOString(),
   })
   sendRv({ type: 'state', patch: { state: 'running', tempo: 'idle' } })
+}
+
+/**
+ * (Re)start the watchdog, which fires after `CLAUDE_BG_STARTUP_WEDGE_MS`, by
+ * default 45 seconds, unless a turn has started.
+ */
+function armStartupWedgeWatchdog(jobDir: string): void {
+  if (startupWedgeDisarmed) return
+  clearTimeout(startupWedgeTimer)
+  const timeoutMs = Number(process.env.CLAUDE_BG_STARTUP_WEDGE_MS) || 45000
+  startupWedgeTimer = setTimeout(markStartupWedged, timeoutMs, jobDir)
+  startupWedgeTimer.unref()
+}
+
+/** Turn the watchdog off; does nothing unless the server is running. */
+export function disarmStartupWedgeWatchdog(): void {
+  if (server === undefined) return
+  startupWedgeDisarmed = true
+  clearTimeout(startupWedgeTimer)
+  startupWedgeTimer = undefined
+}
+
+/**
+ * Mark a job that is still working with the detail it was created with as
+ * blocked on a startup dialog.
+ */
+function markStartupWedged(jobDir: string): void {
+  readJobState(jobDir)
+    .then(async record => {
+      if (
+        startupWedgeDisarmed ||
+        record?.state !== 'working' ||
+        record.detail !== STARTING_DETAIL
+      )
+        return
+      await writeJobState(jobDir, {
+        ...record,
+        tempo: 'blocked',
+        detail: STARTUP_WEDGE_DETAIL,
+        needs: STARTUP_WEDGE_NEEDS,
+        updatedAt: new Date().toISOString(),
+      })
+      sendRv({
+        type: 'state',
+        patch: {
+          tempo: 'blocked',
+          detail: STARTUP_WEDGE_DETAIL,
+          needs: STARTUP_WEDGE_NEEDS,
+        },
+      })
+    })
+    .catch(error => {
+      if (!isENOENT(error)) logError(error)
+    })
 }
 
 async function saveBridgeSequence(
