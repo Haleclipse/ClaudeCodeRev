@@ -246,6 +246,13 @@ export type ToolUseContext = {
   getWebBrowser: () => AppState['webBrowser']
   getComputerUseMcpState: () => AppState['computerUseMcpState']
   setActiveGoal: (goal: AppState['activeGoal']) => void
+  setCacheBreakerPhrase: (phrase: AppState['cacheBreakerPhrase']) => void
+  setEffortValue: (value: AppState['effortValue']) => void
+  setAutoCompactWindow: (window: AppState['autoCompactWindow']) => void
+  setBriefTranscript: (brief: AppState['briefTranscript']) => void
+  setIsBriefOnly: (briefOnly: AppState['isBriefOnly']) => void
+  setExpandedView: (view: AppState['expandedView']) => void
+  setPostTurnSummary: (summary: AppState['postTurnSummary']) => void
   /** Merge a patch into the standalone agent context. No-op for async subagents. */
   setStandaloneAgentContext: (
     patch: Partial<NonNullable<AppState['standaloneAgentContext']>>,

@@ -113,10 +113,7 @@ export const TaskCreateTool = buildTool({
     }
 
     // Auto-expand task list when creating tasks
-    context.setAppState(prev => {
-      if (prev.expandedView === 'tasks') return prev
-      return { ...prev, expandedView: 'tasks' as const }
-    })
+    context.setExpandedView('tasks')
 
     return {
       data: {

@@ -523,6 +523,48 @@ export class QueryEngine {
         setAppState(prev =>
           prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
         ),
+      setCacheBreakerPhrase: phrase =>
+        setAppState(prev =>
+          prev.cacheBreakerPhrase === phrase
+            ? prev
+            : { ...prev, cacheBreakerPhrase: phrase },
+        ),
+      setEffortValue: value =>
+        setAppState(prev =>
+          prev.effortValue === value
+            ? prev
+            : { ...prev, effortValue: value },
+        ),
+      setAutoCompactWindow: window =>
+        setAppState(prev =>
+          prev.autoCompactWindow === window
+            ? prev
+            : { ...prev, autoCompactWindow: window },
+        ),
+      setBriefTranscript: brief =>
+        setAppState(prev =>
+          prev.briefTranscript === brief
+            ? prev
+            : { ...prev, briefTranscript: brief },
+        ),
+      setIsBriefOnly: briefOnly =>
+        setAppState(prev =>
+          prev.isBriefOnly === briefOnly
+            ? prev
+            : { ...prev, isBriefOnly: briefOnly },
+        ),
+      setExpandedView: view =>
+        setAppState(prev =>
+          prev.expandedView === view
+            ? prev
+            : { ...prev, expandedView: view },
+        ),
+      setPostTurnSummary: summary =>
+        setAppState(prev =>
+          prev.postTurnSummary === summary
+            ? prev
+            : { ...prev, postTurnSummary: summary },
+        ),
       setStandaloneAgentContext: patch =>
         setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
       setToolPermissionContext: update =>
@@ -853,6 +895,48 @@ export class QueryEngine {
       setActiveGoal: goal =>
         setAppState(prev =>
           prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
+        ),
+      setCacheBreakerPhrase: phrase =>
+        setAppState(prev =>
+          prev.cacheBreakerPhrase === phrase
+            ? prev
+            : { ...prev, cacheBreakerPhrase: phrase },
+        ),
+      setEffortValue: value =>
+        setAppState(prev =>
+          prev.effortValue === value
+            ? prev
+            : { ...prev, effortValue: value },
+        ),
+      setAutoCompactWindow: window =>
+        setAppState(prev =>
+          prev.autoCompactWindow === window
+            ? prev
+            : { ...prev, autoCompactWindow: window },
+        ),
+      setBriefTranscript: brief =>
+        setAppState(prev =>
+          prev.briefTranscript === brief
+            ? prev
+            : { ...prev, briefTranscript: brief },
+        ),
+      setIsBriefOnly: briefOnly =>
+        setAppState(prev =>
+          prev.isBriefOnly === briefOnly
+            ? prev
+            : { ...prev, isBriefOnly: briefOnly },
+        ),
+      setExpandedView: view =>
+        setAppState(prev =>
+          prev.expandedView === view
+            ? prev
+            : { ...prev, expandedView: view },
+        ),
+      setPostTurnSummary: summary =>
+        setAppState(prev =>
+          prev.postTurnSummary === summary
+            ? prev
+            : { ...prev, postTurnSummary: summary },
         ),
       setStandaloneAgentContext: patch =>
         setAppState(prev => mergeStandaloneAgentContext(prev, patch)),

@@ -145,12 +145,7 @@ export async function* handleStopHooks(
     !toolUseContext.agentId
   ) {
     classifierJobState.lastEmittedDetail = ''
-    if (sinks!.has('summary'))
-      toolUseContext.setAppState(prev =>
-        prev.postTurnSummary === null
-          ? prev
-          : { ...prev, postTurnSummary: null },
-      )
+    if (sinks!.has('summary')) toolUseContext.setPostTurnSummary(null)
     classifierJobState.onClassified = (result, midturn) => {
       if (midturn || !sinks!.has('summary')) return
       const summary =
