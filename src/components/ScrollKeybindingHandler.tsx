@@ -8,7 +8,10 @@ import {
 import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import { useSelection } from '../ink/hooks/use-selection.js'
 import { recordScrollInput, recordViewport } from '../ink/scrollProbe.js'
-import { getScrollWheelConfig } from '../ink/scrollWheelConfig.js'
+import {
+  getScrollWheelConfig,
+  type ScrollWheelConfig,
+} from '../ink/scrollWheelConfig.js'
 import {
   type FocusMove,
   isSelectionOffscreen,
@@ -390,6 +393,8 @@ export function ScrollKeybindingHandler({
   // raw-mode-enable time) has resolved by then — initializing in useRef()
   // would read getWheelBase() before the probe reply arrives over SSH.
   const wheelAccel = useRef<WheelAccelState | null>(null)
+  // The config the acceleration state belongs to
+  const wheelConfigRef = useRef<ScrollWheelConfig | null>(null)
   // Times the auto-copy hint was appended in this session; -1 until the first
   // toast that could carry it
   const autoCopyHintCountRef = useRef(-1)
@@ -474,6 +479,11 @@ export function ScrollKeybindingHandler({
         // the wheel event instead (e.g. Settings Config's list navigation
         // inside the centered Modal, where the paginated slice always fits).
         if (!s || s.getScrollHeight() <= s.getViewportHeight()) return false
+        // A new config starts the acceleration over
+        if (getScrollWheelConfig() !== wheelConfigRef.current) {
+          wheelConfigRef.current = getScrollWheelConfig()
+          wheelAccel.current = null
+        }
         wheelAccel.current ??= initAndLogWheelAccel()
         const now = performance.now()
         const step = computeWheelStep(wheelAccel.current, -1, now)
@@ -485,6 +495,10 @@ export function ScrollKeybindingHandler({
       'scroll:lineDown': () => {
         const s = scrollRef.current
         if (!s || s.getScrollHeight() <= s.getViewportHeight()) return false
+        if (getScrollWheelConfig() !== wheelConfigRef.current) {
+          wheelConfigRef.current = getScrollWheelConfig()
+          wheelAccel.current = null
+        }
         wheelAccel.current ??= initAndLogWheelAccel()
         const now = performance.now()
         const step = computeWheelStep(wheelAccel.current, 1, now)

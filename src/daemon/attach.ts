@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto'
 import { connect } from 'net'
 import type { AttacherCaps } from '../bootstrap/state.js'
 import { isBsAsCtrlBackspace } from '../ink/parse-keypress.js'
+import { isWheelFloodTerminal } from '../ink/scrollWheelConfig.js'
 import {
   enterAltScreenSequence,
   leaveAltScreenSequence,
@@ -451,5 +452,6 @@ function localTerminalCaps(): AttacherCaps {
           ? 'screen'
           : null,
     ssh: env.isSSH(),
+    wheelFlood: isWheelFloodTerminal(),
   }
 }

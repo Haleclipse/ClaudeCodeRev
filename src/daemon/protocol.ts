@@ -218,6 +218,7 @@ export const controlRequestSchema = lazySchema(() => {
           terminal: z.string().nullable(),
           mux: z.enum(['tmux', 'screen', 'zellij']).nullable(),
           ssh: z.boolean(),
+          wheelFlood: z.boolean().optional(),
         })
         .optional(),
     }),

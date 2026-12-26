@@ -1,3 +1,4 @@
+import { getAttacherCaps } from '../bootstrap/state.js'
 import { getXtversionName, isXtermJs } from './terminal.js'
 
 /** Wheel scrolling parameters derived from the terminal. Read by the scroll
@@ -19,17 +20,22 @@ export type ScrollWheelConfig = {
 
 let cachedConfig: ScrollWheelConfig | undefined
 
-/** Cached until the XTVERSION name changes: the probe reply arrives
- *  asynchronously. Windows Terminal (WT_SESSION) gets the decay curve as
- *  xterm.js does. Wheel-flood terminals get neither the curve nor the adaptive
- *  drain. */
+/** Cached until the XTVERSION name or the wheel-flood verdict changes: the
+ *  probe reply arrives asynchronously, and a background session follows the
+ *  terminal of the client attached to it. Windows Terminal (WT_SESSION) gets
+ *  the decay curve as xterm.js does. Wheel-flood terminals get neither the
+ *  curve nor the adaptive drain. */
 export function getScrollWheelConfig(): ScrollWheelConfig {
   const xtversion = getXtversionName()
-  if (cachedConfig && cachedConfig.xtversion === (xtversion ?? '(no reply)')) {
+  const wheelFlood = getAttacherCaps()?.wheelFlood ?? isWheelFloodTerminal()
+  if (
+    cachedConfig &&
+    cachedConfig.xtversion === (xtversion ?? '(no reply)') &&
+    cachedConfig.wheelFlood === wheelFlood
+  ) {
     return cachedConfig
   }
   const xtermJs = isXtermJs()
-  const wheelFlood = isWheelFloodTerminal()
   const wtSession = !!process.env.WT_SESSION
   const platform = process.platform
   cachedConfig = {
@@ -50,7 +56,7 @@ export function getScrollWheelConfig(): ScrollWheelConfig {
 }
 
 // Cursor, and the integrated terminal of VS Code 1.92 through 1.104
-function isWheelFloodTerminal(): boolean {
+export function isWheelFloodTerminal(): boolean {
   if (process.env.CURSOR_TRACE_ID !== undefined) return true
   if (process.env.VSCODE_GIT_ASKPASS_MAIN?.includes('cursor')) return true
   if (process.env.TERM_PROGRAM === 'vscode') {
