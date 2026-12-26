@@ -348,25 +348,6 @@ export type GlobalConfig = {
 
   fullscreenUpsellSeenCount?: number // Number of times the flicker-free rendering recommendation has been shown
 
-  // Overage credit grant upsell tracking (keyed by org UUID — multi-org users).
-  // Inlined shape (not import()) because config.ts is in the SDK build surface
-  // and the SDK bundler can't resolve CLI service modules.
-  overageCreditGrantCache?: Record<
-    string,
-    {
-      info: {
-        available: boolean
-        eligible: boolean
-        granted: boolean
-        amount_minor_units: number | null
-        currency: string | null
-      }
-      timestamp: number
-    }
-  >
-  overageCreditUpsellSeenCount?: number // Number of times the overage credit upsell has been shown
-  hasVisitedExtraUsage?: boolean // Whether the user has visited /extra-usage — hides credit upsells
-
   // Voice mode notice tracking
   voiceLangHintShownCount?: number // Number of times the /voice dictation-language hint has been shown
   voiceLangHintLastLanguage?: string // Resolved STT language code when the hint was last shown — reset count when it changes

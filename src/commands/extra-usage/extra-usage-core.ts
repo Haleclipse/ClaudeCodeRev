@@ -4,12 +4,10 @@ import {
   createAdminRequest,
   getMyAdminRequests,
 } from '../../services/api/adminRequests.js'
-import { invalidateOverageCreditGrantCache } from '../../services/api/overageCreditGrant.js'
 import { type ExtraUsage, fetchUtilization } from '../../services/api/usage.js'
 import { getSubscriptionType } from '../../utils/auth.js'
 import { hasClaudeAiBillingAccess } from '../../utils/billing.js'
 import { openBrowser } from '../../utils/browser.js'
-import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { logError } from '../../utils/log.js'
 
 type ExtraUsageResult =
@@ -36,21 +34,9 @@ function getServerErrorMessage(error: unknown): string | null {
   return null
 }
 
-export function markExtraUsageVisited(): void {
-  if (!getGlobalConfig().hasVisitedExtraUsage) {
-    saveGlobalConfig(prev => ({ ...prev, hasVisitedExtraUsage: true }))
-  }
-  // Invalidate only the current org's entry so a follow-up read refetches
-  // the granted state. Separate from the visited flag since users may run
-  // /extra-usage more than once while iterating on the claim flow.
-  invalidateOverageCreditGrantCache()
-}
-
 export async function runExtraUsage(
   options: { openInBrowser: boolean } = { openInBrowser: true },
 ): Promise<ExtraUsageResult> {
-  markExtraUsageVisited()
-
   const subscriptionType = getSubscriptionType()
   const isTeamOrEnterprise =
     subscriptionType === 'team' || subscriptionType === 'enterprise'

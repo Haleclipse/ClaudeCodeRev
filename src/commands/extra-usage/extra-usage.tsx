@@ -9,7 +9,7 @@ import {
 } from '../../utils/auth.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { Login } from '../login/login.js'
-import { markExtraUsageVisited, runExtraUsage } from './extra-usage-core.js'
+import { runExtraUsage } from './extra-usage-core.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const ExtraUsageDialog = (
@@ -35,7 +35,6 @@ export async function call(
           !isEssentialTrafficOnly())) &&
       isInlineEnabled
     ) {
-      markExtraUsageVisited()
       return <ExtraUsageDialog onDone={onDone} />
     }
   }

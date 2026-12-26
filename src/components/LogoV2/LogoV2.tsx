@@ -61,11 +61,6 @@ import {
   incrementGuestPassesSeenCount,
 } from './GuestPassesUpsell.js'
 import {
-  useShowOverageCreditUpsell,
-  incrementOverageCreditUpsellSeenCount,
-  createOverageCreditFeed,
-} from './OverageCreditUpsell.js'
-import {
   useShowOpus47Upsell,
   incrementOpus47UpsellSeenCount,
   Opus47Upsell,
@@ -94,7 +89,6 @@ export function LogoV2(): React.ReactNode {
   const showOnboarding = shouldShowProjectOnboarding()
   const showSandboxStatus = SandboxManager.isSandboxingEnabled()
   const showGuestPassesUpsell = useShowGuestPassesUpsell()
-  const showOverageCreditUpsell = useShowOverageCreditUpsell()
   const showOpus47Upsell = useShowOpus47Upsell()
   const agent = useAppState(s => s.agent)
   const effortValue = useAppState(s => s.effortValue)
@@ -154,24 +148,6 @@ export function LogoV2(): React.ReactNode {
       incrementGuestPassesSeenCount()
     }
   }, [showGuestPassesUpsell, showOnboarding, showOpus47Upsell, isCondensedMode])
-
-  useEffect(() => {
-    if (
-      showOverageCreditUpsell &&
-      !showOnboarding &&
-      !showOpus47Upsell &&
-      !showGuestPassesUpsell &&
-      !isCondensedMode
-    ) {
-      incrementOverageCreditUpsellSeenCount()
-    }
-  }, [
-    showOverageCreditUpsell,
-    showOnboarding,
-    showOpus47Upsell,
-    showGuestPassesUpsell,
-    isCondensedMode,
-  ])
 
   useEffect(() => {
     if (showOpus47Upsell && !showOnboarding) {
@@ -394,8 +370,6 @@ export function LogoV2(): React.ReactNode {
     feeds = [createProjectOnboardingFeed(getSteps()), whatsNewFeed]
   } else if (showGuestPassesUpsell) {
     feeds = [whatsNewFeed, createGuestPassesFeed()]
-  } else if (showOverageCreditUpsell) {
-    feeds = [whatsNewFeed, createOverageCreditFeed()]
   } else {
     feeds = [whatsNewFeed]
   }

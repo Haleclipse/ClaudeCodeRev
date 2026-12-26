@@ -13,7 +13,6 @@ import { shouldOfferTerminalSetup } from '../../commands/terminalSetup/terminalS
 import { getDesktopUpsellConfig } from '../../components/DesktopUpsell/DesktopUpsellStartup.js'
 import { color } from '../../components/design-system/color.js'
 import { isFullscreenUpsellEnabled } from '../../components/LogoV2/FullscreenUpsell.js'
-import { shouldShowOverageCreditUpsell } from '../../components/LogoV2/OverageCreditUpsell.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import { isKairosCronEnabled } from '../../tools/ScheduleCronTool/prompt.js'
 import { is1PApiCustomer } from '../../utils/auth.js'
@@ -63,10 +62,6 @@ import { withTimeout } from '../../utils/sleep.js'
 import { isVoiceModeEnabled } from '../../voice/voiceModeEnabled.js'
 import { logFeatureSad } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
-import {
-  formatGrantAmount,
-  getCachedOverageCreditGrant,
-} from '../api/overageCreditGrant.js'
 import {
   checkCachedPassesEligibility,
   formatCreditAmount,
@@ -250,6 +245,7 @@ const externalTips: Tip[] = [
         : 'Run /terminal-setup to enable convenient terminal integration like Shift + Enter for new line and more',
     cooldownSessions: 10,
     async isRelevant() {
+      if (!shouldOfferTerminalSetup()) return false
       const config = getGlobalConfig()
       if (env.terminal === 'Apple_Terminal') {
         return !config.optionAsMetaKeyInstalled
@@ -599,7 +595,7 @@ const externalTips: Tip[] = [
     id: 'no-flicker',
     providerAgnostic: true,
     content: async () =>
-      'Try flicker-free rendering, now with mouse support · /tui fullscreen',
+      'Try smoother rendering, lower memory usage, mouse support, and better formatting of copied text · /tui fullscreen',
     cooldownSessions: 10,
     isRelevant: async () =>
       !isFullscreenEnvEnabled() && isFullscreenUpsellEnabled(),
@@ -747,19 +743,6 @@ const externalTips: Tip[] = [
       const { eligible } = checkCachedPassesEligibility()
       return eligible
     },
-  },
-  {
-    id: 'overage-credit',
-    content: async ctx => {
-      const claude = color('claude', ctx.theme)
-      const info = getCachedOverageCreditGrant()
-      const amount = info ? formatGrantAmount(info) : null
-      if (!amount) return ''
-      // Copy from "OC & Bulk Overages copy" doc (#5 — CLI Rotating tip)
-      return `${claude(`${amount} in extra usage, on us`)} · third-party apps · ${claude('/extra-usage')}`
-    },
-    cooldownSessions: 3,
-    isRelevant: async () => shouldShowOverageCreditUpsell(),
   },
   {
     id: 'feedback-command',

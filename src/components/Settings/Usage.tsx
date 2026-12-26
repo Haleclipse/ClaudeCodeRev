@@ -24,10 +24,6 @@ import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
 import { Heading } from '../design-system/Heading.js'
 import { ProgressBar } from '../design-system/ProgressBar.js'
-import {
-  isEligibleForOverageCreditGrant,
-  OverageCreditUpsell,
-} from '../LogoV2/OverageCreditUpsell.js'
 import { UsageBreakdown } from './UsageBreakdown.js'
 
 type LimitBarProps = {
@@ -357,10 +353,6 @@ function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
           extraUsage={utilization.extra_usage}
           maxWidth={maxWidth}
         />
-      )}
-
-      {isEligibleForOverageCreditGrant() && (
-        <OverageCreditUpsell maxWidth={maxWidth} />
       )}
 
       {notice && <Text dimColor>{notice}</Text>}
