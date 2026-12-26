@@ -62,30 +62,30 @@ export function HelpV2({ onClose, commands }: Props): React.ReactNode {
   )
 
   const tabs = [
-    <Tab key="general" title="general">
+    <Tab key="general" id="general" title="General">
       <General />
     </Tab>,
   ]
 
   tabs.push(
-    <Tab key="commands" title="commands">
+    <Tab key="commands" id="commands" title="Commands">
       <Commands
         commands={builtinCommands}
         maxHeight={maxHeight}
         columns={columns}
-        title="Browse default commands:"
+        title="Browse default commands"
         onCancel={close}
       />
     </Tab>,
   )
 
   tabs.push(
-    <Tab key="custom" title="custom-commands">
+    <Tab key="custom" id="custom" title="Custom commands">
       <Commands
         commands={customCommands}
         maxHeight={maxHeight}
         columns={columns}
-        title="Browse custom commands:"
+        title="Browse custom commands"
         emptyMessage="No custom commands found"
         onCancel={close}
       />
@@ -110,11 +110,7 @@ export function HelpV2({ onClose, commands }: Props): React.ReactNode {
     <Box flexDirection="column" height={insideModal ? undefined : maxHeight}>
       <Pane color="professionalBlue">
         <Tabs
-          title={
-            "external" === 'ant'
-              ? '/help'
-              : `Claude Code v${MACRO.VERSION}`
-          }
+          title={"external" === 'ant' ? '/help' : 'Help'}
           color="professionalBlue"
           defaultTab="general"
         >
