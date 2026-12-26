@@ -291,6 +291,7 @@ import {
 } from 'src/services/analytics/index.js'
 import { isFgLeftArrowAgentsAvailable } from '../cli/fleetGate.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { shouldAutoOpenProTrialExpired } from '../services/proTrial.js'
 import {
   textForResubmit,
@@ -5559,6 +5560,7 @@ export function REPL({
         },
       }))
       mrOnSessionRestored?.(prev.slice(0, messageIndex))
+      logFeatureOk('repl_rewind_conversation')
     },
     [setMessages, setAppState, mrOnSessionRestored],
   )

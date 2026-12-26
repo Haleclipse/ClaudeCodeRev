@@ -83,6 +83,7 @@ import {
 import {
   logFeatureBad,
   logFeatureOk,
+  logFeatureSad,
 } from '../../services/analytics/featureHealth.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
 import {
@@ -1499,6 +1500,7 @@ function PromptInput({
             setCursorOffset(0)
             clearBuffer()
             resetHistory()
+            logFeatureOk('input_at_member_message')
             return
           } else if (result.error === 'no_team_context') {
             // No team context - fall through to normal prompt submission
@@ -1990,6 +1992,7 @@ function PromptInput({
       })
     }
 
+    logFeatureOk('input_queue_pop_to_edit')
     return true
   }, [trackAndSetInput, onModeChange, input, cursorOffset, setPastedContents])
 
@@ -2061,6 +2064,9 @@ function PromptInput({
           color: 'warning',
           priority: 'high',
         })
+        logFeatureSad('input_external_editor', 'editor_error')
+      } else {
+        logFeatureOk('input_external_editor')
       }
 
       if (result.content !== null && result.content !== input) {
@@ -2080,6 +2086,7 @@ function PromptInput({
         color: 'warning',
         priority: 'high',
       })
+      logFeatureBad('input_external_editor', 'spawn_failed')
     } finally {
       setIsExternalEditorActive(false)
     }
@@ -2101,6 +2108,7 @@ function PromptInput({
       setCursorOffset(stashedPrompt.cursorOffset)
       setPastedContents(stashedPrompt.pastedContents)
       setStashedPrompt(undefined)
+      logFeatureOk('input_stash')
     } else if (input.trim() !== '') {
       // Push to stash (save text, cursor position, and pasted contents)
       setStashedPrompt({ text: input, cursorOffset, pastedContents })
@@ -2112,6 +2120,7 @@ function PromptInput({
         if (c.hasUsedStash) return c
         return { ...c, hasUsedStash: true }
       })
+      logFeatureOk('input_stash')
     }
   }, [
     input,
@@ -2516,6 +2525,7 @@ function PromptInput({
         logForDebugging(
           `[auto-mode] handleAutoModeOptInDecline(${reason}): clearing pending consent (was ${previousModeBeforeAuto})`,
         )
+        logFeatureOk('mode_auto_opt_in_decline')
         setShowAutoModeOptIn(false)
         if (autoModeOptInTimeoutRef.current) {
           clearTimeout(autoModeOptInTimeoutRef.current)
