@@ -1,6 +1,10 @@
 import { appendFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getProjectRoot, getSessionId } from './bootstrap/state.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from './services/analytics/featureHealth.js'
 import { registerCleanup } from './utils/cleanupRegistry.js'
 import type { HistoryEntry, PastedContent } from './utils/config.js'
 import { logForDebugging } from './utils/debug.js'
@@ -143,6 +147,7 @@ async function* makeLogEntryReader(): AsyncGenerator<LogEntry> {
 
   // Read from global history file (shared across all projects)
   const historyPath = join(getClaudeConfigHomeDir(), 'history.jsonl')
+  let hasParseFailure = false
 
   try {
     for await (const line of readLinesReverse(historyPath)) {
@@ -161,11 +166,18 @@ async function* makeLogEntryReader(): AsyncGenerator<LogEntry> {
       } catch (error) {
         // Not a critical error - just skip malformed lines
         logForDebugging(`Failed to parse history line: ${error}`)
+        hasParseFailure = true
       }
+    }
+    if (hasParseFailure) {
+      logFeatureSad('history_load', 'history_load_parse_failed')
+    } else {
+      logFeatureOk('history_load')
     }
   } catch (e: unknown) {
     const code = getErrnoCode(e)
     if (code === 'ENOENT') {
+      logFeatureOk('history_load')
       return
     }
     throw e
@@ -356,8 +368,10 @@ async function immediateFlushHistory(): Promise<void> {
     pendingEntries = []
 
     await appendFile(historyPath, jsonLines.join(''), { mode: 0o600 })
+    logFeatureOk('history_save')
   } catch (error) {
     logForDebugging(`Failed to write prompt history: ${error}`)
+    logFeatureSad('history_save', 'history_save_write_failed')
   } finally {
     if (release) {
       await release()

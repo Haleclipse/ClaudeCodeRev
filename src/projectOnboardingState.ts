@@ -1,5 +1,6 @@
 import memoize from 'lodash-es/memoize.js'
 import { join } from 'path'
+import { logFeatureOk } from './services/analytics/featureHealth.js'
 import {
   getCurrentProjectConfig,
   saveCurrentProjectConfig,
@@ -57,6 +58,7 @@ export function maybeMarkProjectOnboardingComplete(): void {
       ...current,
       hasCompletedProjectOnboarding: true,
     }))
+    logFeatureOk('onboarding_project_complete')
   }
 }
 

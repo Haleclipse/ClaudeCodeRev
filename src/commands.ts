@@ -181,6 +181,11 @@ import { logError } from './utils/log.js'
 import { toError } from './utils/errors.js'
 import { logForDebugging } from './utils/debug.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from './services/analytics/featureHealth.js'
+import {
   getSkillDirCommands,
   clearSkillCaches,
   getDynamicSkills,
@@ -405,10 +410,13 @@ async function getSkills(cwd: string): Promise<{
   bundledSkills: Command[]
   builtinPluginSkills: Command[]
 }> {
+  // Set by whichever source failed to load; the later failure wins
+  let loadError: string | null = null
   try {
     const [skillDirCommands, pluginSkills] = await Promise.all([
       getSkillDirCommands(cwd).catch(err => {
         logError(toError(err))
+        loadError = 'cmd_load_skill_dir_failed'
         logForDebugging(
           'Skill directory commands failed to load, continuing without them',
         )
@@ -416,6 +424,7 @@ async function getSkills(cwd: string): Promise<{
       }),
       getPluginSkills().catch(err => {
         logError(toError(err))
+        loadError = 'cmd_load_plugin_skills_failed'
         logForDebugging('Plugin skills failed to load, continuing without them')
         return []
       }),
@@ -427,6 +436,11 @@ async function getSkills(cwd: string): Promise<{
     logForDebugging(
       `getSkills returning: ${skillDirCommands.length} skill dir commands, ${pluginSkills.length} plugin skills, ${bundledSkills.length} bundled skills, ${builtinPluginSkills.length} builtin plugin skills`,
     )
+    if (loadError) {
+      logFeatureBad('cmd_load', loadError)
+    } else {
+      logFeatureOk('cmd_load')
+    }
     return {
       skillDirCommands,
       pluginSkills,
@@ -436,6 +450,7 @@ async function getSkills(cwd: string): Promise<{
   } catch (err) {
     // This should never happen since we catch at the Promise level, but defensive
     logError(toError(err))
+    logFeatureSad('cmd_load', 'cmd_load_skills_failed')
     logForDebugging('Unexpected error in getSkills, returning empty')
     return {
       skillDirCommands: [],
@@ -662,7 +677,7 @@ export const getSlashCommandToolSkills = memoize(
   async (cwd: string): Promise<Command[]> => {
     try {
       const allCommands = await getCommands(cwd)
-      return allCommands.filter(
+      const skills = allCommands.filter(
         cmd =>
           cmd.type === 'prompt' &&
           cmd.source !== 'builtin' &&
@@ -673,8 +688,11 @@ export const getSlashCommandToolSkills = memoize(
             cmd.loadedFrom === 'bundled' ||
             cmd.disableModelInvocation),
       )
+      logFeatureOk('cmd_load')
+      return skills
     } catch (error) {
       logError(toError(error))
+      logFeatureSad('cmd_load', 'cmd_load_slash_tool_skills_failed')
       // Return empty array rather than throwing - skills are non-critical
       // This prevents skill loading failures from breaking the entire system
       logForDebugging('Returning empty skills array due to load failure')

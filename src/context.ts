@@ -6,6 +6,10 @@ import {
 } from './bootstrap/state.js'
 import { getLocalISODate } from './constants/common.js'
 import { formatTodayDateLine } from './constants/dateMarker.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from './services/analytics/featureHealth.js'
 import { BASH_TOOL_NAME } from './tools/BashTool/toolName.js'
 import { POWERSHELL_TOOL_NAME } from './tools/PowerShellTool/toolName.js'
 import { getOauthAccountInfo } from './utils/auth.js'
@@ -44,6 +48,7 @@ export const getGitStatus = memoize(async (): Promise<string | null> => {
     logForDiagnosticsNoPII('info', 'git_status_skipped_not_git', {
       duration_ms: Date.now() - startTime,
     })
+    logFeatureOk('context_git_detect')
     return null
   }
 
@@ -86,6 +91,7 @@ export const getGitStatus = memoize(async (): Promise<string | null> => {
       duration_ms: Date.now() - startTime,
       truncated: status.length > MAX_STATUS_CHARS,
     })
+    logFeatureOk('context_git_detect')
 
     return [
       `This is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.`,
@@ -99,6 +105,7 @@ export const getGitStatus = memoize(async (): Promise<string | null> => {
     logForDiagnosticsNoPII('error', 'git_status_failed', {
       duration_ms: Date.now() - startTime,
     })
+    logFeatureSad('context_git_detect', 'git_cmd_failed')
     logError(error)
     return null
   }
@@ -164,6 +171,7 @@ export const getUserContext = memoize(
     const claudeMd = shouldDisableClaudeMd
       ? null
       : getClaudeMds(filterInjectedMemoryFiles(await getMemoryFiles()))
+    if (!shouldDisableClaudeMd) logFeatureOk('context_claude_md_load')
     // Cache for the auto-mode classifier (yoloClassifier.ts reads this
     // instead of importing claudemd.ts directly, which would create a
     // cycle through permissions/filesystem → permissions → yoloClassifier).
