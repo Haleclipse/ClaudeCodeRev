@@ -10,6 +10,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { lazySchema } from '../utils/lazySchema.js'
+import { lock } from '../utils/lockfile.js'
 import { logError } from '../utils/log.js'
 import { redact } from '../utils/redact.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
@@ -381,8 +382,11 @@ export async function setRespawnFlag(
     respawnFlags.every((arg, i) => arg === job.respawnFlags[i])
   )
     return
+  // Read again right before writing
+  invalidateJobState(dir)
+  const latest = (await readJobState(dir)) ?? job
   await writeJobState(dir, {
-    ...job,
+    ...latest,
     respawnFlags,
     updatedAt: new Date().toISOString(),
   }).catch(error => {
@@ -402,9 +406,12 @@ export async function addRespawnFlag(
   if (!job?.respawnFlags) return
   for (let i = 0; i < job.respawnFlags.length - 1; i++)
     if (job.respawnFlags[i] === flag && job.respawnFlags[i + 1] === value) return
+  // Read again right before writing
+  invalidateJobState(dir)
+  const latest = (await readJobState(dir)) ?? job
   await writeJobState(dir, {
-    ...job,
-    respawnFlags: [...job.respawnFlags, flag, value],
+    ...latest,
+    respawnFlags: [...(latest.respawnFlags ?? []), flag, value],
     updatedAt: new Date().toISOString(),
   }).catch(error => {
     if (!isENOENT(error)) logError(error)
@@ -425,8 +432,29 @@ export async function writeJobStateOrder(
   invalidateJobState(dir)
 }
 
+/** Run `write` while holding the lock on the jobs' order files. */
+export async function withJobOrderLock<T>(write: () => Promise<T>): Promise<T> {
+  const path = join(getJobsDir(), '.order')
+  await mkdir(getJobsDir(), { recursive: true })
+  await using _release = await lock(path, {
+    realpath: false,
+    stale: 5000,
+    retries: { retries: 5, minTimeout: 20 },
+    onCompromised: error => logError(error),
+  })
+  return await write()
+}
+
 export function setJobPinned(id: string, pinned: boolean): Promise<void> {
   const write = pendingWrite.then(async () => {
+    const path = getPinsPath()
+    await mkdir(dirname(path), { recursive: true })
+    await using _release = await lock(path, {
+      realpath: false,
+      stale: 5000,
+      retries: { retries: 5, minTimeout: 20 },
+      onCompromised: error => logError(error),
+    })
     const ids = await readPinnedJobIds()
     if (pinned ? ids.has(id) : !ids.has(id)) return
     if (pinned) ids.add(id)

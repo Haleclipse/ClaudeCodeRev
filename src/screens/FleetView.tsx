@@ -131,6 +131,7 @@ import {
   renameJobForSession,
   setJobPinned,
   watchJobState,
+  withJobOrderLock,
   writeJobOrder,
   writeJobState,
   writeJobStateOrder,
@@ -3420,12 +3421,17 @@ export function FleetView({
         stateEntries = Array.from(pendingStateOrderRef.current)
       pendingOrderRef.current.clear()
       pendingStateOrderRef.current.clear()
-      return Promise.all([
-        ...entries.map(([id, order]) => writeJobOrder(getJobDir(id), order)),
-        ...stateEntries.map(([id, order]) =>
-          writeJobStateOrder(getJobDir(id), order),
-        ),
-      ]).catch(err => {
+      if (entries.length === 0 && stateEntries.length === 0) {
+        return Promise.resolve()
+      }
+      return withJobOrderLock(() =>
+        Promise.all([
+          ...entries.map(([id, order]) => writeJobOrder(getJobDir(id), order)),
+          ...stateEntries.map(([id, order]) =>
+            writeJobStateOrder(getJobDir(id), order),
+          ),
+        ]),
+      ).catch(err => {
         logError(err)
         setError(`Couldn't save order — ${errorMessage(err)}`)
       })
