@@ -984,13 +984,15 @@ function getPatternsByRoot(
   const patternsByRoot = new Map<string | null, Map<string, PermissionRule>>()
   for (const [pattern, rule] of rules.entries()) {
     const { relativePattern, root } = patternWithRoot(pattern, rule.source)
+    // Runs of slashes collapse to one
+    const collapsedPattern = relativePattern.replace(/\/{2,}/g, '/')
     let patternsForRoot = patternsByRoot.get(root)
     if (patternsForRoot === undefined) {
       patternsForRoot = new Map<string, PermissionRule>()
       patternsByRoot.set(root, patternsForRoot)
     }
     // Store the rule keyed by the root
-    patternsForRoot.set(relativePattern, rule)
+    patternsForRoot.set(collapsedPattern, rule)
   }
   return patternsByRoot
 }
@@ -1023,7 +1025,9 @@ export function matchingRuleForInput(
       // Remove /** suffix - ignore library treats 'path' as matching both
       // the path itself and everything inside it
       if (adjustedPattern.endsWith('/**')) {
-        adjustedPattern = adjustedPattern.slice(0, -3)
+        const withoutSuffix = adjustedPattern.slice(0, -3)
+        // A root pattern is only slashes without the suffix; it stays /**
+        adjustedPattern = /[^/]/.test(withoutSuffix) ? withoutSuffix : '/**'
       }
 
       return adjustedPattern
