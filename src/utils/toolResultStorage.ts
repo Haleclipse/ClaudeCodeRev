@@ -40,7 +40,7 @@ export const TOOL_RESULT_CLEARED_MESSAGE = '[Old tool result content cleared]'
  * Tools absent from the map use the hardcoded fallback.
  * Flag default is {} (no overrides == behavior unchanged).
  */
-const PERSIST_THRESHOLD_OVERRIDE_FLAG = 'tengu_satin_quoll'
+const PERSIST_THRESHOLD_OVERRIDE_FLAG = 'tengu_velvet_ibis'
 
 /**
  * Resolve the effective persistence threshold for a tool.
@@ -59,7 +59,7 @@ export function getPersistenceThreshold(
 ): number {
   // Infinity = hard opt-out. Read self-bounds via maxTokens; persisting its
   // output to a file the model reads back with Read is circular. Checked
-  // before the GB override so tengu_satin_quoll can't force it back on.
+  // before the GB override so tengu_velvet_ibis can't force it back on.
   if (!Number.isFinite(declaredMaxResultSizeChars)) {
     return declaredMaxResultSizeChars
   }
