@@ -56,6 +56,11 @@ import { scan } from './secretScanner.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 import { logEvent } from '../analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/metadata.js'
 import { getRetryDelay } from '../api/withRetry.js'
@@ -1460,6 +1465,32 @@ function logPull(
     serverErrorType?: string
   },
 ): void {
+  if (outcome.success) {
+    logFeatureOk('team_memory_sync_pull')
+  } else {
+    switch (outcome.errorType) {
+      case 'no_oauth':
+        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_no_oauth')
+        break
+      case 'auth':
+        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_auth')
+        break
+      case 'forbidden':
+        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_forbidden')
+        break
+      case 'timeout':
+        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_timeout')
+        break
+      case 'network':
+        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_network')
+        break
+      case 'parse':
+        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_parse')
+        break
+      default:
+        logFeatureBad('team_memory_sync_pull', 'team_memory_pull_unknown')
+    }
+  }
   logEvent('tengu_team_mem_sync_pull', {
     success: outcome.success,
     files_written: outcome.filesWritten ?? 0,
@@ -1505,6 +1536,40 @@ function logPush(
     serverErrorType?: string
   },
 ): void {
+  if (outcome.success) {
+    logFeatureOk('team_memory_sync_push')
+    if (outcome.conflict) logFeatureOk('team_memory_sync_conflict')
+  } else {
+    switch (outcome.errorType) {
+      case 'no_oauth':
+        logFeatureSad('team_memory_sync_push', 'team_memory_push_no_oauth')
+        break
+      case 'auth':
+        logFeatureBad('team_memory_sync_push', 'team_memory_push_auth')
+        break
+      case 'forbidden':
+        logFeatureSad('team_memory_sync_push', 'team_memory_push_forbidden')
+        break
+      case 'timeout':
+        logFeatureBad('team_memory_sync_push', 'team_memory_push_timeout')
+        break
+      case 'network':
+        logFeatureBad('team_memory_sync_push', 'team_memory_push_network')
+        break
+      case 'conflict':
+        logFeatureBad(
+          'team_memory_sync_push',
+          'team_memory_push_conflict_exhausted',
+        )
+        logFeatureBad(
+          'team_memory_sync_conflict',
+          'team_memory_conflict_exhausted',
+        )
+        break
+      default:
+        logFeatureBad('team_memory_sync_push', 'team_memory_push_unknown')
+    }
+  }
   logEvent('tengu_team_mem_sync_push', {
     success: outcome.success,
     files_uploaded: outcome.filesUploaded ?? 0,
