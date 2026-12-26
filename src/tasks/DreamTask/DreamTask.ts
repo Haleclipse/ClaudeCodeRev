@@ -3,6 +3,10 @@
 // Shift+Down dialog. The dream agent itself is unchanged — this is pure UI
 // surfacing via the existing task registry.
 
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { rollbackConsolidationLock } from '../../services/autoDream/consolidationLock.js'
 import type { Task, TaskStateBase } from '../../Task.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
@@ -119,6 +123,7 @@ export function completeDreamTask(
     notified: true,
     abortController: undefined,
   }))
+  logFeatureOk('task_dream')
   emitTaskTerminatedSdk(taskId, 'completed', { skipTranscript: true })
 }
 
@@ -133,6 +138,7 @@ export function failDreamTask(
     notified: true,
     abortController: undefined,
   }))
+  logFeatureBad('task_dream', 'task_dream_failed')
   emitTaskTerminatedSdk(taskId, 'failed', { skipTranscript: true })
 }
 

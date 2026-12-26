@@ -16,6 +16,10 @@ import type {
   SDKAssistantMessage,
   SDKMessage,
 } from '../../entrypoints/agentSdkTypes.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { Task, TaskContext, TaskStateBase } from '../../Task.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
@@ -226,6 +230,10 @@ function enqueueRemoteNotification(
   // Atomically check and set notified flag to prevent duplicate notifications.
   if (!markTaskNotified(taskId, taskRegistry)) return
 
+  if (status === 'completed') logFeatureOk('task_remote_agent')
+  else if (status === 'failed')
+    logFeatureBad('task_remote_agent', 'task_remote_agent_failed')
+
   const statusText =
     status === 'completed'
       ? 'completed successfully'
@@ -433,6 +441,8 @@ function enqueueRemoteReviewNotification(
 ): void {
   if (!markTaskNotified(taskId, taskRegistry)) return
 
+  logFeatureOk('task_remote_agent')
+
   const message = `<${TASK_NOTIFICATION_TAG}>
 <${TASK_ID_TAG}>${taskId}</${TASK_ID_TAG}>
 <${TASK_TYPE_TAG}>remote_agent</${TASK_TYPE_TAG}>
@@ -459,6 +469,8 @@ function enqueueRemoteReviewFailureNotification(
   taskRegistry: TaskRegistry,
 ): void {
   if (!markTaskNotified(taskId, taskRegistry)) return
+
+  logFeatureBad('task_remote_agent', 'task_remote_agent_review_failed')
 
   const message = `<${TASK_NOTIFICATION_TAG}>
 <${TASK_ID_TAG}>${taskId}</${TASK_ID_TAG}>

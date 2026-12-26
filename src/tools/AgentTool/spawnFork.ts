@@ -1,5 +1,9 @@
 import { getSystemPrompt } from '../../constants/prompts.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { registerAsyncAgent } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { asAgentId } from '../../types/ids.js'
@@ -31,7 +35,10 @@ export async function spawnFork(
   let systemPrompt = toolUseContext.renderedSystemPrompt
   if (!systemPrompt) {
     systemPrompt = await buildForkSystemPrompt(toolUseContext)
-    if (!systemPrompt) return null
+    if (!systemPrompt) {
+      logFeatureBad('subagent_launch', 'subagent_fork_prompt_missing')
+      return null
+    }
   }
 
   const replHydration: ReplHydration = {
@@ -134,6 +141,7 @@ export async function spawnFork(
         getWorktreeResult: async () => ({}),
       }),
   )
+  logFeatureOk('subagent_launch')
   return { agentId, name }
 }
 

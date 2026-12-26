@@ -8,6 +8,10 @@ import {
   TASK_NOTIFICATION_TAG,
   TOOL_USE_ID_TAG,
 } from '../../constants/xml.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type {
   LocalShellSpawnInput,
@@ -168,6 +172,10 @@ function enqueueShellNotification(
   if (!shouldEnqueue) {
     return
   }
+
+  if (status === 'completed') logFeatureOk('task_local_shell')
+  else if (status === 'failed')
+    logFeatureBad('task_local_shell', 'task_local_shell_failed')
 
   // Abort any active speculation — background task state changed, so speculated
   // results may reference stale task output. The prompt suggestion text is
@@ -578,6 +586,12 @@ export function finalizeBackgroundedShellTask(
       endTime: Date.now(),
     }
   })
+  if (finalized) {
+    const status = shellResultToTaskStatus(result)
+    if (status === 'completed') logFeatureOk('task_local_shell')
+    else if (status === 'failed')
+      logFeatureBad('task_local_shell', 'task_local_shell_failed')
+  }
   return finalized
 }
 

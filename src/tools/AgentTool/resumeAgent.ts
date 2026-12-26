@@ -3,6 +3,10 @@ import { getSdkAgentProgressSummariesEnabled } from '../../bootstrap/state.js'
 import { getSystemPrompt } from '../../constants/prompts.js'
 import { isCoordinatorMode } from '../../coordinator/coordinatorMode.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { isMcpTool } from '../../services/mcp/mcpToolName.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { registerAsyncAgent } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
@@ -63,6 +67,7 @@ export async function resumeAgentBackground({
     readAgentMetadata(asAgentId(agentId)),
   ])
   if (!transcript) {
+    logFeatureBad('subagent_launch', 'subagent_resume_transcript_missing')
     throw new Error(`No transcript found for agent ID: ${agentId}`)
   }
   const resumedMessages = filterWhitespaceOnlyAssistantMessages(
@@ -140,6 +145,7 @@ export async function resumeAgentBackground({
       })
     }
     if (!forkParentSystemPrompt) {
+      logFeatureBad('subagent_launch', 'subagent_resume_fork_prompt_missing')
       throw new Error(
         'Cannot resume fork agent: unable to reconstruct parent system prompt',
       )
@@ -277,6 +283,7 @@ export async function resumeAgentBackground({
     ),
   )
 
+  logFeatureOk('subagent_launch')
   return {
     agentId,
     description: uiDescription,

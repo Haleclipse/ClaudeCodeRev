@@ -17,6 +17,10 @@ import {
 } from '../../constants/prompts.js'
 import { isCoordinatorMode } from '../../coordinator/coordinatorMode.js'
 import { startAgentSummarization } from '../../services/AgentSummary/agentSummary.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -420,6 +424,7 @@ export const AgentTool = buildTool({
 
     // Check if user is trying to use agent teams without access
     if (team_name && !isAgentSwarmsEnabled()) {
+      logFeatureBad('subagent_launch', 'subagent_teams_unavailable')
       throw new Error('Agent Teams is not yet available on your plan.')
     }
 
@@ -428,6 +433,7 @@ export const AgentTool = buildTool({
     // teammates land in the roster with no provenance and confuse the lead.
     const teamName = resolveTeamName({ team_name }, appState)
     if (isTeammate() && teamName && name) {
+      logFeatureBad('subagent_launch', 'subagent_nested_teammate')
       throw new Error(
         'Teammates cannot spawn other teammates — the team roster is flat. To spawn a subagent instead, omit the `name` parameter.',
       )
@@ -436,6 +442,7 @@ export const AgentTool = buildTool({
     // tied to the leader's process). Tmux teammates are separate processes and
     // can manage their own background agents.
     if (isInProcessTeammate() && teamName && run_in_background === true) {
+      logFeatureBad('subagent_launch', 'subagent_teammate_background_denied')
       throw new Error(
         'In-process teammates cannot spawn background agents. Use run_in_background=false for synchronous subagents.',
       )
@@ -477,6 +484,7 @@ export const AgentTool = buildTool({
         prompt,
         ...result.data,
       }
+      logFeatureOk('subagent_launch')
       return { data: spawnResult } as unknown as { data: Output }
     }
 
@@ -502,6 +510,7 @@ export const AgentTool = buildTool({
           `agent:builtin:${FORK_AGENT.agentType}` ||
         isInForkChild(toolUseContext.messages)
       ) {
+        logFeatureBad('subagent_launch', 'subagent_recursive_fork')
         throw new Error(
           'Fork is not available inside a forked worker. Complete your task directly using your tools.',
         )
@@ -532,10 +541,12 @@ export const AgentTool = buildTool({
             AGENT_TOOL_NAME,
             effectiveType,
           )
+          logFeatureBad('subagent_launch', 'subagent_type_denied')
           throw new Error(
             `Agent type '${effectiveType}' has been denied by permission rule '${AGENT_TOOL_NAME}(${effectiveType})' from ${denyRule?.source ?? 'settings'}.`,
           )
         }
+        logFeatureBad('subagent_launch', 'subagent_type_not_found')
         throw new Error(
           `Agent type '${effectiveType}' not found. Available agents: ${agents
             .map(a => a.agentType)
@@ -553,6 +564,7 @@ export const AgentTool = buildTool({
       teamName &&
       selectedAgent.background === true
     ) {
+      logFeatureBad('subagent_launch', 'subagent_teammate_background_denied')
       throw new Error(
         `In-process teammates cannot spawn background agents. Agent '${selectedAgent.agentType}' has background: true in its definition.`,
       )
@@ -627,6 +639,7 @@ export const AgentTool = buildTool({
               server.toLowerCase().includes(pattern.toLowerCase()),
             ),
         )
+        logFeatureBad('subagent_launch', 'subagent_mcp_required_missing')
         throw new Error(
           `Agent '${selectedAgent.agentType}' requires MCP servers matching: ${missing.join(', ')}. ` +
             `MCP servers with tools: ${serversWithTools.length > 0 ? serversWithTools.join(', ') : 'none'}. ` +
@@ -1077,6 +1090,7 @@ export const AgentTool = buildTool({
           toolMatchesName(t, FILE_READ_TOOL_NAME) ||
           toolMatchesName(t, BASH_TOOL_NAME),
       )
+      logFeatureOk('subagent_launch')
       return {
         data: {
           isAsync: true as const,
@@ -1200,6 +1214,7 @@ export const AgentTool = buildTool({
                   }
                 : undefined,
           })[Symbol.asyncIterator]()
+          logFeatureOk('subagent_launch')
 
           // Track if an error occurred during iteration
           let syncAgentError: Error | undefined
@@ -1355,6 +1370,7 @@ export const AgentTool = buildTool({
                       // cleanupWorktreeIfNeeded can hang — they must not gate
                       // the status transition (gh-20236).
                       completeAsyncAgent(agentResult, taskRegistry)
+                      logFeatureOk('subagent_complete')
 
                       // Extract text from agent result content for the notification
                       let finalMessage = extractTextContent(
@@ -1427,6 +1443,10 @@ export const AgentTool = buildTool({
                         return
                       }
                       const errMsg = errorMessage(error)
+                      logFeatureBad(
+                        'subagent_complete',
+                        'subagent_background_errored',
+                      )
                       failAsyncAgent(
                         backgroundedTaskId,
                         errMsg,
@@ -1595,6 +1615,7 @@ export const AgentTool = buildTool({
             logForDebugging(`Sync agent error: ${errorMessage(error)}`, {
               level: 'error',
             })
+            logFeatureBad('subagent_complete', 'subagent_sync_errored')
 
             // Store the error to handle after cleanup
             syncAgentError = toError(error)
@@ -1727,6 +1748,7 @@ export const AgentTool = buildTool({
             }
           }
 
+          if (!syncAgentError) logFeatureOk('subagent_complete')
           return {
             data: {
               status: 'completed' as const,

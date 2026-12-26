@@ -10,6 +10,10 @@ import {
   WORKTREE_PATH_TAG,
   WORKTREE_TAG,
 } from '../../constants/xml.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import type { Task, TaskStateBase } from '../../Task.js'
 import { createTaskStateBase, isTerminalTaskStatus } from '../../Task.js'
 import type { Tools } from '../../Tool.js'
@@ -640,11 +644,13 @@ export function completeAgentTask(
   taskRegistry: TaskRegistry,
 ): void {
   const taskId = result.agentId
+  let completed = false
   taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
 
+    completed = true
     return {
       ...task,
       status: 'completed',
@@ -656,6 +662,7 @@ export function completeAgentTask(
     }
   })
   void evictTaskOutput(taskId)
+  if (completed) logFeatureOk('task_local_agent')
   // Note: Notification is sent by AgentTool via enqueueAgentNotification
 }
 
@@ -667,11 +674,13 @@ export function failAgentTask(
   error: string,
   taskRegistry: TaskRegistry,
 ): void {
+  let failed = false
   taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
 
+    failed = true
     return {
       ...task,
       status: 'failed',
@@ -683,6 +692,7 @@ export function failAgentTask(
     }
   })
   void evictTaskOutput(taskId)
+  if (failed) logFeatureBad('task_local_agent', 'task_local_agent_failed')
   // Note: Notification is sent by AgentTool via enqueueAgentNotification
 }
 

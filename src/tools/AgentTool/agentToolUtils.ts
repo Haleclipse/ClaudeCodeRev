@@ -8,6 +8,10 @@ import {
   IN_PROCESS_TEAMMATE_ALLOWED_TOOLS,
 } from '../../constants/tools.js'
 import { startAgentSummarization } from '../../services/AgentSummary/agentSummary.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -792,6 +796,7 @@ export async function runAsyncAgentLifecycle({
       stopSummarization?.()
       logCompletion('watchdog_stall')
       const msg = `Agent stalled: no progress for ${stallTimeoutMs / 1000}s (stream watchdog did not recover)`
+      logFeatureBad('subagent_complete', 'subagent_stall_timeout')
       failAsyncAgent(taskId, msg, taskRegistry)
       enqueueAgentNotification({
         taskId,
@@ -917,6 +922,7 @@ export async function runAsyncAgentLifecycle({
     // (git exec) are notification embellishments that can hang — they must
     // not gate the status transition (gh-20236).
     completeAsyncAgent(agentResult, taskRegistry)
+    logFeatureOk('subagent_complete')
 
     let finalMessage = extractTextContent(agentResult.content, '\n')
 
@@ -993,6 +999,7 @@ export async function runAsyncAgentLifecycle({
       errorKind:
         error instanceof Error ? `${error.name}:${msg.slice(0, 80)}` : 'unknown',
     })
+    logFeatureBad('subagent_complete', 'subagent_async_errored')
     failAsyncAgent(taskId, msg, taskRegistry)
     const worktreeResult = await getWorktreeResult()
     enqueueAgentNotification({

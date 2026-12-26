@@ -12,6 +12,10 @@
 import type { UUID } from 'crypto'
 import { randomBytes } from 'crypto'
 import { type QueryParams, query } from '../query.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { roughTokenCountEstimation } from '../services/roughTokenEstimation.js'
 import type { SetAppState } from '../Task.js'
 import { createTaskStateBase } from '../Task.js'
@@ -174,6 +178,9 @@ export function completeMainSessionTask(
 
   // Task was no longer running — nothing to report
   if (description === undefined) return
+
+  if (success) logFeatureOk('task_main_session')
+  else logFeatureBad('task_main_session', 'task_main_session_failed')
 
   // SDK consumers still need to see the task_started bookend close.
   emitTaskTerminatedSdk(taskId, status, {

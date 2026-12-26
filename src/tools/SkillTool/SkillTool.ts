@@ -56,6 +56,10 @@ import {
 import { COMMAND_MESSAGE_TAG } from '../../constants/xml.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
@@ -331,6 +335,7 @@ async function executeForkedSkill(
       `SkillTool forked skill ${commandName} completed in ${durationMs}ms`,
     )
 
+    logFeatureOk('skill_invoke')
     return {
       data: {
         success: true,
@@ -418,6 +423,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     // Skills are just skill names, no arguments
     const trimmed = skill.trim()
     if (!trimmed) {
+      logFeatureBad('skill_invoke', 'skill_invoke_empty_name')
       return {
         result: false,
         message: `Invalid skill format: ${skill}`,
@@ -476,6 +482,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         })),
         { maxEditDistance: 2 },
       )
+      logFeatureBad('skill_invoke', 'skill_invoke_not_found')
       return {
         result: false,
         message: suggestion
@@ -490,6 +497,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       foundCommand.disableModelInvocation &&
       !wasInvokedBySlashInCurrentTurn(normalizedCommandName, context)
     ) {
+      logFeatureBad('skill_invoke', 'skill_invoke_model_disabled')
       return {
         result: false,
         message: `Skill ${normalizedCommandName} cannot be used with ${SKILL_TOOL_NAME} tool due to disable-model-invocation`,
@@ -501,6 +509,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       allowlist !== undefined &&
       filterSkillsByAllowlist([foundCommand], allowlist).length === 0
     ) {
+      logFeatureBad('skill_invoke', 'skill_invoke_not_allowlisted')
       return {
         result: false,
         message: `Skill ${normalizedCommandName} is not in this session's skills allowlist`,
@@ -515,6 +524,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       (skillOverride === 'user-invocable-only' &&
         !wasInvokedBySlashInCurrentTurn(normalizedCommandName, context))
     ) {
+      logFeatureBad('skill_invoke', 'skill_invoke_override_disabled')
       return {
         result: false,
         message: `Skill ${normalizedCommandName} is disabled for model invocation in skillOverrides settings`,
@@ -525,6 +535,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     // Check if command is a prompt-based command
     if (foundCommand.type !== 'prompt') {
       const kind = foundCommand.type === 'local-jsx' ? 'UI' : 'built-in CLI'
+      logFeatureBad('skill_invoke', 'skill_invoke_not_prompt_type')
       return {
         result: false,
         message: `${normalizedCommandName} is a ${kind} command, not a skill. Ask the user to run /${normalizedCommandName} themselves — it cannot be invoked via the ${SKILL_TOOL_NAME} tool.`,
@@ -750,6 +761,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     )
 
     if (!processedCommand.shouldQuery) {
+      logFeatureBad('skill_invoke', 'skill_invoke_process_failed')
       throw new Error('Command processing failed')
     }
 
@@ -877,6 +889,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     // skillContent redundantly.
 
     // Return success with newMessages and contextModifier
+    logFeatureOk('skill_invoke')
     return {
       data: {
         success: true,
