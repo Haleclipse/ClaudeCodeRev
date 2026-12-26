@@ -120,4 +120,5 @@ export const COORDINATOR_MODE_ALLOWED_TOOLS = new Set([
   ...(process.env.USER_TYPE === 'ant' ? [REPL_TOOL_NAME] : []),
   // Gated; contents not visible.
   ...[],
+  ...[],
 ])

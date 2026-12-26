@@ -82,6 +82,8 @@ import { TASK_GET_TOOL_NAME } from '../TaskGetTool/constants.js'
 import { TASK_LIST_TOOL_NAME } from '../TaskListTool/constants.js'
 import { TASK_UPDATE_TOOL_NAME } from '../TaskUpdateTool/constants.js'
 import { TODO_WRITE_TOOL_NAME } from '../TodoWriteTool/constants.js'
+// Side-effect import; no visible usage.
+import '../utils.js'
 import { AGENT_TOOL_NAME, LEGACY_AGENT_TOOL_NAME } from './constants.js'
 import type { AgentDefinition } from './loadAgentsDir.js'
 export type ResolvedAgentTools = {
