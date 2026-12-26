@@ -1,4 +1,8 @@
 import type { SDKMessage } from 'src/entrypoints/agentSdkTypes.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../../services/analytics/featureHealth.js'
 import { checkGate_CACHED_OR_BLOCKING } from '../../../services/analytics/growthbook.js'
 import { isPolicyAllowed } from '../../../services/policyLimits/index.js'
 import { getCwd } from '../../cwd.js'
@@ -58,6 +62,7 @@ export async function checkBackgroundRemoteSessionEligibility({
   // Check policy first - if blocked, no need to check other preconditions
   if (!isPolicyAllowed('allow_remote_sessions')) {
     errors.push({ type: 'policy_blocked' })
+    logFeatureBad('bg_remote_eligibility_check', 'policy_blocked')
     return errors
   }
 
@@ -118,5 +123,10 @@ export async function checkBackgroundRemoteSessionEligibility({
     }
   }
 
+  if (errors.length === 0) {
+    logFeatureOk('bg_remote_eligibility_check')
+  } else {
+    logFeatureBad('bg_remote_eligibility_check', errors[0]!.type)
+  }
   return errors
 }
