@@ -280,15 +280,33 @@ export const setupGracefulShutdown = memoize(() => {
   // Log uncaught exceptions for container observability and analytics
   // Error names (e.g., "TypeError") are not sensitive - safe to log
   process.on('uncaughtException', error => {
+    // Once the breaker has tripped the process is on its way out
+    if (uncaughtBreakerTripped) return
     logForDiagnosticsNoPII('error', 'uncaught_exception', {
       error_name: error.name,
       error_message: error.message.slice(0, 2000),
     })
+    const fingerprint = getErrorFingerprintFields(error)
     logEvent('tengu_uncaught_exception', {
       error_name:
         error.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...getErrorFingerprintFields(error),
+      ...fingerprint,
     })
+    if (recordUncaughtAndCheckBreaker(Date.now())) {
+      logEvent('tengu_uncaught_exception_loop', {
+        count: uncaughtCount,
+        window_ms: UNCAUGHT_LOOP_WINDOW_MS,
+        error_name:
+          error.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        error_message_hash: fingerprint.error_message_hash,
+      })
+      logForDebugging(
+        `Uncaught exception loop detected (${uncaughtCount} in ${UNCAUGHT_LOOP_WINDOW_MS}ms) — forcing shutdown`,
+        { level: 'error' },
+      )
+      void gracefulShutdown(1)
+      return
+    }
     // A background session does not stay up after an uncaught exception
     if (isBgSession() && !isShuttingDown()) {
       writeExitCause('uncaught:' + error.name)
@@ -348,6 +366,31 @@ export function gracefulShutdownSync(
     // Prevent unhandled rejection: forceExit re-throws in test mode,
     // which would escape the .catch() handler above as a new rejection.
     .catch(() => {})
+}
+
+// This many uncaught exceptions within one window mean the process is looping
+const UNCAUGHT_LOOP_LIMIT = 10
+const UNCAUGHT_LOOP_WINDOW_MS = 5000
+let uncaughtCount = 0
+let uncaughtWindowStart = 0
+let uncaughtBreakerTripped = false
+
+/**
+ * Count an uncaught exception at `now`. True for the one that trips the
+ * breaker, false for every other, including all that follow it.
+ */
+export function recordUncaughtAndCheckBreaker(now: number): boolean {
+  if (uncaughtBreakerTripped) return false
+  if (now - uncaughtWindowStart > UNCAUGHT_LOOP_WINDOW_MS) {
+    uncaughtCount = 0
+    uncaughtWindowStart = now
+  }
+  uncaughtCount++
+  if (uncaughtCount >= UNCAUGHT_LOOP_LIMIT) {
+    uncaughtBreakerTripped = true
+    return true
+  }
+  return false
 }
 
 let shutdownInProgress = false
@@ -413,6 +456,9 @@ export function releaseShutdownClaim(): void {
 export function resetShutdownState(): void {
   shutdownInProgress = false
   resumeHintPrinted = false
+  uncaughtCount = 0
+  uncaughtWindowStart = 0
+  uncaughtBreakerTripped = false
   if (failsafeTimer !== undefined) {
     clearTimeout(failsafeTimer)
     failsafeTimer = undefined
