@@ -359,8 +359,7 @@ export function createSkillCommand({
   // allowed-tools rules may reference the skill's own directory, the same way
   // the body does.
   if (baseDir && allowedTools.length > 0) {
-    const skillDir =
-      process.platform === 'win32' ? baseDir.replaceAll('\\', '/') : baseDir
+    const skillDir = baseDir
     allowedTools = allowedTools.map(tool =>
       tool.replace(/\$\{CLAUDE_SKILL_DIR\}/g, () => skillDir),
     )

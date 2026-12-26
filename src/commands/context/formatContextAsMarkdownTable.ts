@@ -6,7 +6,8 @@ import { plural } from '../../utils/stringUtils.js'
 
 export function formatContextAsMarkdownTable(
   data: ContextData,
-  opts?: { skipCollapseStatus?: boolean },
+  // Not read; the remote branch of /context passes { skipCollapseStatus: true }
+  _opts?: { skipCollapseStatus?: boolean },
 ): string {
   const {
     categories,
@@ -27,15 +28,15 @@ export function formatContextAsMarkdownTable(
   output += `**Model:** ${model}  \n`
   output += `**Tokens:** ${formatTokens(totalTokens)} / ${formatTokens(rawMaxTokens)} (${percentage}%)\n`
 
-  // Context-collapse status. Always show when the runtime gate is on (unless
-  // the caller skips it) — the user needs to know which strategy is managing
-  // their context even before anything has fired.
+  // Context-collapse status. Always show when the runtime gate is on —
+  // the user needs to know which strategy is managing their context
+  // even before anything has fired.
   if (feature('CONTEXT_COLLAPSE')) {
     /* eslint-disable @typescript-eslint/no-require-imports */
     const { getStats, isContextCollapseEnabled } =
       require('../../services/contextCollapse/index.js') as typeof import('../../services/contextCollapse/index.js')
     /* eslint-enable @typescript-eslint/no-require-imports */
-    if (!opts?.skipCollapseStatus && isContextCollapseEnabled()) {
+    if (isContextCollapseEnabled()) {
       const s = getStats()
       const { health: h } = s
 
