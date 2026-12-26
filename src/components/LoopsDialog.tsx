@@ -147,7 +147,7 @@ export function LoopsDialog({
       {loops.length > 0 && (
         <KeyboardShortcutHint chord="d" action="delete" />
       )}
-      <KeyboardShortcutHint chord="n" action="new" />
+      <KeyboardShortcutHint chord="n" action="add" />
       <KeyboardShortcutHint chord="escape" action="close" />
     </Byline>
   )
@@ -164,7 +164,7 @@ export function LoopsDialog({
   )
 
   const createBody = (
-    <Box flexDirection="column" marginTop={1}>
+    <Box flexDirection="column">
       <Text>
         <Text dimColor={mode !== 'every'}>
           {mode === 'every' ? figures.radioOn : figures.radioOff} every
@@ -218,7 +218,7 @@ export function LoopsDialog({
   )
 
   const listBody = (
-    <Box flexDirection="column" marginTop={1}>
+    <Box flexDirection="column">
       {loops.length === 0 ? (
         <EmptyState>No active loops</EmptyState>
       ) : (

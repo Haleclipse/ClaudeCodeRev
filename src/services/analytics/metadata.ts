@@ -22,6 +22,7 @@ import {
   getKairosActive,
   getClientType,
   getParentSessionId as getParentSessionIdFromState,
+  getRendererModeForAnalytics,
 } from '../../bootstrap/state.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import {
@@ -544,6 +545,7 @@ export type EventMetadata = {
   agentType?: 'teammate' | 'subagent' | 'standalone' // Distinguishes swarm teammates, Agent tool subagents, and standalone agents
   teamName?: string // Team name for swarm agents (from env var or AsyncLocalStorage)
   subscriptionType?: string // OAuth subscription tier (max, pro, enterprise, team)
+  rendererMode?: 'fullscreen' | 'default'
   rh?: string // Hashed repo remote URL (first 16 chars of SHA256), for joining with server-side data
   kairosActive?: true // KAIROS assistant mode active (ant-only; set in main.tsx after gate check)
   skillMode?: 'discovery' | 'coach' | 'discovery_and_coach' // Which skill surfacing mechanism(s) are gated on (ant-only; for BQ session segmentation)
@@ -770,6 +772,7 @@ export async function getEventMetadata(
   ])
   const processMetrics = buildProcessMetrics()
   const sessionKind = envSessionKind()
+  const rendererMode = getRendererModeForAnalytics()
 
   const metadata: EventMetadata = {
     model,
@@ -805,6 +808,7 @@ export async function getEventMetadata(
       : {}),
     // Repo remote hash for joining with server-side repo bundle data
     ...(repoRemoteHash && { rh: repoRemoteHash }),
+    ...(rendererMode && { rendererMode }),
   }
 
   return metadata
@@ -875,6 +879,8 @@ export function to1PEventFormat(
     coachMode,
     observerMode,
     sessionKind,
+    rendererMode,
+    subscriptionType,
     ...coreFields
   } = metadata
 
@@ -1037,6 +1043,8 @@ export function to1PEventFormat(
       ...(coachMode && { coach_mode: coachMode }),
       ...(observerMode && { observer_mode: observerMode }),
       ...(sessionKind && { session_kind: sessionKind }),
+      ...(rendererMode && { renderer_mode: rendererMode }),
+      ...(subscriptionType && { subscription_type: subscriptionType }),
       ...additionalMetadata,
     },
   }

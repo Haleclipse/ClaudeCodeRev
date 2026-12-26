@@ -98,7 +98,7 @@ const gatedSlashCommand4: Command | null = null
 const goalModule =
   require('./commands/goal/index.js') as typeof import('./commands/goal/index.js')
 const goal = goalModule.default
-const { goalNonInteractive } = goalModule
+const goalNonInteractive = goalModule.goalNonInteractive
 const workflowsCmd = feature('WORKFLOW_SCRIPTS')
   ? (
       require('./commands/workflows/index.js') as typeof import('./commands/workflows/index.js')
@@ -181,6 +181,7 @@ import gatedStub from './commands/gated-stub/index.js'
 import sandboxToggle from './commands/sandbox-toggle/index.js'
 import chrome from './commands/chrome/index.js'
 import stickers from './commands/stickers/index.js'
+import radio from './commands/radio/index.js'
 import advisor from './commands/advisor/index.js'
 import { logError } from './utils/log.js'
 import { toError } from './utils/errors.js'
@@ -397,6 +398,7 @@ const COMMANDS = memoize((): Command[] => [
   teleport,
   ...(workflowsCmd ? [workflowsCmd] : []),
   ...(teamOnboarding ? [teamOnboarding] : []),
+  radio,
   ...(gatedSlashCommand1 ? [gatedSlashCommand1] : []),
   ...(gatedSlashCommand2 ? [gatedSlashCommand2] : []),
   ...(gatedSlashCommand3 ? [gatedSlashCommand3] : []),
@@ -771,6 +773,7 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   compact,
   goalNonInteractive,
   stickers,
+  radio,
   breakCache,
   env,
   toggleMemory,
