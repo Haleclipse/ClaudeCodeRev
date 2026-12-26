@@ -23,7 +23,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { getClientPlatform, getUserAgent } from '../utils/http.js'
 import { logError } from '../utils/log.js'
 import { getWebSocketTLSOptions } from '../utils/mtls.js'
-import { getWebSocketProxyAgent, getWebSocketProxyUrl } from '../utils/proxy.js'
+import { getWebSocketProxyUrl } from '../utils/proxy.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 
 const KEEPALIVE_MSG = '{"type":"KeepAlive"}'
@@ -170,14 +170,11 @@ export async function connectVoiceStream(
   }
 
   const tlsOptions = getWebSocketTLSOptions()
-  const wsOptions =
-    typeof Bun !== 'undefined'
-      ? {
-          headers,
-          proxy: getWebSocketProxyUrl(url),
-          tls: tlsOptions || undefined,
-        }
-      : { headers, agent: getWebSocketProxyAgent(url), ...tlsOptions }
+  const wsOptions = {
+    headers,
+    proxy: getWebSocketProxyUrl(url),
+    tls: tlsOptions || undefined,
+  }
 
   const ws = new WebSocket(url, wsOptions)
 
