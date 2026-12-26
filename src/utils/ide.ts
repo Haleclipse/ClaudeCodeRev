@@ -31,6 +31,7 @@ import { isJetBrainsPluginInstalledCached } from './jetbrains.js'
 import { logError } from './log.js'
 import { getPlatform } from './platform.js'
 import { execaShell } from './safeExeca.js'
+import { textBefore } from './stringUtils.js'
 import { getTempDir } from './tempfile.js'
 import { lt } from './semver.js'
 
@@ -51,7 +52,6 @@ import {
 } from './idePathConversion.js'
 import { sleep } from './sleep.js'
 import { jsonParse } from './slowOperations.js'
-import { textBefore } from './stringUtils.js'
 
 function isProcessRunning(pid: number): boolean {
   try {
