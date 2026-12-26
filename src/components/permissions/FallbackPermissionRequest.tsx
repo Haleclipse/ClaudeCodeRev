@@ -127,6 +127,9 @@ export function FallbackPermissionRequest({
   const isUnapprovableSafetyCheck =
     decisionReason?.type === 'safetyCheck' &&
     !decisionReason.classifierApprovable
+  // So must a tool the organization caps at ask
+  const isAskCapped =
+    toolUseConfirm.tool.mcpInfo?.effectiveMaxPermission === 'ask'
   const options = useMemo((): PermissionPromptOption<FallbackOptionValue>[] => {
     const result: PermissionPromptOption<FallbackOptionValue>[] = [
       {
@@ -136,7 +139,7 @@ export function FallbackPermissionRequest({
       },
     ]
 
-    if (showAlwaysAllowOptions && !isUnapprovableSafetyCheck) {
+    if (showAlwaysAllowOptions && !isUnapprovableSafetyCheck && !isAskCapped) {
       result.push({
         label: (
           <Text>
@@ -160,6 +163,7 @@ export function FallbackPermissionRequest({
     originalCwd,
     showAlwaysAllowOptions,
     isUnapprovableSafetyCheck,
+    isAskCapped,
   ])
 
   const toolAnalyticsContext = useMemo(

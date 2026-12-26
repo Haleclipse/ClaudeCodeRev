@@ -220,11 +220,11 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
       return (
         <MCPToolListView
           server={viewState.server}
-          onSelectTool={(_, index) =>
+          onSelectTool={tool =>
             setViewState({
               type: 'server-tool-detail',
               server: viewState.server,
-              toolIndex: index,
+              tool,
             })
           }
           onBack={() =>
@@ -233,23 +233,16 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
         />
       )
 
-    case 'server-tool-detail': {
-      const serverTools = filterToolsByServer(mcp.tools, viewState.server.name)
-      const tool = serverTools[viewState.toolIndex]
-      if (!tool) {
-        setViewState({ type: 'server-tools', server: viewState.server })
-        return null
-      }
+    case 'server-tool-detail':
       return (
         <MCPToolDetailView
-          tool={tool}
+          tool={viewState.tool}
           server={viewState.server}
           onBack={() =>
             setViewState({ type: 'server-tools', server: viewState.server })
           }
         />
       )
-    }
 
     case 'agent-server-menu':
       return (

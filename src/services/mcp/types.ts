@@ -122,6 +122,14 @@ export const McpSdkServerConfigSchema = lazySchema(() =>
   }),
 )
 
+// Maximum permission an organization allows for a claude.ai connector tool
+export const McpToolPermissionSchema = lazySchema(() =>
+  z.enum(['allow', 'ask', 'blocked']),
+)
+export type McpToolPermission = z.infer<
+  ReturnType<typeof McpToolPermissionSchema>
+>
+
 // Config type for Claude.ai proxy servers
 export const McpClaudeAIProxyServerConfigSchema = lazySchema(() =>
   z.object({
@@ -129,6 +137,10 @@ export const McpClaudeAIProxyServerConfigSchema = lazySchema(() =>
     url: z.string(),
     id: z.string(),
     alwaysLoad: z.boolean().optional(),
+    // By upstream tool name
+    toolPermissions: z
+      .record(z.string(), McpToolPermissionSchema())
+      .optional(),
   }),
 )
 

@@ -108,6 +108,9 @@ import {
   formatActionForClassifier,
 } from './yoloClassifier.js'
 
+// Decision reason for a tool the organization caps at ask
+const ORG_ASK_REASON = 'Your organization requires approval for this tool'
+
 const PERMISSION_RULE_SOURCES = [
   ...SETTING_SOURCES,
   'cliArg',
@@ -596,7 +599,8 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // because the tool's own checkPermissions still returns 'ask'.
       // Asks that come from an ask rule (tool-wide, content-specific, or on a
       // subcommand of a compound command) skip those paths the same way, so
-      // the user sees the prompt they asked for.
+      // the user sees the prompt they asked for, and so do asks for tools the
+      // organization caps at ask.
       // Sandbox override asks (leaving the sandbox) go to the classifier, but
       // not through the acceptEdits fast-path; without a way to prompt they are
       // denied here like the safetyChecks above.
@@ -607,7 +611,13 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       const isSandboxOverride =
         result.decisionReason?.type === 'sandboxOverride'
       const isAskRule = isAskRuleDecisionReason(result.decisionReason)
-      if (nonApprovableSafetyCheck || isSandboxOverride || isAskRule) {
+      const isOrgAsk = tool.mcpInfo?.effectiveMaxPermission === 'ask'
+      if (
+        nonApprovableSafetyCheck ||
+        isSandboxOverride ||
+        isAskRule ||
+        isOrgAsk
+      ) {
         if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
             behavior: 'deny',
@@ -619,7 +629,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             },
           }
         }
-        if (nonApprovableSafetyCheck || isAskRule) {
+        if (nonApprovableSafetyCheck || isAskRule || isOrgAsk) {
           return result
         }
       }
@@ -1257,6 +1267,16 @@ export async function checkRuleBasedPermissions(
     return toolPermissionResult
   }
 
+  // A tool the organization caps at ask
+  if (tool.mcpInfo?.effectiveMaxPermission === 'ask') {
+    const decisionReason = { type: 'other' as const, reason: ORG_ASK_REASON }
+    return {
+      behavior: 'ask',
+      message: createPermissionRequestMessage(tool.name, decisionReason),
+      decisionReason,
+    }
+  }
+
   // 1g. Safety checks (e.g. .git/, .claude/, .vscode/, shell configs) are
   // objections even when a PreToolUse hook returned allow.
   // checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these.
@@ -1364,6 +1384,17 @@ async function hasPermissionsToUseToolInner(
     isAskRuleDecisionReason(toolPermissionResult.decisionReason)
   ) {
     return toolPermissionResult
+  }
+
+  // A tool the organization caps at ask prompts even in bypass mode or with a
+  // matching allow rule
+  if (tool.mcpInfo?.effectiveMaxPermission === 'ask') {
+    const decisionReason = { type: 'other' as const, reason: ORG_ASK_REASON }
+    return {
+      behavior: 'ask',
+      message: createPermissionRequestMessage(tool.name, decisionReason),
+      decisionReason,
+    }
   }
 
   // IMPORTANT: Call getAppState() to get the latest value

@@ -269,7 +269,8 @@ export function getAllBaseTools(): Tools {
 }
 
 /**
- * Filters out tools that are blanket-denied by the permission context.
+ * Filters out tools that are blanket-denied by the permission context, and
+ * connector tools the organization has blocked.
  * A tool is filtered out if there's a deny rule matching its name with no
  * ruleContent (i.e., a blanket deny for that tool).
  *
@@ -280,10 +281,18 @@ export function getAllBaseTools(): Tools {
 export function filterToolsByDenyRules<
   T extends {
     name: string
-    mcpInfo?: { serverName: string; toolName: string }
+    mcpInfo?: {
+      serverName: string
+      toolName: string
+      effectiveMaxPermission?: 'allow' | 'ask' | 'blocked'
+    }
   },
 >(tools: readonly T[], permissionContext: ToolPermissionContext): T[] {
-  return tools.filter(tool => !getDenyRuleForTool(permissionContext, tool))
+  return tools.filter(
+    tool =>
+      !getDenyRuleForTool(permissionContext, tool) &&
+      tool.mcpInfo?.effectiveMaxPermission !== 'blocked',
+  )
 }
 
 export const getTools = (

@@ -11,6 +11,7 @@ import { count } from '../../utils/array.js'
 import type { PastedContent } from '../../utils/config.js'
 import { getTextContent } from '../../utils/getTextContent.js'
 import type { ImageDimensions } from '../../utils/imageResizer.js'
+import type { Theme } from '../../utils/theme.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
 import { SelectInputOption } from './select-input-option.js'
 import { SelectOption } from './select-option.js'
@@ -20,6 +21,8 @@ import { useSelectState } from './use-select-state.js'
 type BaseOption<T> = {
   description?: string
   dimDescription?: boolean
+  // Description color in the compact two-column layout; keeps it undimmed
+  descriptionColor?: keyof Theme
   label: ReactNode
   value: T
   disabled?: boolean
@@ -755,17 +758,18 @@ export function Select<T>({
                 <Text
                   wrap="wrap"
                   dimColor={
-                    data.isOptionDisabled ||
-                    data.option.dimDescription !== false
+                    data.option.descriptionColor === undefined &&
+                    (data.isOptionDisabled ||
+                      data.option.dimDescription !== false)
                   }
                   color={
                     data.isOptionDisabled
-                      ? undefined
+                      ? data.option.descriptionColor
                       : data.isSelected
                         ? 'success'
                         : data.isFocused
                           ? 'suggestion'
-                          : undefined
+                          : data.option.descriptionColor
                   }
                 >
                   <Ansi>{data.option.description || ' '}</Ansi>

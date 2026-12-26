@@ -6,6 +6,7 @@ import {
 import { filterToolsByServer } from '../../services/mcp/utils.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import type { Tool } from '../../Tool.js'
+import { count } from '../../utils/array.js'
 import { plural } from '../../utils/stringUtils.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Select } from '../CustomSelect/index.js'
@@ -17,7 +18,7 @@ import type { ServerInfo } from './types.js'
 
 type Props = {
   server: ServerInfo
-  onSelectTool: (tool: Tool, index: number) => void
+  onSelectTool: (tool: Tool) => void
   onBack: () => void
 }
 
@@ -28,10 +29,19 @@ export function MCPToolListView({
 }: Props): React.ReactNode {
   const mcpTools = useAppState(s => s.mcp.tools)
 
+  // Tools the organization blocked are listed last
   const serverTools = React.useMemo(() => {
     if (server.client.type !== 'connected') return []
-    return filterToolsByServer(mcpTools, server.name)
+    return filterToolsByServer(mcpTools, server.name).sort((a, b) => {
+      const aBlocked = a.mcpInfo?.effectiveMaxPermission === 'blocked' ? 1 : 0
+      const bBlocked = b.mcpInfo?.effectiveMaxPermission === 'blocked' ? 1 : 0
+      return aBlocked - bBlocked
+    })
   }, [server, mcpTools])
+  const blockedCount = count(
+    serverTools,
+    tool => tool.mcpInfo?.effectiveMaxPermission === 'blocked',
+  )
 
   const toolOptions = serverTools.map((tool, index) => {
     const toolName = getMcpDisplayName(tool.name, server.name)
@@ -44,28 +54,41 @@ export function MCPToolListView({
     const isReadOnly = tool.isReadOnly?.({}) ?? false
     const isDestructive = tool.isDestructive?.({}) ?? false
     const isOpenWorld = tool.isOpenWorld?.({}) ?? false
+    const maxPermission = tool.mcpInfo?.effectiveMaxPermission
+
+    if (maxPermission === 'blocked') {
+      return {
+        label: displayName,
+        value: index.toString(),
+        disabled: true,
+        description: 'disabled by your organization',
+        descriptionColor: 'warning' as const,
+      }
+    }
 
     const annotations = []
     if (isReadOnly) annotations.push('read-only')
     if (isDestructive) annotations.push('destructive')
     if (isOpenWorld) annotations.push('open-world')
+    if (maxPermission === 'ask') annotations.push('ask-only')
 
     return {
       label: displayName,
       value: index.toString(),
       description: annotations.length > 0 ? annotations.join(', ') : undefined,
-      descriptionColor: isDestructive
-        ? 'error'
-        : isReadOnly
-          ? 'success'
-          : undefined,
     }
   })
+
+  const availableCount = serverTools.length - blockedCount
+  const subtitle =
+    blockedCount > 0
+      ? `${availableCount} ${plural(availableCount, 'tool')} · ${blockedCount} disabled by your organization`
+      : `${serverTools.length} ${plural(serverTools.length, 'tool')}`
 
   return (
     <Dialog
       title={`Tools for ${server.name}`}
-      subtitle={`${serverTools.length} ${plural(serverTools.length, 'tool')}`}
+      subtitle={subtitle}
       onCancel={onBack}
       inputGuide={
         <Byline>
@@ -90,10 +113,9 @@ export function MCPToolListView({
         <Select
           options={toolOptions}
           onChange={value => {
-            const index = parseInt(value)
-            const tool = serverTools[index]
+            const tool = serverTools[parseInt(value)]
             if (tool) {
-              onSelectTool(tool, index)
+              onSelectTool(tool)
             }
           }}
           onCancel={onBack}

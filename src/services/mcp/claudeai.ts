@@ -15,9 +15,11 @@ import { logForDebugging } from 'src/utils/debug.js'
 import { isEnvDefinedFalsy } from 'src/utils/envUtils.js'
 import { withOAuth401Retry } from 'src/utils/http.js'
 import { normalizeNameForMCP } from './normalization.js'
-import type {
-  McpClaudeAIProxyServerConfig,
-  ScopedMcpServerConfig,
+import {
+  type McpClaudeAIProxyServerConfig,
+  type McpToolPermission,
+  McpToolPermissionSchema,
+  type ScopedMcpServerConfig,
 } from './types.js'
 
 type ClaudeAIMcpServer = {
@@ -26,6 +28,7 @@ type ClaudeAIMcpServer = {
   display_name: string
   url: string
   created_at: string
+  tools?: Array<{ name: string; effective_max_permission?: string }>
 }
 
 type ClaudeAIMcpServersResponse = {
@@ -36,6 +39,23 @@ type ClaudeAIMcpServersResponse = {
 
 const FETCH_TIMEOUT_MS = 5000
 const MCP_SERVERS_BETA_HEADER = 'mcp-servers-2025-12-04'
+
+/**
+ * The tools' effective_max_permission values by tool name; other values are
+ * ignored. Undefined when there are none.
+ */
+function collectToolPermissions(
+  tools: ClaudeAIMcpServer['tools'],
+): Record<string, McpToolPermission> | undefined {
+  const permissions: Record<string, McpToolPermission> = {}
+  for (const tool of tools ?? []) {
+    const parsed = McpToolPermissionSchema().safeParse(
+      tool.effective_max_permission,
+    )
+    if (parsed.success) permissions[tool.name] = parsed.data
+  }
+  return Object.keys(permissions).length > 0 ? permissions : undefined
+}
 
 /** Key for telling whether two connectors point at the same upstream */
 function normalizeUpstreamUrl(url: string): string {
@@ -154,6 +174,7 @@ export const fetchClaudeAIMcpConfigsIfEligible = memoize(
           url: server.url,
           id: server.id,
           scope: 'claudeai',
+          toolPermissions: collectToolPermissions(server.tools),
         }
       }
 
