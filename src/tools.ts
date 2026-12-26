@@ -28,10 +28,6 @@ const cronTools = feature('AGENT_TRIGGERS')
   : []
 // Gated; contents not visible.
 const gatedToolsAfterCron: Tool[] = []
-const ScheduleWakeupTool = feature('LOOP_DYNAMIC')
-  ? require('./tools/ScheduleWakeupTool/ScheduleWakeupTool.js')
-      .ScheduleWakeupTool
-  : null
 const RemoteTriggerTool = feature('AGENT_TRIGGERS_REMOTE')
   ? require('./tools/RemoteTriggerTool/RemoteTriggerTool.js').RemoteTriggerTool
   : null
@@ -49,6 +45,7 @@ const PushNotificationTool =
 // Gated; contents not visible.
 const GatedToolAfterPushNotification: Tool | null = null
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
+import { ScheduleWakeupTool } from './tools/ScheduleWakeupTool/ScheduleWakeupTool.js'
 import { TaskOutputTool } from './tools/TaskOutputTool/TaskOutputTool.js'
 import { WebSearchTool } from './tools/WebSearchTool/WebSearchTool.js'
 import { TodoWriteTool } from './tools/TodoWriteTool/TodoWriteTool.js'
@@ -249,7 +246,7 @@ export function getAllBaseTools(): Tools {
     ...(WorkflowTool ? [WorkflowTool] : []),
     ...cronTools,
     ...gatedToolsAfterCron,
-    ...(ScheduleWakeupTool ? [ScheduleWakeupTool] : []),
+    ScheduleWakeupTool,
     ...(RemoteTriggerTool ? [RemoteTriggerTool] : []),
     ...(MonitorTool ? [MonitorTool] : []),
     BriefTool,

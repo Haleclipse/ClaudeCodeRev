@@ -1,8 +1,7 @@
 import { feature } from 'bun:bundle'
 import { getAllowedChannels } from '../../bootstrap/state.js'
+import { isLoopDynamicEnabled } from '../../utils/loopWakeup.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
-// Side-effect import; no visible usage.
-import '../../services/analytics/index.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/AskUserQuestionTool/prompt.js'
 import { MONITOR_TOOL_NAME } from '../../tools/MonitorTool/prompt.js'
@@ -26,16 +25,11 @@ import { TASK_LIST_TOOL_NAME } from '../../tools/TaskListTool/constants.js'
 import { TASK_STOP_TOOL_NAME } from '../../tools/TaskStopTool/prompt.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
-// Side-effect import; no visible usage.
-import '../../utils/hooks/sessionHooks.js'
 import { registerBundledSkill } from '../bundledSkills.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const loopFireModule = feature('LOOP_DYNAMIC')
   ? (require('../../utils/loopFire.js') as typeof import('../../utils/loopFire.js'))
-  : null
-const loopWakeupModule = feature('LOOP_DYNAMIC')
-  ? (require('../../utils/loopWakeup.js') as typeof import('../../utils/loopWakeup.js'))
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -267,7 +261,7 @@ export function registerLoopSkill(): void {
     name: 'loop',
     aliases: ['proactive'],
     get description() {
-      if (feature('LOOP_DYNAMIC') && loopWakeupModule!.isLoopDynamicEnabled()) {
+      if (isLoopDynamicEnabled()) {
         return 'Run a prompt or slash command on a recurring interval (e.g. /loop 5m /foo). Omit the interval to let the model self-pace.'
       }
       return 'Run a prompt or slash command on a recurring interval (e.g. /loop 5m /foo, defaults to 10m)'
@@ -381,18 +375,14 @@ ${instructionsHeading}
 ${instructions}`
             }
             const loopFile = loopFireModule!.readLoopFile()
-            if (
-              isEmpty &&
-              feature('LOOP_DYNAMIC') &&
-              loopWakeupModule!.isLoopDynamicEnabled()
-            ) {
+            if (isEmpty && isLoopDynamicEnabled()) {
               return [{ type: 'text', text: buildDefaultPrompt(loopFile, true) }]
             }
             return [{ type: 'text', text: buildDefaultPrompt(loopFile, false) }]
           }
         }
       }
-      if (feature('LOOP_DYNAMIC') && loopWakeupModule!.isLoopDynamicEnabled()) {
+      if (isLoopDynamicEnabled()) {
         if (!trimmed) {
           return [{ type: 'text', text: buildDynamicUsageMessage() }]
         }

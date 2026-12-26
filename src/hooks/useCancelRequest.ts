@@ -21,6 +21,7 @@ import { useIsOverlayActive } from '../context/overlayContext.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
+import { cancelAllPendingLoopSessionCrons } from '../utils/loopWakeup.js'
 import type { Screen } from '../screens/REPL.js'
 import type { ConnectionSummary } from '../services/api/connectionStatus.js'
 import { exitTeammateView } from '../state/teammateViewHelpers.js'
@@ -35,12 +36,6 @@ import {
   hasCommandsInQueue,
 } from '../utils/messageQueueManager.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const loopWakeupModule = feature('LOOP_DYNAMIC')
-  ? (require('../utils/loopWakeup.js') as typeof import('../utils/loopWakeup.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 /** Time window in ms during which a second press kills all background agents. */
 const KILL_AGENTS_CONFIRM_WINDOW_MS = 3000
@@ -116,7 +111,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
       setToolUseConfirmQueue(() => [])
       // Aborting the turn also cancels any pending /loop wakeup.
       if (feature('LOOP_DYNAMIC')) {
-        loopWakeupModule!.cancelAllPendingLoopSessionCrons()
+        cancelAllPendingLoopSessionCrons()
       }
       onCancel()
       return

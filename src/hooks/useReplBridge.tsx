@@ -34,6 +34,7 @@ import type {
 import type { SDKControlResponse } from '../entrypoints/sdk/controlTypes.js'
 import { Text } from '../ink.js'
 import { readJobState, writeJobState } from '../jobs/state.js'
+import { cancelAllPendingLoopSessionCrons } from '../utils/loopWakeup.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -89,12 +90,6 @@ import {
 } from '../utils/sessionStorage.js'
 import { parseSlashCommand } from '../utils/slashCommandParsing.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const loopWakeupModule = feature('LOOP_DYNAMIC')
-  ? (require('../utils/loopWakeup.js') as typeof import('../utils/loopWakeup.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 /** How long after a failure before replBridgeEnabled is auto-cleared (stops retries). */
 export const BRIDGE_FAILURE_DISMISS_MS = 10_000
@@ -537,7 +532,7 @@ export function useReplBridge(
           onInterrupt() {
             // A remote interrupt also cancels any pending /loop wakeup.
             if (feature('LOOP_DYNAMIC')) {
-              loopWakeupModule!.cancelAllPendingLoopSessionCrons()
+              cancelAllPendingLoopSessionCrons()
             }
             abortControllerRef.current?.abort()
           },

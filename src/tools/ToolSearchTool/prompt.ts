@@ -1,7 +1,9 @@
 import { feature } from 'bun:bundle'
 import { isReplBridgeActive } from '../../bootstrap/state.js'
 import type { Tool } from '../../Tool.js'
+import { isLoopDynamicEnabled } from '../../utils/loopWakeup.js'
 import { AGENT_TOOL_NAME } from '../AgentTool/constants.js'
+import { SCHEDULE_WAKEUP_TOOL_NAME } from '../ScheduleWakeupTool/prompt.js'
 
 // Dead code elimination: Brief tool name only needed when KAIROS or KAIROS_BRIEF is on
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -15,11 +17,6 @@ const SEND_USER_FILE_TOOL_NAME: string | null = feature('KAIROS')
   ? (
       require('../SendUserFileTool/prompt.js') as typeof import('../SendUserFileTool/prompt.js')
     ).SEND_USER_FILE_TOOL_NAME
-  : null
-const SCHEDULE_WAKEUP_TOOL_NAME: string | null = feature('LOOP_DYNAMIC')
-  ? (
-      require('../ScheduleWakeupTool/prompt.js') as typeof import('../ScheduleWakeupTool/prompt.js')
-    ).SCHEDULE_WAKEUP_TOOL_NAME
   : null
 
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -96,19 +93,8 @@ export function isDeferredTool(tool: Tool): boolean {
   }
 
   // ScheduleWakeup loads up front while /loop dynamic pacing is enabled.
-  if (
-    feature('LOOP_DYNAMIC') &&
-    SCHEDULE_WAKEUP_TOOL_NAME &&
-    tool.name === SCHEDULE_WAKEUP_TOOL_NAME
-  ) {
-    if (
-      (
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        require('../../utils/loopWakeup.js') as typeof import('../../utils/loopWakeup.js')
-      ).isLoopDynamicEnabled()
-    ) {
-      return false
-    }
+  if (tool.name === SCHEDULE_WAKEUP_TOOL_NAME && isLoopDynamicEnabled()) {
+    return false
   }
 
   return tool.shouldDefer === true

@@ -1,5 +1,8 @@
-import { feature } from 'bun:bundle'
 import { z } from 'zod/v4'
+import {
+  isLoopDynamicEnabled,
+  scheduleLoopWakeup,
+} from '../../utils/loopWakeup.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import {
@@ -9,12 +12,6 @@ import {
   PROMPT,
   SCHEDULE_WAKEUP_TOOL_NAME,
 } from './prompt.js'
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const loopWakeupModule = feature('LOOP_DYNAMIC')
-  ? (require('../../utils/loopWakeup.js') as typeof import('../../utils/loopWakeup.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -82,12 +79,9 @@ export const ScheduleWakeupTool = buildTool({
   },
   async call({ delaySeconds, reason, prompt }) {
     // With the runtime gate off, the wakeup is not scheduled.
-    const gateOff =
-      loopWakeupModule !== null && !loopWakeupModule.isLoopDynamicEnabled()
-    const result = gateOff
-      ? null
-      : (loopWakeupModule?.scheduleLoopWakeup(delaySeconds, prompt, reason) ??
-        null)
+    const result = isLoopDynamicEnabled()
+      ? scheduleLoopWakeup(delaySeconds, prompt, reason)
+      : null
     if (result === null) {
       return {
         data: { scheduledFor: 0, clampedDelaySeconds: 0, wasClamped: false },
