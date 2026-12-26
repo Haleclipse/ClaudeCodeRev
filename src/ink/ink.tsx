@@ -471,8 +471,9 @@ export default class Ink {
     // resize). Do NOT write ENTER_ALT_SCREEN: iTerm2 treats ?1049h as a
     // buffer clear even when already in alt — that's the blank flicker.
     // Self-healing re-entry (if something kicked us out of alt) is handled
-    // by handleResume (SIGCONT); resize itself doesn't exit alt-screen. Do NOT write ERASE_SCREEN: render() below
-    // can take ~80ms; erasing first leaves the screen blank that whole time.
+    // by handleResume (SIGCONT); resize itself doesn't exit alt-screen. Do NOT
+    // write ERASE_SCREEN: render() below can take ~80ms; erasing first leaves
+    // the screen blank that whole time.
     if (this.altScreenActive && !this.isPaused && this.options.stdout.isTTY) {
       if (this.altScreenMouseTracking) {
         this.options.stdout.write(ENABLE_MOUSE_TRACKING)
