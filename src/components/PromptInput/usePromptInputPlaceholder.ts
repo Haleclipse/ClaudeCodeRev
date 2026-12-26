@@ -8,6 +8,7 @@ import { isQueuedCommandEditable } from 'src/utils/messageQueueManager.js'
 type Props = {
   input: string
   submitCount: number
+  hasMessages: boolean
   viewingAgentName?: string
 }
 
@@ -17,6 +18,7 @@ const MAX_TEAMMATE_NAME_LENGTH = 20
 export function usePromptInputPlaceholder({
   input,
   submitCount,
+  hasMessages,
   viewingAgentName,
 }: Props): string | undefined {
   const queuedCommands = useCommandQueue()
@@ -46,14 +48,16 @@ export function usePromptInputPlaceholder({
       return 'Press up to edit queued messages'
     }
 
-    // Show example command if user has not submitted yet and suggestions are enabled.
-    if (submitCount < 1 && promptSuggestionEnabled) {
+    // Show example command if user has not submitted yet, the conversation has
+    // no messages (a resumed one does) and suggestions are enabled.
+    if (submitCount < 1 && !hasMessages && promptSuggestionEnabled) {
       return getExampleCommandFromCache()
     }
   }, [
     input,
     queuedCommands,
     submitCount,
+    hasMessages,
     promptSuggestionEnabled,
     viewingAgentName,
   ])
