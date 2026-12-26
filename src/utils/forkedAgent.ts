@@ -476,6 +476,27 @@ export function createSubagentContext(
     setActiveGoal: overrides?.shareSetAppState
       ? parentContext.setActiveGoal
       : () => {},
+    setCacheBreakerPhrase: overrides?.shareSetAppState
+      ? parentContext.setCacheBreakerPhrase
+      : () => {},
+    setEffortValue: overrides?.shareSetAppState
+      ? parentContext.setEffortValue
+      : () => {},
+    setAutoCompactWindow: overrides?.shareSetAppState
+      ? parentContext.setAutoCompactWindow
+      : () => {},
+    setBriefTranscript: overrides?.shareSetAppState
+      ? parentContext.setBriefTranscript
+      : () => {},
+    setIsBriefOnly: overrides?.shareSetAppState
+      ? parentContext.setIsBriefOnly
+      : () => {},
+    setExpandedView: overrides?.shareSetAppState
+      ? parentContext.setExpandedView
+      : () => {},
+    setPostTurnSummary: overrides?.shareSetAppState
+      ? parentContext.setPostTurnSummary
+      : () => {},
     setStandaloneAgentContext: overrides?.shareSetAppState
       ? parentContext.setStandaloneAgentContext
       : () => {},
