@@ -927,6 +927,7 @@ function isPathAllowed(
       pathsToCheck,
       undefined,
       context.isRemoteMode,
+      context.trustedNetworkDirectories,
     )
     if (!safetyCheck.safe) {
       return {

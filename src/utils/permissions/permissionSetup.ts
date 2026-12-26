@@ -95,6 +95,7 @@ import {
   permissionRuleValueFromString,
   permissionRuleValueToString,
 } from './permissionRuleParser.js'
+import { getMappedDriveRoots } from './trustedNetworkDirectories.js'
 
 /**
  * Checks if a Bash permission rule is dangerous for auto mode.
@@ -1212,6 +1213,7 @@ export async function initializeToolPermissionContext({
       result: await validateDirectoryForWorkspace(dir, toolPermissionContext),
     })),
   )
+  const trustedNetworkDirectories = new Map<string, string[]>()
   for (const { result, destination } of validationResults) {
     if (result.resultType === 'success') {
       toolPermissionContext = applyPermissionUpdate(toolPermissionContext, {
@@ -1219,6 +1221,24 @@ export async function initializeToolPermissionContext({
         directories: [result.absolutePath],
         destination,
       })
+      // A --add-dir mapped network drive also adds the share behind it
+      if (destination === 'cliArg') {
+        const roots = getMappedDriveRoots(result.absolutePath)
+        if (roots.length > 0) {
+          trustedNetworkDirectories.set(result.absolutePath, roots)
+          const shares = roots.filter(root => root !== result.absolutePath)
+          if (shares.length > 0) {
+            toolPermissionContext = applyPermissionUpdate(
+              toolPermissionContext,
+              {
+                type: 'addDirectories',
+                directories: shares,
+                destination,
+              },
+            )
+          }
+        }
+      }
     } else if (
       result.resultType !== 'alreadyInWorkingDirectory' &&
       result.resultType !== 'pathNotFound'
@@ -1228,6 +1248,12 @@ export async function initializeToolPermissionContext({
       // was working under /tmp and it got cleared), silently skip. They'll get
       // prompted again if they try to access it later.
       warnings.push(addDirHelpMessage(result))
+    }
+  }
+  if (trustedNetworkDirectories.size > 0) {
+    toolPermissionContext = {
+      ...toolPermissionContext,
+      trustedNetworkDirectories,
     }
   }
 

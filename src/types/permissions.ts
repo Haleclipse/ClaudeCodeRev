@@ -456,6 +456,8 @@ export type ToolPermissionContext = {
   readonly alwaysDenyRules: ToolPermissionRulesBySource
   readonly alwaysAskRules: ToolPermissionRulesBySource
   readonly isBypassPermissionsModeAvailable: boolean
+  // Mapped network drives: drive-letter path -> [drive-letter path, UNC path]
+  readonly trustedNetworkDirectories?: ReadonlyMap<string, readonly string[]>
   readonly strippedDangerousRules?: ToolPermissionRulesBySource
   readonly shouldAvoidPermissionPrompts?: boolean
   readonly awaitAutomatedChecksBeforeDialog?: boolean

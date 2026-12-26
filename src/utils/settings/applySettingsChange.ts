@@ -22,8 +22,9 @@ import {
 } from '../permissions/permissionSetup.js'
 import { syncPermissionRulesFromDisk } from '../permissions/permissions.js'
 import { loadAllPermissionRulesFromDisk } from '../permissions/permissionsLoader.js'
+import { getMappedDriveRoots } from '../permissions/trustedNetworkDirectories.js'
 import { EDITABLE_SETTING_SOURCES, type SettingSource } from './constants.js'
-import { getInitialSettings } from './settings.js'
+import { getInitialSettings, getSettingsForSource } from './settings.js'
 
 /**
  * Apply a settings change to app state. Re-reads settings from disk,
@@ -75,6 +76,7 @@ export function applySettingsChange(
       newContext,
       prev.settings.permissions?.additionalDirectories,
       newSettings.permissions?.additionalDirectories,
+      source,
     )
 
     if (
@@ -137,12 +139,14 @@ export function applySettingsChange(
 /**
  * Apply additionalDirectories added to / removed from settings to the
  * permission context (destination localSettings). Directories that came from
- * --add-dir, a command or the session are left alone.
+ * --add-dir, a command or the session are left alone. A flag-settings change
+ * also updates the trusted mapped network drives.
  */
 function syncAdditionalDirectoriesFromSettings(
   context: ToolPermissionContext,
   prevDirectories: string[] | undefined,
   nextDirectories: string[] | undefined,
+  source: SettingSource,
 ): ToolPermissionContext {
   const prevSet = new Set((prevDirectories ?? []).map(normalizeDirectory))
   const nextSet = new Set((nextDirectories ?? []).map(normalizeDirectory))
@@ -153,8 +157,50 @@ function syncAdditionalDirectoriesFromSettings(
   const added = [...nextSet].filter(
     dir => !prevSet.has(dir) && !isNonSettingsDirectorySource(current.get(dir)?.source),
   )
-  if (removed.length === 0 && added.length === 0) return context
+  if (
+    removed.length === 0 &&
+    added.length === 0 &&
+    source !== 'flagSettings'
+  ) {
+    return context
+  }
   let updated = context
+  if (source === 'flagSettings') {
+    const flagDirectories = new Set(
+      (
+        getSettingsForSource('flagSettings')?.permissions
+          ?.additionalDirectories ?? []
+      ).map(normalizeDirectory),
+    )
+    const trusted = new Map(updated.trustedNetworkDirectories ?? [])
+    let trustedChanged = false
+    // Drives no longer in the flag settings go with their shares, unless
+    // --add-dir brought them in
+    for (const dir of [...trusted.keys()]) {
+      if (!flagDirectories.has(dir) && current.get(dir)?.source !== 'cliArg') {
+        for (const root of trusted.get(dir) ?? []) {
+          if (root !== dir) removed.push(root)
+        }
+        trusted.delete(dir)
+        trustedChanged = true
+      }
+    }
+    for (const dir of flagDirectories) {
+      if (!trusted.has(dir)) {
+        const roots = getMappedDriveRoots(dir)
+        if (roots.length > 0) {
+          trusted.set(dir, roots)
+          for (const root of roots) {
+            if (root !== dir) added.push(root)
+          }
+          trustedChanged = true
+        }
+      }
+    }
+    if (trustedChanged) {
+      updated = { ...updated, trustedNetworkDirectories: trusted }
+    }
+  }
   if (removed.length > 0) {
     updated = applyPermissionUpdate(updated, {
       type: 'removeDirectories',

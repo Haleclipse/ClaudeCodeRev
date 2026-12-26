@@ -26,6 +26,7 @@ import {
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import type { AnyObject, Tool, ToolPermissionContext } from '../../Tool.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
+import { isUncPath } from '../../utils/isInsideDirectory.js'
 import { getCwd } from '../cwd.js'
 import { getClaudeConfigHomeDir } from '../envUtils.js'
 import {
@@ -421,6 +422,22 @@ function isWslUncPath(path: string): boolean {
   return /^[\\/]{2}wsl(\$|\.localhost)[\\/]/i.test(path)
 }
 
+// Whether the path is inside a trusted mapped drive or the share behind it
+function isInTrustedNetworkDirectory(
+  path: string,
+  trustedNetworkDirectories: ToolPermissionContext['trustedNetworkDirectories'],
+): boolean {
+  if (!trustedNetworkDirectories || trustedNetworkDirectories.size === 0) {
+    return false
+  }
+  for (const roots of trustedNetworkDirectories.values()) {
+    for (const root of roots) {
+      if (pathInWorkingPath(path, root)) return true
+    }
+  }
+  return false
+}
+
 /**
  * Check if a file path is dangerous to auto-edit without explicit permission.
  * This includes:
@@ -428,7 +445,8 @@ function isWslUncPath(path: string): boolean {
  * - Files in .vscode directories (to prevent VS Code settings manipulation and potential code execution)
  * - Files in .idea directories (to prevent JetBrains IDE settings manipulation)
  * - Shell configuration files (to prevent shell startup script manipulation)
- * - UNC paths (to prevent network file access and WebDAV attacks)
+ * - UNC paths (to prevent network file access and WebDAV attacks), except
+ *   those in a trusted mapped network drive
  *
  * With allowClaudeSelfConfig, Claude's own skills/agents/commands directories
  * and .claude/scheduled_tasks.json are not treated as dangerous.
@@ -436,16 +454,18 @@ function isWslUncPath(path: string): boolean {
 function isDangerousFilePathToAutoEdit(
   path: string,
   allowClaudeSelfConfig?: boolean,
+  trustedNetworkDirectories?: ToolPermissionContext['trustedNetworkDirectories'],
 ): boolean {
   const absolutePath = expandPath(path)
   const pathSegments = absolutePath.split(sep)
   const fileName = pathSegments.at(-1)
 
   // Check for UNC paths (defense-in-depth to catch any patterns that might not be caught by containsVulnerableUncPath)
-  // Block anything starting with \\ or // as these are potentially UNC paths that could access network resources
+  // Block anything starting with two slashes or backslashes, as these are potentially UNC paths that could access network resources
   if (
-    (path.startsWith('\\\\') || path.startsWith('//')) &&
-    !isWslUncPath(path)
+    isUncPath(path) &&
+    !isWslUncPath(path) &&
+    !isInTrustedNetworkDirectory(path, trustedNetworkDirectories)
   ) {
     return true
   }
@@ -557,7 +577,10 @@ function isDangerousFilePathToAutoEdit(
  * @param path The path to check for suspicious patterns
  * @returns true if suspicious Windows path patterns are detected
  */
-function hasSuspiciousWindowsPathPattern(path: string): boolean {
+function hasSuspiciousWindowsPathPattern(
+  path: string,
+  trustedNetworkDirectories?: ToolPermissionContext['trustedNetworkDirectories'],
+): boolean {
   // Check for NTFS Alternate Data Streams
   // Look for ':' after position 2 to skip drive letters (e.g., C:\)
   // Examples: file.txt::$DATA, .bashrc:hidden, settings.json:stream
@@ -622,7 +645,11 @@ function hasSuspiciousWindowsPathPattern(path: string): boolean {
   // Check for UNC paths (on all platforms for defense-in-depth)
   // Examples: \\server\share, \\foo.com\file, //server/share, \\192.168.1.1\share
   // UNC paths can access remote resources, leak credentials, and bypass working directory restrictions
-  if (containsVulnerableUncPath(path) && !isWslUncPath(path)) {
+  if (
+    containsVulnerableUncPath(path) &&
+    !isWslUncPath(path) &&
+    !isInTrustedNetworkDirectory(path, trustedNetworkDirectories)
+  ) {
     return true
   }
 
@@ -653,6 +680,7 @@ export function checkPathSafetyForAutoEdit(
   precomputedPathsToCheck: readonly string[] | undefined,
   allowClaudeSelfConfig: boolean | undefined,
   isRemoteMode?: boolean,
+  trustedNetworkDirectories?: ToolPermissionContext['trustedNetworkDirectories'],
 ):
   | { safe: true }
   | { safe: false; message: string; classifierApprovable: boolean } {
@@ -664,7 +692,9 @@ export function checkPathSafetyForAutoEdit(
 
   // Check for suspicious Windows path patterns on all paths
   for (const pathToCheck of pathsToCheck) {
-    if (hasSuspiciousWindowsPathPattern(pathToCheck)) {
+    if (
+      hasSuspiciousWindowsPathPattern(pathToCheck, trustedNetworkDirectories)
+    ) {
       return {
         safe: false,
         message: `Claude requested permissions to write to ${path}, which contains a suspicious Windows path pattern that requires manual approval.`,
@@ -694,7 +724,13 @@ export function checkPathSafetyForAutoEdit(
 
   // Check for dangerous files on all paths
   for (const pathToCheck of pathsToCheck) {
-    if (isDangerousFilePathToAutoEdit(pathToCheck, allowSelfConfig)) {
+    if (
+      isDangerousFilePathToAutoEdit(
+        pathToCheck,
+        allowSelfConfig,
+        trustedNetworkDirectories,
+      )
+    ) {
       return {
         safe: false,
         message: `Claude requested permissions to edit ${path} which is a sensitive file.`,
@@ -1173,14 +1209,17 @@ export function checkReadPermissionForTool(
   // existsSync/lstatSync/realpathSync syscalls on the same path (previously
   // 6× = 30 syscalls per Read permission check).
   const pathsToCheck = getPathsForPermissionCheck(path)
+  const trustedNetworkDirectories =
+    toolPermissionContext.trustedNetworkDirectories
 
   // 1. Defense-in-depth: Block UNC paths early (before other checks)
-  // This catches paths starting with \\ or // that could access network resources
+  // This catches paths starting with two slashes or backslashes that could access network resources
   // This may catch some UNC patterns not detected by containsVulnerableUncPath
   for (const pathToCheck of pathsToCheck) {
     if (
-      (pathToCheck.startsWith('\\\\') || pathToCheck.startsWith('//')) &&
-      !isWslUncPath(pathToCheck)
+      isUncPath(pathToCheck) &&
+      !isWslUncPath(pathToCheck) &&
+      !isInTrustedNetworkDirectory(pathToCheck, trustedNetworkDirectories)
     ) {
       return {
         behavior: 'ask',
@@ -1195,7 +1234,9 @@ export function checkReadPermissionForTool(
 
   // 2. Check for suspicious Windows path patterns (defense in depth)
   for (const pathToCheck of pathsToCheck) {
-    if (hasSuspiciousWindowsPathPattern(pathToCheck)) {
+    if (
+      hasSuspiciousWindowsPathPattern(pathToCheck, trustedNetworkDirectories)
+    ) {
       return {
         behavior: 'ask',
         message: `Claude requested permissions to read from ${path}, which contains a suspicious Windows path pattern that requires manual approval.`,
@@ -1477,6 +1518,7 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
     pathsToCheck,
     undefined,
     toolPermissionContext.isRemoteMode,
+    toolPermissionContext.trustedNetworkDirectories,
   )
   if (!safetyCheck.safe) {
     // SDK suggestion: if under .claude/skills/{name}/, emit the narrowed

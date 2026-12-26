@@ -6,15 +6,19 @@ export function isUncPath(path: string): boolean {
   return /^[\\/]{2}/.test(path)
 }
 
-/** Drop the `\\?\` long-path prefix from a drive-letter path. */
+/**
+ * Drop the `\\?\` long-path prefix from a drive-letter path, and turn a
+ * `\\?\UNC\` path into a plain UNC one.
+ */
 function stripLongPathPrefix(path: string): string {
+  if (path.startsWith('\\\\?\\UNC\\')) return '\\\\' + path.slice(8)
   if (path.startsWith('\\\\?\\') && path.length >= 7 && path[5] === ':') {
     return path.slice(4)
   }
   return path
 }
 
-function realpathOrNull(path: string): string | null {
+export function realpathOrNull(path: string): string | null {
   try {
     return stripLongPathPrefix(realpathSync.native(path))
   } catch {
