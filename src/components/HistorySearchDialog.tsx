@@ -50,7 +50,7 @@ export function HistorySearchDialog({
   useRegisterOverlay('history-search')
   const { columns } = useTerminalSize()
 
-  const [scope, setScope] = useState<HistoryScope>('project')
+  const [scope, setScope] = useState<HistoryScope>('everywhere')
   const [items, setItems] = useState<Item[] | null>(null)
   const [query, setQuery] = useState(initialQuery ?? '')
   // Loaded lists per scope, kept until the dialog closes
