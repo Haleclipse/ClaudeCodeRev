@@ -303,11 +303,6 @@ export function Feedback({
                 occurring in the future).
               </Text>
             </Box>
-            <Box marginTop={1}>
-              <Text>
-                Press <Text bold>Enter</Text> to confirm and submit.
-              </Text>
-            </Box>
           </Box>
         )}
 
@@ -344,7 +339,9 @@ export function Feedback({
                 </>
               )}
               <Box marginTop={1}>
-                <Text dimColor>Press any key to close</Text>
+                <Text dimColor italic>
+                  Any key to close
+                </Text>
               </Box>
             </Box>
           ) : (
@@ -356,11 +353,14 @@ export function Feedback({
               )}
               {feedbackId && <Text dimColor>Feedback ID: {feedbackId}</Text>}
               <Box marginTop={1}>
-                <Text>Press </Text>
-                <Text bold>Enter </Text>
-                <Text>
-                  to open your browser and draft a GitHub issue, or any other key
-                  to close.
+                <Text dimColor italic>
+                  <Byline>
+                    <KeyboardShortcutHint
+                      chord="enter"
+                      action="open GitHub issue"
+                    />
+                    <Text>any key to close</Text>
+                  </Byline>
                 </Text>
               </Box>
             </Box>
