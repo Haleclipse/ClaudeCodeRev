@@ -91,11 +91,17 @@ const AGENT_TASK_TYPES: ReadonlySet<TaskType> = new Set<TaskType>([
 
 /**
  * True when any agent-type task (local/remote agent, in-process teammate,
- * workflow) has not reached a terminal state.
+ * workflow) has not reached a terminal state. Idle teammates and long-running
+ * remote agents do not count.
  */
 export function hasRunningAgentTasks(tasks: AppState['tasks']): boolean {
   for (const task of Object.values(tasks)) {
-    if (AGENT_TASK_TYPES.has(task.type) && !isTerminalTaskStatus(task.status))
+    if (
+      AGENT_TASK_TYPES.has(task.type) &&
+      !isTerminalTaskStatus(task.status) &&
+      !(task.type === 'in_process_teammate' && task.isIdle) &&
+      !(task.type === 'remote_agent' && task.isLongRunning)
+    )
       return true
   }
   return false

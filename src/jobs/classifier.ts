@@ -441,6 +441,8 @@ export function markTurnAborted(
   state.kicked = false
   const dir = getJobDir(jobId)
   state.bridgeWriteChain = state.bridgeWriteChain
+    .then(() => state.inFlight ?? undefined)
+    .catch(() => {})
     .then(async () => {
       const record = await readJobState(dir)
       if (!record || record.tempo !== 'active') return
@@ -479,6 +481,8 @@ export async function markApiFailure(
     ),
     needs = `${failure.needs}${detail ? ` · ${detail}` : ''}`
   state.bridgeWriteChain = state.bridgeWriteChain
+    .then(() => state.inFlight ?? undefined)
+    .catch(() => {})
     .then(async () => {
       const record = await readJobState(dir)
       if (!record || isSettledJob(record)) return
