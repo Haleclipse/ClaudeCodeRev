@@ -1682,7 +1682,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     return false
   }
 
-  if (!shouldUseClaudeAIAuth(tokens.scopes)) {
+  if (!shouldUseClaudeAIAuth(tokens.scopes) && !tokens.subscriptionType) {
     return false
   }
 
@@ -1772,7 +1772,9 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
       // (e.g. adding user:file_upload) on refresh without re-login. Tokens
       // issued to a custom client ID keep their scopes.
       scopes:
-        shouldUseClaudeAIAuth(lockedTokens.scopes) && !lockedTokens.clientId
+        (shouldUseClaudeAIAuth(lockedTokens.scopes) ||
+          lockedTokens.subscriptionType) &&
+        !lockedTokens.clientId
           ? undefined
           : lockedTokens.scopes,
       clientId: lockedTokens.clientId,
