@@ -49,7 +49,7 @@ export function AutoRunIssueNotification({
   )
 }
 
-export type AutoRunIssueReason = 'feedback_survey_bad' | 'feedback_survey_good'
+export type AutoRunIssueReason = 'feedback_survey_bad'
 
 /**
  * Determines if /issue should auto-run for Ant users
@@ -63,8 +63,6 @@ export function shouldAutoRunIssue(reason: AutoRunIssueReason): boolean {
   switch (reason) {
     case 'feedback_survey_bad':
       return false
-    case 'feedback_survey_good':
-      return false
     default:
       return false
   }
@@ -72,13 +70,8 @@ export function shouldAutoRunIssue(reason: AutoRunIssueReason): boolean {
 
 /**
  * Returns the appropriate command to auto-run based on the reason
- * ANT-ONLY: good-claude command only exists in ant builds
  */
 export function getAutoRunCommand(reason: AutoRunIssueReason): string {
-  // Only ant builds have the /good-claude command
-  if ("external" === 'ant' && reason === 'feedback_survey_good') {
-    return '/good-claude'
-  }
   return '/issue'
 }
 
@@ -89,8 +82,6 @@ export function getAutoRunIssueReasonText(reason: AutoRunIssueReason): string {
   switch (reason) {
     case 'feedback_survey_bad':
       return 'You responded "Bad" to the feedback survey'
-    case 'feedback_survey_good':
-      return 'You responded "Good" to the feedback survey'
     default:
       return 'Unknown reason'
   }

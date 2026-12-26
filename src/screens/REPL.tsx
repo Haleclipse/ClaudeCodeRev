@@ -5323,7 +5323,7 @@ export function REPL({
     ],
   )
 
-  // Handlers for auto-run /issue or /good-claude (defined after onSubmit)
+  // Handlers for auto-run /issue (defined after onSubmit)
   const handleAutoRunIssue = useCallback(() => {
     const command = autoRunIssueReason
       ? getAutoRunCommand(autoRunIssueReason)
