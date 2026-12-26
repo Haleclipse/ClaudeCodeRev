@@ -2,7 +2,6 @@ let transpiler: Bun.Transpiler | undefined
 
 function getTranspiler(): Bun.Transpiler {
   if (transpiler) return transpiler
-  if (typeof Bun === 'undefined') throw new Error('unreachable: Bun required')
   transpiler = new Bun.Transpiler({ loader: 'js', replMode: true })
   return transpiler
 }
