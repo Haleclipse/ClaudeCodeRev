@@ -234,10 +234,9 @@ async function retryFailedRemoteServers(
     for (const [name, config] of failedEntries) {
       connectToServer.cache.delete(getServerCacheKey(name, config))
     }
-    const failedConfigs = Object.fromEntries(failedEntries)
     await getMcpToolsCommandsAndResources(
       update => applyServerUpdate(state, update),
-      failedConfigs,
+      Object.fromEntries(failedEntries),
     )
   }
   const stillFailed = retryableEntries()
