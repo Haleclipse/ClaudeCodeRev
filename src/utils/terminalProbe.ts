@@ -1,4 +1,5 @@
 // One-time report of the terminal the REPL runs in (tengu_terminal_probe).
+import { setRendererModeForAnalytics } from '../bootstrap/state.js'
 import {
   getXtversionName,
   isSynchronizedOutputSupported,
@@ -8,7 +9,11 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { env } from './env.js'
-import { getFullscreenEntryPath, isTmuxControlMode } from './fullscreen.js'
+import {
+  getFullscreenEntryPath,
+  getRendererModeForEntryPath,
+  isTmuxControlMode,
+} from './fullscreen.js'
 
 let terminalProbeLogged = false
 
@@ -22,6 +27,8 @@ function getMultiplexer(): 'tmux_cc' | 'tmux' | 'zellij' | 'screen' | 'none' {
 export function logTerminalProbe(): void {
   if (terminalProbeLogged) return
   terminalProbeLogged = true
+  const entryPath = getFullscreenEntryPath()
+  setRendererModeForAnalytics(getRendererModeForEntryPath(entryPath))
   logEvent('tengu_terminal_probe', {
     xtversion: (getXtversionName() ??
       'no_reply') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -34,6 +41,6 @@ export function logTerminalProbe(): void {
     term_cols: process.stdout.columns ?? 0,
     dec2026_allowlist: isSynchronizedOutputSupported(),
     renderer_entry_path:
-      getFullscreenEntryPath() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      entryPath as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 }
