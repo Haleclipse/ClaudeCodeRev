@@ -21,6 +21,7 @@ import {
   dedupClaudeAiMcpServers,
   getMcpServerSignature,
 } from '../../services/mcp/config.js'
+import { getMcpConnectTimeoutMs } from '../../services/mcp/timeouts.js'
 import type {
   MCPServerConnection,
   ScopedMcpServerConfig,
@@ -42,7 +43,6 @@ export type HeadlessMcpState = {
   applyMcpUpdate: (update: (mcp: AppState['mcp']) => AppState['mcp']) => void
 }
 
-const MCP_CONNECT_TIMEOUT_MS = 5_000
 // Upper bound on waiting for the claude.ai connector config fetch
 const CLAUDE_AI_CONFIG_TIMEOUT_MS = 1_000
 const REMOTE_RETRY_BACKOFF_MS = [500, 1500, 4000]
@@ -303,14 +303,12 @@ async function awaitMcpConnect(
     }
     serverReady = result
   }
-  const remainingMs = Math.max(
-    0,
-    MCP_CONNECT_TIMEOUT_MS - (Date.now() - startedAt),
-  )
+  const timeoutMs = getMcpConnectTimeoutMs()
+  const remainingMs = Math.max(0, timeoutMs - (Date.now() - startedAt))
   const notReady = await countUnsettledAfter(serverReady, remainingMs)
   if (notReady > 0) {
     logForDebugging(
-      `[MCP] ${label}: ${notReady}/${serverReady.length} not ready after ${MCP_CONNECT_TIMEOUT_MS}ms — proceeding; background connection continues`,
+      `[MCP] ${label}: ${notReady}/${serverReady.length} not ready after ${timeoutMs}ms — proceeding; background connection continues`,
     )
   }
 }
