@@ -1346,9 +1346,10 @@ async function loadPluginHooks(
 }
 
 /**
- * Load a plugin's monitors. manifest.monitors may be an inline array, or a
- * path (relative to the plugin root) to a JSON file with the array; when
- * omitted, monitors/monitors.json is read if present. Path traversal and
+ * Load a plugin's monitors. manifest.experimental.monitors (or the top-level
+ * manifest.monitors) may be an inline array, or a path (relative to the plugin
+ * root) to a JSON file with the array; when omitted, monitors/monitors.json is
+ * read if present. Path traversal and
  * load failures are recorded in `errors` and yield undefined.
  */
 async function loadPluginMonitors(
@@ -1357,25 +1358,26 @@ async function loadPluginMonitors(
   source: string,
   errors: PluginError[],
 ): Promise<PluginMonitor[] | undefined> {
+  const monitors = manifest.experimental?.monitors ?? manifest.monitors
   let monitorsPath: string | undefined
-  if (manifest.monitors === undefined) {
+  if (monitors === undefined) {
     const defaultPath = join(pluginPath, 'monitors', 'monitors.json')
     if (await pathExists(defaultPath)) monitorsPath = defaultPath
-  } else if (typeof manifest.monitors === 'string') {
-    const resolved = resolvePluginRelativePath(pluginPath, manifest.monitors)
+  } else if (typeof monitors === 'string') {
+    const resolved = resolvePluginRelativePath(pluginPath, monitors)
     if (resolved === null) {
       errors.push({
         type: 'path-traversal',
         source,
         plugin: manifest.name,
-        path: manifest.monitors,
+        path: monitors,
         component: 'monitors',
       })
       return undefined
     }
     monitorsPath = resolved
   } else {
-    return manifest.monitors
+    return monitors
   }
   if (monitorsPath === undefined) return undefined
 
@@ -1584,7 +1586,9 @@ export async function createPluginFromPath(
     !manifest.outputStyles
       ? pathExists(join(pluginPath, 'output-styles'))
       : false,
-    !manifest.themes ? pathExists(join(pluginPath, 'themes')) : false,
+    !(manifest.experimental?.themes ?? manifest.themes)
+      ? pathExists(join(pluginPath, 'themes'))
+      : false,
     // A probe that is always false; what it looked for is not visible
     false,
   ])
@@ -1850,10 +1854,11 @@ export async function createPluginFromPath(
   }
 
   // Step 4g: Process additional theme paths from manifest
-  if (manifest.themes) {
-    const themePaths = Array.isArray(manifest.themes)
-      ? manifest.themes
-      : [manifest.themes]
+  const manifestThemes = manifest.experimental?.themes ?? manifest.themes
+  if (manifestThemes) {
+    const themePaths = Array.isArray(manifestThemes)
+      ? manifestThemes
+      : [manifestThemes]
 
     const validPaths = await validatePluginPaths(
       themePaths,
@@ -3046,10 +3051,11 @@ async function finishLoadingPluginFromPath(
     }
 
     // Process themes from marketplace entry
-    if (entry.themes) {
-      const themePaths = Array.isArray(entry.themes)
-        ? entry.themes
-        : [entry.themes]
+    const entryThemes = entry.experimental?.themes ?? entry.themes
+    if (entryThemes) {
+      const themePaths = Array.isArray(entryThemes)
+        ? entryThemes
+        : [entryThemes]
 
       const validPaths = await validatePluginPaths(
         themePaths,
@@ -3079,7 +3085,8 @@ async function finishLoadingPluginFromPath(
       entry.skills ||
       entry.hooks ||
       entry.outputStyles ||
-      entry.themes)
+      entry.themes ||
+      entry.experimental?.themes)
   ) {
     // In non-strict mode with plugin.json, marketplace entries for commands/agents/skills/hooks/outputStyles/themes are conflicts
     const error = new Error(
@@ -3296,10 +3303,11 @@ async function finishLoadingPluginFromPath(
     }
 
     // Supplement themes from marketplace entry
-    if (entry.themes) {
-      const themePaths = Array.isArray(entry.themes)
-        ? entry.themes
-        : [entry.themes]
+    const entryThemes = entry.experimental?.themes ?? entry.themes
+    if (entryThemes) {
+      const themePaths = Array.isArray(entryThemes)
+        ? entryThemes
+        : [entryThemes]
 
       const validPaths = await validatePluginPaths(
         themePaths,

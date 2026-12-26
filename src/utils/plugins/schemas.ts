@@ -1004,6 +1004,31 @@ const PluginManifestSettingsSchema = lazySchema(() =>
 )
 
 /**
+ * Component declarations whose shape may still change live under
+ * `experimental`. A value that is not an object is ignored at load time.
+ */
+const PluginManifestExperimentalSchema = lazySchema(() =>
+  z.object({
+    experimental: z.preprocess(
+      value =>
+        typeof value === 'object' && value !== null && !Array.isArray(value)
+          ? value
+          : undefined,
+      z
+        .object({
+          ...PluginManifestThemesSchema().partial().shape,
+          ...PluginManifestMonitorsSchema().partial().shape,
+        })
+        .optional()
+        .describe(
+          'Components whose manifest shape may change without a deprecation cycle. ' +
+            'Move a key out of here once it is promoted to stable.',
+        ),
+    ),
+  }),
+)
+
+/**
  * Plugin manifest file (plugin.json)
  *
  * This schema validates the structure of plugin manifests and provides
@@ -1034,6 +1059,7 @@ export const PluginManifestSchema = lazySchema(() =>
     ...PluginManifestMonitorsSchema().partial().shape,
     ...PluginManifestSettingsSchema().partial().shape,
     ...PluginManifestUserConfigSchema().partial().shape,
+    ...PluginManifestExperimentalSchema().partial().shape,
   }),
 )
 

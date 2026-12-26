@@ -29,6 +29,9 @@ const MARKETPLACE_ONLY_MANIFEST_FIELDS = new Set([
   'id',
 ])
 
+/** Components declared under `experimental` rather than at the top level. */
+const EXPERIMENTAL_COMPONENT_KEYS = ['monitors', 'themes']
+
 export type ValidationResult = {
   success: boolean
   errors: ValidationError[]
@@ -237,6 +240,34 @@ export async function validatePluginManifest(
         })
       }
       toValidate = stripped
+    }
+    for (const key of EXPERIMENTAL_COMPONENT_KEYS) {
+      if (key in obj) {
+        warnings.push({
+          path: key,
+          message:
+            `'${key}' is an experimental component; declare it under 'experimental.${key}' ` +
+            `instead of at the top level. Top-level still loads for now but will be ` +
+            `removed in a future release.`,
+        })
+      }
+    }
+    if (
+      'experimental' in obj &&
+      (typeof obj.experimental !== 'object' ||
+        obj.experimental === null ||
+        Array.isArray(obj.experimental))
+    ) {
+      warnings.push({
+        path: 'experimental',
+        message: `'experimental' must be an object containing component declarations; got ${
+          obj.experimental === null
+            ? 'null'
+            : Array.isArray(obj.experimental)
+              ? 'array'
+              : typeof obj.experimental
+        }. It will be ignored at load time.`,
+      })
     }
   }
 

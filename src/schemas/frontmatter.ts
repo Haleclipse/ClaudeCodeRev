@@ -105,9 +105,12 @@ const SkillFrontmatterSchema = lazySchema(() =>
     lspServers: z.unknown().optional().describe('@internal'),
     agents: z.unknown().optional().describe('@internal'),
     outputStyles: z.unknown().optional().describe('@internal'),
+    themes: z.unknown().optional().describe('@internal'),
+    workflows: z.unknown().optional().describe('@internal'),
     channels: z.unknown().optional().describe('@internal'),
     monitors: z.unknown().optional().describe('@internal'),
     settings: z.unknown().optional().describe('@internal'),
+    experimental: z.unknown().optional().describe('@internal'),
   }),
 )
 

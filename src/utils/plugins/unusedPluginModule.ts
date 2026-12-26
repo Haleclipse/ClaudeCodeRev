@@ -19,4 +19,5 @@ export const PLUGIN_MANIFEST_COMPONENT_KEYS = [
   'channels',
   'monitors',
   'settings',
+  'experimental',
 ]
