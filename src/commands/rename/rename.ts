@@ -1,24 +1,14 @@
 import type { UUID } from 'crypto'
 import { getSessionId } from '../../bootstrap/state.js'
-import {
-  getBridgeBaseUrlOverride,
-  getBridgeTokenOverride,
-} from '../../bridge/bridgeConfig.js'
 import { renameJobForSession } from '../../jobs/state.js'
-import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type {
   LocalJSXCommandContext,
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
-import { updateSessionName } from '../../utils/concurrentSessions.js'
 import { wrapInSystemReminder } from '../../utils/messages.js'
-import {
-  getTranscriptPath,
-  saveAgentName,
-  saveCustomTitle,
-} from '../../utils/sessionStorage.js'
 import { isTeammate } from '../../utils/teammate.js'
+import { applySessionName } from './applySessionName.js'
 import { generateSessionName } from './generateSessionName.js'
 
 /** Tells the model the name the user gave this session. */
@@ -59,50 +49,12 @@ export async function performRename(
   }
 
   const sessionId = getSessionId() as UUID
-  const fullPath = getTranscriptPath()
+  await applySessionName(newName, 'user')
+  context.setStandaloneAgentContext({ name: newName })
 
-  // Always save the custom title (session name)
-  await saveCustomTitle(sessionId, newName, fullPath)
-
-  // Sync title to bridge session on claude.ai/code (best-effort, non-blocking).
-  // v2 env-less bridge stores cse_* in replBridgeSessionId —
-  // updateBridgeSessionTitle retags internally for the compat endpoint.
-  const appState = context.getAppState()
-  const bridgeSessionId = appState.replBridgeSessionId
-  if (bridgeSessionId) {
-    const tokenOverride = getBridgeTokenOverride()
-    void import('../../bridge/createSession.js').then(
-      ({ updateBridgeSessionTitle }) =>
-        updateBridgeSessionTitle(bridgeSessionId, newName, {
-          baseUrl: getBridgeBaseUrlOverride(),
-          getAccessToken: tokenOverride ? () => tokenOverride : undefined,
-        }).catch(() => {}),
-    )
-  }
-
-  // Also persist as the session's agent name for prompt-bar display
-  await saveAgentName(sessionId, newName, fullPath)
-  context.setAppState(prev => ({
-    ...prev,
-    standaloneAgentContext: {
-      ...prev.standaloneAgentContext,
-      name: newName,
-    },
-  }))
-
-  // An attached cloud session keeps its own title; rename that one too.
-  const remote = getRemoteSessionHandle()
-  if (remote?.kind === 'ccr' && remote.sessionId) {
-    const remoteSessionId = remote.sessionId
-    void import('../../utils/teleport/api.js').then(({ updateSessionTitle }) =>
-      updateSessionTitle(remoteSessionId, newName),
-    )
-  }
-
-  // Keep the background job and session registry names in step. The job
-  // records a generated name as the user's too
+  // Keep the background job name in step. The job records a generated name as
+  // the user's too
   await renameJobForSession(sessionId, newName, 'user')
-  await updateSessionName(newName)
 
   return { message: `Session renamed to: ${newName}`, newName, isGenerated }
 }

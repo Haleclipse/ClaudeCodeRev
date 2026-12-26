@@ -1,17 +1,13 @@
-import type { UUID } from 'crypto'
 import { type FSWatcher, watch } from 'fs'
 import { useEffect } from 'react'
 import { getIsRemoteMode, getSessionId } from '../bootstrap/state.js'
+import { applySessionName } from '../commands/rename/applySessionName.js'
 import { getJobDir, getJobShortId, readJobState } from '../jobs/state.js'
-import { updateSessionName } from '../utils/concurrentSessions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import {
   getCurrentSessionAgentName,
   getCurrentSessionTitle,
-  saveAgentName,
-  saveAiGeneratedTitle,
-  saveCustomTitle,
 } from '../utils/sessionStorage.js'
 import { setUnusedSlot } from '../utils/unusedSlot.js'
 
@@ -35,15 +31,9 @@ export function useBgSessionStateFile(
         state.name === getCurrentSessionTitle(getSessionId())
       )
         return
-      const sessionId = getSessionId() as UUID
       const source = state.nameSource ?? 'auto'
-      void saveAgentName(sessionId, state.name, undefined, source)
-      if (source === 'user') {
-        void saveCustomTitle(sessionId, state.name)
-        onRename?.(state.name)
-      } else {
-        saveAiGeneratedTitle(sessionId, state.name)
-      }
+      void applySessionName(state.name, source)
+      if (source === 'user') onRename?.(state.name)
     }
     try {
       watcher = watch(jobDir, (_event, filename) => {
@@ -70,10 +60,7 @@ export function useBgSessionStateFile(
     if (getIsRemoteMode()) return
     setUnusedSlot((name: string) => {
       if (!name || name === getCurrentSessionAgentName()) return
-      const sessionId = getSessionId() as UUID
-      void saveAgentName(sessionId, name, undefined, 'user')
-      void saveCustomTitle(sessionId, name, undefined, 'user')
-      void updateSessionName(name)
+      void applySessionName(name, 'user')
       onRename?.(name)
     })
     return () => setUnusedSlot(null)
