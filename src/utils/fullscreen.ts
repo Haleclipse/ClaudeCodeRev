@@ -277,6 +277,27 @@ export function getFullscreenEntryPath(
     : 'gb_off'
 }
 
+/** The renderer an entry path leads to, for event metadata. */
+export function getRendererModeForEntryPath(
+  entryPath: ReturnType<typeof getFullscreenEntryPath> | 'ant_default',
+): 'fullscreen' | 'default' {
+  switch (entryPath) {
+    case 'env_on':
+    case 'bg_forced_on':
+    case 'settings_on':
+    case 'ant_default':
+    case 'downsell_on':
+    case 'gb_on':
+      return 'fullscreen'
+    case 'env_off':
+    case 'tmux_cc_auto_off':
+    case 'win_ssh_auto_off':
+    case 'settings_off':
+    case 'gb_off':
+      return 'default'
+  }
+}
+
 /**
  * Explicit CLAUDE_CODE_NO_FLICKER setting ('on' / 'off'), or undefined when
  * unset. Reported in tengu_init.
