@@ -48,6 +48,7 @@ import {
   isLeanPromptEnabled,
 } from '../utils/model/leanPrompt.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
+import { getFastModeModelDisplay } from '../utils/fastMode.js'
 import { feature } from 'bun:bundle'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { shouldUseGlobalCacheScope } from '../utils/betas.js'
@@ -749,7 +750,7 @@ export async function computeSimpleEnvInfo(
       : `Claude Code is available as a CLI in the terminal, desktop app (Mac/Windows), web app (claude.ai/code), and IDE extensions (VS Code, JetBrains).`,
     process.env.USER_TYPE === 'ant' && isUndercover()
       ? null
-      : `Fast mode for Claude Code uses Claude Opus 4.6 with faster output (it does not downgrade to a smaller model). It can be toggled with /fast and is only available on Opus 4.6.`,
+      : `Fast mode for Claude Code uses Claude ${getFastModeModelDisplay()} with faster output (it does not downgrade to a smaller model). It can be toggled with /fast and is only available on ${getFastModeModelDisplay()}.`,
   ].filter(item => item !== null)
 
   return [
