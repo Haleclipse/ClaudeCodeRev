@@ -343,6 +343,7 @@ import {
   hasSkipDangerousModePermissionPrompt,
 } from './utils/settings/settings.js'
 import { resetSettingsCache } from './utils/settings/settingsCache.js'
+import type { Color } from './ink/styles.js'
 import type { ValidationError } from './utils/settings/validation.js'
 import { getSkillUsageScore } from './utils/suggestions/skillUsageTracking.js'
 import {
@@ -4126,12 +4127,17 @@ async function run(): Promise<CommanderCommand> {
         ccrMirrorEnabled = isCcrMirrorEnabled()
       }
 
+      // No gradient is set here; the context keeps its place
+      let prideGradient = undefined as Color[] | undefined
       const initialState: AppState = {
         settings: getInitialSettings(),
         tasks: {},
         taskDecorations: {},
-        ...(sessionNameArg && {
-          standaloneAgentContext: { name: sessionNameArg },
+        ...((sessionNameArg || prideGradient) && {
+          standaloneAgentContext: {
+            ...(sessionNameArg && { name: sessionNameArg }),
+            prideGradient,
+          },
         }),
         agentNameRegistry: new Map(),
         agentTypesInvokedThisSession: new Set(),
