@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { getTotalOutputTokens } from '../../bootstrap/state.js'
 import type { QuerySource } from '../../constants/querySource.js'
 import { clearSystemPromptSections } from '../../constants/systemPromptSections.js'
 import { getUserContext } from '../../context.js'
@@ -90,6 +91,15 @@ export function runPostCompactCleanup(
     void import('../../utils/attributionHooks.js').then(m =>
       m.sweepFileContentCache(),
     )
+  }
+  // Count the output so far as acknowledged, so a model or effort switch right
+  // after this cleanup does not ask to confirm a cache miss
+  if (isMainThreadCompact && setAppState) {
+    const tokens = getTotalOutputTokens()
+    setAppState(prev => {
+      if (prev.cacheMissAckedAtOutputTokens === tokens) return prev
+      return { ...prev, cacheMissAckedAtOutputTokens: tokens }
+    })
   }
   clearSessionMessagesCache()
 }
