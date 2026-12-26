@@ -20,7 +20,7 @@ import { Pane } from '../components/design-system/Pane.js'
 import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import { Tree, TreeRow } from '../components/design-system/Tree.js'
 // Side-effect import; no visible usage.
-import '../components/DoctorUnusedSection.js'
+import { SkillListingDoctorSection } from '../components/DoctorUnusedSection.js'
 import { SandboxDoctorSection } from '../components/sandbox/SandboxDoctorSection.js'
 import { ValidationErrorsList } from '../components/ValidationErrorsList.js'
 import { useSettingsErrors } from '../hooks/notifs/useSettingsErrors.js'
@@ -415,8 +415,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       <McpParsingWarnings />
 
       <KeybindingWarnings />
-      {/* Gated; contents not visible. */}
-      {null}
+      <SkillListingDoctorSection />
 
       {/* Environment Variables */}
       {envValidationErrors.length > 0 && (

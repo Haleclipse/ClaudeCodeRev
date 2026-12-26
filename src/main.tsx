@@ -202,6 +202,8 @@ import {
   filterCommandsForThinClient,
   filterNonInteractiveCommands,
   getCommands,
+  getSkillOverride,
+  isSkillToolCommand,
 } from './commands.js'
 import type { StatsStore } from './context/stats.js'
 import {
@@ -242,7 +244,7 @@ import {
 import type { LogOption } from './types/logs.js'
 import type { Message as MessageType } from './types/message.js'
 // Side-effect import; no visible usage.
-import './tools/SkillTool/listingBudget.js'
+import { computeSkillListingBudget } from './tools/SkillTool/listingBudget.js'
 import './tools/utils.js'
 import { mergeAgentMcpServers } from './utils/agentMcpServers.js'
 import { assertMinVersion } from './utils/autoUpdater.js'
@@ -342,6 +344,7 @@ import {
 } from './utils/settings/settings.js'
 import { resetSettingsCache } from './utils/settings/settingsCache.js'
 import type { ValidationError } from './utils/settings/validation.js'
+import { getSkillUsageScore } from './utils/suggestions/skillUsageTracking.js'
 import {
   logPluginLoadErrors,
   logPluginsEnabledForSession,
@@ -4142,7 +4145,18 @@ async function run(): Promise<CommanderCommand> {
         toolPermissionContext: effectiveToolPermissionContext,
         agent: mainThreadAgentDefinition?.agentType,
         agentDefinitions,
-        skillTruncationStats: null,
+        skillTruncationStats: computeSkillListingBudget(
+          commands.filter(isSkillToolCommand),
+          initialMainLoopModel
+            ? getContextWindowForModel(initialMainLoopModel, getSdkBetas())
+            : undefined,
+          new Set(
+            commands
+              .filter(c => getSkillOverride(c) === 'name-only')
+              .map(c => c.name),
+          ),
+          c => getSkillUsageScore(c.name),
+        ),
         skillTools: [],
         mcp: {
           clients: [],

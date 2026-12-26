@@ -48,7 +48,11 @@ export function isBundledSkill(cmd: Command): boolean {
   return cmd.type === 'prompt' && cmd.source === 'bundled'
 }
 
-export type SkillListingBudgetMode = 'fits' | 'truncate' | 'names-only'
+export type SkillListingBudgetMode =
+  | 'fits'
+  | 'truncate'
+  | 'names-only'
+  | 'priority'
 
 export type SkillListingBudgetStats = {
   cappedSkills: string[]
@@ -65,6 +69,7 @@ export function computeSkillListingBudget(
   commands: Command[],
   contextWindowTokens?: number,
   nameOnlyNames?: Set<string>,
+  usageScore?: (cmd: Command) => number,
 ): SkillListingBudgetStats {
   const budget = getCharBudget(contextWindowTokens)
   const budgetFromEnv = Number(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET) > 0
@@ -108,6 +113,36 @@ export function computeSkillListingBudget(
     0,
   )
   const truncatable = entries.filter(e => !isProtected(e))
+  if (usageScore) {
+    // Every skill lists at least its name (protected ones their whole entry);
+    // what is left goes to full descriptions, most used first
+    const minimumChars =
+      entries.reduce(
+        (sum, e) => sum + (isProtected(e) ? e.entryLen : e.cmd.name.length + 2),
+        0,
+      ) + Math.max(0, entries.length - 1)
+    let spareChars = budget - minimumChars
+    const byScore = truncatable
+      .slice()
+      .sort((a, b) => usageScore(b.cmd) - usageScore(a.cmd))
+    const dropped: typeof truncatable = []
+    for (const e of byScore) {
+      const descriptionChars = e.entryLen - (e.cmd.name.length + 2)
+      if (descriptionChars <= spareChars) spareChars -= descriptionChars
+      else dropped.push(e)
+    }
+    dropped.sort((a, b) => b.descLen - a.descLen)
+    return {
+      cappedSkills,
+      budgetMode: 'priority',
+      maxDescLen: 0,
+      budgetTruncatedSkills: dropped.map(e => e.cmd.name),
+      totalChars,
+      rawTotalChars,
+      budget,
+      budgetFromEnv,
+    }
+  }
   const truncatableNameChars =
     truncatable.reduce((sum, e) => sum + e.cmd.name.length + 4, 0) +
     Math.max(0, truncatable.length - 1)

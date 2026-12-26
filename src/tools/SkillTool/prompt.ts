@@ -51,7 +51,7 @@ function formatCommandDescription(cmd: Command): string {
 export function formatCommandsWithinBudget(
   commands: Command[],
   contextWindowTokens?: number,
-  _usageScore?: (cmd: Command) => number,
+  usageScore?: (cmd: Command) => number,
 ): string {
   if (commands.length === 0) return ''
 
@@ -99,6 +99,42 @@ export function formatCommandsWithinBudget(
   // Calculate max description length for non-bundled commands
   if (restCommands.length === 0) {
     return fullEntries.map(e => e.full).join('\n')
+  }
+
+  if (usageScore) {
+    // Keep full descriptions for the most used of the rest while they fit;
+    // the others list just their name
+    const candidates = commands
+      .map((_, i) => i)
+      .filter(i => !bundledIndices.has(i))
+    const nameWidth = (i: number) => stringWidth(commands[i]!.name) + 2
+    const fullWidth = (i: number) => stringWidth(fullEntries[i]!.full)
+    const minimumWidth =
+      commands.reduce(
+        (sum, _, i) =>
+          sum + (bundledIndices.has(i) ? fullWidth(i) : nameWidth(i)),
+        0,
+      ) +
+      (commands.length - 1)
+    let spareWidth = budget - minimumWidth
+    const described = new Set<number>()
+    const byScore = candidates
+      .slice()
+      .sort((a, b) => usageScore(commands[b]!) - usageScore(commands[a]!))
+    for (const i of byScore) {
+      const descriptionWidth = fullWidth(i) - nameWidth(i)
+      if (descriptionWidth <= spareWidth) {
+        described.add(i)
+        spareWidth -= descriptionWidth
+      }
+    }
+    return commands
+      .map((cmd, i) =>
+        bundledIndices.has(i) || described.has(i)
+          ? fullEntries[i]!.full
+          : `- ${cmd.name}`,
+      )
+      .join('\n')
   }
 
   const restNameOverhead =

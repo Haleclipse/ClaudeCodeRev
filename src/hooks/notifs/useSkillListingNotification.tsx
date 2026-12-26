@@ -4,32 +4,36 @@ import { getOriginalCwd, getSdkBetas } from '../../bootstrap/state.js'
 import { getSkillOverride, getSkillToolCommands } from '../../commands.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import { computeSkillListingBudget } from '../../tools/SkillTool/listingBudget.js'
-import { isSkillsAsToolsEnabled } from '../../tools/utils.js'
+// Side-effect import; no visible usage.
+import '../../tools/utils.js'
 import { getContextWindowForModel } from '../../utils/context.js'
 import { logError } from '../../utils/log.js'
+import { getSkillUsageScore } from '../../utils/suggestions/skillUsageTracking.js'
 
 /**
- * Subscribes to AppState.mainLoopModel and setAppState. In the bundle the effect
- * only returns.
+ * Keeps AppState.skillTruncationStats in step with the main loop model, whose
+ * context window sets the skill listing budget.
  */
 export function useSkillListingNotification(): void {
   const setAppState = useSetAppState()
   const mainLoopModel = useAppState(s => s.mainLoopModel)
   useEffect(() => {
-    // Gated: the body after the return is not visible. It is inferred from the
-    // callbacks, functions and module dependencies the bundle keeps
-    if (!!(1 as number)) return
-    if (!isSkillsAsToolsEnabled()) return
+    let cancelled = false
     getSkillToolCommands(getOriginalCwd())
       .then(skills => {
+        if (cancelled) return
+        const nameOnlyNames = new Set(
+          skills
+            .filter(skill => getSkillOverride(skill) === 'name-only')
+            .map(skill => skill.name),
+        )
         const stats = computeSkillListingBudget(
           skills,
-          getContextWindowForModel(mainLoopModel as string, getSdkBetas()),
-          new Set(
-            skills
-              .filter(skill => getSkillOverride(skill) === 'name-only')
-              .map(skill => skill.name),
-          ),
+          mainLoopModel
+            ? getContextWindowForModel(mainLoopModel, getSdkBetas())
+            : undefined,
+          nameOnlyNames,
+          skill => getSkillUsageScore(skill.name),
         )
         setAppState(prev =>
           isEqual(prev.skillTruncationStats, stats)
@@ -38,5 +42,8 @@ export function useSkillListingNotification(): void {
         )
       })
       .catch(logError)
+    return () => {
+      cancelled = true
+    }
   }, [mainLoopModel, setAppState])
 }

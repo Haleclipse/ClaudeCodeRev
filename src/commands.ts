@@ -659,7 +659,7 @@ export function isSkillOff(cmd: Command): boolean {
   return getSkillOverride(cmd) === 'off'
 }
 
-function isSkillToolCommand(cmd: Command): boolean {
+export function isSkillToolCommand(cmd: Command): boolean {
   return (
     cmd.type === 'prompt' &&
     !cmd.disableModelInvocation &&
