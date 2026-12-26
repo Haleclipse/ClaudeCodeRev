@@ -260,6 +260,7 @@ import {
 } from 'src/utils/sessionStorage.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import 'src/utils/attributionHooks.js'
+import { saveGlobalConfig } from 'src/utils/config.js'
 import pMap from 'p-map'
 import {
   setupSdkMcpClients,
@@ -352,6 +353,7 @@ import {
   modelSupportsMaxEffort,
   modelSupportsXhighEffort,
   EFFORT_LEVELS,
+  parseEffortValue,
   resolveAppliedEffort,
 } from 'src/utils/effort.js'
 import { modelSupportsAdaptiveThinking } from 'src/utils/thinking.js'
@@ -2444,12 +2446,26 @@ function runHeadlessStreaming(
       // MCP pre-wait runs once per run(), before the first command
       let isFirstCommand = true
 
+      // An orphaned permission response goes before anything else queued
+      const isOrphanedPermission = (cmd: QueuedCommand) =>
+        isMainThread(cmd) && cmd.mode === 'orphaned-permission'
+      const dequeueNextCommand = () => {
+        const orphaned = dequeue(isOrphanedPermission)
+        if (orphaned) {
+          logForDebugging(
+            `drainCommandQueue: prioritizing orphaned-permission for toolUseID=${orphaned.orphanedPermission?.permissionResult?.toolUseID ?? '<unknown>'}`,
+          )
+          return orphaned
+        }
+        return dequeue(isMainThread)
+      }
+
       // Extract command processing into a named function for the do-while pattern.
       // Drains the queue, batching consecutive prompt-mode commands into one
       // ask() call so messages that queued up during a long turn coalesce
       // into a single follow-up turn instead of N separate turns.
       const drainCommandQueue = async () => {
-        while ((command = dequeue(isMainThread))) {
+        while ((command = dequeueNextCommand())) {
           if (
             command.mode !== 'prompt' &&
             command.mode !== 'orphaned-permission' &&
@@ -4651,7 +4667,25 @@ function runHeadlessStreaming(
             injectModelSwitchBreadcrumbs(modelArg, newModel)
           }
 
+          // Apply the effort level to this session only; a value that does not
+          // parse is not applied
           if ('effortLevel' in incoming) {
+            const effortValue =
+              incoming.effortLevel == null
+                ? undefined
+                : parseEffortValue(incoming.effortLevel)
+            if (incoming.effortLevel == null || effortValue !== undefined) {
+              setAppState(prev =>
+                prev.effortValue === effortValue
+                  ? prev
+                  : { ...prev, effortValue },
+              )
+              saveGlobalConfig(prev =>
+                prev.unpinOpus47LaunchEffort
+                  ? prev
+                  : { ...prev, unpinOpus47LaunchEffort: true },
+              )
+            }
             structuredIO.sessionState.notifyMetadataChanged({
               effort_level:
                 incoming.effortLevel == null
