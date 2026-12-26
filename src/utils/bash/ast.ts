@@ -2886,10 +2886,11 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
         } else if (a[1] && /^-\d+$/.test(a[1])) {
           a = a.slice(2) // `nice -10 cmd`
         } else if (a[1] && (/[$(`]/.test(a[1]) || containsAnyPlaceholder(a[1]))) {
-          // SECURITY: walkArgument returns node.text for arithmetic_expansion,
-          // so `nice $((0-5)) jq ...` has a[1]='$((0-5))'. Bash expands it to
-          // '-5' (legacy nice syntax) and execs jq; we'd slice(1) here and
-          // set name='$((0-5))' which skips the jq system() check entirely.
+          // SECURITY: arithmetic_expansion reaches argv as VAR_PLACEHOLDER, so
+          // in `nice $((0-5)) jq ...` a[1] is that placeholder. Bash expands
+          // the expression to '-5' (legacy nice syntax) and execs jq; we'd
+          // slice(1) here and set name to the placeholder, which skips the jq
+          // system() check entirely.
           // Fail closed — mirrors the timeout-duration fail-closed above.
           return {
             ok: false,
