@@ -789,6 +789,40 @@ export function Config({
         })
       },
     },
+    {
+      id: 'worktreeBaseRef',
+      label: 'Worktree base ref',
+      value: settingsData?.worktree?.baseRef ?? 'fresh',
+      options: ['fresh', 'head'],
+      type: 'enum' as const,
+      onChange(ref: string) {
+        const baseRef = ref as 'fresh' | 'head'
+        const result = updateSettingsForSource('userSettings', {
+          worktree: {
+            ...settingsData?.worktree,
+            baseRef,
+          },
+        })
+        if (result.error) {
+          logError(result.error)
+          return
+        }
+        setSettingsData(prev => ({
+          ...prev,
+          worktree: {
+            ...prev?.worktree,
+            baseRef,
+          },
+        }))
+        setChanges(prev => ({ ...prev, worktreeBaseRef: baseRef }))
+        logEvent('tengu_config_changed', {
+          setting:
+            'worktreeBaseRef' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          value:
+            baseRef as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+      },
+    },
     ...(feature('TRANSCRIPT_CLASSIFIER') && showAutoInDefaultModePicker
       ? [
           {
