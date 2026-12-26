@@ -14,5 +14,7 @@ import '../services/analytics/featureHealth.js'
 import '../state/appStoreContext.js'
 import '../utils/browser.js'
 import '../utils/truncate.js'
+import './design-system/KeyboardShortcutHint.js'
+import '../keybindings/chordFormat.js'
 
 const UNUSED_ISSUE_FRAME_PREFIX = `${FRAME_ICON}  `

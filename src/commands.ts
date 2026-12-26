@@ -88,6 +88,8 @@ const recapCommand = feature('AWAY_SUMMARY')
       require('./commands/recap/index.js') as typeof import('./commands/recap/index.js')
     ).default
   : null
+// Gated command slot after /recap; always null
+const gatedCommandAfterRecap: Command | null = null
 // Gated command slots; always null
 const gatedSlashCommand1: Command | null = null
 const gatedSlashCommand2: Command | null = null
@@ -368,6 +370,7 @@ const COMMANDS = memoize((): Command[] => [
     : []),
   ...(voiceCommand ? [voiceCommand] : []),
   ...(recapCommand ? [recapCommand] : []),
+  ...(gatedCommandAfterRecap ? [gatedCommandAfterRecap] : []),
   permissions,
   plan,
   powerup,

@@ -267,6 +267,8 @@ export type AppState = DeepImmutable<{
   // Reset along with the conversation; no reader or writer of entries is
   // visible.
   frameUrls: Record<string, string>
+  // Reset along with the conversation; no reader is visible.
+  frameBannerHidden: boolean
   elicitation: {
     queue: ElicitationRequestEvent[]
   }
@@ -608,6 +610,7 @@ export function getDefaultAppState(): AppState {
     },
     autoUpdaterResult: null,
     frameUrls: {},
+    frameBannerHidden: false,
     elicitation: {
       queue: [],
     },

@@ -57,6 +57,8 @@ export const cacheDiagnosisBeta = betaHeader(
   'cache_diagnosis',
   'cache-diagnosis-2026-04-07',
 )
+// Gated slot; always null
+const gatedBeta: BetaHeader | null = null
 
 const BETA_HEADER_ENTRIES = Object.freeze(
   [
@@ -79,6 +81,7 @@ const BETA_HEADER_ENTRIES = Object.freeze(
     afkModeBeta,
     advisorToolBeta,
     cacheDiagnosisBeta,
+    gatedBeta,
   ].filter(e => e !== null),
 )
 const BETA_HEADER_ENTRIES_BY_HEADER = new Map(
@@ -106,6 +109,7 @@ export const CLI_INTERNAL_BETA_HEADER =
   process.env.USER_TYPE === 'ant' ? 'cli-internal-2026-02-09' : ''
 export const ADVISOR_BETA_HEADER = advisorToolBeta.header
 export const CACHE_DIAGNOSIS_BETA_HEADER = cacheDiagnosisBeta.header
+export const GATED_BETA_HEADER = gatedBeta?.header ?? ''
 
 /**
  * Bedrock only supports a limited number of beta headers and only through

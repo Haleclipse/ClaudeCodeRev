@@ -1,7 +1,18 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { useSettings } from '../hooks/useSettings.js'
+// Side-effect import; no visible usage.
+import '../ink/supports-hyperlinks.js'
 import { Link, Text } from '../ink.js'
+// Side-effect imports; no visible usage.
+import '../services/analytics/featureHealth.js'
+import '../utils/debug.js'
 import { applyPrUrlTemplate, type PrReviewState } from '../utils/ghPrStatus.js'
+
+// Gated; contents not visible.
+const enum GatedEffect {
+  Enabled = 0,
+}
+const gatedEffectFlag = false
 
 type Props = {
   number: number
@@ -18,6 +29,12 @@ export function PrBadge({
 }: Props): React.ReactNode {
   const url = applyPrUrlTemplate(rawUrl, useSettings()?.prUrlTemplate)
   const statusColor = getPrStatusColor(reviewState)
+  // Gated; contents not visible. The effect returns at once: the cleanup after
+  // that line is never created, and only keeps what the gated body captures.
+  useEffect(() => {
+    if (!GatedEffect.Enabled) return
+    return () => void [url, rawUrl, gatedEffectFlag]
+  }, [url, rawUrl])
   const label = (
     <Text color={statusColor} dimColor={!statusColor && !bold} bold={bold}>
       #{number}
