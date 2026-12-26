@@ -6,8 +6,10 @@
 import figures from 'figures'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Select } from '../../components/CustomSelect/select.js'
+import { Byline } from '../../components/design-system/Byline.js'
 import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { LoadingState } from '../../components/design-system/LoadingState.js'
 import { ProgressBar } from '../../components/design-system/ProgressBar.js'
 import { Ratchet } from '../../components/design-system/Ratchet.js'
@@ -557,10 +559,22 @@ function ErrorView({
     { context: 'Confirmation' },
   )
   return (
-    <Dialog title="Extra usage" onCancel={onClose} color="error">
+    <Dialog
+      title="Extra usage"
+      onCancel={onClose}
+      color="error"
+      inputGuide={
+        <Byline>
+          <KeyboardShortcutHint
+            chord="enter"
+            action={`open ${USAGE_SETTINGS_URL}`}
+          />
+          <KeyboardShortcutHint chord="escape" action="cancel" />
+        </Byline>
+      }
+    >
       <Box flexDirection="column" gap={1}>
         <Text color="error">{msg}</Text>
-        <Text dimColor>Enter to open {USAGE_SETTINGS_URL} · Esc to close</Text>
       </Box>
     </Dialog>
   )
