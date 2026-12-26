@@ -300,11 +300,7 @@ export async function claimSpareSession(
   } catch (error) {
     return dispatchCold('reply-throw', errorMessage(error))
   }
-  // Merged after the reply, with what the worker has written by then
-  const jobDir = getJobDir(spare.jobId)
-  invalidateJobState(jobDir)
-  const current = (await readJobState(jobDir)) ?? state
-  await writeJobState(jobDir, { ...current, ...state }).catch(logError)
+  await writeJobState(getJobDir(spare.jobId), state).catch(logError)
   logForDebugging('[PERF:bg-claim-end]')
   logFeatureOk('job_claim_spare')
   return { ok: true, jobId: spare.jobId }
