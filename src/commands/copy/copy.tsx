@@ -6,6 +6,7 @@ import type { CommandResultDisplay } from '../../commands.js'
 import type { OptionWithDescription } from '../../components/CustomSelect/select.js'
 import { Select } from '../../components/CustomSelect/select.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { ExitHint } from '../../components/design-system/ExitHint.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../components/design-system/Pane.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
@@ -317,7 +318,7 @@ function CopyPicker({
             onDone('Copy cancelled', { display: 'system' })
           }}
         />
-        <Text dimColor>
+        <ExitHint>
           <Byline>
             <KeyboardShortcutHint
               chord="enter"
@@ -331,7 +332,7 @@ function CopyPicker({
               format={{ keyCase: 'lower' }}
             />
           </Byline>
-        </Text>
+        </ExitHint>
       </Box>
     </Pane>
   )

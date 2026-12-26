@@ -2,6 +2,7 @@ import { toString as qrToString } from 'qrcode'
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { Byline } from '../../components/design-system/Byline.js'
+import { ExitHint } from '../../components/design-system/ExitHint.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../components/design-system/Pane.js'
 import { Tab, Tabs } from '../../components/design-system/Tabs.js'
@@ -60,7 +61,7 @@ function MobileQRCode({ onDone }: Props): React.ReactNode {
   useKeybinding('confirm:no', handleClose, { context: 'Confirmation' })
 
   function handleKeyDown(e: KeyboardEvent): void {
-    if ((e.key === 'q' && !e.ctrl && !e.meta) || (e.ctrl && e.key === 'c')) {
+    if (e.key === 'q' && !e.ctrl && !e.meta) {
       e.preventDefault()
       onDone()
     }
@@ -82,12 +83,12 @@ function MobileQRCode({ onDone }: Props): React.ReactNode {
         </Tabs>
 
         {/* Controls */}
-        <Text dimColor>
+        <ExitHint>
           <Byline>
             <KeyboardShortcutHint chord="tab" action="switch" />
-            <KeyboardShortcutHint chord="escape" action="close" />
+            <KeyboardShortcutHint chord="escape" action="cancel" />
           </Byline>
-        </Text>
+        </ExitHint>
       </Box>
     </Pane>
   )

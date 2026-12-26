@@ -1,6 +1,7 @@
 import { toString as qrToString } from 'qrcode'
 import * as React from 'react'
 import { useEffect, useState } from 'react'
+import { ExitHint } from '../../components/design-system/ExitHint.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../components/design-system/Pane.js'
 import { Box, Text } from '../../ink.js'
@@ -46,9 +47,9 @@ function SessionInfo({ onDone }: Props): React.ReactNode {
         <Text color="warning">
           Not in remote mode. Start with `claude --remote` to use this command.
         </Text>
-        <Text dimColor>
-          <KeyboardShortcutHint chord="escape" action="close" parens />
-        </Text>
+        <ExitHint>
+          <KeyboardShortcutHint chord="escape" action="cancel" parens />
+        </ExitHint>
       </Pane>
     )
   }
@@ -69,9 +70,9 @@ function SessionInfo({ onDone }: Props): React.ReactNode {
       </Box>
 
       <Box marginBottom={1}>
-        <Text dimColor>
-          <KeyboardShortcutHint chord="escape" action="close" parens />
-        </Text>
+        <ExitHint>
+          <KeyboardShortcutHint chord="escape" action="cancel" parens />
+        </ExitHint>
       </Box>
 
       {/* QR Code - silently fails if generation errors, URL is still shown */}
