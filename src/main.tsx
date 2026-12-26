@@ -1,3 +1,4 @@
+import { registerMemorySummaryOnExit } from './utils/sdkMemoryTelemetry.js'
 // These side-effects must run before all other imports:
 // 1. profileCheckpoint marks entry before heavy module evaluation begins
 // 2. startMdmRawRead fires MDM subprocesses (plutil/reg query) so they run in
@@ -63,6 +64,7 @@ import {
   initializeGrowthBook,
   refreshGrowthBookAfterAuthChange,
 } from './services/analytics/growthbook.js'
+import { getMemoryPeaks } from './services/analytics/metadata.js'
 import { fetchBootstrapData } from './services/api/bootstrap.js'
 import {
   type DownloadResult,
@@ -271,6 +273,7 @@ import {
 import {
   detectSessionStartType,
   initializeEntrypoint,
+  isSdkEntrypoint,
 } from './utils/entrypoint.js'
 import {
   hasNodeOption,
@@ -818,6 +821,9 @@ export function startDeferredPrefetches(): void {
       m.startEventLoopStallDetector(),
     )
   }
+
+  // SDK and -p sessions report their memory use on exit
+  if (isSdkEntrypoint()) registerMemorySummaryOnExit(getMemoryPeaks)
 }
 
 function loadSettingsFromFlag(settingsFile: string): void {

@@ -102,6 +102,7 @@ import {
 } from './utils/processUserInput/processUserInput.js'
 import { fetchSystemPromptParts } from './utils/queryContext.js'
 import { setCwd } from './utils/Shell.js'
+import { registerMemoryAttribution } from './utils/sdkMemoryTelemetry.js'
 import {
   flushSessionStorage,
   isChainParticipant,
@@ -281,6 +282,13 @@ export class QueryEngine {
     this.tmuxSocket = config.tmuxSocket
     this.isolationLatch = config.isolationLatch ?? createIsolationLatch()
     this.totalUsage = EMPTY_USAGE
+    registerMemoryAttribution('messages', () => ({
+      entries: this.mutableMessages.length,
+    }))
+    registerMemoryAttribution('file_state_cache', () => ({
+      entries: this.readFileState.size,
+      bytes: this.readFileState.calculatedSize,
+    }))
   }
 
   async *submitMessage(

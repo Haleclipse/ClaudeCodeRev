@@ -28,6 +28,16 @@ export function getKnownEntrypoint(): string | undefined {
     : undefined
 }
 
+/** Whether the session is driven by an SDK or by `claude -p`. */
+export function isSdkEntrypoint(): boolean {
+  const entrypoint = process.env.CLAUDE_CODE_ENTRYPOINT
+  return (
+    entrypoint === 'sdk-ts' ||
+    entrypoint === 'sdk-py' ||
+    entrypoint === 'sdk-cli'
+  )
+}
+
 export function initializeEntrypoint(isNonInteractive: boolean): void {
   // Skip if already set (e.g., by SDK or other entrypoints)
   if (process.env.CLAUDE_CODE_ENTRYPOINT) {

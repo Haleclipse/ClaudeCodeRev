@@ -14,6 +14,10 @@ import type {
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
+import {
+  markChildProcessExited,
+  trackChildProcess,
+} from '../../utils/sdkMemoryTelemetry.js'
 import { subprocessEnv } from '../../utils/subprocessEnv.js'
 /**
  * LSP client interface.
@@ -129,6 +133,12 @@ export function createLSPClient(
           spawnedProcess.once('spawn', onSpawn)
           spawnedProcess.once('error', onError)
         })
+        if (spawnedProcess.pid) {
+          trackChildProcess('lsp', spawnedProcess.pid)
+          spawnedProcess.once('close', () => {
+            if (spawnedProcess.pid) markChildProcessExited(spawnedProcess.pid)
+          })
+        }
 
         // Capture stderr for server diagnostics and errors
         if (process.stderr) {

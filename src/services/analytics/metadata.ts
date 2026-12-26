@@ -24,6 +24,10 @@ import {
   getParentSessionId as getParentSessionIdFromState,
 } from '../../bootstrap/state.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
+import {
+  type MemoryPeaks,
+  sampleChildProcessRss,
+} from '../../utils/sdkMemoryTelemetry.js'
 import { isOfficialMcpUrl } from '../mcp/officialRegistry.js'
 import { COMPUTER_USE_MCP_SERVER_NAME } from '../../utils/computerUse/common.js'
 import {
@@ -689,12 +693,27 @@ const buildEnvContext = memoize(async (): Promise<EnvContext> => {
 let prevCpuUsage: NodeJS.CpuUsage | null = null
 let prevWallTimeMs: number | null = null
 
+// Raised on every sample of the process metrics
+const memoryPeaks: MemoryPeaks = { rss: 0, heapUsed: 0, external: 0 }
+
+export function getMemoryPeaks(): MemoryPeaks {
+  return { ...memoryPeaks }
+}
+
 /**
  * Builds process metrics object for all users.
  */
 function buildProcessMetrics(): ProcessMetrics | undefined {
   try {
     const mem = process.memoryUsage()
+    if (mem.rss > memoryPeaks.rss) memoryPeaks.rss = mem.rss
+    if (mem.heapUsed > memoryPeaks.heapUsed) {
+      memoryPeaks.heapUsed = mem.heapUsed
+    }
+    if (mem.external > memoryPeaks.external) {
+      memoryPeaks.external = mem.external
+    }
+    sampleChildProcessRss()
     const cpu = process.cpuUsage()
     const now = Date.now()
 
