@@ -14,7 +14,8 @@ export function useSkillTruncationNotification(): void {
   const { addNotification, removeNotification } = useNotifications()
   const skillTruncationStats = useAppState(s => s.skillTruncationStats)
   useEffect(() => {
-    {
+    // The body sits in a block of its own, behind an always-true condition
+    if (!!(1 as number)) {
       if (getIsRemoteMode() || !skillTruncationStats) return
       const cappedCount = skillTruncationStats.cappedSkills.length
       const overBudget = skillTruncationStats.budgetMode !== 'fits'
