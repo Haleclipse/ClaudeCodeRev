@@ -260,6 +260,7 @@ import {
   isCacheDiagnosisBetaRejected,
   isValidAPIMessage,
   parseImageDimensionError,
+  type RefusalStopDetails,
 } from './errors.js'
 import {
   EMPTY_USAGE,
@@ -2666,7 +2667,10 @@ async function* queryModel(
             // the queued reference; direct mutation ensures the transcript
             // captures the final values.
             stopReason = part.delta.stop_reason
-            const delta = part.delta as typeof part.delta & DiagnosedResponse
+            const delta = part.delta as typeof part.delta &
+              DiagnosedResponse & {
+                stop_details?: RefusalStopDetails | null
+              }
             if (delta.diagnostics?.cache_miss_reason) {
               cacheMissReason = delta.diagnostics.cache_miss_reason
             }
@@ -2689,7 +2693,7 @@ async function* queryModel(
             const refusalMessage = getErrorMessageIfRefusal(
               part.delta.stop_reason,
               options.model,
-              part.delta.stop_details,
+              delta.stop_details,
               streamRequestId,
             )
             if (refusalMessage) {
