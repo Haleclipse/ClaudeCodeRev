@@ -1,5 +1,6 @@
 import { z } from 'zod/v4'
 import { lazySchema } from '../utils/lazySchema.js'
+import { MAX_PTY_DIMENSION } from './ptyProtocol.js'
 
 /** Daemon protocol version, carried as `proto` in the records below. */
 export const DAEMON_PROTOCOL_VERSION = 1
@@ -83,8 +84,8 @@ export const dispatchSchema = lazySchema(() =>
         name: z.string().optional(),
       })
       .optional(),
-    cols: z.number().int().positive().optional(),
-    rows: z.number().int().positive().optional(),
+    cols: z.number().int().positive().max(MAX_PTY_DIMENSION).optional(),
+    rows: z.number().int().positive().max(MAX_PTY_DIMENSION).optional(),
   }),
 )
 
@@ -209,8 +210,8 @@ export const controlRequestSchema = lazySchema(() => {
       proto,
       op: z.literal('attach'),
       short,
-      cols: z.number().int().min(1),
-      rows: z.number().int().min(1),
+      cols: z.number().int().min(1).max(MAX_PTY_DIMENSION),
+      rows: z.number().int().min(1).max(MAX_PTY_DIMENSION),
       attachId: z.string().optional(),
       // The terminal of the attaching client
       caps: z
@@ -226,8 +227,8 @@ export const controlRequestSchema = lazySchema(() => {
       proto,
       op: z.literal('resize'),
       short,
-      cols: z.number().int().min(1),
-      rows: z.number().int().min(1),
+      cols: z.number().int().min(1).max(MAX_PTY_DIMENSION),
+      rows: z.number().int().min(1).max(MAX_PTY_DIMENSION),
       attachId: z.string().optional(),
     }),
     z.object({

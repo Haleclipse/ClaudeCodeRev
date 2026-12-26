@@ -9,6 +9,8 @@ export const FRAME_KIND_CTRL = 1
 export const PTY_RING_BYTES = 262144
 export const FRAME_HEADER_BYTES = 5
 export const MAX_FRAME_PAYLOAD_BYTES = 1048576
+/** The most columns or rows a terminal may be given. */
+export const MAX_PTY_DIMENSION = 10_000
 
 export type PtyControlMessage =
   | { t: 'hello'; replPid: number; version: string }

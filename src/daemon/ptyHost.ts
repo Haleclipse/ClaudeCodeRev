@@ -19,6 +19,7 @@ import {
   encodeDataFrame,
   FRAME_KIND_CTRL,
   FRAME_KIND_DATA,
+  MAX_PTY_DIMENSION,
   PTY_RING_BYTES,
   type PtyControlMessage,
 } from './ptyProtocol.js'
@@ -106,9 +107,9 @@ export async function runPtyHost(argv: string[]): Promise<void> {
         const height = Number(message.rows)
         if (
           width > 0 &&
-          width <= 10000 &&
+          width <= MAX_PTY_DIMENSION &&
           height > 0 &&
-          height <= 10000 &&
+          height <= MAX_PTY_DIMENSION &&
           !exited
         ) {
           terminal.resize(width, height)
