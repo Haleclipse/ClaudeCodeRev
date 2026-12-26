@@ -1,4 +1,9 @@
 import { z } from 'zod/v4'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { logEvent } from '../../services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../../services/analytics/metadata.js'
 import type { AssistantMessage, Message } from '../../types/message.js'
@@ -211,6 +216,7 @@ Explain this command in context.`
           risk_level: RISK_LEVEL_NUMERIC[explanation.riskLevel],
           latency_ms: latencyMs,
         })
+        logFeatureOk('permission_explainer_generate')
         logForDebugging(
           `Permission explainer: ${explanation.riskLevel} risk for ${toolName} (${latencyMs}ms)`,
         )
@@ -224,6 +230,7 @@ Explain this command in context.`
       error_type: ERROR_TYPE_PARSE,
       latency_ms: latencyMs,
     })
+    logFeatureSad('permission_explainer_generate', 'parse_failed')
     logForDebugging(`Permission explainer: no parsed output in response`)
     return null
   } catch (error) {
@@ -245,6 +252,7 @@ Explain this command in context.`
           : ERROR_TYPE_UNKNOWN,
       latency_ms: latencyMs,
     })
+    logFeatureBad('permission_explainer_generate', 'api_error')
     return null
   }
 }

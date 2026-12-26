@@ -1,3 +1,8 @@
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import type { SecureStorage, SecureStorageData } from './types.js'
 
 /**
@@ -37,6 +42,7 @@ export function createFallbackStorage(
         if (primaryDataBefore === null) {
           secondary.delete()
         }
+        logFeatureOk('secure_storage_credentials_write')
         return result
       }
 
@@ -52,12 +58,20 @@ export function createFallbackStorage(
         if (primaryDataBefore !== null) {
           primary.delete()
         }
+        logFeatureSad(
+          'secure_storage_credentials_write',
+          'plaintext_fallback_used',
+        )
         return {
           success: true,
           warning: fallbackResult.warning,
         }
       }
 
+      logFeatureBad(
+        'secure_storage_credentials_write',
+        'primary_and_fallback_failed',
+      )
       return { success: false }
     },
     delete(): boolean {
