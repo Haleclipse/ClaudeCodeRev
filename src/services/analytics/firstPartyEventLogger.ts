@@ -192,7 +192,10 @@ export async function logEventTo1PAsync(
     }
 
     // Emit log record
+    const now = new Date()
     firstPartyEventLogger.emit({
+      timestamp: now,
+      observedTimestamp: now,
       body: eventName,
       attributes,
     })
@@ -310,7 +313,10 @@ export function logGrowthBookExperimentTo1P(
     )
   }
 
+  const now = new Date()
   firstPartyEventLogger.emit({
+    timestamp: now,
+    observedTimestamp: now,
     body: 'growthbook_experiment',
     attributes,
   })
