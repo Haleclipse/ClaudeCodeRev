@@ -6,6 +6,7 @@ import {
   saveGlobalConfig,
 } from '../../utils/config.js'
 import { getConfigSetting } from '../../utils/settings/configSettings.js'
+import { logFeatureOk } from '../analytics/featureHealth.js'
 
 // The idle notification stops after this many showings.
 const MAX_UPSELL_SEEN_COUNT = 3
@@ -34,6 +35,7 @@ export function recordRemoteControlUpsellSeen(): void {
       ? current
       : { ...current, remoteControlUpsellSeenCount: count },
   )
+  logFeatureOk('tips_rc_upsell_show')
 }
 
 function hasUsedRemoteControl(): boolean {
@@ -76,6 +78,7 @@ export function recordPushNotifUpsellSeen(): void {
       ? current
       : { ...current, pushNotifUpsellSeenCount: count },
   )
+  logFeatureOk('tips_push_upsell_show')
 }
 
 export function markRemoteControlUsed(): void {

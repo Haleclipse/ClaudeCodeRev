@@ -12,6 +12,7 @@ import { AppStateProvider } from '../../state/AppState.js'
 import { gracefulShutdownSync } from '../../utils/gracefulShutdown.js'
 import { getBaseRenderOptions } from '../../utils/renderOptions.js'
 import type { SettingsJson } from '../../utils/settings/types.js'
+import { logFeatureOk } from '../analytics/featureHealth.js'
 import { logEvent } from '../analytics/index.js'
 
 export type SecurityCheckResult = 'approved' | 'rejected' | 'no_check_needed'
@@ -70,6 +71,9 @@ export async function checkManagedSettingsSecurity(
         : 'tengu_managed_settings_security_dialog_rejected',
       {},
     )
+    if (result === 'approved') {
+      logFeatureOk('remote_managed_settings_security_check')
+    }
     return result
   }
 
@@ -83,6 +87,7 @@ export async function checkManagedSettingsSecurity(
               settings={newSettings}
               onAccept={() => {
                 logEvent('tengu_managed_settings_security_dialog_accepted', {})
+                logFeatureOk('remote_managed_settings_security_check')
                 unmount()
                 void resolve('approved')
               }}

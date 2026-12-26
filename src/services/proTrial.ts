@@ -9,6 +9,7 @@ import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import { getOAuthHeaders, prepareApiRequest } from '../utils/teleport/api.js'
+import { withFeatureHealth } from './analytics/featureHealth.js'
 import {
   getMockProTrialState,
   setMockProTrialState,
@@ -46,24 +47,26 @@ export function getProTrialState(): ProTrialState {
 }
 
 export async function startProTrial(): Promise<ProTrialState> {
-  const mock = getMockProTrialState()
-  if (mock) {
-    const endsAt = new Date(
-      Date.now() + PRO_TRIAL_FALLBACK_DAYS * 24 * 60 * 60 * 1000,
-    ).toISOString()
-    setMockProTrialState({ endsAt })
-    return computeTrialState(true, endsAt)
-  }
+  return withFeatureHealth('api_pro_trial_start', async () => {
+    const mock = getMockProTrialState()
+    if (mock) {
+      const endsAt = new Date(
+        Date.now() + PRO_TRIAL_FALLBACK_DAYS * 24 * 60 * 60 * 1000,
+      ).toISOString()
+      setMockProTrialState({ endsAt })
+      return computeTrialState(true, endsAt)
+    }
 
-  const { accessToken, orgUUID } = await prepareApiRequest()
-  const response = await axios.post<{ ends_at: string }>(
-    `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/claude_code/pro_trial`,
-    {},
-    { headers: getOAuthHeaders(accessToken) },
-  )
-  logForDebugging('Pro trial started', { level: 'debug' })
-  cacheTrialEndsAt(response.data.ends_at)
-  return computeTrialState(true, response.data.ends_at)
+    const { accessToken, orgUUID } = await prepareApiRequest()
+    const response = await axios.post<{ ends_at: string }>(
+      `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/claude_code/pro_trial`,
+      {},
+      { headers: getOAuthHeaders(accessToken) },
+    )
+    logForDebugging('Pro trial started', { level: 'debug' })
+    cacheTrialEndsAt(response.data.ends_at)
+    return computeTrialState(true, response.data.ends_at)
+  })
 }
 
 /** An expired trial whose extra usage is not known to be enabled. */

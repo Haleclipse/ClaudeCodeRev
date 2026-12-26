@@ -57,6 +57,7 @@ import {
   createUserMessage,
 } from '../../utils/messages.js'
 import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
@@ -637,12 +638,14 @@ export function initExtractMemories(): void {
         }
         appendSystemMessage?.(msg)
       }
+      logFeatureOk('memory_extract')
     } catch (error) {
       // Extraction is best-effort — log but don't notify on error
       logForDebugging(`[extractMemories] error: ${error}`)
       logEvent('tengu_extract_memories_error', {
         duration_ms: Date.now() - startTime,
       })
+      logFeatureBad('memory_extract', 'agent_error')
     } finally {
       inProgress = false
 

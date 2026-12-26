@@ -27,6 +27,11 @@ import {
   getTranscriptPath,
   loadAllSubagentTranscriptsFromDisk,
 } from '../utils/sessionStorage.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from './analytics/featureHealth.js'
 import { logEventTo1P } from './analytics/firstPartyEventLogger.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -483,14 +488,21 @@ export async function submitFeedbackReport({
         description,
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    const retriedAfterTooLarge =
+      !initialResult.success && initialResult.payloadTooLarge === true
+    if (retriedAfterTooLarge) {
+      logFeatureSad('feedback_submit', 'payload_stripped')
+    } else {
+      logFeatureOk('feedback_submit')
+    }
     return {
       success: true,
       feedbackId: result.feedbackId,
-      retriedAfterTooLarge:
-        !initialResult.success && initialResult.payloadTooLarge === true,
+      retriedAfterTooLarge,
     }
   }
   if (result.failureReason) {
+    logFeatureBad('feedback_submit', result.failureReason)
     logEvent('tengu_bug_report_failed', {
       surface:
         surface as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
