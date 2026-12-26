@@ -18,6 +18,7 @@ import {
 } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode, isENOENT } from '../utils/errors.js'
+import { isWindowsOverSsh } from '../utils/fullscreen.js'
 import {
   getProcessStartTime,
   getProcessStartTokenSync,
@@ -274,6 +275,13 @@ function buildWorkerEnv(
         ...(auth.rateLimitTier && {
           CLAUDE_CODE_RATE_LIMIT_TIER: auth.rateLimitTier,
         }),
+      }),
+    // The worker does not get SSH_* (stripped below) and a background session
+    // turns fullscreen on by default, so the Windows-over-SSH opt-out is
+    // decided here.
+    ...(isWindowsOverSsh() &&
+      process.env.CLAUDE_CODE_NO_FLICKER === undefined && {
+        CLAUDE_CODE_NO_FLICKER: '0',
       }),
     ...dispatch.env,
     CLAUDE_CODE_SESSION_KIND: 'bg',

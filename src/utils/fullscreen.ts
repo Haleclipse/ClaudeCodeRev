@@ -2,12 +2,15 @@ import { spawnSync } from 'child_process'
 import { getIsInteractive } from '../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { logForDebugging } from './debug.js'
+import { getKnownEntrypoint } from './entrypoint.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
+import { getPlatform } from './platform.js'
 import { getInitialSettings } from './settings/settings.js'
 
 export type FullscreenState = {
   loggedTmuxCcDisable: boolean
+  loggedWinSshDisable: boolean
   checkedTmuxMouseHint: boolean
   checkedTmuxFocusHint: boolean
   /**
@@ -23,6 +26,7 @@ export type FullscreenState = {
 export function createFullscreenState(): FullscreenState {
   return {
     loggedTmuxCcDisable: false,
+    loggedWinSshDisable: false,
     checkedTmuxMouseHint: false,
     checkedTmuxFocusHint: false,
     tmuxControlModeProbed: undefined,
@@ -127,6 +131,19 @@ export function _resetTmuxControlModeProbeForTesting(): void {
 }
 
 /**
+ * True on Windows when the process runs inside an SSH session
+ * (SSH_CONNECTION, SSH_CLIENT or SSH_TTY set).
+ */
+export function isWindowsOverSsh(): boolean {
+  if (getPlatform() !== 'windows') return false
+  return Boolean(
+    process.env.SSH_CONNECTION ||
+      process.env.SSH_CLIENT ||
+      process.env.SSH_TTY,
+  )
+}
+
+/**
  * Env opt-outs: CLAUDE_CODE_NO_FLICKER set to a falsy value, or
  * CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN set to a truthy one.
  */
@@ -138,15 +155,17 @@ function isFullscreenDisabledByEnv(): boolean {
 }
 
 /**
- * Whether the fullscreen renderer is enabled. The env opt-outs decide first
+ * Whether the fullscreen renderer is enabled. Always off for the local-agent
+ * entrypoint. Otherwise the env opt-outs decide first
  * (CLAUDE_CODE_NO_FLICKER=0 or CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN), then
- * CLAUDE_CODE_NO_FLICKER=1 opts in, then tmux -CC (off), then a background
- * session (on), then the `tui` setting; when that is unset, the
- * tengu_pewter_brook gate (default off, cached).
+ * CLAUDE_CODE_NO_FLICKER=1 opts in, then tmux -CC (off), then Windows over
+ * SSH (off), then a background session (on), then the `tui` setting; when
+ * that is unset, the tengu_pewter_brook gate (default off, cached).
  */
 export function isFullscreenEnvEnabled(
   state: FullscreenState = defaultState,
 ): boolean {
+  if (getKnownEntrypoint() === 'local-agent') return false
   // Explicit user opt-out always wins.
   if (isFullscreenDisabledByEnv()) return false
   // Explicit opt-in overrides auto-detection (escape hatch).
@@ -158,6 +177,15 @@ export function isFullscreenEnvEnabled(
       state.loggedTmuxCcDisable = true
       logForDebugging(
         'fullscreen disabled: tmux -CC (iTerm2 integration mode) detected · set CLAUDE_CODE_NO_FLICKER=1 to override',
+      )
+    }
+    return false
+  }
+  if (isWindowsOverSsh()) {
+    if (!state.loggedWinSshDisable) {
+      state.loggedWinSshDisable = true
+      logForDebugging(
+        'fullscreen disabled: Windows over SSH (ConPTY re-rendering) detected · set CLAUDE_CODE_NO_FLICKER=1 to override',
       )
     }
     return false
@@ -178,14 +206,16 @@ export function isFullscreenEnvEnabled(
 
 /**
  * The agents view's own fullscreen decision: the env opt-outs first (off),
- * then CLAUDE_CODE_NO_FLICKER=1 (on), otherwise on except under tmux -CC. The
- * `tui` setting and the tengu_pewter_brook gate are not consulted.
+ * then CLAUDE_CODE_NO_FLICKER=1 (on), then Windows over SSH (off), otherwise
+ * on except under tmux -CC. The `tui` setting and the tengu_pewter_brook gate
+ * are not consulted.
  */
 export function isFleetViewFullscreen(
   state: FullscreenState = defaultState,
 ): boolean {
   if (isFullscreenDisabledByEnv()) return false
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return true
+  if (isWindowsOverSsh()) return false
   return !isTmuxControlMode(state)
 }
 
@@ -199,6 +229,7 @@ export function getFullscreenEntryPath(
   | 'env_off'
   | 'env_on'
   | 'tmux_cc_auto_off'
+  | 'win_ssh_auto_off'
   | 'bg_forced_on'
   | 'settings_on'
   | 'settings_off'
@@ -207,6 +238,7 @@ export function getFullscreenEntryPath(
   if (isFullscreenDisabledByEnv()) return 'env_off'
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return 'env_on'
   if (isTmuxControlMode(state)) return 'tmux_cc_auto_off'
+  if (isWindowsOverSsh()) return 'win_ssh_auto_off'
   if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return 'bg_forced_on'
   switch (getInitialSettings().tui) {
     case 'fullscreen':
