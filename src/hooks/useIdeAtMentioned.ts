@@ -39,6 +39,9 @@ export function useIdeAtMentioned(
   onAtMentioned: (atMentioned: IDEAtMentioned) => void,
 ): void {
   const ideClientRef = useRef<ConnectedMCPServer | undefined>(undefined)
+  // The handler is registered per client; it calls the latest callback
+  const onAtMentionedRef = useRef(onAtMentioned)
+  onAtMentionedRef.current = onAtMentioned
 
   useEffect(() => {
     // Find the IDE client from the MCP clients list
@@ -63,7 +66,7 @@ export function useIdeAtMentioned(
               data.lineStart !== undefined ? data.lineStart + 1 : undefined
             const lineEnd =
               data.lineEnd !== undefined ? data.lineEnd + 1 : undefined
-            onAtMentioned({
+            onAtMentionedRef.current({
               filePath: data.filePath,
               lineStart: lineStart,
               lineEnd: lineEnd,
@@ -78,5 +81,5 @@ export function useIdeAtMentioned(
     }
 
     // No cleanup needed as MCP clients manage their own lifecycle
-  }, [mcpClients, onAtMentioned])
+  }, [mcpClients])
 }
