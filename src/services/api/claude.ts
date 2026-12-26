@@ -264,6 +264,7 @@ import {
   parseImageDimensionError,
   type RefusalStopDetails,
 } from './errors.js'
+import { isForkCachePointEnabled } from './forkCachePoint.js'
 import {
   EMPTY_USAGE,
   type GlobalCacheStrategy,
@@ -770,6 +771,8 @@ export type Options = {
   fetchOverride?: ClientOptions['fetch']
   enablePromptCaching?: boolean
   skipCacheWrite?: boolean
+  /** Message a forked context ends at, where the cache breakpoint is pinned */
+  forkPointUuid?: string
   temperatureOverride?: number
   effortValue?: EffortValue
   mcpTools: Tools
@@ -1946,6 +1949,7 @@ async function* queryModel(
         consumedCacheEdits,
         consumedPinnedEdits,
         options.skipCacheWrite,
+        options.forkPointUuid,
       ),
       system,
       tools: allTools,
@@ -3691,14 +3695,18 @@ export function addCacheBreakpoints(
   newCacheEdits?: CachedMCEditsBlock | null,
   pinnedEdits?: CachedMCPinnedEdits[],
   skipCacheWrite = false,
+  forkPointUuid?: string,
 ): MessageParam[] {
-  logEvent('tengu_api_cache_breakpoints', {
-    totalMessageCount: messages.length,
-    cachingEnabled: enablePromptCaching,
-    skipCacheWrite,
-  })
+  // api_system messages never carry the marker
+  const skipApiSystem = (index: number) => {
+    let i = index
+    while (i >= 0 && messages[i]!.type === 'api_system') i--
+    return i
+  }
 
-  // Exactly one message-level cache_control marker per request. Mycro's
+  // One message-level cache_control marker per request unless the fork-point
+  // breakpoint is enabled (isForkCachePointEnabled), which adds a second one
+  // at the fork point or one message before the last. With one marker: Mycro's
   // turn-to-turn eviction (page_manager/index.rs: Index::insert) frees
   // local-attention KV pages at any cached prefix position NOT in
   // cache_store_int_token_boundaries. With two markers the second-to-last
@@ -3709,19 +3717,37 @@ export function addCacheBreakpoints(
   // point, so the write is a no-op merge on mycro (entry already exists)
   // and the fork doesn't leave its own tail in the KVCC. Dense pages are
   // refcounted and survive via the new hash either way.
-  // api_system messages never carry the marker
-  let markerIndex = messages.length - 1
-  while (markerIndex >= 0 && messages[markerIndex]!.type === 'api_system') {
-    markerIndex--
-  }
-  if (skipCacheWrite) {
-    markerIndex--
-    while (markerIndex >= 0 && messages[markerIndex]!.type === 'api_system') {
-      markerIndex--
+  let markerIndex = skipApiSystem(messages.length - 1)
+  if (skipCacheWrite) markerIndex = skipApiSystem(markerIndex - 1)
+  const markers = new Set<number>()
+  if (markerIndex >= 0) markers.add(markerIndex)
+  let forkPointPinned = false
+  if (isForkCachePointEnabled()) {
+    if (forkPointUuid) {
+      // Only when the fork point is not past the last marker
+      const forkIndex = messages.findLastIndex(m => m.uuid === forkPointUuid)
+      if (forkIndex >= 0 && forkIndex <= markerIndex) {
+        markers.add(forkIndex)
+        forkPointPinned = true
+      }
+    } else if (!skipCacheWrite) {
+      const previous = skipApiSystem(markerIndex - 1)
+      if (previous >= 0) {
+        markers.add(previous)
+        forkPointPinned = true
+      }
     }
   }
+  logEvent('tengu_api_cache_breakpoints', {
+    totalMessageCount: messages.length,
+    cachingEnabled: enablePromptCaching,
+    skipCacheWrite,
+    forkPointPinned,
+    markerCount: markers.size,
+  })
+
   const result = messages.map((msg, index) => {
-    const addCache = index === markerIndex
+    const addCache = markers.has(index)
     if (msg.type === 'user') {
       return userMessageToMessageParam(
         msg,

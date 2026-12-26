@@ -617,6 +617,7 @@ export async function runForkedAgent({
   // tool_uses are repaired downstream by ensureToolResultPairing in claude.ts,
   // same as the main thread — identical post-repair prefix keeps the cache hit.
   const initialMessages: Message[] = [...forkContextMessages, ...promptMessages]
+  const forkPointUuid = forkContextMessages.at(-1)?.uuid
 
   // Generate agent ID and record the prompt messages for transcript
   // (forkContextMessages are not recorded)
@@ -649,6 +650,7 @@ export async function runForkedAgent({
       maxOutputTokensOverride: maxOutputTokens,
       maxTurns: turnLimit,
       skipCacheWrite,
+      forkPointUuid,
     })) {
       // Extract real usage from message_delta stream events (final usage per API call)
       if (message.type === 'stream_event') {

@@ -425,6 +425,8 @@ export async function* runAgent({
     ? filterIncompleteToolCalls(forkContextMessages)
     : []
   const initialMessages: Message[] = [...contextMessages, ...promptMessages]
+  const forkPointUuid =
+    forkContextMessages !== undefined ? contextMessages.at(-1)?.uuid : undefined
 
   const agentReadFileState =
     forkContextMessages !== undefined
@@ -932,6 +934,7 @@ export async function* runAgent({
       querySource,
       spawnedBySkill,
       maxTurns: maxTurns ?? agentDefinition.maxTurns,
+      forkPointUuid,
     })) {
       onQueryProgress?.()
       if (

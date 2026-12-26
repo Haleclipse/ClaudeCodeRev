@@ -69,6 +69,7 @@ import {
 } from '../../tasks/DreamTask/DreamTask.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
+import { isForkCachePointEnabled } from '../api/forkCachePoint.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const teamMemPaths = feature('TEAMMEM')
@@ -285,6 +286,7 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
         skipTranscript: true,
         overrides: { abortController },
         onMessage: makeDreamProgressWatcher(taskId, taskRegistry),
+        skipCacheWrite: isForkCachePointEnabled(),
       })
 
       phase = 'completion'

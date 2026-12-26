@@ -61,6 +61,7 @@ import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
+import { isForkCachePointEnabled } from '../api/forkCachePoint.js'
 import { buildExtractPrompt } from './prompts.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -568,6 +569,7 @@ export function initExtractMemories(): void {
         // Well-behaved extractions complete in 2-4 turns (read → write).
         // A hard cap prevents verification rabbit-holes from burning turns.
         maxTurns: 5,
+        skipCacheWrite: isForkCachePointEnabled(),
       })
 
       // Advance the cursor only after a successful run. If the agent errors
