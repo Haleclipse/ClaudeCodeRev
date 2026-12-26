@@ -68,6 +68,11 @@ import {
   hasSkipDangerousModePermissionPrompt,
 } from './utils/settings/settings.js'
 import { withTimeout } from './utils/sleep.js'
+import { resetUserCache } from './utils/user.js'
+
+// How long the first run waits for GrowthBook after trust is established
+const POST_ONBOARDING_GB_TIMEOUT_MS = 2000
+const POST_ONBOARDING_GB_TIMEOUT_MESSAGE = 'GB post-onboarding init'
 
 export function completeOnboarding(): void {
   saveGlobalConfig(current => ({
@@ -227,7 +232,37 @@ export async function showSetupScreens(
     // Defense for login/logout: clears any prior client so the next init
     // picks up fresh auth headers.
     resetGrowthBook()
-    void initializeGrowthBook().catch(error => logError(toError(error)))
+    if (!config.hasCompletedOnboarding) {
+      // First run: drop the cached user data and wait for GrowthBook
+      // (bounded) before going on
+      resetUserCache()
+      const start = Date.now()
+      try {
+        await withTimeout(
+          initializeGrowthBook(),
+          POST_ONBOARDING_GB_TIMEOUT_MS,
+          POST_ONBOARDING_GB_TIMEOUT_MESSAGE,
+        )
+        logForDebugging(
+          `[STARTUP] post-onboarding GB await ${Date.now() - start}ms`,
+        )
+      } catch (error) {
+        logForDebugging(
+          `[STARTUP] post-onboarding GB await ${Date.now() - start}ms: ${error}`,
+          { level: 'warn' },
+        )
+        if (
+          !(
+            error instanceof Error &&
+            error.message === POST_ONBOARDING_GB_TIMEOUT_MESSAGE
+          )
+        ) {
+          logError(toError(error))
+        }
+      }
+    } else {
+      void initializeGrowthBook().catch(error => logError(toError(error)))
+    }
 
     // Now that trust is established, prefetch system context if it wasn't already
     void getSystemContext()
