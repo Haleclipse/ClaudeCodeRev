@@ -19,6 +19,10 @@ import type { AssistantMessage } from 'src/types/message.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import type { EffortLevel } from 'src/utils/effort.js'
 import { logError } from 'src/utils/log.js'
+import {
+  getAnalyticsAttribution,
+  type MessageAttribution,
+} from 'src/utils/messageAttribution.js'
 import { getAPIProviderForStatsig } from 'src/utils/model/providers.js'
 import type { PermissionMode } from 'src/utils/permissions/PermissionMode.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
@@ -255,6 +259,7 @@ export function logAPIError({
   previousRequestId,
   connectionSummary,
   effort,
+  attribution,
 }: {
   error: unknown
   model: string
@@ -279,6 +284,8 @@ export function logAPIError({
   /** Time the query has spent in each connection phase */
   connectionSummary?: ConnectionSummary
   effort?: EffortLevel
+  /** Agent, skill and plugin of the request, redacted before it is logged */
+  attribution?: MessageAttribution
 }): void {
   const gateway = detectGateway({
     headers:
@@ -365,6 +372,7 @@ export function logAPIError({
         previousRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
     ...(connectionSummary && connectionSummary),
+    ...(attribution && getAnalyticsAttribution(querySource, attribution)),
     ...getAnthropicEnvMetadata(),
   })
 
@@ -447,6 +455,7 @@ function logAPISuccess({
   previousRequestId,
   betas,
   connectionSummary,
+  attribution,
 }: {
   model: string
   preNormalizedModel: string
@@ -477,6 +486,7 @@ function logAPISuccess({
   previousRequestId?: string | null
   betas?: string[]
   connectionSummary?: ConnectionSummary
+  attribution?: MessageAttribution
 }): void {
   const isNonInteractiveSession = getIsNonInteractiveSession()
   const isPostCompaction = consumePostCompaction()
@@ -599,6 +609,7 @@ function logAPISuccess({
     }),
     ...(isPostCompaction && { isPostCompaction }),
     ...(connectionSummary && connectionSummary),
+    ...(attribution && getAnalyticsAttribution(querySource, attribution)),
     ...getAnthropicEnvMetadata(),
     timeSinceLastApiCallMs,
   })
@@ -637,6 +648,7 @@ export function logAPISuccessAndDuration({
   betas,
   connectionSummary,
   effort,
+  attribution,
 }: {
   model: string
   preNormalizedModel: string
@@ -676,6 +688,7 @@ export function logAPISuccessAndDuration({
   betas?: string[]
   connectionSummary?: ConnectionSummary
   effort?: EffortLevel
+  attribution?: MessageAttribution
 }): void {
   const gateway = detectGateway({
     headers,
@@ -768,6 +781,7 @@ export function logAPISuccessAndDuration({
     previousRequestId,
     betas,
     connectionSummary,
+    attribution,
   })
   // Log API request event for OTLP
   void logOTelEvent('api_request', {
