@@ -11,7 +11,7 @@
  * - Return result objects indicating success/failure with messages
  * - Can throw errors for unexpected failures
  */
-import { dirname, join } from 'path'
+import { dirname, join, resolve, sep } from 'path'
 import { coerce, satisfies, valid } from 'semver'
 import { getOriginalCwd } from '../../bootstrap/state.js'
 import { isBuiltinPluginId } from '../../plugins/builtinPlugins.js'
@@ -1314,10 +1314,13 @@ async function performPluginUpdate({
       scope,
     }
   } finally {
-    // Clean up temp source if it was a remote download
+    // Clean up temp source if it was a remote download, unless the versioned
+    // cache is inside it
+    const versionCachePath = getVersionedCachePath(pluginId, newVersion)
     if (
       shouldCleanupSource &&
-      sourcePath !== getVersionedCachePath(pluginId, newVersion)
+      sourcePath !== versionCachePath &&
+      !resolve(versionCachePath).startsWith(resolve(sourcePath) + sep)
     ) {
       await fs.rm(sourcePath, { recursive: true, force: true })
     }

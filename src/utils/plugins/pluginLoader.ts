@@ -1157,20 +1157,10 @@ export async function cachePlugin(
           description: `Plugin cached from ${sourceDescription}`,
         }
 
-  const finalName = manifest.name.replace(/[^a-zA-Z0-9-_]/g, '-')
-  const finalPath = join(cachePath, finalName)
-
-  if (await pathExists(finalPath)) {
-    logForDebugging(`Removing old cached version at ${finalPath}`)
-    await rm(finalPath, { recursive: true, force: true })
-  }
-
-  await rename(tempPath, finalPath)
-
-  logForDebugging(`Successfully cached plugin ${manifest.name} to ${finalPath}`)
+  logForDebugging(`Successfully cached plugin ${manifest.name} to ${tempPath}`)
 
   return {
-    path: finalPath,
+    path: tempPath,
     manifest,
     ...(gitCommitSha && { gitCommitSha }),
     ...(depConstraints && { depConstraints }),
@@ -2733,8 +2723,11 @@ async function loadPluginFromMarketplaceEntry(
             undefined,
           )
 
-          // Clean up temp path
-          if (cached.path !== pluginPath) {
+          // Clean up temp path, unless the versioned cache is inside it
+          if (
+            cached.path !== pluginPath &&
+            !resolve(pluginPath).startsWith(resolve(cached.path) + sep)
+          ) {
             await rm(cached.path, { recursive: true, force: true })
           }
         }
