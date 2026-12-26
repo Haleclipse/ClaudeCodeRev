@@ -19,6 +19,7 @@ import { getCacheControl, should1hCacheTTL } from '../services/api/claude.js'
 import { TOOL_SEARCH_TOOL_NAME } from '../tools/ToolSearchTool/prompt.js'
 import type { PersistedWorktreeSession } from '../types/logs.js'
 import type { AssistantMessage } from '../types/message.js'
+import { shouldUseGlobalCacheScope } from '../utils/betas.js'
 import {
   isBgSession,
   isFleetViewWatching,
@@ -33,7 +34,10 @@ import { logError } from '../utils/log.js'
 import { getAssistantMessageText } from '../utils/messages.js'
 // Side-effect import; no visible usage.
 import '../utils/model/antModels.js'
-import { getMainLoopModel } from '../utils/model/model.js'
+import {
+  getMainLoopModel,
+  getSmallFastModel,
+} from '../utils/model/model.js'
 import { redact } from '../utils/redact.js'
 import {
   cacheAiTitle,
@@ -57,6 +61,7 @@ import {
   type Classification,
   closingShape,
   heuristicFallback,
+  MAX_FIELD_CHARS,
   mergeClassification,
   parseClassifierReply,
   stateForApiError,
@@ -138,18 +143,24 @@ export function createClassifierJobState(): ClassifierJobState {
 }
 
 /** tengu_bg_classifier_config: model and thinking for classifying and naming. */
-function classifierConfig(): { model?: string; disableThinking?: boolean } {
+function classifierConfig(): {
+  useSmallFastModel?: boolean
+  disableThinking?: boolean
+} {
   return getFeatureValue_CACHED_MAY_BE_STALE<{
-    model?: string
+    useSmallFastModel?: boolean
     disableThinking?: boolean
-  }>('tengu_bg_classifier_config', {})
+  }>('tengu_bg_classifier_config', {
+    useSmallFastModel: true,
+    disableThinking: true,
+  })
 }
 
-/** The configured model, else the main loop's. */
+/** The small fast model when configured, else the main loop's. */
 function classifierModel(): string {
-  const config = classifierConfig()
-  if (config?.model) return config.model
-  return getMainLoopModel()
+  return classifierConfig()?.useSmallFastModel
+    ? getSmallFastModel()
+    : getMainLoopModel()
 }
 
 /** The query's `thinking` value and the max_tokens headroom that goes with it. */
@@ -306,7 +317,7 @@ async function setJobActive(jobId: string, prompt?: string): Promise<void> {
         state: record.state,
         detail: truncate(
           redact(textAfterSystemReminders(prompt)),
-          200,
+          MAX_FIELD_CHARS,
           true,
         ),
         text: '',
@@ -445,7 +456,15 @@ export async function markApiFailure(
   const failure = stateForApiError(apiError, errorText)
   if (!failure) return
   const dir = getJobDir(jobId),
-    detail = truncate(redact(errorText.replace(/\s+/g, ' ').trim()), 160),
+    // Without the login hint and the authentication prefix
+    message = errorText
+      .replace(/^Please run \/login · /, '')
+      .replace(/^Failed to authenticate\. /, '')
+      .replace(/ · Please run \/login$/, ''),
+    detail = truncate(
+      redact(message.replace(/\s+/g, ' ').trim()),
+      MAX_FIELD_CHARS,
+    ),
     needs = `${failure.needs}${detail ? ` · ${detail}` : ''}`
   state.bridgeWriteChain = state.bridgeWriteChain
     .then(async () => {
@@ -857,7 +876,7 @@ async function classifySession(
   )
 }
 
-/** Tool calls by name, e.g. "Bash×3, Read". */
+/** The five most called tools by name, e.g. "Bash×3, Read". */
 export function summarizeToolCalls(messages: AssistantMessage[]): string {
   const counts = new Map<string, number>()
   for (const message of messages) {
@@ -869,6 +888,8 @@ export function summarizeToolCalls(messages: AssistantMessage[]): string {
     }
   }
   return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
     .map(([name, total]) => (total > 1 ? `${name}×${total}` : name))
     .join(', ')
 }
@@ -917,6 +938,7 @@ export async function classify(
       }),
       cacheControl = getCacheControl({
         ttl: should1hCacheTTL('agent_classifier') ? '1h' : undefined,
+        scope: shouldUseGlobalCacheScope() ? 'global' : undefined,
       }),
       model = classifierModel(),
       [thinking, headroom] = classifierThinking(model)
