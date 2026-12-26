@@ -95,6 +95,7 @@ type State = {
   hasStreamingInput: boolean
   fridayFundayDisabledForSession: boolean
   kairosActive: boolean
+  rendererMode: 'fullscreen' | 'default' | undefined
   // When true, ensureToolResultPairing throws on mismatch instead of
   // repairing with synthetic placeholders. HFI opts in at startup so
   // trajectories fail fast rather than conditioning the model on fake
@@ -350,6 +351,7 @@ function getInitialState(): State {
     hasStreamingInput: false,
     fridayFundayDisabledForSession: false,
     kairosActive: false,
+    rendererMode: undefined,
     strictToolResultPairing: false,
     memoryToggledOff: false,
     teamMemoryServerStatus: undefined,
@@ -1209,6 +1211,19 @@ export function getKairosActive(): boolean {
 
 export function setKairosActive(value: boolean): void {
   STATE.kairosActive = value
+}
+
+export function getRendererModeForAnalytics():
+  | 'fullscreen'
+  | 'default'
+  | undefined {
+  return STATE.rendererMode
+}
+
+export function setRendererModeForAnalytics(
+  mode: 'fullscreen' | 'default' | undefined,
+): void {
+  STATE.rendererMode = mode
 }
 
 export function getStrictToolResultPairing(): boolean {
