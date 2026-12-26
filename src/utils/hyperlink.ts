@@ -43,8 +43,8 @@ export function createHyperlink(
     return url
   }
 
-  // Apply basic ANSI blue color - wrap-ansi preserves this across line breaks
-  // RGB colors (like theme colors) are NOT preserved by wrap-ansi with OSC 8
+  // Apply basic ANSI blue color - wrapAnsi preserves this across line breaks
+  // RGB colors (like theme colors) are NOT preserved by wrapAnsi with OSC 8
   const displayText = content ?? url
   const coloredText = chalk.blue(displayText)
   return `${OSC8_START}${url}${OSC8_END}${coloredText}${OSC8_START}${OSC8_END}`
