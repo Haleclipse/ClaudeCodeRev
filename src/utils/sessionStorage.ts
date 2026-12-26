@@ -116,6 +116,7 @@ import {
   jsonParse,
   jsonStringify,
 } from './slowOperations.js'
+import { replaceLoneSurrogatesInPlace } from './stringUtils.js'
 import type { ContentReplacementRecord } from './toolResultStorage.js'
 import { validateUuid } from './uuid.js'
 
@@ -4541,6 +4542,9 @@ export async function loadTranscriptFile(
       if (entry.parentUuid && progressBridge.has(entry.parentUuid)) {
         entry.parentUuid = progressBridge.get(entry.parentUuid) ?? null
       }
+      // A surrogate pair cut in half while the session was written makes the
+      // API reject the resumed request.
+      replaceLoneSurrogatesInPlace(entry)
       messages.set(entry.uuid, entry)
       if (!entry.isSidechain) {
         lastMainUuid = entry.uuid

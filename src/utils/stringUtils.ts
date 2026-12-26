@@ -62,6 +62,58 @@ export function tailSurrogateSafe(str: string, max: number): string {
   return first >= 0xdc00 && first <= 0xdfff ? tail.slice(1) : tail
 }
 
+// A UTF-16 surrogate without its partner: a high one that no low one follows,
+// or a low one that no high one precedes.
+const LONE_SURROGATE_RE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+const LONE_SURROGATE_GLOBAL_RE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
+/** True when `str` contains no unpaired surrogate. */
+export function isSurrogateSafe(str: string): boolean {
+  return !LONE_SURROGATE_RE.test(str)
+}
+
+/**
+ * Replaces unpaired surrogates with U+FFFD in every string value reachable from
+ * `value`, in place. Object keys are left as they are. Returns whether anything
+ * was changed.
+ */
+export function replaceLoneSurrogatesInPlace(value: unknown): boolean {
+  let changed = false
+  const stack = [value]
+  while (stack.length > 0) {
+    const node = stack.pop()
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const item = node[i]
+        if (typeof item === 'string') {
+          if (!isSurrogateSafe(item)) {
+            node[i] = item.replace(LONE_SURROGATE_GLOBAL_RE, '\uFFFD')
+            changed = true
+          }
+        } else if (item !== null && typeof item === 'object') {
+          stack.push(item)
+        }
+      }
+    } else if (node !== null && typeof node === 'object') {
+      const record = node as Record<string, unknown>
+      for (const key of Object.keys(record)) {
+        const item = record[key]
+        if (typeof item === 'string') {
+          if (!isSurrogateSafe(item)) {
+            record[key] = item.replace(LONE_SURROGATE_GLOBAL_RE, '\uFFFD')
+            changed = true
+          }
+        } else if (item !== null && typeof item === 'object') {
+          stack.push(item)
+        }
+      }
+    }
+  }
+  return changed
+}
+
 /**
  * Returns the part of `s` before the first `separator` (all of `s` if absent),
  * without allocating a split array.
