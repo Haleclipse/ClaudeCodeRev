@@ -12,6 +12,7 @@ import {
 } from '../../utils/hooks/hooksSettings.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { Table } from '../design-system/Table.js'
 
 type Props = {
   selectedHook: IndividualHookConfig
@@ -31,30 +32,41 @@ export function ViewHookMode({
       inputGuide={<KeyboardShortcutHint chord="escape" action="go back" />}
     >
       <Box flexDirection="column" gap={1}>
-        <Box flexDirection="column">
-          <Text>
-            Event: <Text bold>{selectedHook.event}</Text>
-          </Text>
+        <Table box="plain" columns={[{ bold: true }, {}]}>
+          <Table.Row>
+            <>Event:</>
+            <Text>{selectedHook.event}</Text>
+          </Table.Row>
           {eventSupportsMatcher && (
-            <Text>
-              Matcher: <Text bold>{selectedHook.matcher || '(all)'}</Text>
-            </Text>
+            <Table.Row>
+              <>Matcher:</>
+              <Text>{selectedHook.matcher || '(all)'}</Text>
+            </Table.Row>
           )}
-          <Text>
-            Type: <Text bold>{selectedHook.config.type}</Text>
-          </Text>
-          <Text>
-            Source:{' '}
+          <Table.Row>
+            <>Type:</>
+            <Text>{selectedHook.config.type}</Text>
+          </Table.Row>
+          <Table.Row>
+            <>Source:</>
             <Text dimColor>
               {hookSourceDescriptionDisplayString(selectedHook.source)}
             </Text>
-          </Text>
+          </Table.Row>
           {selectedHook.pluginName && (
-            <Text>
-              Plugin: <Text dimColor>{selectedHook.pluginName}</Text>
-            </Text>
+            <Table.Row>
+              <>Plugin:</>
+              <Text dimColor>{selectedHook.pluginName}</Text>
+            </Table.Row>
           )}
-        </Box>
+          {'statusMessage' in selectedHook.config &&
+            selectedHook.config.statusMessage && (
+              <Table.Row>
+                <>Status message:</>
+                <Text dimColor>{selectedHook.config.statusMessage}</Text>
+              </Table.Row>
+            )}
+        </Table>
         <Box flexDirection="column">
           <Text dimColor>{getContentFieldLabel(selectedHook.config)}:</Text>
           <Box
@@ -66,13 +78,6 @@ export function ViewHookMode({
             <Text>{getContentFieldValue(selectedHook.config)}</Text>
           </Box>
         </Box>
-        {'statusMessage' in selectedHook.config &&
-          selectedHook.config.statusMessage && (
-            <Text>
-              Status message:{' '}
-              <Text dimColor>{selectedHook.config.statusMessage}</Text>
-            </Text>
-          )}
         <Text dimColor>
           To modify or remove this hook, edit settings.json directly or ask
           Claude to help.
