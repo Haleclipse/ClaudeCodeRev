@@ -348,6 +348,7 @@ import { getSkillUsageScore } from './utils/suggestions/skillUsageTracking.js'
 import {
   logPluginLoadErrors,
   logPluginsEnabledForSession,
+  registerOfficialPluginsForAttribution,
 } from './utils/telemetry/pluginTelemetry.js'
 import { logSkillsLoaded } from './utils/telemetry/skillLoadedEvent.js'
 import { generateTempFilePath } from './utils/tempfile.js'
@@ -608,6 +609,7 @@ function logSessionTelemetry(): void {
   void loadAllPluginsCacheOnly()
     .then(async ({ enabled, errors }) => {
       const managedNames = getManagedPluginNames()
+      registerOfficialPluginsForAttribution(enabled, managedNames)
       // Fill in MCP/LSP servers not yet loaded (read by has_mcp / has_lsp)
       await Promise.all(
         enabled.map(async plugin => {
