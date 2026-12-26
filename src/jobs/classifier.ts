@@ -2,10 +2,10 @@
  * Job state classification: after each turn, say what the agent is doing and
  * write it to the job's state.json for FleetView, the supervisor and the CLI.
  */
-import type { UUID } from 'crypto'
 import { appendFile, mkdir, open } from 'fs/promises'
 import { join } from 'path'
 import { getSessionId } from '../bootstrap/state.js'
+import { applySessionName } from '../commands/rename/applySessionName.js'
 import {
   needsInputSignal,
   type PendingAction,
@@ -28,7 +28,6 @@ import {
   isBgSession,
   isFleetViewWatching,
   updateSessionActivity,
-  updateSessionName,
 } from '../utils/concurrentSessions.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -44,10 +43,8 @@ import {
 } from '../utils/model/model.js'
 import { redact } from '../utils/redact.js'
 import {
-  cacheAiTitle,
   getMaterializedSessionFile,
   getTranscriptPath,
-  saveAgentName,
   worktreeStateSignal,
 } from '../utils/sessionStorage.js'
 import { sideQuery } from '../utils/sideQuery.js'
@@ -611,14 +608,7 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
     },
     { name },
   )
-  cacheAiTitle(name)
-  updateSessionName(name).catch(logError)
-  saveAgentName(
-    getSessionId() as UUID,
-    name,
-    getMaterializedSessionFile() ?? getTranscriptPath(),
-    'auto',
-  ).catch(logError)
+  applySessionName(name, 'auto').catch(logError)
   logFeatureOk('job_name')
 }
 
