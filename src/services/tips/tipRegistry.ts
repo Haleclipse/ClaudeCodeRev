@@ -47,6 +47,10 @@ import {
   getMainLoopModel,
   getUserSpecifiedModelSetting,
 } from '../../utils/model/model.js'
+import {
+  getAPIProvider,
+  isFirstPartyAnthropicBaseUrl,
+} from '../../utils/model/providers.js'
 import { getPlatform } from '../../utils/platform.js'
 import { isPluginInstalled } from '../../utils/plugins/installedPluginsManager.js'
 import { loadKnownMarketplacesConfigSafe } from '../../utils/plugins/marketplaceManager.js'
@@ -161,6 +165,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'new-user-warmup',
+    providerAgnostic: true,
     content: async () =>
       `Start with small features or bug fixes, tell Claude to propose a plan, and verify its suggested edits`,
     cooldownSessions: 3,
@@ -171,6 +176,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'plan-mode-for-complex-tasks',
+    providerAgnostic: true,
     content: async () =>
       `Use Plan Mode to prepare for a complex request before making changes. Press ${getShortcutDisplay('chat:cycleMode', 'Chat', 'shift+tab')} twice to enable.`,
     cooldownSessions: 5,
@@ -186,6 +192,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'default-permission-mode-config',
+    providerAgnostic: true,
     content: async () =>
       `Use /config to change your default permission mode (including Plan Mode)`,
     cooldownSessions: 10,
@@ -208,6 +215,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'git-worktrees',
+    providerAgnostic: true,
     content: async () =>
       'Use git worktrees to run multiple Claude sessions in parallel.',
     cooldownSessions: 10,
@@ -223,6 +231,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'color-when-multi-clauding',
+    providerAgnostic: true,
     content: async () =>
       'Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.',
     cooldownSessions: 10,
@@ -234,6 +243,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'terminal-setup',
+    providerAgnostic: true,
     content: async () =>
       env.terminal === 'Apple_Terminal'
         ? 'Run /terminal-setup to enable convenient terminal integration like Option + Enter for new line and more'
@@ -249,6 +259,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'shift-enter',
+    providerAgnostic: true,
     content: async () =>
       env.terminal === 'Apple_Terminal'
         ? 'Press Option+Enter to send a multi-line message'
@@ -265,6 +276,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'shift-enter-setup',
+    providerAgnostic: true,
     content: async () =>
       env.terminal === 'Apple_Terminal'
         ? 'Run /terminal-setup to enable Option+Enter for new lines'
@@ -282,6 +294,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'memory-command',
+    providerAgnostic: true,
     content: async () => 'Use /memory to view and manage Claude memory',
     cooldownSessions: 15,
     async isRelevant() {
@@ -291,12 +304,14 @@ const externalTips: Tip[] = [
   },
   {
     id: 'theme-command',
+    providerAgnostic: true,
     content: async () => 'Use /theme to change the color theme',
     cooldownSessions: 20,
     isRelevant: async () => true,
   },
   {
     id: 'colorterm-truecolor',
+    providerAgnostic: true,
     content: async () =>
       'Try setting environment variable COLORTERM=truecolor for richer colors',
     cooldownSessions: 30,
@@ -304,6 +319,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'powershell-tool-env',
+    providerAgnostic: true,
     content: async () =>
       'Set CLAUDE_CODE_USE_POWERSHELL_TOOL=1 to enable the PowerShell tool (preview)',
     cooldownSessions: 10,
@@ -313,6 +329,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'status-line',
+    providerAgnostic: true,
     content: async () =>
       'Use /statusline to set up a custom status line that will display beneath the input box',
     cooldownSessions: 25,
@@ -320,6 +337,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'prompt-queue',
+    providerAgnostic: true,
     content: async () =>
       'Hit Enter to queue up additional messages while Claude is working.',
     cooldownSessions: 5,
@@ -330,6 +348,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'enter-to-steer-in-relatime',
+    providerAgnostic: true,
     content: async () =>
       'Send messages to Claude while it works to steer Claude in real-time',
     cooldownSessions: 20,
@@ -337,6 +356,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'todo-list',
+    providerAgnostic: true,
     content: async () =>
       'Ask Claude to create a todo list when working on complex tasks to track progress and remain on track',
     cooldownSessions: 20,
@@ -344,6 +364,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'vscode-command-install',
+    providerAgnostic: true,
     content: async () =>
       `Open the Command Palette (Cmd+Shift+P) and run "Shell Command: Install '${env.terminal === 'vscode' ? 'code' : env.terminal}' command in PATH" to enable IDE integration`,
     cooldownSessions: 0,
@@ -371,6 +392,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'ide-upsell-external-terminal',
+    providerAgnostic: true,
     content: async () => 'Connect Claude to your IDE · /ide',
     cooldownSessions: 4,
     async isRelevant() {
@@ -403,6 +425,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'permissions',
+    providerAgnostic: true,
     content: async () =>
       'Use /permissions to pre-approve and pre-deny bash, edit, and MCP tools',
     cooldownSessions: 10,
@@ -413,6 +436,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'drag-and-drop-images',
+    providerAgnostic: true,
     content: async () =>
       'Did you know you can drag and drop image files into your terminal?',
     cooldownSessions: 10,
@@ -420,6 +444,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'paste-images-mac',
+    providerAgnostic: true,
     content: async () =>
       'Paste images into Claude Code using control+v (not cmd+v!)',
     cooldownSessions: 10,
@@ -427,6 +452,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'double-esc',
+    providerAgnostic: true,
     content: async () =>
       'Double-tap esc to rewind the conversation to a previous point in time',
     cooldownSessions: 10,
@@ -434,6 +460,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'double-esc-code-restore',
+    providerAgnostic: true,
     content: async () =>
       'Double-tap esc to rewind the code and/or conversation to a previous point in time',
     cooldownSessions: 10,
@@ -441,6 +468,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'continue',
+    providerAgnostic: true,
     content: async () =>
       'Run claude --continue or claude --resume to resume a conversation',
     cooldownSessions: 10,
@@ -448,6 +476,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'rename-conversation',
+    providerAgnostic: true,
     content: async () =>
       'Name your conversations with /rename to find them easily in /resume later',
     cooldownSessions: 15,
@@ -456,6 +485,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'custom-commands',
+    providerAgnostic: true,
     content: async () =>
       'Create skills by adding .md files to .claude/skills/ in your project or ~/.claude/skills/ for skills that work in any project',
     cooldownSessions: 15,
@@ -466,6 +496,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'shift-tab',
+    providerAgnostic: true,
     content: async () =>
       process.env.USER_TYPE === 'ant'
         ? `Hit ${getShortcutDisplay('chat:cycleMode', 'Chat', 'shift+tab')} to cycle between default mode and auto mode`
@@ -475,6 +506,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'image-paste',
+    providerAgnostic: true,
     content: async () =>
       `Use ${getShortcutDisplay('chat:imagePaste', 'Chat', 'ctrl+v')} to paste images from your clipboard`,
     cooldownSessions: 20,
@@ -482,6 +514,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'custom-agents',
+    providerAgnostic: true,
     content: async () =>
       'Use /agents to optimize specific tasks. Eg. Software Architect, Code Writer, Code Reviewer',
     cooldownSessions: 15,
@@ -492,6 +525,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'agent-flag',
+    providerAgnostic: true,
     content: async () =>
       'Use --agent <agent_name> to directly start a conversation with a subagent',
     cooldownSessions: 15,
@@ -563,6 +597,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'no-flicker',
+    providerAgnostic: true,
     content: async () =>
       'Try flicker-free rendering, now with mouse support · /tui fullscreen',
     cooldownSessions: 10,
@@ -571,6 +606,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'opusplan-mode-reminder',
+    providerAgnostic: true,
     content: async () =>
       `Your default model setting is Opus Plan Mode. Press ${getShortcutDisplay('chat:cycleMode', 'Chat', 'shift+tab')} twice to activate Plan Mode and plan with Claude Opus.`,
     cooldownSessions: 2,
@@ -588,6 +624,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'frontend-design-plugin',
+    providerAgnostic: true,
     content: async ctx => {
       const blue = color('suggestion', ctx.theme)
       return `Working with HTML/CSS? Install the frontend-design plugin:\n${blue(`/plugin install frontend-design@${OFFICIAL_MARKETPLACE_NAME}`)}`
@@ -600,6 +637,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'vercel-plugin',
+    providerAgnostic: true,
     content: async ctx => {
       const blue = color('suggestion', ctx.theme)
       return `Working with Vercel? Install the vercel plugin:\n${blue(`/plugin install vercel@${OFFICIAL_MARKETPLACE_NAME}`)}`
@@ -779,7 +817,11 @@ export async function getRelevantTips(context?: TipContext): Promise<Tip[]> {
   }
 
   // Otherwise, filter built-in tips as before and combine with custom
-  const tips = [...externalTips, ...internalOnlyTips]
+  const builtInTips = [...externalTips, ...internalOnlyTips]
+  const tips =
+    getAPIProvider() !== 'firstParty' || !isFirstPartyAnthropicBaseUrl()
+      ? builtInTips.filter(_ => _.providerAgnostic)
+      : builtInTips
   const isRelevant = await Promise.all(tips.map(_ => _.isRelevant(context)))
   const filtered = tips
     .filter((_, index) => isRelevant[index])

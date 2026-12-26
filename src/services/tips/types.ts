@@ -1,5 +1,18 @@
-// @generated-stub — missing from sourcemap, see scripts/gen-stubs.ts
-// Type definitions inferred from codebase usage patterns
+import type { FileStateCache } from '../../utils/fileStateCache.js'
+import type { ThemeName } from '../../utils/theme.js'
 
-export type TipContext = { sessionCount: number; toolUsage: Record<string, number>; features: Record<string, boolean> }
-export type Tip = { id: string; message: string; priority: number; condition?: (ctx: TipContext) => boolean }
+export type TipContext = {
+  theme: ThemeName
+  readFileState?: FileStateCache
+  bashTools?: Set<string>
+}
+
+export type Tip = {
+  id: string
+  // Built-in tips without this are left out when the API provider is not
+  // firstParty or ANTHROPIC_BASE_URL is not an Anthropic URL
+  providerAgnostic?: boolean
+  content: (context: TipContext) => Promise<string>
+  cooldownSessions: number
+  isRelevant: (context?: TipContext) => Promise<boolean>
+}
