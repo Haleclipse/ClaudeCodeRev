@@ -1,10 +1,9 @@
 // @aws-sdk/credential-provider-node and @smithy/node-http-handler are imported
 // dynamically in getAWSClientProxyConfig() to defer ~929KB of AWS SDK.
 // undici is lazy-required inside getProxyAgent/configureGlobalAgents to defer
-// ~1.5MB when no HTTPS_PROXY/mTLS env vars are set (the common case).
+// ~1.5MB when no HTTPS_PROXY env var is set (the common case).
 import axios from 'axios'
 import type { LookupOptions } from 'dns'
-import type { Agent } from 'http'
 import { HttpsProxyAgent, type HttpsProxyAgentOptions } from 'https-proxy-agent'
 import memoize from 'lodash-es/memoize.js'
 import type * as undici from 'undici'
@@ -24,8 +23,6 @@ import { execaShell } from './safeExeca.js'
 // fresh TCP connection instead of reusing the dead pooled socket. Sticky for
 // the process lifetime — once the pool is known-bad, don't trust it again.
 // Works under Bun (native fetch respects keepalive:false for pooling).
-// Under Node/undici, keepalive is a no-op for pooling, but undici
-// naturally evicts dead sockets from the pool on ECONNRESET.
 let keepAliveDisabled = false
 
 export function disableKeepAlive(): void {
@@ -205,27 +202,8 @@ export const getProxyAgent = memoize((uri: string): undici.Dispatcher => {
 })
 
 /**
- * Get an HTTP agent configured for WebSocket proxy support
- * Returns undefined if no proxy is configured or URL should bypass proxy
- */
-export function getWebSocketProxyAgent(url: string): Agent | undefined {
-  const proxyUrl = getProxyUrl()
-
-  if (!proxyUrl) {
-    return undefined
-  }
-
-  // Check if URL should bypass proxy
-  if (shouldBypassProxy(url)) {
-    return undefined
-  }
-
-  return createHttpsProxyAgent(proxyUrl)
-}
-
-/**
- * Get the proxy URL for WebSocket connections under Bun.
- * Bun's native WebSocket supports a `proxy` string option instead of Node's `agent`.
+ * Get the proxy URL for WebSocket connections.
+ * Bun's native WebSocket supports a `proxy` string option.
  * Returns undefined if no proxy is configured or URL should bypass proxy.
  */
 export function getWebSocketProxyUrl(url: string): string | undefined {
@@ -374,7 +352,7 @@ export function _resetProxyAuthHelperForTesting(): void {
 
 /**
  * Get fetch options for the Anthropic SDK with proxy and mTLS configuration
- * Returns fetch options with appropriate dispatcher for proxy and/or mTLS
+ * Returns fetch options for proxy and/or mTLS
  *
  * @param opts.forAnthropicAPI - Enables ANTHROPIC_UNIX_SOCKET tunneling. This
  *   env var is set by `claude ssh` on the remote CLI to route API calls through
@@ -382,15 +360,14 @@ export function _resetProxyAuthHelperForTesting(): void {
  *   into non-Anthropic-API fetch paths (MCP HTTP/SSE transports, etc.) or those
  *   requests get misrouted to api.anthropic.com. Only the Anthropic SDK client
  *   should pass `true` here.
- * @param opts.url - Target URL of the request. Under Bun, a NO_PROXY match
- *   sends the request directly instead of through the proxy.
+ * @param opts.url - Target URL of the request. A NO_PROXY match sends the
+ *   request directly instead of through the proxy.
  */
 export function getProxyFetchOptions(opts: {
   forAnthropicAPI?: boolean
   url?: string
 }): {
   tls?: TLSConfig
-  dispatcher?: undici.Dispatcher
   proxy?: string | { url: string; headers: Record<string, string> }
   unix?: string
   keepalive?: false
@@ -401,7 +378,6 @@ export function getProxyFetchOptions(opts: {
   const base = {
     ...(keepAliveDisabled && { keepalive: false as const }),
     ...(opts.forAnthropicAPI &&
-      typeof Bun !== 'undefined' &&
       !isEnvTruthy(process.env.API_FORCE_IDLE_TIMEOUT) && {
         timeout: false as const,
       }),
@@ -412,29 +388,26 @@ export function getProxyFetchOptions(opts: {
   // client so MCP/SSE/other callers don't get their requests misrouted.
   if (opts.forAnthropicAPI) {
     const unixSocket = process.env.ANTHROPIC_UNIX_SOCKET
-    if (unixSocket && typeof Bun !== 'undefined') {
+    if (unixSocket) {
       return { ...base, unix: unixSocket }
     }
   }
 
   const proxyUrl = getProxyUrl()
 
-  // If we have a proxy, use the proxy agent (which includes mTLS config)
+  // If we have a proxy, pass it on, with the mTLS config
   if (proxyUrl) {
-    if (typeof Bun !== 'undefined') {
-      if (opts.url && shouldBypassProxy(opts.url)) {
-        return { ...base, ...getTLSFetchOptions() }
-      }
-      const proxyAuth = getProxyAuthFromHelperCached()
-      return {
-        ...base,
-        proxy: proxyAuth
-          ? { url: proxyUrl, headers: { 'Proxy-Authorization': proxyAuth } }
-          : proxyUrl,
-        ...getTLSFetchOptions(),
-      }
+    if (opts.url && shouldBypassProxy(opts.url)) {
+      return { ...base, ...getTLSFetchOptions() }
     }
-    return { ...base, dispatcher: getProxyAgent(proxyUrl) }
+    const proxyAuth = getProxyAuthFromHelperCached()
+    return {
+      ...base,
+      proxy: proxyAuth
+        ? { url: proxyUrl, headers: { 'Proxy-Authorization': proxyAuth } }
+        : proxyUrl,
+      ...getTLSFetchOptions(),
+    }
   }
 
   // Otherwise, use TLS options directly if available
@@ -498,15 +471,6 @@ export function configureGlobalAgents(): void {
   } else if (mtlsAgent) {
     // No proxy but mTLS is configured
     axios.defaults.httpsAgent = mtlsAgent
-
-    // Set undici global dispatcher with mTLS
-    const mtlsOptions = getTLSFetchOptions()
-    if (mtlsOptions.dispatcher) {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      ;(require('undici') as typeof undici).setGlobalDispatcher(
-        mtlsOptions.dispatcher,
-      )
-    }
   }
 }
 

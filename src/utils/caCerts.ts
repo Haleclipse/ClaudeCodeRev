@@ -75,15 +75,6 @@ export const getCACertificates = memoize((): string[] | undefined => {
     `CA certs: stores=${stores.join(',')}, extraCertsPath=${extraCertsPath}`,
   )
 
-  // Under Node.js with neither set, return undefined (use runtime defaults, no override)
-  if (
-    typeof Bun === 'undefined' &&
-    !extraCertsPath &&
-    !process.env.CLAUDE_CODE_CERT_STORE
-  ) {
-    return undefined
-  }
-
   // Deferred load: Bun's node:tls module eagerly materializes ~150 Mozilla
   // root certificates (~750KB heap) on import, even if tls.rootCertificates
   // is never accessed.

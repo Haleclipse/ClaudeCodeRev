@@ -1,5 +1,4 @@
 import type { GoogleAuth } from 'google-auth-library'
-import { getProxyUrl, shouldBypassProxy } from '../proxy.js'
 
 export type VertexAuthConfig =
   | { kind: 'skip' }
@@ -57,14 +56,5 @@ export async function vertexAuthFetch(
     key: agentOptions.key,
     ...(agentOptions.ca && { ca: agentOptions.ca }),
   }
-  if (typeof Bun !== 'undefined') {
-    return fetch(url, { ...init, tls } as RequestInit)
-  }
-  const undici = await import('undici')
-  const proxyUrl = getProxyUrl()
-  const dispatcher =
-    proxyUrl && !shouldBypassProxy(String(url))
-      ? new undici.ProxyAgent({ uri: proxyUrl, requestTls: tls })
-      : new undici.Agent({ connect: tls })
-  return fetch(url, { ...init, dispatcher } as RequestInit)
+  return fetch(url, { ...init, tls } as RequestInit)
 }
