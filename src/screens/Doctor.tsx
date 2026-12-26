@@ -16,6 +16,9 @@ import { getOriginalCwd } from '../bootstrap/state.js'
 import { isDaemonCliEnabled } from '../cli/fleetGate.js'
 import type { CommandResultDisplay } from '../commands.js'
 import { BackgroundServerSection } from '../components/BackgroundServerSection.js'
+import { Byline } from '../components/design-system/Byline.js'
+import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortcutHint.js'
+import { LoadingState } from '../components/design-system/LoadingState.js'
 import { Pane } from '../components/design-system/Pane.js'
 import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import { Tree, TreeRow } from '../components/design-system/Tree.js'
@@ -294,7 +297,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   if (!diagnostic) {
     return (
       <Pane>
-        <Text dimColor>Checking installation status…</Text>
+        <LoadingState message="Checking installation status…" dimColor />
       </Pane>
     )
   }
@@ -566,14 +569,13 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       </Box>
 
       <Box marginTop={1}>
-        <Text color="permission">
-          Press <Text bold>Enter</Text> to continue
-          {fixPrompt && (
-            <Text dimColor>
-              {' · '}
-              <Text bold>f</Text> to fix with Claude
-            </Text>
-          )}
+        <Text dimColor italic>
+          <Byline>
+            <KeyboardShortcutHint chord="enter" action="continue" />
+            {fixPrompt && (
+              <KeyboardShortcutHint chord="f" action="fix with Claude" />
+            )}
+          </Byline>
         </Text>
       </Box>
     </Pane>
