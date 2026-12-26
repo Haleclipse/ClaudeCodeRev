@@ -13,6 +13,7 @@ import {
 import { errorMessage } from '../../utils/errors.js'
 import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
 import { renderToAnsiString } from '../../utils/staticRender.js'
+import { formatContextAsMarkdownTable } from './formatContextAsMarkdownTable.js'
 
 /**
  * Apply the same context transforms query.ts does before the API call, so
@@ -46,7 +47,12 @@ export async function call(
       const output = await renderToAnsiString(
         <ContextVisualization data={data} isRemote />,
       )
-      onDone(output)
+      onDone(output, {
+        display: 'system',
+        metaMessages: [
+          formatContextAsMarkdownTable(data, { skipCollapseStatus: true }),
+        ],
+      })
     } catch (error) {
       onDone(`Couldn't fetch context from remote: ${errorMessage(error)}`)
     }
@@ -84,8 +90,12 @@ export async function call(
     appState.autoCompactWindow,
   )
 
-  // Render to ANSI string to preserve colors and pass to onDone like local commands do
+  // Render to ANSI string to preserve colors and pass to onDone like local commands do.
+  // The meta message carries a Markdown summary of the same data.
   const output = await renderToAnsiString(<ContextVisualization data={data} />)
-  onDone(output)
+  onDone(output, {
+    display: 'system',
+    metaMessages: [formatContextAsMarkdownTable(data)],
+  })
   return null
 }
