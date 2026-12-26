@@ -403,7 +403,6 @@ async function main() {
     // Externalize Node builtins (they're loaded via createRequire at runtime)
     external: [
       'bun:ffi',  // guarded by typeof Bun at runtime
-      'yaml', // Bun.YAML is used instead; the call stays as require("yaml")
     ],
   })
 
