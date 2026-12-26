@@ -1603,20 +1603,19 @@ export async function createPluginFromPath(
 
   // Report default component directories that the manifest declarations shadow
   {
-    const declaredDirs = (
+    const all = [
+      [Boolean(manifest.commands), 'commands', 'commands'],
+      [Boolean(manifest.agents), 'agents', 'agents'],
+      [Boolean(manifest.skills), 'skills', 'skills'],
+      [Boolean(manifest.outputStyles), 'output-styles', 'outputStyles'],
+      [Boolean(manifest.themes), 'themes', 'themes'],
       [
-        [Boolean(manifest.commands), 'commands', 'commands'],
-        [Boolean(manifest.agents), 'agents', 'agents'],
-        [Boolean(manifest.skills), 'skills', 'skills'],
-        [Boolean(manifest.outputStyles), 'output-styles', 'outputStyles'],
-        [Boolean(manifest.themes), 'themes', 'themes'],
-        [
-          manifest.monitors !== undefined,
-          join('monitors', 'monitors.json'),
-          'monitors',
-        ],
-      ] as const
-    ).filter(([declared]) => declared)
+        manifest.monitors !== undefined,
+        join('monitors', 'monitors.json'),
+        'monitors',
+      ],
+    ] as const
+    const declaredDirs = all.filter(([declared]) => declared)
     if (declaredDirs.length > 0) {
       const existing = await Promise.all(
         declaredDirs.map(([, defaultPath]) =>
