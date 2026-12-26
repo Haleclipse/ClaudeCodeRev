@@ -18,7 +18,7 @@ import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/AskUserQuestionTool/pro
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../../tools/ExitPlanModeTool/constants.js'
 import { openBrowser } from '../../utils/browser.js'
 import { errorMessage } from '../../utils/errors.js'
-import { formatDuration, truncateToWidth } from '../../utils/format.js'
+import { truncateToWidth } from '../../utils/format.js'
 import { toInternalMessages } from '../../utils/messages/mappers.js'
 import { EMPTY_LOOKUPS, normalizeMessages } from '../../utils/messages.js'
 import { plural } from '../../utils/stringUtils.js'
@@ -499,6 +499,17 @@ export function RemoteSessionDetailDialog({
       .slice(-3)
   }, [session])
 
+  // Ticks every second while the session is running
+  const isRunning =
+    session.status === 'running' || session.status === 'pending'
+  const runtime = useElapsedTime(
+    session.startTime,
+    isRunning,
+    1000,
+    0,
+    session.endTime,
+  )
+
   if (session.isUltraplan) {
     return (
       <UltraplanSessionDetail
@@ -598,10 +609,7 @@ export function RemoteSessionDetailDialog({
             )}
           </Text>
           <Text>
-            <Text bold>Runtime</Text>:{' '}
-            {formatDuration(
-              (session.endTime ?? Date.now()) - session.startTime,
-            )}
+            <Text bold>Runtime</Text>: {runtime}
           </Text>
           <Text wrap="truncate-end">
             <Text bold>Title</Text>: {displayTitle}
