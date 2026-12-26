@@ -11,6 +11,10 @@ import axios from 'axios'
 import { createHash } from 'crypto'
 import { chmod, writeFile } from 'fs/promises'
 import { join } from 'path'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from 'src/services/analytics/featureHealth.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import type { ReleaseChannel } from '../config.js'
 import { logForDebugging } from '../debug.js'
@@ -86,6 +90,7 @@ export async function getLatestVersionFromBinaryRepo(
     logEvent('tengu_version_check_success', {
       latency_ms: latencyMs,
     })
+    logFeatureOk('update_check')
     return response.data.trim()
   } catch (error) {
     const latencyMs = Date.now() - startTime
@@ -95,6 +100,7 @@ export async function getLatestVersionFromBinaryRepo(
       httpStatus = error.response.status
     }
 
+    logFeatureBad('update_check', 'update_check_binary_repo_failed')
     logEvent('tengu_version_check_failure', {
       latency_ms: latencyMs,
       http_status: httpStatus,
@@ -424,6 +430,7 @@ export async function downloadVersionFromBinaryRepo(
       httpStatus = error.response.status
     }
 
+    logFeatureBad('update_download', 'update_download_manifest_failed')
     logEvent('tengu_binary_manifest_fetch_failure', {
       latency_ms: latencyMs,
       http_status: httpStatus,
@@ -440,6 +447,7 @@ export async function downloadVersionFromBinaryRepo(
   const platformInfo = manifest.platforms[platform]
 
   if (!platformInfo) {
+    logFeatureBad('update_download', 'update_download_platform_not_found')
     logEvent('tengu_binary_platform_not_found', {})
     throw new Error(
       `Platform ${platform} not found in manifest for version ${version}`,
@@ -464,6 +472,7 @@ export async function downloadVersionFromBinaryRepo(
       authConfig || {},
     )
     const latencyMs = Date.now() - startTime
+    logFeatureOk('update_download')
     logEvent('tengu_binary_download_success', {
       latency_ms: latencyMs,
     })
@@ -475,6 +484,13 @@ export async function downloadVersionFromBinaryRepo(
       httpStatus = error.response.status
     }
 
+    if (errorMessage.includes('Checksum mismatch')) {
+      logFeatureBad('update_download', 'update_download_checksum_mismatch')
+    } else if (error instanceof StallTimeoutError) {
+      logFeatureBad('update_download', 'update_download_stall_timeout')
+    } else {
+      logFeatureBad('update_download', 'update_download_binary_failed')
+    }
     logEvent('tengu_binary_download_failure', {
       latency_ms: latencyMs,
       http_status: httpStatus,

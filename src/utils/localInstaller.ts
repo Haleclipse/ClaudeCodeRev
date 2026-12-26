@@ -4,6 +4,10 @@
 
 import { access, chmod, writeFile } from 'fs/promises'
 import { join } from 'path'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { type ReleaseChannel, saveGlobalConfig } from './config.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { getErrnoCode } from './errors.js'
@@ -101,6 +105,7 @@ export async function installOrUpdateClaudePackage(
   try {
     // First ensure the environment is set up
     if (!(await ensureLocalPackageEnvironment())) {
+      logFeatureBad('update_apply', 'update_apply_env_setup_failed')
       return 'install_failed'
     }
 
@@ -117,6 +122,7 @@ export async function installOrUpdateClaudePackage(
     )
 
     if (result.code !== 0) {
+      logFeatureBad('update_apply', 'update_apply_local_npm_failed')
       const error = new Error(
         `Failed to install Claude CLI package: ${result.stderr}`,
       )
@@ -130,8 +136,10 @@ export async function installOrUpdateClaudePackage(
       installMethod: 'local',
     }))
 
+    logFeatureOk('update_apply')
     return 'success'
   } catch (error) {
+    logFeatureBad('update_apply', 'update_apply_local_exception')
     logError(error)
     return 'install_failed'
   }

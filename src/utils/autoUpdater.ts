@@ -3,6 +3,11 @@ import { constants as fsConstants } from 'fs'
 import { access, readdir, rename, rm, stat, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from 'src/services/analytics/featureHealth.js'
 import { getDynamicConfig_BLOCKS_ON_INIT } from 'src/services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -346,6 +351,7 @@ export async function getLatestVersion(
     { abortSignal: AbortSignal.timeout(5000), cwd: homedir() },
   )
   if (result.code !== 0) {
+    logFeatureBad('update_check', 'update_check_npm_view_failed')
     logForDebugging(`npm view failed with code ${result.code}`)
     if (result.stderr) {
       logForDebugging(`npm stderr: ${result.stderr.trim()}`)
@@ -357,6 +363,7 @@ export async function getLatestVersion(
     }
     return null
   }
+  logFeatureOk('update_check')
   return result.stdout.trim() || null
 }
 
@@ -408,8 +415,10 @@ export async function getLatestVersionFromGcs(
       timeout: 5000,
       responseType: 'text',
     })
+    logFeatureOk('update_check')
     return response.data.trim()
   } catch (error) {
+    logFeatureBad('update_check', 'update_check_gcs_failed')
     logForDebugging(`Failed to fetch ${channel} from GCS: ${error}`)
     return null
   }
@@ -429,8 +438,10 @@ export async function fetchHomebrewCaskVersion(
       { timeout: 5000, responseType: 'json' },
     )
     const version = response.data?.version
+    logFeatureOk('update_check')
     return typeof version === 'string' ? version : null
   } catch (error) {
+    logFeatureBad('update_check', 'update_check_homebrew_failed')
     logForDebugging(`Failed to fetch ${cask} from formulae.brew.sh: ${error}`)
     return null
   }
@@ -512,6 +523,7 @@ export async function installGlobalPackage(
   specificVersion?: string | null,
 ): Promise<InstallStatus> {
   if (!(await acquireLock())) {
+    logFeatureSad('update_apply', 'update_apply_lock_contention')
     logError(
       new AutoUpdaterError('Another process is currently installing an update'),
     )
@@ -529,6 +541,7 @@ export async function installGlobalPackage(
     const packageManager = getGlobalInstallPackageManager()
     // Check if we're using npm from Windows path in WSL
     if (packageManager === 'npm' && env.isNpmFromWindowsPath()) {
+      logFeatureBad('update_apply', 'update_apply_wsl_windows_npm')
       logError(new Error('Windows NPM detected in WSL environment'))
       logEvent('tengu_auto_updater_windows_npm_in_wsl', {
         currentVersion:
@@ -632,11 +645,13 @@ To fix this issue:
     if (installResult.code !== 0) {
       const output = `${installResult.stdout} ${installResult.stderr}`
       if (/\b(EACCES|EPERM|permission denied)\b/i.test(output)) {
+        logFeatureBad('update_apply', 'update_apply_no_permissions')
         logError(
           new AutoUpdaterError('Insufficient permissions for global npm install.'),
         )
         return 'no_permissions'
       }
+      logFeatureBad('update_apply', 'update_apply_npm_install_failed')
       const error = new AutoUpdaterError(
         `Failed to install new version of claude: ${output}`,
       )
@@ -650,6 +665,7 @@ To fix this issue:
       installMethod: 'global',
     }))
 
+    logFeatureOk('update_apply')
     return 'success'
   } finally {
     // Ensure we always release the lock

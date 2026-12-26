@@ -17,6 +17,10 @@ import {
 import ignore from 'ignore'
 import { basename, dirname, isAbsolute, join, resolve } from 'path'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -428,6 +432,10 @@ async function getOrCreateWorktree(
         { cwd: repoRoot, stdin: 'ignore', env: fetchEnv },
       )
     if (prFetchCode !== 0) {
+      logFeatureBad(
+        'git_worktree_create',
+        'git_worktree_create_pr_fetch_failed',
+      )
       throw new Error(
         `Failed to fetch PR #${options.prNumber}: ${prFetchStderr.trim() || 'PR may not exist or the repository may not have a remote named "origin"'}`,
       )
@@ -473,6 +481,10 @@ async function getOrCreateWorktree(
       { cwd: repoRoot },
     )
     if (shaCode !== 0) {
+      logFeatureBad(
+        'git_worktree_create',
+        'git_worktree_create_revparse_failed',
+      )
       throw new Error(
         `Failed to resolve base branch "${baseBranch}": git rev-parse failed`,
       )
@@ -492,6 +504,7 @@ async function getOrCreateWorktree(
   const { code: createCode, stderr: createStderr } =
     await execFileNoThrowWithCwd(gitExe(), addArgs, { cwd: repoRoot })
   if (createCode !== 0) {
+    logFeatureBad('git_worktree_create', 'git_worktree_create_add_failed')
     throw new Error(`Failed to create worktree: ${createStderr}`)
   }
 
@@ -515,6 +528,10 @@ async function getOrCreateWorktree(
         { cwd: worktreePath },
       )
     if (sparseCode !== 0) {
+      logFeatureBad(
+        'git_worktree_create',
+        'git_worktree_create_sparse_set_failed',
+      )
       await tearDown(`Failed to configure sparse-checkout: ${sparseErr}`)
     }
     const { code: coCode, stderr: coErr } = await execFileNoThrowWithCwd(
@@ -523,6 +540,10 @@ async function getOrCreateWorktree(
       { cwd: worktreePath },
     )
     if (coCode !== 0) {
+      logFeatureBad(
+        'git_worktree_create',
+        'git_worktree_create_sparse_checkout_failed',
+      )
       await tearDown(`Failed to checkout sparse worktree: ${coErr}`)
     }
   }
@@ -910,6 +931,10 @@ export async function createWorktreeForSession(
     // Fall back to git worktree
     const gitRoot = findGitRoot(getCwd())
     if (!gitRoot) {
+      logFeatureBad(
+        'git_worktree_create',
+        'git_worktree_create_not_git_repo',
+      )
       throw new Error(
         'Cannot create a worktree: not in a git repository and no WorktreeCreate hooks are configured. ' +
           'Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.',
@@ -951,6 +976,7 @@ export async function createWorktreeForSession(
   // Save to project config for persistence
   setActiveWorktreeSession(session)
 
+  logFeatureOk('git_worktree_create')
   return session
 }
 
@@ -1216,6 +1242,7 @@ export async function createAgentWorktree(
       cwd: hookResult.worktreePath,
     })
 
+    logFeatureOk('git_worktree_create')
     return {
       worktreePath: hookResult.worktreePath,
       hookBased: true,
@@ -1230,6 +1257,7 @@ export async function createAgentWorktree(
   // periodic cleanup (which scans the canonical root) never finds them.
   const gitRoot = findCanonicalGitRoot(options?.fromCwd ?? getCwd())
   if (!gitRoot) {
+    logFeatureBad('git_worktree_create', 'git_worktree_create_not_git_repo')
     throw new Error(
       'Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. ' +
         'Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.',
@@ -1269,6 +1297,7 @@ export async function createAgentWorktree(
     logForDebugging(`Resuming existing agent worktree at: ${worktreePath}`)
   }
 
+  logFeatureOk('git_worktree_create')
   return { worktreePath, worktreeBranch, headCommit, gitRoot }
 }
 

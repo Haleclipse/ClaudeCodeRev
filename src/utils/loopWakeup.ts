@@ -13,6 +13,10 @@ import {
   setLoopChainStartedAt,
   setScheduledTasksEnabled,
 } from '../bootstrap/state.js'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -66,6 +70,7 @@ export function scheduleLoopWakeup(
         loop_age_ms: now - startedAt,
         max_age_ms: maxAgeMs,
       })
+      logFeatureSad('loop_schedule_wakeup', 'loop_wakeup_aged_out')
     }
     return null
   }
@@ -93,6 +98,7 @@ export function scheduleLoopWakeup(
           ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
         : undefined,
   })
+  logFeatureOk('loop_schedule_wakeup')
   return { scheduledFor: targetMs, clampedDelaySeconds: clamped, wasClamped }
 }
 
@@ -173,5 +179,6 @@ export function cancelAllPendingLoopSessionCrons(): number {
   logForDebugging(
     `[loop/dynamic] cancelled ${tasks.length} pending loop wakeup(s) on user abort`,
   )
+  logFeatureOk('loop_cancel_all')
   return tasks.length
 }

@@ -31,6 +31,10 @@ import {
 import { homedir } from 'os'
 import { basename, delimiter, dirname, join, resolve } from 'path'
 import { valid } from 'semver'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from 'src/services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -654,6 +658,7 @@ async function updateLatest(
           lockHolderPid = readLockContent(lockfilePath)?.pid
         }
       }
+      logFeatureSad('update_apply', 'update_apply_native_lock_failed')
       logEvent('tengu_native_update_lock_failed', {
         latency_ms: latencyMs,
         lock_holder_pid: lockHolderPid,
@@ -667,6 +672,7 @@ async function updateLatest(
     }
   }
 
+  logFeatureOk('update_apply')
   logEvent('tengu_native_update_complete', {
     latency_ms: latencyMs,
     was_new_install: wasNewInstall,
