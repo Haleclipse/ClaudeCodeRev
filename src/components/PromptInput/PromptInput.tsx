@@ -699,23 +699,6 @@ function PromptInput({
     [effectiveToolPermissionContext, previousModeBeforeAuto, viewedTeammate],
   )
 
-  // Check if cursor is on the first line of input
-  const isCursorOnFirstLine = useMemo(() => {
-    const firstNewlineIndex = input.indexOf('\n')
-    if (firstNewlineIndex === -1) {
-      return true // No newlines, cursor is always on first line
-    }
-    return cursorOffset <= firstNewlineIndex
-  }, [input, cursorOffset])
-
-  const isCursorOnLastLine = useMemo(() => {
-    const lastNewlineIndex = input.lastIndexOf('\n')
-    if (lastNewlineIndex === -1) {
-      return true // No newlines, cursor is always on last line
-    }
-    return cursorOffset > lastNewlineIndex
-  }, [input, cursorOffset])
-
   // Derive team info from teamContext (no filesystem I/O needed)
   // A session can only lead one team at a time
   const cachedTeams: TeamSummary[] = useMemo(() => {
@@ -751,8 +734,7 @@ function PromptInput({
   // pill must stay navigable whenever the panel has rows — not just when
   // something is running.
   const tasksFooterVisible =
-    (runningTaskCount > 0 ||
-      (isAgentPanelEnabled() && coordinatorTaskCount > 0)) &&
+    (runningTaskCount > 0 || coordinatorTaskCount > 0) &&
     !shouldHideTasksFooter(tasks, showSpinnerTree)
   const teamsFooterVisible = cachedTeams.length > 0
 
@@ -1340,7 +1322,8 @@ function PromptInput({
     // Only navigate history when cursor is on the first line.
     // In multiline inputs, up arrow should move the cursor (handled by TextInput)
     // and only trigger history when at the top of the input.
-    if (!isCursorOnFirstLine) {
+    const firstNewlineIndex = input.indexOf('\n')
+    if (firstNewlineIndex !== -1 && cursorOffset > firstNewlineIndex) {
       return
     }
 
@@ -1362,7 +1345,8 @@ function PromptInput({
     // Only navigate history/footer when cursor is on the last line.
     // In multiline inputs, down arrow should move the cursor (handled by TextInput)
     // and only trigger navigation when at the bottom of the input.
-    if (!isCursorOnLastLine) {
+    const lastNewlineIndex = input.lastIndexOf('\n')
+    if (lastNewlineIndex !== -1 && cursorOffset <= lastNewlineIndex) {
       return
     }
 
@@ -2604,10 +2588,10 @@ function PromptInput({
       action: 'chat:submit',
       context: 'Chat',
       handler: () => {
-        void onSubmit(input)
+        void onSubmitRef.current?.(lastInternalInputRef.current)
       },
     })
-  }, [keybindingContext, isModalOverlayActive, onSubmit, input])
+  }, [keybindingContext, isModalOverlayActive])
 
   // Chat context keybindings for editing shortcuts
   // Note: history:previous/history:next are NOT handled here. They are passed as
@@ -2736,7 +2720,6 @@ function PromptInput({
     // ↑ scrolls within the coordinator task list before leaving the pill
     if (
       tasksSelected &&
-      isAgentPanelEnabled() &&
       coordinatorTaskCount > 0 &&
       coordinatorTaskIndex > minCoordinatorIndex
     ) {
@@ -2748,11 +2731,7 @@ function PromptInput({
 
   function handleFooterDown() {
     // ↓ scrolls within the coordinator task list, never leaves the pill
-    if (
-      tasksSelected &&
-      isAgentPanelEnabled() &&
-      coordinatorTaskCount > 0
-    ) {
+    if (tasksSelected && coordinatorTaskCount > 0) {
       if (coordinatorTaskIndex < coordinatorTaskCount - 1) {
         setCoordinatorTaskIndex(prev => prev + 1)
       }
