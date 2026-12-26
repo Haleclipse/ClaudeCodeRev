@@ -113,6 +113,7 @@ import {
   getWebSocketProxyUrl,
 } from '../../utils/proxy.js'
 import { recursivelySanitizeUnicode } from '../../utils/sanitization.js'
+import { trackChildProcess } from '../../utils/sdkMemoryTelemetry.js'
 import { getSessionIngressAuthToken } from '../../utils/sessionIngressAuth.js'
 import {
   shouldUseMcpAllowlistEnv,
@@ -139,6 +140,10 @@ import {
   isAnalyticsToolDetailsLoggingEnabled,
   isToolDetailsLoggingEnabled,
 } from '../analytics/metadata.js'
+import {
+  BoundedStdioClientTransport,
+  StdoutOverflowError,
+} from './boundedStdioTransport.js'
 import {
   type ElicitationWaitingState,
   runElicitationHooks,
@@ -1058,7 +1063,7 @@ export const connectToServer = memoize(
         const baseEnv = shouldUseMcpAllowlistEnv()
           ? { ...getDefaultEnvironment(), ...egressGatewayEnv() }
           : subprocessEnv()
-        transport = new StdioClientTransport({
+        transport = new BoundedStdioClientTransport({
           command: finalCommand,
           args: finalArgs,
           env: {
@@ -1202,8 +1207,27 @@ export const connectToServer = memoize(
           name,
           `Successfully connected (transport: ${serverRef.type || 'stdio'}) in ${elapsed}ms`,
         )
+        if (
+          (serverRef.type === 'stdio' || !serverRef.type) &&
+          transport instanceof BoundedStdioClientTransport &&
+          transport.pid
+        ) {
+          trackChildProcess('mcp_stdio', transport.pid)
+        }
       } catch (error) {
         const elapsed = Date.now() - connectStartTime
+        // The transport closed itself on stdout overflow: report that instead
+        // of the connection error it led to
+        if (
+          transport instanceof BoundedStdioClientTransport &&
+          transport.overflowError
+        ) {
+          logMCPError(name, transport.overflowError.message)
+          if (stderrOutput) {
+            logMCPError(name, `Server stderr: ${stderrOutput}`)
+          }
+          throw transport.overflowError
+        }
         // SSE-specific error logging
         if (serverRef.type === 'sse' && error instanceof Error) {
           logMCPDebug(
@@ -1378,6 +1402,16 @@ export const connectToServer = memoize(
             name,
             `Ignoring non-JSON line on stdout: ${error.message}`,
           )
+          return
+        }
+
+        if (transportType === 'stdio' && error instanceof StdoutOverflowError) {
+          logMCPError(name, error.message)
+          hasErrorOccurred = true
+          closeTransportAndRejectPending('stdout overflow')
+          if (originalOnerror) {
+            originalOnerror(error)
+          }
           return
         }
 
