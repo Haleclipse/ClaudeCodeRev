@@ -6,6 +6,7 @@ import { Annotation } from '../../components/design-system/Annotation.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { EmptyState } from '../../components/design-system/EmptyState.js'
 import { ErrorText } from '../../components/design-system/ErrorText.js'
+import { LoadingState } from '../../components/design-system/LoadingState.js'
 import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { Box, Text } from '../../ink.js'
 import {
@@ -694,12 +695,12 @@ export function BrowseMarketplace({
 
   // Loading state
   if (loading) {
-    return <Text>Loading…</Text>
+    return <LoadingState message="Loading…" />
   }
 
   // Error state
   if (error) {
-    return <Text color="error">{error}</Text>
+    return <ErrorText error={error} />
   }
 
   // Marketplace selection view
@@ -924,7 +925,7 @@ export function BrowseMarketplace({
                 action="confirm:no"
                 context="Confirmation"
                 fallback="Esc"
-                description="back"
+                description="go back"
               />
             </Byline>
           </Text>

@@ -108,13 +108,13 @@ export function PluginSelectionKeyHint({
             action="select:accept"
             context="Select"
             fallback="Enter"
-            description="details"
+            description="view"
           />
           <ConfigurableShortcutHint
             action="confirm:no"
             context="Confirmation"
             fallback="Esc"
-            description="back"
+            description="go back"
           />
         </Byline>
       </Text>

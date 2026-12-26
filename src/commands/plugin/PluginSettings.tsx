@@ -573,7 +573,7 @@ function ErrorsTabContent({
               action="confirm:no"
               context="Confirmation"
               fallback="Esc"
-              description="back"
+              description="go back"
             />
           </Text>
         </Box>
@@ -635,7 +635,7 @@ function ErrorsTabContent({
               action="confirm:no"
               context="Confirmation"
               fallback="Esc"
-              description="back"
+              description="go back"
             />
           </Byline>
         </Text>

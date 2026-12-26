@@ -2294,7 +2294,7 @@ export function ManagePlugins({
             action="confirm:no"
             context="Settings"
             fallback="Esc"
-            description="back"
+            description="go back"
           />
         </Byline>
       </Box>
@@ -2546,7 +2546,7 @@ export function ManagePlugins({
                 action="confirm:no"
                 context="Settings"
                 fallback="Esc"
-                description="back"
+                description="go back"
               />
             </Byline>
           </Text>
@@ -2607,7 +2607,7 @@ export function ManagePlugins({
                 action="confirm:no"
                 context="Settings"
                 fallback="Esc"
-                description="back"
+                description="go back"
               />
             </Byline>
           </Text>
@@ -2729,7 +2729,7 @@ export function ManagePlugins({
             action="confirm:no"
             context="Settings"
             fallback="Esc"
-            description="back"
+            description="go back"
           />
         </Byline>
       </Box>
@@ -2949,7 +2949,7 @@ export function ManagePlugins({
       <Box marginTop={1} marginLeft={1}>
         <Text dimColor italic>
           <Byline>
-            <Text>type to search</Text>
+            <Text>Type to search</Text>
             <ConfigurableShortcutHint
               action="plugin:toggle"
               context="Plugin"
@@ -2966,13 +2966,13 @@ export function ManagePlugins({
               action="select:accept"
               context="Select"
               fallback="Enter"
-              description="details"
+              description="view"
             />
             <ConfigurableShortcutHint
               action="confirm:no"
               context="Settings"
               fallback="Esc"
-              description="back"
+              description="go back"
             />
           </Byline>
         </Text>
