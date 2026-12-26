@@ -279,6 +279,14 @@ export function isPersistentRemoteSessionEnabled(): boolean {
 }
 
 /**
+ * With this on, Remote Control also enables session persistence, as for
+ * persistent remote sessions.
+ */
+export function isRemoteControlInternalEventsEnabled(): boolean {
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_relay', false)
+}
+
+/**
  * Opt-in CCR mirror mode — every local session spawns an outbound-only
  * Remote Control session that receives forwarded events. Separate from
  * getCcrAutoConnectDefault (bidirectional Remote Control). Env var wins for
