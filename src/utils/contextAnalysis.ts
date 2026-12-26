@@ -183,6 +183,7 @@ function processBlock(
     case 'bash_code_execution_tool_result':
     case 'text_editor_code_execution_tool_result':
     case 'tool_search_tool_result':
+    case 'advisor_tool_result':
     case 'compaction':
       // Don't care about these for now..
       stats['other'] += tokens
