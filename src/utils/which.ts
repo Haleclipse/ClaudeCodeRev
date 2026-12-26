@@ -26,8 +26,9 @@ function bunWhichSafe(command: string): string | null {
  * @param command - The command name to look up
  * @returns The full path to the command, or null if not found
  */
-export const which: (command: string) => Promise<string | null> = async command =>
-  bunWhichSafe(command)
+export const which: (
+  command: string,
+) => Promise<string | null> = async command => bunWhichSafe(command)
 
 /**
  * Synchronous version of `which`.
