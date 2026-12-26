@@ -63,11 +63,8 @@ export const NETWORK_AND_CLOUD_PATTERNS: readonly string[] = [
   'gsutil',
 ]
 
-// Ant-only additions to the extended list
-export const ANT_ONLY_EXTENDED_PATTERNS: readonly string[] =
-  process.env.USER_TYPE === 'ant'
-    ? ['fa run', 'coo', 'gh', 'gh api', 'git']
-    : []
+// Further additions to the extended list. Gated; contents not visible.
+export const ANT_ONLY_EXTENDED_PATTERNS: readonly string[] = []
 
 export const DANGEROUS_BASH_PATTERNS: readonly string[] = [
   ...BASE_DANGEROUS_BASH_PATTERNS,
