@@ -3901,12 +3901,13 @@ export function FleetView({
           }
           const attachAfter = e.shift,
             dispatchCwd = dispatch.cwd ?? focusedDir,
-            spare = getSpareSession(),
-            // A prompt with a pasted image is dispatched to a new session
-            isShort =
-              !Object.values(pastedContentsRef.current).some(
-                content => content.type === 'image',
-              ) &&
+            spare = getSpareSession()
+          // A prompt with a pasted image is dispatched to a new session
+          const hasImage = Object.values(pastedContentsRef.current).some(
+            content => content.type === 'image',
+          )
+          const isShort =
+              !hasImage &&
               intent.length <= PASTE_THRESHOLD &&
               !intent.includes('\n'),
             useSpare =
