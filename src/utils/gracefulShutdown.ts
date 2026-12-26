@@ -454,6 +454,23 @@ export function releaseShutdownClaim(): void {
   startOrphanCheck()
 }
 
+/**
+ * Logs tengu_scroll_summary when an interactive session has scrolled. Called
+ * on the way out of the process (shutdown and relaunch).
+ */
+export function emitScrollTelemetrySummary(): void {
+  try {
+    if (getIsInteractive() && hasScrollActivity()) {
+      logEvent('tengu_scroll_summary', {
+        ...takeScrollSummary(),
+        fullscreen: isFullscreenEnvEnabled(),
+      })
+    }
+  } catch {
+    // Telemetry never blocks the exit
+  }
+}
+
 /** Reset shutdown state - only for use in tests */
 export function resetShutdownState(): void {
   shutdownInProgress = false
@@ -475,23 +492,6 @@ export function resetShutdownState(): void {
  */
 export function getPendingShutdownForTesting(): Promise<void> | undefined {
   return pendingShutdown
-}
-
-/**
- * Logs tengu_scroll_summary when an interactive session has scrolled. Called
- * on the way out of the process (shutdown and relaunch).
- */
-export function emitScrollTelemetrySummary(): void {
-  try {
-    if (getIsInteractive() && hasScrollActivity()) {
-      logEvent('tengu_scroll_summary', {
-        ...takeScrollSummary(),
-        fullscreen: isFullscreenEnvEnabled(),
-      })
-    }
-  } catch {
-    // Telemetry never blocks the exit
-  }
 }
 
 // Graceful shutdown function that drains the event loop
