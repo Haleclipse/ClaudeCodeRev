@@ -58,10 +58,7 @@ export function countGraphemes(text: string): number {
  */
 export function splitGraphemes(text: string): string[] {
   if (!text) return []
-  return Array.from(
-    getGraphemeSegmenter().segment(text),
-    ({ segment }) => segment,
-  )
+  return Array.from(getGraphemeSegmenter().segment(text), s => s.segment)
 }
 
 export function getWordSegmenter(): Intl.Segmenter {
