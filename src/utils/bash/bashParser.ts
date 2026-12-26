@@ -223,6 +223,24 @@ function isWordStart(c: string): boolean {
   return isWordChar(c) || c === '\\'
 }
 
+/** End of input, blank, newline, or a shell operator character. */
+function isWordBoundary(c: string): boolean {
+  return (
+    c === '' ||
+    c === ' ' ||
+    c === '\t' ||
+    c === '\n' ||
+    c === '\r' ||
+    c === ';' ||
+    c === '&' ||
+    c === '|' ||
+    c === '(' ||
+    c === ')' ||
+    c === '<' ||
+    c === '>'
+  )
+}
+
 function isIdentStart(c: string): boolean {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_'
 }
@@ -313,14 +331,18 @@ function nextToken(L: Lexer, ctx: 'cmd' | 'arg' = 'arg'): Token {
     return { type: 'NEWLINE', value: '\n', start, end: L.b }
   }
 
+  // # starts a comment only at the start of a word
   if (c === '#') {
-    const si = L.i
-    while (L.i < L.len && L.src[L.i] !== '\n') advance(L)
-    return {
-      type: 'COMMENT',
-      value: L.src.slice(si, L.i),
-      start,
-      end: L.b,
+    const prev = L.i > 0 ? L.src[L.i - 1]! : ''
+    if (prev === '' || ' \t\n;&|<>()`'.includes(prev)) {
+      const si = L.i
+      while (L.i < L.len && L.src[L.i] !== '\n') advance(L)
+      return {
+        type: 'COMMENT',
+        value: L.src.slice(si, L.i),
+        start,
+        end: L.b,
+      }
     }
   }
 
@@ -448,7 +470,11 @@ function nextToken(L: Lexer, ctx: 'cmd' | 'arg' = 'arg'): Token {
 
   // In cmd position, [ [[ { start test/group; in arg position they're word chars
   if (ctx === 'cmd') {
-    if (c === '[' && c1 === '[') {
+    if (
+      c === '[' &&
+      c1 === '[' &&
+      (c2 === ' ' || c2 === '\t' || c2 === '\n' || c2 === '' || c2 === '(')
+    ) {
       advance(L)
       advance(L)
       return { type: 'OP', value: '[[', start, end: L.b }
@@ -569,7 +595,7 @@ function nextToken(L: Lexer, ctx: 'cmd' | 'arg' = 'arg'): Token {
         advance(L)
         continue
       }
-      if (!isWordChar(ch) && ch !== '{' && ch !== '}') {
+      if (!isWordChar(ch) && ch !== '{' && ch !== '}' && ch !== '#') {
         break
       }
       advance(L)
@@ -1104,15 +1130,21 @@ function parseCommand(P: ParseState): TsNode | null {
       }
       skipBlanks(P.L)
     }
+    const closeSave = saveLex(P.L)
     const closeTok = nextToken(P.L, 'arg')
     let close: TsNode
-    if (closeTok.value === closer) {
+    // The closer counts only when it ends a word
+    if (closeTok.value === closer && isWordBoundary(peek(P.L))) {
       close = leaf(P, closer, closeTok)
     } else {
+      restoreLex(P.L, closeSave)
       close = mk(P, closer, open.endIndex, open.endIndex, [])
     }
     const kids = expr ? [open, expr, close] : [open, close]
-    return mk(P, 'test_command', open.startIndex, close.endIndex, kids)
+    return maybeRedirect(
+      P,
+      mk(P, 'test_command', open.startIndex, close.endIndex, kids),
+    )
   }
 
   if (t.type === 'WORD') {
@@ -1165,6 +1197,7 @@ function parseSimpleCommand(P: ParseState): TsNode | null {
     nameTok.type === 'EOF' ||
     nameTok.type === 'NEWLINE' ||
     nameTok.type === 'COMMENT' ||
+    nameTok.type === 'BACKTICK' ||
     (nameTok.type === 'OP' &&
       nameTok.value !== '{' &&
       nameTok.value !== '[' &&
@@ -1633,6 +1666,39 @@ function tryParseRedirect(P: ParseState, greedy = false): TsNode | null {
     if (after === '>' || after === '<') {
       while (P.L.i < j) advance(P.L)
       fd = mk(P, 'file_descriptor', startB, P.L.b, [])
+    }
+  }
+  // {name}> / {name[subscript]}> — bash stores the new fd in that variable
+  if (fd === null && peek(P.L) === '{') {
+    let j = P.L.i + 1
+    if (j < P.L.len && /[A-Za-z_]/.test(P.L.src[j]!)) {
+      while (j < P.L.len && /[A-Za-z0-9_]/.test(P.L.src[j]!)) j++
+      if (P.L.src[j] === '[') {
+        let depth = 0
+        while (j < P.L.len) {
+          const ch = P.L.src[j]!
+          if (ch === '[') {
+            depth++
+          } else if (ch === ']') {
+            depth--
+            if (depth === 0) {
+              j++
+              break
+            }
+          } else if (ch === '\n') {
+            break
+          }
+          j++
+        }
+      }
+      if (P.L.src[j] === '}') {
+        const after = j + 1 < P.L.len ? P.L.src[j + 1]! : ''
+        if (after === '>' || after === '<') {
+          const startB = P.L.b
+          while (P.L.i <= j) advance(P.L)
+          fd = mk(P, 'variable_name', startB, P.L.b, [])
+        }
+      }
     }
   }
   const t = nextToken(P.L, 'arg')
@@ -3108,8 +3174,45 @@ function parseBacktick(P: ParseState): TsNode | null {
   const start = P.L.b
   advance(P.L)
   const open = mk(P, '`', start, P.L.b, [])
+  // Locate the closing backtick before parsing the body
+  let closeIdx = P.L.i
+  {
+    let hasEscape = false
+    while (closeIdx < P.L.len) {
+      const ch = P.L.src[closeIdx]!
+      if (ch === '\\') {
+        const next = P.L.src[closeIdx + 1]
+        if (next === '`' || next === '$' || next === '\\') hasEscape = true
+        closeIdx += 2
+        continue
+      }
+      if (ch === '`') break
+      closeIdx++
+    }
+    // Bash unescapes \` \$ \\ before parsing the body; emit a node the security
+    // walker rejects instead of parsing the raw text
+    if (hasEscape) {
+      const bodyStart = P.L.b
+      while (P.L.i < closeIdx) advance(P.L)
+      const body = mk(P, 'backtick_escape_unsupported', bodyStart, P.L.b, [])
+      let close: TsNode
+      if (peek(P.L) === '`') {
+        const cStart = P.L.b
+        advance(P.L)
+        close = mk(P, '`', cStart, P.L.b, [])
+      } else {
+        close = mk(P, '`', P.L.b, P.L.b, [])
+      }
+      return mk(P, 'command_substitution', start, close.endIndex, [
+        open,
+        body,
+        close,
+      ])
+    }
+  }
   P.inBacktick++
   // Parse statements inline — stop at closing backtick
+  const bodySave = saveLex(P.L)
   const body: TsNode[] = []
   while (true) {
     skipBlanks(P.L)
@@ -3136,6 +3239,13 @@ function parseBacktick(P: ParseState): TsNode | null {
     }
   }
   P.inBacktick--
+  // The body parse did not end at the closing backtick
+  if (P.L.i !== closeIdx) {
+    restoreLex(P.L, bodySave)
+    while (P.L.i < closeIdx) advance(P.L)
+    body.length = 0
+    body.push(mk(P, 'backtick_body_overrun', open.endIndex, P.L.b, []))
+  }
   let close: TsNode
   if (peek(P.L) === '`') {
     const cStart = P.L.b
@@ -3714,11 +3824,13 @@ function parseTestOr(P: ParseState, closer: string): TsNode | null {
   while (true) {
     skipBlanks(P.L)
     const save = saveLex(P.L)
-    if (peek(P.L) === '|' && peek(P.L, 1) === '|') {
+    // || is a [[ ]] operator only; inside [ ] it separates commands
+    if (closer === ']]' && peek(P.L) === '|' && peek(P.L, 1) === '|') {
       const s = P.L.b
       advance(P.L)
       advance(P.L)
       const op = mk(P, '||', s, P.L.b, [])
+      skipTestBlanks(P, closer)
       const right = parseTestAnd(P, closer)
       if (!right) {
         restoreLex(P.L, save)
@@ -3741,13 +3853,18 @@ function parseTestAnd(P: ParseState, closer: string): TsNode | null {
   if (!left) return null
   while (true) {
     skipBlanks(P.L)
-    if (peek(P.L) === '&' && peek(P.L, 1) === '&') {
+    const save = saveLex(P.L)
+    if (closer === ']]' && peek(P.L) === '&' && peek(P.L, 1) === '&') {
       const s = P.L.b
       advance(P.L)
       advance(P.L)
       const op = mk(P, '&&', s, P.L.b, [])
+      skipTestBlanks(P, closer)
       const right = parseTestUnary(P, closer)
-      if (!right) break
+      if (!right) {
+        restoreLex(P.L, save)
+        break
+      }
       left = mk(P, 'binary_expression', left.startIndex, right.endIndex, [
         left,
         op,
@@ -3760,8 +3877,26 @@ function parseTestAnd(P: ParseState, closer: string): TsNode | null {
   return left
 }
 
-function parseTestUnary(P: ParseState, closer: string): TsNode | null {
+/** Skip blanks; inside [[ ]] also newlines and comments. */
+function skipTestBlanks(P: ParseState, closer: string): void {
   skipBlanks(P.L)
+  if (closer === ']]') {
+    while (true) {
+      const c = peek(P.L)
+      if (c === '\n') {
+        advance(P.L)
+        skipBlanks(P.L)
+      } else if (c === '#') {
+        while (peek(P.L) && peek(P.L) !== '\n') advance(P.L)
+      } else {
+        break
+      }
+    }
+  }
+}
+
+function parseTestUnary(P: ParseState, closer: string): TsNode | null {
+  skipTestBlanks(P, closer)
   const c = peek(P.L)
   if (c === '(') {
     const s = P.L.b
@@ -3798,9 +3933,12 @@ function parseTestNegatablePrimary(
   P: ParseState,
   closer: string,
 ): TsNode | null {
-  skipBlanks(P.L)
+  skipTestBlanks(P, closer)
   const c = peek(P.L)
-  if (c === '!') {
+  const isBlank = (ch: string): boolean =>
+    ch === ' ' || ch === '\t' || ch === '\n' || ch === ''
+  // ! negates only when followed by a blank or (
+  if (c === '!' && (isBlank(peek(P.L, 1)) || peek(P.L, 1) === '(')) {
     const s = P.L.b
     advance(P.L)
     const bang = mk(P, '!', s, P.L.b, [])
@@ -3811,10 +3949,39 @@ function parseTestNegatablePrimary(
       inner,
     ])
   }
+  if (c === '(') {
+    const s = P.L.b
+    advance(P.L)
+    const open = mk(P, '(', s, P.L.b, [])
+    const inner = parseTestOr(P, closer)
+    skipBlanks(P.L)
+    let close: TsNode
+    if (peek(P.L) === ')') {
+      const cs = P.L.b
+      advance(P.L)
+      close = mk(P, ')', cs, P.L.b, [])
+    } else {
+      close = mk(P, ')', P.L.b, P.L.b, [])
+    }
+    const kids = inner ? [open, inner, close] : [open, close]
+    return mk(
+      P,
+      'parenthesized_expression',
+      open.startIndex,
+      close.endIndex,
+      kids,
+    )
+  }
   if (c === '-' && isIdentStart(peek(P.L, 1))) {
+    const save = saveLex(P.L)
     const s = P.L.b
     advance(P.L)
     while (isIdentChar(peek(P.L))) advance(P.L)
+    // Not a test operator unless a blank follows: parse the whole thing as a word
+    if (!isBlank(peek(P.L))) {
+      restoreLex(P.L, save)
+      return parseTestPrimary(P, closer)
+    }
     const op = mk(P, 'test_operator', s, P.L.b, [])
     skipBlanks(P.L)
     const arg = parseTestPrimary(P, closer)
@@ -3852,10 +4019,10 @@ function parseTestBinary(P: ParseState, closer: string): TsNode | null {
   } else if (c === '=' && c1 !== '=') {
     advance(P.L)
     op = mk(P, '=', os, P.L.b, [])
-  } else if (c === '<' && c1 !== '<') {
+  } else if (closer === ']]' && c === '<' && c1 !== '<') {
     advance(P.L)
     op = mk(P, '<', os, P.L.b, [])
-  } else if (c === '>' && c1 !== '>') {
+  } else if (closer === ']]' && c === '>' && c1 !== '>') {
     advance(P.L)
     op = mk(P, '>', os, P.L.b, [])
   } else if (c === '-' && isIdentStart(c1)) {
@@ -3883,13 +4050,15 @@ function parseTestBinary(P: ParseState, closer: string): TsNode | null {
           rc === '"'
             ? parseDoubleQuoted(P)
             : leaf(P, 'raw_string', nextToken(P.L, 'arg'))
-        // Check if RHS ends here: only whitespace then ]] or &&/|| or newline
-        let j = P.L.i
+        // Check if RHS ends here: blanks then ]] (at least one), or only
+        // blanks then &&/|| or newline
+        const quoteEnd = P.L.i
+        let j = quoteEnd
         while (j < P.L.len && (P.src[j] === ' ' || P.src[j] === '\t')) j++
         const nc = P.src[j] ?? ''
         const nc1 = P.src[j + 1] ?? ''
         if (
-          (nc === ']' && nc1 === ']') ||
+          (nc === ']' && nc1 === ']' && j > quoteEnd) ||
           (nc === '&' && nc1 === '&') ||
           (nc === '|' && nc1 === '|') ||
           nc === '\n' ||
@@ -3900,7 +4069,7 @@ function parseTestBinary(P: ParseState, closer: string): TsNode | null {
           restoreLex(P.L, save)
         }
       }
-      if (!rhs) rhs = parseTestRegexRhs(P)
+      if (!rhs) rhs = parseTestRegexRhs(P, true)
       if (!rhs) return left
       return mk(P, 'binary_expression', left.startIndex, rhs.endIndex, [
         left,
@@ -3910,7 +4079,7 @@ function parseTestBinary(P: ParseState, closer: string): TsNode | null {
     }
     // Single `=` emits (regex) per tree-sitter; `==` and `!=` emit extglob_pattern
     if (opText === '=') {
-      const rhs = parseTestRegexRhs(P)
+      const rhs = parseTestRegexRhs(P, false)
       if (!rhs) return left
       return mk(P, 'binary_expression', left.startIndex, rhs.endIndex, [
         left,
@@ -3938,13 +4107,13 @@ function parseTestBinary(P: ParseState, closer: string): TsNode | null {
   ])
 }
 
-// RHS of =~ in [[ ]] — scan as single (regex) node with paren/bracket counting
-// so | ( ) inside the regex don't break parsing. Stop at ]] or ws+&&/||.
-function parseTestRegexRhs(P: ParseState): TsNode | null {
+// RHS of =~ / = in [[ ]] — scan as single (regex) node with paren counting;
+// quoted segments are consumed whole. At paren depth 0 a blank or & ends it,
+// and so does | unless allowPipe is set (=~).
+function parseTestRegexRhs(P: ParseState, allowPipe: boolean): TsNode | null {
   skipBlanks(P.L)
   const start = P.L.b
   let parenDepth = 0
-  let bracketDepth = 0
   while (P.L.i < P.L.len) {
     const c = peek(P.L)
     if (c === '\\' && P.L.i + 1 < P.L.len) {
@@ -3953,29 +4122,24 @@ function parseTestRegexRhs(P: ParseState): TsNode | null {
       continue
     }
     if (c === '\n') break
-    if (parenDepth === 0 && bracketDepth === 0) {
-      if (c === ']' && peek(P.L, 1) === ']') break
-      if (c === ' ' || c === '\t') {
-        // Peek past blanks for ]] or &&/||
-        let j = P.L.i
-        while (j < P.L.len && (P.L.src[j] === ' ' || P.L.src[j] === '\t')) j++
-        const nc = P.L.src[j] ?? ''
-        const nc1 = P.L.src[j + 1] ?? ''
-        if (
-          (nc === ']' && nc1 === ']') ||
-          (nc === '&' && nc1 === '&') ||
-          (nc === '|' && nc1 === '|')
-        ) {
-          break
+    if (c === '"' || c === "'") {
+      const quote = c
+      advance(P.L)
+      while (P.L.i < P.L.len && peek(P.L) !== quote) {
+        if (quote === '"' && peek(P.L) === '\\' && P.L.i + 1 < P.L.len) {
+          advance(P.L)
         }
         advance(P.L)
-        continue
       }
+      if (P.L.i < P.L.len) advance(P.L)
+      continue
+    }
+    if (parenDepth === 0) {
+      if (c === ' ' || c === '\t') break
+      if (c === '&' || (!allowPipe && c === '|')) break
     }
     if (c === '(') parenDepth++
     else if (c === ')' && parenDepth > 0) parenDepth--
-    else if (c === '[') bracketDepth++
-    else if (c === ']' && bracketDepth > 0) bracketDepth--
     advance(P.L)
   }
   if (P.L.b === start) return null
@@ -4008,10 +4172,26 @@ function parseTestExtglobRhs(P: ParseState): TsNode[] {
     }
     if (c === '\n') break
     if (parenDepth === 0) {
-      if (c === ']' && peek(P.L, 1) === ']') break
+      if (c === '&' || c === '|') break
       if (c === ' ' || c === '\t') {
         let j = P.L.i
-        while (j < P.L.len && (P.L.src[j] === ' ' || P.L.src[j] === '\t')) j++
+        // Peek past blanks and line continuations
+        for (;;) {
+          const ch = P.L.src[j]
+          if (ch === ' ' || ch === '\t') {
+            j++
+          } else if (ch === '\\' && P.L.src[j + 1] === '\n') {
+            j += 2
+          } else if (
+            ch === '\\' &&
+            P.L.src[j + 1] === '\r' &&
+            P.L.src[j + 2] === '\n'
+          ) {
+            j += 3
+          } else {
+            break
+          }
+        }
         const nc = P.L.src[j] ?? ''
         const nc1 = P.L.src[j + 1] ?? ''
         if (
@@ -4058,6 +4238,22 @@ function parseTestExtglobRhs(P: ParseState): TsNode[] {
       segStartI = P.L.i
       continue
     }
+    if (c === '`') {
+      flushSeg()
+      const sub = parseBacktick(P)
+      if (sub) parts.push(sub)
+      segStart = P.L.b
+      segStartI = P.L.i
+      continue
+    }
+    if ((c === '<' || c === '>') && peek(P.L, 1) === '(') {
+      flushSeg()
+      const sub = parseProcessSub(P)
+      if (sub) parts.push(sub)
+      segStart = P.L.b
+      segStartI = P.L.i
+      continue
+    }
     if (c === '(') parenDepth++
     else if (c === ')' && parenDepth > 0) parenDepth--
     advance(P.L)
@@ -4068,9 +4264,22 @@ function parseTestExtglobRhs(P: ParseState): TsNode[] {
 
 function parseTestPrimary(P: ParseState, closer: string): TsNode | null {
   skipBlanks(P.L)
-  // Stop at closer
-  if (closer === ']' && peek(P.L) === ']') return null
-  if (closer === ']]' && peek(P.L) === ']' && peek(P.L, 1) === ']') return null
+  // Stop at closer (only when it ends a word)
+  if (
+    closer === ']' &&
+    peek(P.L) === ']' &&
+    isWordBoundary(peek(P.L, 1) ?? '')
+  ) {
+    return null
+  }
+  if (
+    closer === ']]' &&
+    peek(P.L) === ']' &&
+    peek(P.L, 1) === ']' &&
+    isWordBoundary(peek(P.L, 2) ?? '')
+  ) {
+    return null
+  }
   return parseWord(P, 'arg')
 }
 

@@ -244,6 +244,10 @@ const REDIRECT_OPS: Record<string, Redirect['op']> = {
  */
 const BRACE_EXPANSION_RE = /\{[^{}\s]*(,|\.\.)[^{}\s]*\}/
 
+/** A brace body holding a backslash-escaped `}` or `{`. */
+const ESCAPED_CLOSE_BRACE_RE = /\{[^{]*\\}/
+const ESCAPED_OPEN_BRACE_RE = /\{[^}]*\\\{/
+
 /**
  * Control characters that bash silently drops but confuse static analysis.
  * Includes CR (0x0D): tree-sitter treats CR as a word separator but bash's
@@ -252,6 +256,10 @@ const BRACE_EXPANSION_RE = /\{[^{}\s]*(,|\.\.)[^{}\s]*\}/
  */
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHAR_RE = /[\x00-\x08\x0B-\x1F\x7F]/
+
+/** A high or low surrogate without its pair. */
+const LONE_SURROGATE_RE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 /**
  * Unicode whitespace beyond ASCII. These render invisibly (or as regular
@@ -408,6 +416,9 @@ export function parseForSecurityFromAst(
   // word boundaries. These run before tree-sitter because they're the known
   // tree-sitter/bash differentials. Everything after this point trusts
   // tree-sitter's tokenization.
+  if (LONE_SURROGATE_RE.test(cmd)) {
+    return { kind: 'too-complex', reason: 'Contains lone surrogate' }
+  }
   if (CONTROL_CHAR_RE.test(cmd)) {
     return { kind: 'too-complex', reason: 'Contains control characters' }
   }
@@ -655,18 +666,18 @@ function collectCommands(
           // implicitly creates an array element, arithmetically evaluating
           // the subscript and running $(id). tree-sitter delivers the
           // single-quoted form as a raw_string leaf so walkArgument sees
-          // only the literal text. Scoped to declare/typeset/local:
-          // export/readonly reject `[` in identifiers before eval.
+          // only the literal text. Covers declare/typeset/local/export.
           if (
             (argv[0] === 'declare' ||
               argv[0] === 'typeset' ||
-              argv[0] === 'local') &&
+              argv[0] === 'local' ||
+              argv[0] === 'export') &&
             arg[0] !== '-' &&
             /^[^=]*\[/.test(arg)
           ) {
             return {
               kind: 'too-complex',
-              reason: `declare positional '${arg}' contains array subscript — bash evaluates $(cmd) in subscripts`,
+              reason: `${argv[0]} positional '${arg}' contains array subscript — zsh/bash evaluate $(cmd) in subscripts`,
               nodeType: 'declaration_command',
             }
           }
@@ -703,10 +714,26 @@ function collectCommands(
           argv.push(`${ev.name}=${ev.value}`)
           break
         }
-        case 'variable_name':
+        case 'variable_name': {
           // `export FOO` — bare name, no assignment.
-          argv.push(child.text)
+          const arg = child.text
+          if (
+            (argv[0] === 'declare' ||
+              argv[0] === 'typeset' ||
+              argv[0] === 'local' ||
+              argv[0] === 'export') &&
+            arg[0] !== '-' &&
+            /^[^=]*\[/.test(arg)
+          ) {
+            return {
+              kind: 'too-complex',
+              reason: `${argv[0]} positional '${arg}' contains array subscript — backslash-escaped form de-escapes to [$(cmd)] at runtime`,
+              nodeType: 'declaration_command',
+            }
+          }
+          argv.push(arg)
           break
+        }
         default:
           return tooComplex(child)
       }
@@ -725,6 +752,20 @@ function collectCommands(
     // where cmd references $VAR. ~35% of too-complex in top-5k ant cmds.
     const ev = walkVariableAssignment(node, commands, varScope)
     if ('kind' in ev) return ev
+    if (altersCommandExecution(ev.name)) {
+      return {
+        kind: 'too-complex',
+        reason: `${ev.name} assignment alters command lookup/execution for subsequent commands`,
+        nodeType: 'variable_assignment',
+      }
+    }
+    if (isDangerousIntegerAssignment(ev.name, ev.value)) {
+      return {
+        kind: 'too-complex',
+        reason: `${ev.name} has integer attribute — assignment arith-evals RHS, executing subscript command substitution`,
+        nodeType: 'variable_assignment',
+      }
+    }
     // Populate scope so later `$VAR` references resolve.
     applyVarToScope(varScope, ev, commands.length > 0)
     return null
@@ -783,7 +824,12 @@ function collectCommands(
     // SECURITY: `for PS4 in '$(id)'; do set -x; :; done` sets PS4 directly
     // via varScope.set below — walkVariableAssignment's PS4/IFS checks never
     // fire. Trace-time RCE (PS4) or word-split bypass (IFS). No legit use.
-    if (loopVar === 'PS4' || loopVar === 'IFS') {
+    if (
+      loopVar === 'PS4' ||
+      loopVar === 'IFS' ||
+      altersCommandExecution(loopVar) ||
+      INTEGER_ATTR_VARS.has(loopVar)
+    ) {
       return {
         kind: 'too-complex',
         reason: `${loopVar} as loop variable bypasses assignment validation`,
@@ -985,8 +1031,21 @@ function collectCommands(
     const argv: string[] = ['[[']
     for (const child of node.children) {
       if (!child) continue
-      if (child.type === '[[' || child.type === ']]') continue
-      if (child.type === '[' || child.type === ']') continue
+      if (
+        child.type === '[[' ||
+        child.type === ']]' ||
+        child.type === '[' ||
+        child.type === ']'
+      ) {
+        // A zero-width bracket node: the test ended early at an operator
+        if (child.text === '') {
+          return {
+            kind: 'too-complex',
+            reason: 'test_command early-close (quote in operator position)',
+          }
+        }
+        continue
+      }
       // Recurse into test expression structure: unary_expression,
       // binary_expression, parenthesized_expression, negated_expression.
       // The leaves are test_operator (-f, -d, ==) and operand words.
@@ -1075,9 +1134,15 @@ function walkTestExpr(
       return null
     case 'regex':
     case 'extglob_pattern':
-      // RHS of =~ or ==/!= in [[ ]]. Pattern text only — no code execution.
-      // Parser emits these as leaf nodes with no children (any $(...) or ${...}
-      // inside the pattern is a sibling, not a child, and is walked separately).
+      // RHS of =~ or ==/!= in [[ ]]. Leaf text; reject it when it holds a $
+      // expansion, backtick, or process substitution.
+      if (/\$[({[\w#?!*@$'"+~^=-]|`|[<>]\(/.test(node.text)) {
+        return {
+          kind: 'too-complex',
+          reason: `[[ ]] ${node.type} contains expansion / command / process substitution`,
+          nodeType: node.type,
+        }
+      }
       argv.push(node.text)
       return null
     default: {
@@ -1139,9 +1204,14 @@ function walkRedirectedStatement(
   const before = commands.length
   const err = collectCommands(innerCommand, commands, varScope)
   if (err) return err
-  if (commands.length > before && redirects.length > 0) {
-    const last = commands.at(-1)
-    if (last) last.redirects.push(...redirects)
+  if (redirects.length > 0) {
+    if (commands.length > before) {
+      const last = commands.at(-1)
+      if (last) last.redirects.push(...redirects)
+    } else {
+      // The inner command produced nothing: keep the redirects visible
+      commands.push({ argv: [], envVars: [], redirects, text: node.text })
+    }
   }
   return null
 }
@@ -1163,6 +1233,12 @@ function walkFileRedirect(
     if (!child) continue
     if (child.type === 'file_descriptor') {
       fd = Number(child.text)
+    } else if (child.type === 'variable_name') {
+      return {
+        kind: 'too-complex',
+        reason: `Redirect uses {${child.text}} fd-variable assignment — modifies shell variable as side effect`,
+        nodeType: node.type,
+      }
     } else if (child.type in REDIRECT_OPS) {
       op = REDIRECT_OPS[child.type] ?? null
     } else if (target !== null) {
@@ -1185,6 +1261,8 @@ function walkFileRedirect(
       // `concatenation` node for brace targets (caught by the default
       // branch below), but check `word` text too for defense-in-depth.
       if (BRACE_EXPANSION_RE.test(child.text)) return tooComplex(child)
+      if (ESCAPED_CLOSE_BRACE_RE.test(child.text)) return tooComplex(child)
+      if (ESCAPED_OPEN_BRACE_RE.test(child.text)) return tooComplex(child)
       if (/(?:^|[^\\])(?:\\\\)*[`$]/.test(child.text)) return tooComplex(child)
       // Unescape backslash sequences — same as walkArgument. Bash quote
       // removal turns `\X` → `X`. Without this, `cat < /proc/self/\environ`
@@ -1236,6 +1314,13 @@ function walkFileRedirect(
     return {
       kind: 'too-complex',
       reason: 'Redirect target starts with ! — zsh clobber or history expansion',
+      nodeType: node.type,
+    }
+  }
+  if (target.startsWith('=')) {
+    return {
+      kind: 'too-complex',
+      reason: 'Redirect target starts with = — zsh expands to PATH binary',
       nodeType: node.type,
     }
   }
@@ -1381,6 +1466,13 @@ function walkCommand(
       case 'variable_assignment': {
         const ev = walkVariableAssignment(child, innerCommands, varScope)
         if ('kind' in ev) return ev
+        if (isDangerousIntegerAssignment(ev.name, ev.value)) {
+          return {
+            kind: 'too-complex',
+            reason: `${ev.name} has integer attribute — env-prefix arith-evals value, executing subscript command substitution`,
+            nodeType: 'variable_assignment',
+          }
+        }
         // SECURITY: Env-prefix assignments (`VAR=x cmd`) are command-local in
         // bash — VAR is only visible to `cmd` as an env var, NOT to
         // subsequent commands. Do NOT add to global varScope — that would
@@ -1479,9 +1571,9 @@ function walkCommand(
   // `'\''` for embedded single quotes. Empty string, metacharacters, and
   // placeholders all get quoted. Downstream shell-quote re-parse is correct.
   //
-  // NOTE: This does NOT include redirects/envVars in the rebuilt .text —
-  // walkFileRedirect rejects simple_expansion, and envVars aren't used for
-  // rule matching. If either changes, this rebuild must include them.
+  // NOTE: The rebuilt .text does NOT include redirects — walkFileRedirect
+  // rejects simple_expansion. Env-prefix assignments are kept in front of argv
+  // so rule matching sees the same prefix as in the unrebuilt text.
   //
   // SECURITY: also rebuild when node.text contains a newline. Line
   // continuations `<space>\<LF>` are invisible to argv (tree-sitter collapses
@@ -1490,15 +1582,16 @@ function walkCommand(
   // space before \), leaving `\<LF>curl evil.com` — Bash(curl:*) deny doesn't
   // prefix-match. Rebuilt .text joins argv with ' ' → no newlines →
   // stripSafeWrappers works. Also covers heredoc-body leakage.
+  const quote = (a: string) =>
+    a === '' || /["'\\ \t\n$`;|&<>(){}*?[\]~#]/.test(a)
+      ? `'${a.replaceAll("'", "'\\''")}'`
+      : a
   const text =
     /\$[A-Za-z_]/.test(node.text) || node.text.includes('\n')
-      ? argv
-          .map(a =>
-            a === '' || /["'\\ \t\n$`;|&<>(){}*?[\]~#]/.test(a)
-              ? `'${a.replaceAll("'", "'\\''")}'`
-              : a,
-          )
-          .join(' ')
+      ? [
+          ...envVars.map(v => `${v.name}=${quote(v.value)}`),
+          ...argv.map(quote),
+        ].join(' ')
       : node.text
   return {
     kind: 'simple',
@@ -1566,6 +1659,16 @@ function walkArgument(
           nodeType: 'word',
         }
       }
+      if (
+        ESCAPED_CLOSE_BRACE_RE.test(node.text) ||
+        ESCAPED_OPEN_BRACE_RE.test(node.text)
+      ) {
+        return {
+          kind: 'too-complex',
+          reason: 'Brace body contains backslash-escaped brace',
+          nodeType: 'word',
+        }
+      }
       // SECURITY: an unescaped ` or $ in a plain word means the parser didn't
       // recognize an expansion bash will perform. Fail closed.
       if (/(?:^|[^\\])(?:\\\\)*[`$]/.test(node.text)) {
@@ -1608,9 +1711,33 @@ function walkArgument(
           nodeType: 'concatenation',
         }
       }
+      if (
+        ESCAPED_CLOSE_BRACE_RE.test(node.text) ||
+        ESCAPED_OPEN_BRACE_RE.test(node.text)
+      ) {
+        return {
+          kind: 'too-complex',
+          reason: 'Brace body contains backslash-escaped brace',
+          nodeType: 'concatenation',
+        }
+      }
       let result = ''
-      for (const child of node.children) {
+      for (let i = 0; i < node.children.length; i++) {
+        const child = node.children[i]
         if (!child) continue
+        // zsh reads `$name[expr]` and `$name:mod` as one expansion
+        if (
+          (child.type === 'simple_expansion' || child.type === 'expansion') &&
+          (node.children[i + 1]?.text.startsWith('[') ||
+            /^:[a-zA-Z&]/.test(node.children[i + 1]?.text ?? ''))
+        ) {
+          return {
+            kind: 'too-complex',
+            reason:
+              'zsh $name[expr] / $name:mod in bare concatenation — recursive eval',
+            nodeType: 'concatenation',
+          }
+        }
         const part = walkArgument(child, innerCommands, varScope)
         if (typeof part !== 'string') return part
         result += part
@@ -1621,7 +1748,7 @@ function walkArgument(
     case 'arithmetic_expansion': {
       const err = walkArithmetic(node)
       if (err) return err
-      return node.text
+      return VAR_PLACEHOLDER
     }
 
     case 'simple_expansion': {
@@ -1728,12 +1855,22 @@ function walkString(
         // are evaluated recursively (and can run $(cmd)). tree-sitter sees a
         // literal `$` followed by string content starting with `[`.
         const next = node.children[node.children.indexOf(child) + 1]
-        if (next?.type === 'string_content' && next.text.startsWith('[')) {
-          return {
-            kind: 'too-complex',
-            reason:
-              'Legacy $[...] arithmetic inside double-quotes — recursive subscript eval',
-            nodeType: 'string',
+        if (next?.type === 'string_content') {
+          if (next.text.startsWith('[')) {
+            return {
+              kind: 'too-complex',
+              reason:
+                'Legacy $[...] arithmetic inside double-quotes — recursive subscript eval',
+              nodeType: 'string',
+            }
+          }
+          if (/^[+^=~]/.test(next.text)) {
+            return {
+              kind: 'too-complex',
+              reason:
+                'zsh $+/$^/$=/$~ prefix-flag expansion — value defeats downstream content checks',
+              nodeType: 'string',
+            }
           }
         }
         // A bare dollar sign before closing quote or a non-name char is
@@ -1793,6 +1930,25 @@ function walkString(
         // `$VAR` inside "...". Tracked/safe vars resolve; untracked reject.
         const v = resolveSimpleExpansion(child, varScope, true)
         if (typeof v !== 'string') return v
+        {
+          const next = node.children[node.children.indexOf(child) + 1]
+          const isSpecial = child.children.some(
+            c => c?.type === 'special_variable_name',
+          )
+          if (
+            next?.type === 'string_content' &&
+            (next.text.startsWith('[') ||
+              /^:[a-zA-Z&]/.test(next.text) ||
+              (isSpecial && /^\w*(\[|:[a-zA-Z&])/.test(next.text)))
+          ) {
+            return {
+              kind: 'too-complex',
+              reason:
+                'zsh "$name[expr]" / "$name:mod" inside double-quotes — recursive eval',
+              nodeType: 'string',
+            }
+          }
+        }
         // VAR_PLACEHOLDER = runtime-unknown (loop var, read var, $() output,
         // SAFE_ENV_VARS, special vars). Any other string = actual literal
         // value from a tracked static var (e.g. VAR=/tmp → v='/tmp').
@@ -1804,9 +1960,9 @@ function walkString(
       case 'arithmetic_expansion': {
         const err = walkArithmetic(child)
         if (err) return err
-        result += child.text
-        // Validated to be literal-numeric — static content.
-        sawLiteralContent = true
+        // The value is computed at runtime: treat it as a placeholder.
+        result += VAR_PLACEHOLDER
+        sawDynamicPlaceholder = true
         break
       }
       default:
@@ -1864,9 +2020,8 @@ const ARITH_LEAF_RE =
  * variable values: if x='a[$(cmd)]' then $((x)) executes cmd. See
  * https://www.vidarholen.net/contents/blog/?p=716 (arithmetic injection).
  *
- * When safe, the caller puts the full `$((…))` span into argv as a literal
- * string. bash will expand it to an integer at runtime; the static string
- * won't match any sensitive path/deny patterns.
+ * When safe, the caller puts VAR_PLACEHOLDER into argv: bash expands the span
+ * to an integer at runtime.
  */
 function walkArithmetic(node: Node): ParseForSecurityResult | null {
   for (const child of node.children) {
@@ -2527,6 +2682,86 @@ export const INTEGER_LITERAL_RE =
 const BARE_SUBSCRIPT_NAME_BUILTINS = new Set(['read', 'unset'])
 
 /**
+ * Variables that change how later commands are looked up or run (compared
+ * lower-cased; ld_*, dyld_* and bash_func_* are matched by prefix).
+ */
+const EXEC_AFFECTING_VARS = new Set([
+  'path',
+  'bash_env',
+  'env',
+  'cdpath',
+  'globignore',
+  'shell',
+  'fpath',
+  'bash_loadables_path',
+  'module_path',
+  'manpath',
+  'mailpath',
+])
+
+/** Shell variables with the integer attribute: assigning evaluates the value. */
+const INTEGER_ATTR_VARS = new Set([
+  'RANDOM',
+  'SECONDS',
+  'LINENO',
+  'OPTIND',
+  'MAILCHECK',
+  'HISTCMD',
+  'SRANDOM',
+  'EPOCHSECONDS',
+  'EPOCHREALTIME',
+  'COLUMNS',
+  'LINES',
+  'SHLVL',
+  'ERRNO',
+  'TMOUT',
+  'HISTSIZE',
+  'SAVEHIST',
+  'TRY_BLOCK_ERROR',
+  'TRY_BLOCK_INTERRUPT',
+  'KEYTIMEOUT',
+  'LISTMAX',
+  'LOGCHECK',
+  'PERIOD',
+  'FUNCNEST',
+  'UID',
+  'EUID',
+  'GID',
+  'EGID',
+  'ZLE_RPROMPT_INDENT',
+  'MBEGIN',
+  'MEND',
+])
+
+/**
+ * Assigning to an integer variable arithmetically evaluates the value, running
+ * $(cmd) in subscripts.
+ */
+function isDangerousIntegerAssignment(name: string, value: string): boolean {
+  if (!INTEGER_ATTR_VARS.has(name)) return false
+  if (
+    value.includes('[') ||
+    value.includes('`') ||
+    /\$\(/.test(value) ||
+    containsAnyPlaceholder(value)
+  ) {
+    return true
+  }
+  if (/[A-Za-z_]/.test(value)) return true
+  return false
+}
+
+function altersCommandExecution(name: string): boolean {
+  const lower = name.toLowerCase()
+  return (
+    EXEC_AFFECTING_VARS.has(lower) ||
+    lower.startsWith('ld_') ||
+    lower.startsWith('dyld_') ||
+    lower.startsWith('bash_func_')
+  )
+}
+
+/**
  * `read` flags whose NEXT argument is data (prompt/delimiter/count/fd),
  * not a NAME. `read -p '[foo] ' var` must not trip on the `[` in the
  * prompt string. `-a` is intentionally absent — its operand IS a NAME.
@@ -2650,7 +2885,7 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
           a = a.slice(3)
         } else if (a[1] && /^-\d+$/.test(a[1])) {
           a = a.slice(2) // `nice -10 cmd`
-        } else if (a[1] && /[$(`]/.test(a[1])) {
+        } else if (a[1] && (/[$(`]/.test(a[1]) || containsAnyPlaceholder(a[1]))) {
           // SECURITY: walkArgument returns node.text for arithmetic_expansion,
           // so `nice $((0-5)) jq ...` has a[1]='$((0-5))'. Bash expands it to
           // '-5' (legacy nice syntax) and execs jq; we'd slice(1) here and

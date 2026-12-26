@@ -4,6 +4,7 @@ import {
   splitCommand_DEPRECATED,
 } from '../../utils/bash/commands.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
+import { stripSafeWrappers } from './bashPermissions.js'
 
 /**
  * Helper: Validate flags against an allowlist
@@ -673,9 +674,10 @@ export function checkSedConstraints(
   const commands = splitCommand_DEPRECATED(input.command)
 
   for (const cmd of commands) {
-    // Skip non-sed commands
-    const trimmed = cmd.trim()
-    const baseCmd = trimmed.split(/\s+/)[0]
+    // Skip non-sed commands. Wrappers (timeout, nice, …) and safe env
+    // assignments are stripped first so a wrapped sed is checked too.
+    const stripped = stripSafeWrappers(cmd)
+    const baseCmd = stripped.split(/\s+/)[0]
     if (baseCmd !== 'sed') {
       continue
     }
@@ -683,7 +685,7 @@ export function checkSedConstraints(
     // In acceptEdits mode, allow file writes (-i flag) but still block dangerous operations
     const allowFileWrites = toolPermissionContext.mode === 'acceptEdits'
 
-    const isAllowed = sedCommandIsAllowedByAllowlist(trimmed, {
+    const isAllowed = sedCommandIsAllowedByAllowlist(stripped, {
       allowFileWrites,
     })
 
