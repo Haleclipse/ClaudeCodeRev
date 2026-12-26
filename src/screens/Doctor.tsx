@@ -61,6 +61,11 @@ import {
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { getAutoUpdatesChannel } from '../utils/releaseChannel.js'
 import { SandboxManager } from '../utils/sandbox/sandbox-adapter.js'
+import {
+  formatIneffectivePluginDisable,
+  getIneffectivePluginDisables,
+  type IneffectivePluginDisable,
+} from '../utils/settings/pluginDisableOverrides.js'
 import type { ValidationError } from '../utils/settings/validation.js'
 import {
   BASH_MAX_OUTPUT_DEFAULT,
@@ -251,6 +256,12 @@ export function Doctor({ onDone }: Props): React.ReactNode {
     onDone('Claude Code diagnostics dismissed', { display: 'system' })
   }, [onDone])
 
+  // Plugins disabled in user settings but enabled by another source, read once
+  const ineffectivePluginDisables = useMemo(
+    () => getIneffectivePluginDisables(),
+    [],
+  )
+
   // Prompt asking Claude to fix the reported issues; null when there are none
   const fixPrompt = useMemo(
     () =>
@@ -261,6 +272,9 @@ export function Doctor({ onDone }: Props): React.ReactNode {
         pluginsErrors,
         contextWarnings,
         envValidationErrors,
+        undefined,
+        undefined,
+        ineffectivePluginDisables,
       ),
     [
       diagnostic,
@@ -269,6 +283,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       pluginsErrors,
       contextWarnings,
       envValidationErrors,
+      ineffectivePluginDisables,
     ],
   )
 
@@ -513,6 +528,10 @@ export function Doctor({ onDone }: Props): React.ReactNode {
         </Box>
       )}
 
+      <IneffectivePluginDisablesSection
+        disables={ineffectivePluginDisables}
+      />
+
       {/* Unreachable Permission Rules Warning */}
       {contextWarnings?.unreachableRulesWarning && (
         <Box flexDirection="column" marginTop={1}>
@@ -591,6 +610,34 @@ function getSandboxDependencyErrors(): string[] {
     : []
 }
 
+function IneffectivePluginDisablesSection({
+  disables,
+}: {
+  disables: IneffectivePluginDisable[]
+}): React.ReactNode {
+  if (disables.length === 0) return null
+  return (
+    <Box flexDirection="column" marginTop={1}>
+      <Text>
+        <StatusIcon status="warning" withSpace />
+        <Text bold>Plugin settings overridden</Text>
+      </Text>
+      <Tree variant="tree">
+        <Tree.Node
+          color="warning"
+          label="These plugins are disabled in ~/.claude/settings.json, but a higher-precedence source re-enables them:"
+        >
+          {disables.map((disable, i) => (
+            <Tree.Node key={i} dimColor>
+              {formatIneffectivePluginDisable(disable)}
+            </Tree.Node>
+          ))}
+        </Tree.Node>
+      </Tree>
+    </Box>
+  )
+}
+
 /**
  * Builds the "fix these issues" prompt from everything /doctor reports.
  * Returns null when there is nothing to fix.
@@ -604,6 +651,7 @@ export function buildFixPrompt(
   envValidationErrors: ReadonlyArray<{ name: string; message: string }>,
   keybindingWarnings = defaultKeybindingLoaderStore.warnings,
   sandboxErrors = getSandboxDependencyErrors(),
+  ineffectivePluginDisables: IneffectivePluginDisable[] = [],
 ): string | null {
   const issues: string[] = []
   for (const warning of diagnostic?.warnings ?? []) {
@@ -632,6 +680,9 @@ export function buildFixPrompt(
     issues.push(
       `- Plugin${where ? ` (${where})` : ''}: ${getPluginErrorMessage(error)}`,
     )
+  }
+  for (const disable of ineffectivePluginDisables) {
+    issues.push(`- Plugin setting: ${formatIneffectivePluginDisable(disable)}`)
   }
   for (const err of sandboxErrors) {
     issues.push(`- Sandbox: ${err}\n  (See /sandbox for install instructions)`)
