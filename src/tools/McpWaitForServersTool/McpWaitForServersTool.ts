@@ -26,22 +26,6 @@ function renderToolUseMessage(input: Partial<Input>): string {
     : 'Wait for pending MCP servers to connect'
 }
 
-export function getPendingMcpServerNames(): string[] {
-  return (getMcpClientsFromAccessor() ?? [])
-    .filter(client => client.type === 'pending')
-    .map(client => client.name)
-}
-
-// Behind tengu_ashen_kelp, for models without tool_reference support, while
-// some MCP server is still connecting
-export function isWaitForMcpServersEnabled(model: string): boolean {
-  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)) {
-    return false
-  }
-  if (modelSupportsToolReference(model)) return false
-  return getPendingMcpServerNames().length > 0
-}
-
 const MAX_WAIT_MS = 5000
 
 export const inputSchema = lazySchema(() =>
@@ -69,6 +53,22 @@ export const outputSchema = lazySchema(() =>
 type OutputSchema = ReturnType<typeof outputSchema>
 
 export type Output = z.infer<OutputSchema>
+
+export function getPendingMcpServerNames(): string[] {
+  return (getMcpClientsFromAccessor() ?? [])
+    .filter(client => client.type === 'pending')
+    .map(client => client.name)
+}
+
+// Behind tengu_ashen_kelp, for models without tool_reference support, while
+// some MCP server is still connecting
+export function isWaitForMcpServersEnabled(model: string): boolean {
+  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)) {
+    return false
+  }
+  if (modelSupportsToolReference(model)) return false
+  return getPendingMcpServerNames().length > 0
+}
 
 export const McpWaitForServersTool = buildTool({
   isEnabled() {
