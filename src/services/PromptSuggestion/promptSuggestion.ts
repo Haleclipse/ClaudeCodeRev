@@ -20,6 +20,7 @@ import {
 } from '../../utils/messages.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { isTeammate } from '../../utils/teammate.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -242,6 +243,7 @@ export async function executePromptSuggestion(
       logSuggestionSuppressed('aborted', undefined, undefined, 'cli')
       return
     }
+    logFeatureBad('prompt_suggestion_generate', 'api_error')
     logError(toError(error))
   } finally {
     if (currentAbortController === abortController) {
@@ -369,11 +371,13 @@ export async function generateSuggestion(
         )
         .trim()
       if (suggestion) {
+        logFeatureOk('prompt_suggestion_generate')
         return { suggestion, generationRequestId }
       }
     }
   }
 
+  logFeatureOk('prompt_suggestion_generate')
   return { suggestion: null, generationRequestId }
 }
 

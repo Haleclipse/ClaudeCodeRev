@@ -56,6 +56,7 @@ import {
 } from '../../utils/sessionStorage.js'
 import { SHELL_TOOL_NAMES } from '../../utils/shell/shellToolUtils.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -811,6 +812,7 @@ export async function startSpeculation(
         is_pipelined: isPipelined,
       },
     )
+    logFeatureBad('prompt_suggestion_speculate', 'start_failed')
 
     resetSpeculationState(setAppState)
   }
@@ -902,6 +904,7 @@ export async function acceptSpeculation(
     })
   }
 
+  logFeatureOk('prompt_suggestion_speculate')
   return { messages, boundary, timeSavedMs }
 }
 
@@ -1092,6 +1095,7 @@ export async function handleSpeculationAccept(
         is_pipelined: speculationState.isPipelined,
       },
     )
+    logFeatureBad('prompt_suggestion_speculate', 'accept_failed')
     safeRemoveOverlay(getOverlayPath(speculationState.id))
     resetSpeculationState(setAppState)
     // Query required so user's message is processed normally (without speculated work)
