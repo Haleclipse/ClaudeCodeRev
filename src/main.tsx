@@ -249,7 +249,7 @@ import type { LogOption } from './types/logs.js'
 import type { Message as MessageType } from './types/message.js'
 import { computeSkillListingBudget } from './tools/SkillTool/listingBudget.js'
 // Side-effect import; no visible usage.
-import './tools/utils.js'
+import './tools/skillToolsEnabled.js'
 import { mergeAgentMcpServers } from './utils/agentMcpServers.js'
 import { assertMinVersion } from './utils/autoUpdater.js'
 import {

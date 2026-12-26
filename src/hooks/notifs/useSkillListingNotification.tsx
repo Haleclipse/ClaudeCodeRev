@@ -5,7 +5,7 @@ import { getSkillOverride, getSkillToolCommands } from '../../commands.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import { computeSkillListingBudget } from '../../tools/SkillTool/listingBudget.js'
 // Side-effect import; no visible usage.
-import '../../tools/utils.js'
+import '../../tools/skillToolsEnabled.js'
 import { getContextWindowForModel } from '../../utils/context.js'
 import { logError } from '../../utils/log.js'
 import { getSkillUsageScore } from '../../utils/suggestions/skillUsageTracking.js'

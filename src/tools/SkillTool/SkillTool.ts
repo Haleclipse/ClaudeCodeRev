@@ -85,6 +85,8 @@ import { escapeRegExp } from '../../utils/stringUtils.js'
 import { recordSkillUsage } from '../../utils/suggestions/skillUsageTracking.js'
 import { createAgentId } from '../../utils/uuid.js'
 import { runAgent } from '../AgentTool/runAgent.js'
+// Side-effect import; no visible usage.
+import '../skillToolsEnabled.js'
 import {
   getToolUseIDFromParentMessage,
   tagMessagesWithToolUseID,

@@ -8,7 +8,7 @@ import {
 import type { AppState } from '../state/AppStateStore.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import type { Tools } from '../Tool.js'
-import { isSkillsAsToolsEnabled } from '../tools/utils.js'
+import { isSkillsAsToolsEnabled } from '../tools/skillToolsEnabled.js'
 import type { Command } from '../types/command.js'
 import { logError } from '../utils/log.js'
 

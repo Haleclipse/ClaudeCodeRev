@@ -1,5 +1,3 @@
-import 'src/services/analytics/growthbook.js'
-import 'src/utils/envUtils.js'
 import type {
   AssistantMessage,
   AttachmentMessage,
@@ -39,11 +37,4 @@ export function getToolUseIDFromParentMessage(
   return toolUseBlock && toolUseBlock.type === 'tool_use'
     ? toolUseBlock.id
     : undefined
-}
-
-/**
- * Whether skills join the tool pool as tools of their own. Always off.
- */
-export function isSkillsAsToolsEnabled(): boolean {
-  return false
 }

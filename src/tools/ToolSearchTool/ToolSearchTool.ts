@@ -25,7 +25,7 @@ import {
   isToolSearchEnabledOptimistic,
 } from '../../utils/toolSearch.js'
 // Side-effect import; no visible usage.
-import '../utils.js'
+import '../skillToolsEnabled.js'
 import { getPrompt, isDeferredTool, TOOL_SEARCH_TOOL_NAME } from './prompt.js'
 
 export const inputSchema = lazySchema(() =>
