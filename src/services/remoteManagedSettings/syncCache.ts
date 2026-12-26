@@ -7,7 +7,6 @@
  * mirror alongside the leaf's state.
  */
 
-import { CLAUDE_AI_INFERENCE_SCOPE } from '../../constants/oauth.js'
 import {
   getAnthropicApiKeyWithSource,
   getClaudeAIOAuthTokens,
@@ -92,7 +91,6 @@ export function isRemoteManagedSettingsEligible(): boolean {
 
   if (
     tokens?.accessToken &&
-    tokens.scopes?.includes(CLAUDE_AI_INFERENCE_SCOPE) &&
     (tokens.subscriptionType === 'enterprise' ||
       tokens.subscriptionType === 'team')
   ) {
