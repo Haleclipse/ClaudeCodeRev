@@ -804,7 +804,7 @@
       ],
       "env": [],
       "sites": [
-        "src/commands/context/formatContextAsMarkdownTable.ts:36",
+        "src/commands/context/formatContextAsMarkdownTable.ts:37",
         "src/components/ContextVisualization.tsx:30",
         "src/components/TokenWarning.tsx:111",
         "src/query.ts:30",
@@ -2882,8 +2882,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/commands/context/formatContextAsMarkdownTable.ts:36 (dynamic)",
-        "src/commands/context/formatContextAsMarkdownTable.ts:36 (require)",
+        "src/commands/context/formatContextAsMarkdownTable.ts:37 (dynamic)",
+        "src/commands/context/formatContextAsMarkdownTable.ts:37 (require)",
         "src/components/ContextVisualization.tsx:30 (dynamic)",
         "src/components/ContextVisualization.tsx:30 (require)",
         "src/components/TokenWarning.tsx:111 (dynamic)",
