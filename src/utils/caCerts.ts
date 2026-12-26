@@ -50,7 +50,6 @@ function resolveCACertStores(): CACertStore[] {
  * runtime's default certificate handling to apply.
  *
  * Behavior (stores come from resolveCACertStores):
- * - Node.js runtime with neither NODE_EXTRA_CA_CERTS nor CLAUDE_CODE_CERT_STORE set: undefined (runtime defaults)
  * - Only "system" selected and the system CA API is unavailable: undefined (deferred to runtime)
  * - "bundled": bundled Mozilla CAs
  * - "system": system CAs; when the system store is empty, unavailable or fails
