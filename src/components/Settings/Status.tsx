@@ -4,9 +4,13 @@ import { getSessionId } from '../../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import { useIsInsideModal } from '../../context/modalContext.js'
 import { Box, Text, useTheme } from '../../ink.js'
+import { getComplianceTaints } from '../../services/policyLimits/index.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import { getCwd } from '../../utils/cwd.js'
+import { logForDebugging } from '../../utils/debug.js'
+// Side-effect import; no visible usage.
+import '../../utils/file.js'
 // Side-effect import; no visible usage.
 import '../../utils/releaseChannel.js'
 import {
@@ -53,10 +57,34 @@ function buildPrimarySection(): Property[] {
     { label: 'Session ID', value: sessionId },
     // Gated; contents not visible.
     ...[],
+    // Gated; contents not visible.
+    ...[],
     { label: 'cwd', value: getCwd() },
     ...buildAccountProperties(),
+    ...buildComplianceProperties(),
     ...buildAPIProviderProperties(),
   ]
+}
+
+function getComplianceTaintLabel(taint: string): string {
+  switch (taint) {
+    case 'hipaa':
+      return 'HIPAA'
+    case 'zdr':
+      return 'ZDR (Zero Data Retention)'
+    default:
+      logForDebugging(`Unknown compliance_taint '${taint}' from policyLimits`, {
+        level: 'warn',
+      })
+      return taint
+  }
+}
+
+function buildComplianceProperties(): Property[] {
+  const taints = getComplianceTaints()
+  return taints.length > 0
+    ? [{ label: 'Compliance', value: taints.map(getComplianceTaintLabel) }]
+    : []
 }
 
 function buildSecondarySection({

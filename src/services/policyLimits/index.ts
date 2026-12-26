@@ -47,16 +47,17 @@ import {
   logFeatureSad,
 } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../analytics/index.js'
 import { getRetryDelay } from '../api/withRetry.js'
 import {
+  EMPTY_POLICY_LIMITS_RESPONSE,
   type PolicyLimitsFetchResult,
   type PolicyLimitsResponse,
   PolicyLimitsResponseSchema,
 } from './types.js'
-
-function isNodeError(e: unknown): e is NodeJS.ErrnoException {
-  return e instanceof Error
-}
 
 // Constants
 const CACHE_FILENAME = 'policy-limits.json'
@@ -76,8 +77,8 @@ let loadingTimeoutId: ReturnType<typeof setTimeout> | null = null
 // Timeout for the loading promise to prevent deadlocks
 const LOADING_PROMISE_TIMEOUT_MS = 30000 // 30 seconds
 
-// Session-level cache for policy restrictions
-let sessionCache: PolicyLimitsResponse['restrictions'] | null = null
+// Session-level cache for the policy limits response
+let sessionCache: PolicyLimitsResponse | null = null
 
 /**
  * Reset module-level state: stop polling, clear the session cache, resolve
@@ -173,12 +174,10 @@ function sortKeysDeep(obj: unknown): unknown {
 }
 
 /**
- * Compute a checksum from restrictions content for HTTP caching
+ * Compute a checksum from the response content for HTTP caching
  */
-function computeChecksum(
-  restrictions: PolicyLimitsResponse['restrictions'],
-): string {
-  const sorted = sortKeysDeep(restrictions)
+function computeChecksum(response: PolicyLimitsResponse): string {
+  const sorted = sortKeysDeep(response)
   const normalized = jsonStringify(sorted)
   const hash = createHash('sha256').update(normalized).digest('hex')
   return `sha256:${hash}`
@@ -305,6 +304,7 @@ async function fetchWithRetry(
 
   for (let attempt = 1; attempt <= DEFAULT_MAX_RETRIES + 1; attempt++) {
     lastResult = await fetchPolicyLimits(cachedChecksum)
+    lastResult.attempts = attempt
 
     if (lastResult.success) {
       return lastResult
@@ -369,7 +369,7 @@ async function fetchPolicyLimits(
       logForDebugging('Policy limits: Using cached restrictions (304)')
       return {
         success: true,
-        restrictions: null, // Signal that cache is valid
+        response: null, // Signal that cache is valid
         etag: cachedChecksum,
       }
     }
@@ -379,7 +379,7 @@ async function fetchPolicyLimits(
       logForDebugging('Policy limits: No restrictions found (404)')
       return {
         success: true,
-        restrictions: {},
+        response: EMPTY_POLICY_LIMITS_RESPONSE,
         etag: undefined,
       }
     }
@@ -399,7 +399,7 @@ async function fetchPolicyLimits(
     logForDebugging('Policy limits: Fetched successfully')
     return {
       success: true,
-      restrictions: parsed.data.restrictions,
+      response: parsed.data,
     }
   } catch (error) {
     // 404 is handled above via validateStatus, so it won't reach here
@@ -431,10 +431,10 @@ async function fetchPolicyLimits(
 }
 
 /**
- * Load restrictions from cache file
+ * Load the cached response from the cache file
  */
 // sync IO: called from sync context (getRestrictionsFromCache -> isPolicyAllowed)
-function loadCachedRestrictions(): PolicyLimitsResponse['restrictions'] | null {
+function loadCachedRestrictions(): PolicyLimitsResponse | null {
   try {
     const content = fsReadFileSync(getCachePath(), 'utf-8')
     const data = safeParseJSON(content, false)
@@ -443,22 +443,21 @@ function loadCachedRestrictions(): PolicyLimitsResponse['restrictions'] | null {
       return null
     }
 
-    return parsed.data.restrictions
+    return parsed.data
   } catch {
     return null
   }
 }
 
 /**
- * Save restrictions to cache file
+ * Save the response to the cache file
  */
 async function saveCachedRestrictions(
-  restrictions: PolicyLimitsResponse['restrictions'],
+  response: PolicyLimitsResponse,
 ): Promise<void> {
   try {
     const path = getCachePath()
-    const data: PolicyLimitsResponse = { restrictions }
-    await writeFile(path, jsonStringify(data, null, 2), {
+    await writeFile(path, jsonStringify(response, null, 2), {
       encoding: 'utf-8',
       mode: 0o600,
     })
@@ -476,70 +475,79 @@ async function saveCachedRestrictions(
  */
 async function fetchAndLoadPolicyLimits(
   featureName: string,
-): Promise<PolicyLimitsResponse['restrictions'] | null> {
+): Promise<PolicyLimitsResponse | null> {
   if (!isPolicyLimitsEligible()) {
     return null
   }
 
-  const cachedRestrictions = loadCachedRestrictions()
+  const cachedResponse = loadCachedRestrictions()
 
-  const cachedChecksum = cachedRestrictions
-    ? computeChecksum(cachedRestrictions)
+  const cachedChecksum = cachedResponse
+    ? computeChecksum(cachedResponse)
     : undefined
+
+  let authType: 'api_key' | 'oauth'
+  try {
+    authType = getAnthropicApiKeyWithSource({
+      skipRetrievingKeyFromApiKeyHelper: true,
+    }).key
+      ? 'api_key'
+      : 'oauth'
+  } catch {
+    authType = 'oauth'
+  }
+  const startTime = Date.now()
 
   try {
     const result = await fetchWithRetry(cachedChecksum)
+    logEvent('tengu_policy_limits_fetch', {
+      duration_ms: Date.now() - startTime,
+      success: result.success,
+      had_cache: cachedResponse !== null,
+      attempts: result.attempts,
+      is_load: featureName === 'policy_limits_load',
+      auth_type:
+        authType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      error_code:
+        result.errorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
 
     if (!result.success) {
-      if (cachedRestrictions) {
+      if (cachedResponse) {
         logForDebugging('Policy limits: Using stale cache after fetch failure')
-        sessionCache = cachedRestrictions
+        sessionCache = cachedResponse
         logFeatureSad(featureName, 'stale_cache_used')
-        return cachedRestrictions
+        return cachedResponse
       }
       logFeatureBad(featureName, result.errorCode ?? 'request_failed')
       return null
     }
 
     // Handle 304 Not Modified
-    if (result.restrictions === null && cachedRestrictions) {
+    if (result.response === null && cachedResponse) {
       logForDebugging('Policy limits: Cache still valid (304 Not Modified)')
-      sessionCache = cachedRestrictions
+      sessionCache = cachedResponse
       logFeatureOk(featureName)
-      return cachedRestrictions
+      return cachedResponse
     }
 
-    const newRestrictions = result.restrictions || {}
-    const hasContent = Object.keys(newRestrictions).length > 0
-
-    if (hasContent) {
-      sessionCache = newRestrictions
-      await saveCachedRestrictions(newRestrictions)
-      logForDebugging('Policy limits: Applied new restrictions successfully')
-      logFeatureOk(featureName)
-      return newRestrictions
-    }
-
-    // Empty restrictions (404 response) - delete cached file if it exists
-    sessionCache = newRestrictions
-    try {
-      await unlink(getCachePath())
-      logForDebugging('Policy limits: Deleted cached file (404 response)')
-    } catch (e) {
-      if (isNodeError(e) && e.code !== 'ENOENT') {
-        logForDebugging(
-          `Policy limits: Failed to delete cached file - ${e.message}`,
-        )
-      }
-    }
+    // An empty response (404) is cached too
+    const response = result.response ?? EMPTY_POLICY_LIMITS_RESPONSE
+    sessionCache = response
+    await saveCachedRestrictions(response)
+    logForDebugging(
+      Object.keys(response.restrictions).length > 0
+        ? 'Policy limits: Applied new restrictions successfully'
+        : 'Policy limits: No restrictions (cached empty)',
+    )
     logFeatureOk(featureName)
-    return newRestrictions
+    return response
   } catch {
-    if (cachedRestrictions) {
+    if (cachedResponse) {
       logForDebugging('Policy limits: Using stale cache after error')
-      sessionCache = cachedRestrictions
+      sessionCache = cachedResponse
       logFeatureSad(featureName, 'stale_cache_used')
-      return cachedRestrictions
+      return cachedResponse
     }
     logFeatureBad(featureName, 'unexpected_error')
     return null
@@ -562,7 +570,7 @@ const ESSENTIAL_TRAFFIC_DENY_ON_MISS = new Set(['allow_product_feedback'])
  * essential-traffic-only mode is active.
  */
 export function isPolicyAllowed(policy: string): boolean {
-  const restrictions = getRestrictionsFromCache()
+  const restrictions = getRestrictions()
   if (!restrictions) {
     if (
       ESSENTIAL_TRAFFIC_DENY_ON_MISS.has(policy) &&
@@ -583,15 +591,23 @@ export function isPolicyAllowed(policy: string): boolean {
  * Unlike isPolicyAllowed, true only when the cached restrictions say so.
  */
 export function isPolicyEnforced(policy: string): boolean {
-  return getRestrictionsFromCache()?.[policy]?.allowed === true
+  return getRestrictions()?.[policy]?.allowed === true
+}
+
+export function hasComplianceTaint(taint: string): boolean {
+  return (
+    getRestrictionsFromCache()?.compliance_taints.includes(taint) === true
+  )
+}
+
+export function getComplianceTaints(): string[] {
+  return getRestrictionsFromCache()?.compliance_taints ?? []
 }
 
 /**
- * Get restrictions synchronously from session cache or file
+ * Get the policy limits response synchronously from session cache or file
  */
-function getRestrictionsFromCache():
-  | PolicyLimitsResponse['restrictions']
-  | null {
+function getRestrictionsFromCache(): PolicyLimitsResponse | null {
   if (!isPolicyLimitsEligible()) {
     return null
   }
@@ -600,13 +616,18 @@ function getRestrictionsFromCache():
     return sessionCache
   }
 
-  const cachedRestrictions = loadCachedRestrictions()
-  if (cachedRestrictions) {
-    sessionCache = cachedRestrictions
-    return cachedRestrictions
+  const cachedResponse = loadCachedRestrictions()
+  if (cachedResponse) {
+    sessionCache = cachedResponse
+    return cachedResponse
   }
 
   return null
+}
+
+/** The restrictions of the cached response. */
+function getRestrictions(): PolicyLimitsResponse['restrictions'] | null {
+  return getRestrictionsFromCache()?.restrictions ?? null
 }
 
 // Starts the initial load if none has started and the user is eligible
