@@ -41,6 +41,7 @@ import {
   getMemoryFiles,
   shouldShowClaudeMdExternalIncludesWarning,
 } from './utils/claudemd.js'
+import { isBgSession } from './utils/concurrentSessions.js'
 import {
   checkHasTrustDialogAccepted,
   getCustomApiKeyStatus,
@@ -170,6 +171,21 @@ export async function showSetupScreens(
   claudeInChrome?: boolean,
   devChannels?: ChannelEntry[],
 ): Promise<boolean> {
+  // A background session records trust and skips the startup dialogs; only the
+  // mcp.json servers are still put up for approval
+  if (isBgSession()) {
+    setSessionTrustAccepted(true)
+    resetGrowthBook()
+    void initializeGrowthBook().catch(error => logError(toError(error)))
+    void getSystemContext()
+    const { errors } = getSettingsWithAllErrors()
+    if (errors.length === 0) {
+      await handleMcpjsonServerApprovals(root)
+    }
+    applyConfigEnvironmentVariables()
+    setImmediate(() => initializeTelemetryAfterTrust())
+    return false
+  }
   if (
     "production" === 'test' ||
     isEnvTruthy(false) ||
