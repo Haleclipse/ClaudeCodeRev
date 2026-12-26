@@ -652,6 +652,7 @@ export const PowerShellTool = buildTool({
         if (!generatorResult.done && onProgress) {
           const progress = generatorResult.value
           onProgress({
+            type: 'progress',
             toolUseID: `ps-progress-${progressCounter++}`,
             data: {
               type: 'powershell_progress',

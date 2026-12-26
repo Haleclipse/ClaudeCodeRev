@@ -999,6 +999,7 @@ export const BashTool = buildTool({
         if (!generatorResult.done && onProgress) {
           const progress = generatorResult.value
           onProgress({
+            type: 'progress',
             toolUseID: `bash-progress-${progressCounter++}`,
             data: {
               type: 'bash_progress',
