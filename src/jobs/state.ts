@@ -47,6 +47,8 @@ export const sessionStateRecordSchema = lazySchema(() =>
           ),
         })
         .optional(),
+      // A reply offered for a blocked job
+      suggestedReply: z.string().optional(),
       output: z.record(z.string(), z.string()).nullable().default(null),
       children: z
         .array(
@@ -69,6 +71,8 @@ export const sessionStateRecordSchema = lazySchema(() =>
       nameSource: z.enum(['user', 'auto']).optional(),
       sessionId: z.string(),
       resumeSessionId: z.string().optional(),
+      // The daemon's short id of the job's worker
+      daemonShort: z.string().optional(),
       cliVersion: z.string().optional(),
       cwd: z.string(),
       createdAt: z.string(),
