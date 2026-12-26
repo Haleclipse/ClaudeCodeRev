@@ -11,7 +11,7 @@ import { normalizeMessagesForAPI } from '../../utils/messages.js'
 import {
   redact,
   redactObject,
-} from '../../services/teamMemorySync/secretScanner.js'
+} from '../../utils/redact.js'
 import {
   extractAgentIdsFromMessages,
   getTranscriptPath,

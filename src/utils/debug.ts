@@ -14,7 +14,7 @@ import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
 import { isEISDIR, isENOENT } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
 import { writeToStderr } from './process.js'
-import { redact } from '../services/teamMemorySync/secretScanner.js'
+import { redact } from './redact.js'
 import { jsonStringify } from './slowOperations.js'
 
 export type DebugLogLevel = 'verbose' | 'debug' | 'info' | 'warn' | 'error'

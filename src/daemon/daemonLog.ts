@@ -2,7 +2,7 @@ import { createWriteStream, type WriteStream } from 'fs'
 import { rename, stat, unlink } from 'fs/promises'
 import { isENOENT } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
-import { redact } from '../services/teamMemorySync/secretScanner.js'
+import { redact } from '../utils/redact.js'
 
 /** Size past which the log is rotated to `<path>.1`. */
 const MAX_LOG_BYTES = 10485760

@@ -21,7 +21,7 @@ import {
   normalizeMessagesForAPI,
 } from '../utils/messages.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
-import { redact } from './teamMemorySync/secretScanner.js'
+import { redact } from '../utils/redact.js'
 import {
   extractTeammateTranscriptsFromTasks,
   getTranscriptPath,

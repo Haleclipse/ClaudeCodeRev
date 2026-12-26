@@ -11,8 +11,7 @@ import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import { logError } from '../utils/log.js'
-// Keep this import before slowOperations: import order is module init order
-import { redact } from '../services/teamMemorySync/secretScanner.js'
+import { redact } from '../utils/redact.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 
 /**

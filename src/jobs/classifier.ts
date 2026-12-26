@@ -34,8 +34,7 @@ import { getAssistantMessageText } from '../utils/messages.js'
 // Side-effect import; no visible usage.
 import '../utils/model/antModels.js'
 import { getMainLoopModel } from '../utils/model/model.js'
-// Keep this import before sessionStorage: import order is module init order
-import { redact } from '../services/teamMemorySync/secretScanner.js'
+import { redact } from '../utils/redact.js'
 import {
   cacheAiTitle,
   getMaterializedSessionFile,

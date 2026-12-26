@@ -10,7 +10,7 @@ import { feature } from 'bun:bundle'
  *
  * Callers can import and call this unconditionally — the internal
  * feature('TEAMMEM') guard keeps it inert when the build flag is off.
- * secretScanner assembles sensitive prefixes at runtime (ANT_KEY_PFX).
+ * The redact module assembles sensitive prefixes at runtime (ANT_KEY_PFX).
  */
 export function checkTeamMemSecrets(
   filePath: string,
@@ -21,7 +21,7 @@ export function checkTeamMemSecrets(
     const { isTeamMemPath } =
       require('../../memdir/teamMemPaths.js') as typeof import('../../memdir/teamMemPaths.js')
     const { scan } =
-      require('./secretScanner.js') as typeof import('./secretScanner.js')
+      require('../../utils/redact.js') as typeof import('../../utils/redact.js')
     /* eslint-enable @typescript-eslint/no-require-imports */
 
     if (!isTeamMemPath(filePath)) {
