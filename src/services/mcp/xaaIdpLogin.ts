@@ -24,6 +24,7 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 import { toError } from '../../utils/errors.js'
 import { logMCPDebug } from '../../utils/log.js'
 import { getPlatform } from '../../utils/platform.js'
+import { getProxyFetchOptions } from '../../utils/proxy.js'
 import { getSecureStorage } from '../../utils/secureStorage/index.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { jsonParse } from '../../utils/slowOperations.js'
@@ -207,6 +208,7 @@ export async function discoverOidc(
   const url = new URL('.well-known/openid-configuration', base)
   // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
   const res = await fetch(url, {
+    ...getProxyFetchOptions({ url: String(url) }),
     headers: { Accept: 'application/json' },
     signal: AbortSignal.timeout(IDP_REQUEST_TIMEOUT_MS),
   })
@@ -463,6 +465,7 @@ export async function acquireIdpIdToken(
         // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
         fetch(url, {
           ...init,
+          ...getProxyFetchOptions({ url: String(url) }),
           signal: AbortSignal.timeout(IDP_REQUEST_TIMEOUT_MS),
         }),
     })

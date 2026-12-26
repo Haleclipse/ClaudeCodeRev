@@ -39,6 +39,7 @@ import { errorMessage, getErrnoCode } from '../../utils/errors.js'
 import * as lockfile from '../../utils/lockfile.js'
 import { logMCPDebug } from '../../utils/log.js'
 import { getPlatform } from '../../utils/platform.js'
+import { getProxyFetchOptions } from '../../utils/proxy.js'
 import { getSecureStorage } from '../../utils/secureStorage/index.js'
 import { clearKeychainCache } from '../../utils/secureStorage/macOsKeychainHelpers.js'
 import type { SecureStorageData } from '../../utils/secureStorage/types.js'
@@ -198,19 +199,25 @@ export async function normalizeOAuthErrorBody(
 /* eslint-enable eslint-plugin-n/no-unsupported-features/node-builtins */
 
 /**
- * Creates a fetch function with a fresh 30-second timeout for each OAuth request.
- * Used by ClaudeAuthProvider for metadata discovery and token refresh.
- * Prevents stale timeout signals from affecting auth operations.
+ * Creates a fetch function with a fresh 30-second timeout for each OAuth request,
+ * sent with the proxy / TLS options for its URL. Used for metadata discovery,
+ * the authorization flow and token refresh. Prevents stale timeout signals from
+ * affecting auth operations.
  */
 function createAuthFetch(): FetchLike {
   return async (url: string | URL, init?: RequestInit) => {
     const timeoutSignal = AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS)
     const isPost = init?.method?.toUpperCase() === 'POST'
+    const proxyOptions = getProxyFetchOptions({ url: String(url) })
 
     // No existing signal - just use timeout
     if (!init?.signal) {
       // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-      const response = await fetch(url, { ...init, signal: timeoutSignal })
+      const response = await fetch(url, {
+        ...init,
+        ...proxyOptions,
+        signal: timeoutSignal,
+      })
       return isPost ? normalizeOAuthErrorBody(response) : response
     }
 
@@ -233,7 +240,11 @@ function createAuthFetch(): FetchLike {
 
     try {
       // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-      const response = await fetch(url, { ...init, signal: controller.signal })
+      const response = await fetch(url, {
+        ...init,
+        ...proxyOptions,
+        signal: controller.signal,
+      })
       cleanup()
       return isPost ? normalizeOAuthErrorBody(response) : response
     } catch (error) {
@@ -267,13 +278,13 @@ async function fetchAuthServerMetadata(
   fetchFn?: FetchLike,
   resourceMetadataUrl?: URL,
 ): Promise<Awaited<ReturnType<typeof discoverAuthorizationServerMetadata>>> {
+  const authFetch = fetchFn ?? createAuthFetch()
   if (configuredMetadataUrl) {
     if (!configuredMetadataUrl.startsWith('https://')) {
       throw new Error(
         `authServerMetadataUrl must use https:// (got: ${configuredMetadataUrl})`,
       )
     }
-    const authFetch = fetchFn ?? createAuthFetch()
     const response = await authFetch(configuredMetadataUrl, {
       headers: { Accept: 'application/json' },
     })
@@ -297,7 +308,7 @@ async function fetchAuthServerMetadata(
     const { authorizationServerMetadata } = await discoverOAuthServerInfo(
       serverUrl,
       {
-        ...(fetchFn && { fetchFn }),
+        fetchFn: authFetch,
         ...(resourceMetadataUrl && { resourceMetadataUrl }),
       },
     )
@@ -322,7 +333,7 @@ async function fetchAuthServerMetadata(
   }
   try {
     return await discoverAuthorizationServerMetadata(url, {
-      ...(fetchFn && { fetchFn }),
+      fetchFn: authFetch,
     })
   } catch (err) {
     logMCPDebug(
@@ -1200,6 +1211,7 @@ export async function performMCPOAuthFlow(
             serverUrl: serverConfig.url,
             scope: wwwAuthParams.scope,
             resourceMetadataUrl: wwwAuthParams.resourceMetadataUrl,
+            fetchFn: createAuthFetch(),
           })
           logMCPDebug(serverName, `Initial auth result: ${result}`)
 
@@ -1322,6 +1334,7 @@ export async function performMCPOAuthFlow(
       serverUrl: serverConfig.url,
       authorizationCode,
       resourceMetadataUrl: wwwAuthParams.resourceMetadataUrl,
+      fetchFn: createAuthFetch(),
     })
 
     logMCPDebug(serverName, `Auth result: ${result}`)

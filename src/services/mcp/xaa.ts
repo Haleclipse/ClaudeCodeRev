@@ -24,6 +24,7 @@ import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { z } from 'zod/v4'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { logMCPDebug } from '../../utils/log.js'
+import { getProxyFetchOptions } from '../../utils/proxy.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 
 const XAA_REQUEST_TIMEOUT_MS = 30000
@@ -47,7 +48,11 @@ function makeXaaFetch(abortSignal?: AbortSignal): FetchLike {
         AbortSignal.any([timeout, abortSignal])
       : timeout
     // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-    return fetch(url, { ...init, signal })
+    return fetch(url, {
+      ...init,
+      ...getProxyFetchOptions({ url: String(url) }),
+      signal,
+    })
   }
 }
 
