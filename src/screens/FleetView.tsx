@@ -496,7 +496,10 @@ export function deriveActivity(
   return 'stuck'
 }
 
-/** The band of a job; the live status of its session comes first. */
+/**
+ * The band of a job. A busy session counts as active before anything else; a
+ * waiting one counts as blocked unless the job has settled.
+ */
 export function deriveBand(state: JobState, status?: SessionStatus): Band {
   if (status === 'busy') return 'active'
   if (isSettledJob(state)) return 'completed'
