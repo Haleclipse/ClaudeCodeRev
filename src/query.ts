@@ -307,6 +307,9 @@ export type QueryParams = {
   maxOutputTokensOverride?: number
   maxTurns?: number
   skipCacheWrite?: boolean
+  // The last message a forked context shares with its parent, passed on to the
+  // model request
+  forkPointUuid?: string
   // API task_budget (output_config.task_budget, beta task-budgets-2026-03-13).
   // Distinct from the tokenBudget +500k auto-continue feature. `total` is the
   // budget for the whole agentic turn; `remaining` is computed per iteration
@@ -405,6 +408,7 @@ async function* queryLoop(
     spawnedBySkill,
     maxTurns,
     skipCacheWrite,
+    forkPointUuid,
   } = params
   const deps = params.deps ?? productionDeps()
 
@@ -936,6 +940,7 @@ async function* queryLoop(
               effortValue: toolUseContext.getEffortValue(),
               advisorModel: appState.advisorModel,
               skipCacheWrite,
+              forkPointUuid,
               agentId: toolUseContext.agentId,
               addNotification: toolUseContext.addNotification,
               ...(params.taskBudget && {
