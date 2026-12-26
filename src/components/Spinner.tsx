@@ -26,7 +26,10 @@ import { MessageResponse } from './MessageResponse.js'
 import { TaskListV2 } from './TaskListV2.js'
 import { useTasksV2 } from '../hooks/useTasksV2.js'
 import type { Task } from '../utils/tasks.js'
-import { useAppState } from '../state/appStoreContext.js'
+import {
+  useAppState,
+  useAppStateMaybeOutsideOfProvider,
+} from '../state/appStoreContext.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import { getDefaultCharacters, type SpinnerMode } from './Spinner/index.js'
@@ -617,8 +620,11 @@ export function BriefIdleStatus(): React.ReactNode {
 }
 
 export function Spinner(): React.ReactNode {
-  const settings = useSettings()
-  const reducedMotion = settings.prefersReducedMotion ?? false
+  // Also rendered outside AppStateProvider, where the setting reads as off
+  const reducedMotion =
+    useAppStateMaybeOutsideOfProvider(
+      s => s.settings.prefersReducedMotion,
+    ) ?? false
   const [ref, time] = useAnimationFrame(reducedMotion ? null : 120)
 
   // Reduced motion: static dot instead of animated spinner
