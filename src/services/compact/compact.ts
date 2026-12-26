@@ -1488,6 +1488,10 @@ async function streamCompactSummary({
           }
           return assistantMsg
         }
+        // A cancel is not a reason to fall back
+        if (context.abortController.signal.aborted) {
+          throw new Error(ERROR_MESSAGE_USER_ABORT)
+        }
         logForDebugging(
           `Compact cache sharing: no text in response, falling back. Response: ${jsonStringify(assistantMsg)}`,
           { level: 'warn' },
@@ -1498,6 +1502,12 @@ async function streamCompactSummary({
           preCompactTokenCount,
         })
       } catch (error) {
+        if (
+          context.abortController.signal.aborted ||
+          hasExactErrorMessage(error, ERROR_MESSAGE_USER_ABORT)
+        ) {
+          throw new Error(ERROR_MESSAGE_USER_ABORT)
+        }
         logError(error)
         logEvent('tengu_compact_cache_sharing_fallback', {
           reason:
@@ -1623,6 +1633,9 @@ async function streamCompactSummary({
 
     if (response) {
       return response
+    }
+    if (context.abortController.signal.aborted) {
+      throw new Error(ERROR_MESSAGE_USER_ABORT)
     }
 
     logForDebugging(
