@@ -143,7 +143,11 @@ import { KeybindingSetup } from '../keybindings/KeybindingProviderSetup.js'
 // Side-effect import; no visible usage.
 import '../routines/loadRoutines.js'
 import '../routines/triggers.js'
-import { logFeatureOk } from '../services/analytics/featureHealth.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -741,6 +745,7 @@ function rowActions(
         try {
           const result = await stopJob(job.id, job.state)
           if (!result.confirmed) {
+            logFeatureBad('fleet_view_stop_job', 'kill_unconfirmed')
             throw new Error(result.error ?? 'worker may still be running')
           }
           logEvent('tengu_bg_agent_action', {
@@ -751,6 +756,7 @@ function rowActions(
             jobSessionId:
               job.state.sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           })
+          logFeatureOk('fleet_view_stop_job')
           const dir = getJobDir(job.id),
             state = await readJobState(dir)
           if (state && !isSettledJob(state)) {
@@ -2299,23 +2305,28 @@ export function FleetView({
           void sendControlToUdsSocket(sock, {
             action: 'rename',
             name,
-          }).catch(error => {
-            logForDebugging(`[fleetview] peer rename failed: ${error}`)
-            setError("Couldn't rename — that session isn't responding")
-            setPeerJobs(prev =>
-              prev.map(job =>
-                job.state.sessionId === sessionId && job.state.name === name
-                  ? {
-                      ...job,
-                      state: {
-                        ...job.state,
-                        updatedAt: new Date(0).toISOString(),
-                      },
-                    }
-                  : job,
-              ),
-            )
           })
+            .then(() => {
+              logFeatureOk('fleet_view_rename_job')
+            })
+            .catch(error => {
+              logForDebugging(`[fleetview] peer rename failed: ${error}`)
+              logFeatureBad('fleet_view_rename_job', 'peer_uds_failed')
+              setError("Couldn't rename — that session isn't responding")
+              setPeerJobs(prev =>
+                prev.map(job =>
+                  job.state.sessionId === sessionId && job.state.name === name
+                    ? {
+                        ...job,
+                        state: {
+                          ...job.state,
+                          updatedAt: new Date(0).toISOString(),
+                        },
+                      }
+                    : job,
+                ),
+              )
+            })
           return
         }
         appliedSeqRef.current = ++refreshSeqRef.current
@@ -2329,10 +2340,14 @@ export function FleetView({
             : prev,
         )
         void renameJobForSession(sessionId, name, 'user').then(renamed => {
-          if (renamed) return
+          if (renamed) {
+            logFeatureOk('fleet_view_rename_job')
+            return
+          }
           setError(
             "Couldn't rename — the job may have been removed or its state file is unwritable.",
           )
+          logFeatureBad('fleet_view_rename_job', 'sync_name_failed')
           setJobs(prev =>
             prev
               ? prev.map(job =>
@@ -3405,6 +3420,7 @@ export function FleetView({
         setError(
           "Can't attach — this session is running in another terminal",
         )
+        logFeatureBad('fleet_view_open', 'peer_unsupported')
         return
       }
       setAttachingId(job.id)
@@ -3439,6 +3455,7 @@ export function FleetView({
             respawnResult: respawned,
           })
         } else {
+          logFeatureBad('fleet_view_open', 'respawn_failed')
           setError(respawned.error)
         }
       })
@@ -3484,10 +3501,15 @@ export function FleetView({
             writeJobStateOrder(getJobDir(id), order),
           ),
         ]),
-      ).catch(err => {
-        logError(err)
-        setError(`Couldn't save order — ${errorMessage(err)}`)
-      })
+      )
+        .then(() => {
+          logFeatureOk('fleet_view_reorder_job')
+        })
+        .catch(err => {
+          logError(err)
+          setError(`Couldn't save order — ${errorMessage(err)}`)
+          logFeatureBad('fleet_view_reorder_job', 'write_sort_order_failed')
+        })
     }, [])
   useEffect(
     () => () => {
@@ -3703,6 +3725,7 @@ export function FleetView({
         }
         if (focusedJob.state.backend === 'peer') {
           setError("Can't pin a session that's running in another terminal")
+          logFeatureBad('fleet_view_pin_toggle', 'peer_unsupported')
           return
         }
         const id = focusedJob.id,
@@ -3728,11 +3751,15 @@ export function FleetView({
         )
         const release = holdRow(id)
         void setJobPinned(id, pinned)
+          .then(() => {
+            logFeatureOk('fleet_view_pin_toggle')
+          })
           .catch(err => {
             logError(err)
             setError(
               `Couldn't ${pinned ? 'pin' : 'unpin'} — ${errorMessage(err)}`,
             )
+            logFeatureBad('fleet_view_pin_toggle', 'pin_write_failed')
             void refresh()
           })
           .finally(release)
@@ -3979,7 +4006,11 @@ export function FleetView({
           ).then(
             result => {
               if (useSpare) void prewarmSpareSession(cwd)
-              if (!result.ok) return fail(result.error)
+              if (!result.ok) {
+                logFeatureBad('fleet_view_dispatch', 'spawn_failed')
+                return fail(result.error)
+              }
+              logFeatureOk('fleet_view_dispatch')
               if (useSpare) {
                 replyingRef.current.add(sessionId)
                 setTimeout(
@@ -4624,6 +4655,11 @@ export function FleetView({
               } finally {
                 release()
               }
+              if (failure === null) {
+                if (respawnedForReply) {
+                  logFeatureSad('fleet_view_reply', 'respawned')
+                } else logFeatureOk('fleet_view_reply')
+              } else logFeatureBad('fleet_view_reply', 'send_failed')
               void refresh()
               return failure
             }}
@@ -4864,6 +4900,7 @@ export async function mountFleetView(root: Root): Promise<void> {
           attachToJob(id, { alreadyInAlt: fullscreen }).catch(
             (err): Awaited<ReturnType<typeof attachToJob>> => {
               logError(err)
+              logFeatureBad('job_attach', 'threw')
               return {
                 kind: 'error',
                 msg: `Couldn't attach — ${errorMessage(err)}`,
@@ -4883,7 +4920,15 @@ export async function mountFleetView(root: Root): Promise<void> {
           result = await attach(forced.short ?? action.job.id)
         } else result = { kind: 'error', msg: forced.error }
       }
-      if (result.kind === 'error') error = result.msg
+      if (result.kind === 'error') {
+        error = result.msg
+        logFeatureBad(
+          'fleet_view_open',
+          recovered ? 'orphan_recovery_failed' : 'attach_failed',
+        )
+      } else if (recovered) {
+        logFeatureSad('fleet_view_open', 'orphan_recovered')
+      } else logFeatureOk('fleet_view_open')
       logAgentAction('detach', action.job.state, {
         attachDurationMs: Date.now() - attachedAt,
       })
@@ -4892,6 +4937,7 @@ export async function mountFleetView(root: Root): Promise<void> {
       )
     } else {
       error = respawned.error
+      logFeatureBad('fleet_view_open', 'respawn_failed')
     }
     // Opening is not an interaction the presence pulse should report
     resetInteractionBaseline()
