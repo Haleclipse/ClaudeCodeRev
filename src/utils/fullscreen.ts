@@ -240,7 +240,8 @@ export function isFleetViewFullscreen(
 
 /**
  * Which step of isFullscreenEnvEnabled() decides the renderer (same order,
- * without caching the gate value). Reported in telemetry.
+ * minus its local-agent step, and without caching the gate value). Reported in
+ * telemetry.
  */
 export function getFullscreenEntryPath(
   state: FullscreenState = defaultState,
