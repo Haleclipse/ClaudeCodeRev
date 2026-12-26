@@ -249,9 +249,14 @@ export function isPermittedRedirect(
   }
 }
 
+// Statuses whose Location header is followed or reported as a redirect
+const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308])
+
 /**
  * Helper function to handle fetching URLs with custom redirect handling
  * Recursively follows redirects if they pass the redirectChecker function
+ * Non-2xx statuses are returned as results (http_error) rather than thrown,
+ * except egress proxy blocks.
  *
  * Per PSR:
  * "Do not automatically follow redirects because following redirects could
@@ -266,79 +271,92 @@ type RedirectInfo = {
   statusCode: number
 }
 
+export type HttpErrorInfo = {
+  type: 'http_error'
+  statusCode: number
+  retryAfter?: string
+}
+
 export async function getWithPermittedRedirects(
   url: string,
   signal: AbortSignal,
   redirectChecker: (originalUrl: string, redirectUrl: string) => boolean,
   depth = 0,
-): Promise<AxiosResponse<ArrayBuffer> | RedirectInfo> {
+): Promise<AxiosResponse<ArrayBuffer> | RedirectInfo | HttpErrorInfo> {
   if (depth > MAX_REDIRECTS) {
     throw new Error(`Too many redirects (exceeded ${MAX_REDIRECTS})`)
   }
-  try {
-    return await axios.get(url, {
-      signal,
-      timeout: FETCH_TIMEOUT_MS,
-      maxRedirects: 0,
-      responseType: 'arraybuffer',
-      maxContentLength: MAX_HTTP_CONTENT_LENGTH,
-      headers: {
-        Accept: 'text/markdown, text/html, */*',
-        'User-Agent': getWebFetchUserAgent(),
-      },
-    })
-  } catch (error) {
+  const response = await axios.get(url, {
+    signal,
+    timeout: FETCH_TIMEOUT_MS,
+    maxRedirects: 0,
+    responseType: 'arraybuffer',
+    maxContentLength: MAX_HTTP_CONTENT_LENGTH,
+    validateStatus: () => true,
+    headers: {
+      Accept: 'text/markdown, text/html, */*',
+      'User-Agent': getWebFetchUserAgent(),
+    },
+  })
+  const { status, headers } = response
+  if (status >= 200 && status < 300) {
+    return response
+  }
+
+  if (REDIRECT_STATUS_CODES.has(status)) {
+    const redirectLocation = headers.location
     if (
-      axios.isAxiosError(error) &&
-      error.response &&
-      [301, 302, 307, 308].includes(error.response.status)
+      typeof redirectLocation !== 'string' ||
+      redirectLocation.trim() === ''
     ) {
-      const redirectLocation = error.response.headers.location
-      if (!redirectLocation) {
-        throw new Error('Redirect missing Location header')
-      }
+      return { type: 'http_error', statusCode: status }
+    }
 
-      // Resolve relative URLs against the original URL
-      const redirectUrl = new URL(redirectLocation, url).toString()
+    // Resolve relative URLs against the original URL
+    const redirectUrl = new URL(redirectLocation, url).toString()
 
-      if (redirectChecker(url, redirectUrl)) {
-        // Recursively follow the permitted redirect
-        return getWithPermittedRedirects(
+    // Recursively follow a permitted redirect, otherwise return the redirect
+    // information to the caller
+    return redirectChecker(url, redirectUrl)
+      ? getWithPermittedRedirects(
           redirectUrl,
           signal,
           redirectChecker,
           depth + 1,
         )
-      } else {
-        // Return redirect information to the caller
-        return {
+      : {
           type: 'redirect',
           originalUrl: url,
           redirectUrl,
-          statusCode: error.response.status,
+          statusCode: status,
         }
-      }
-    }
+  }
 
-    // Detect egress proxy blocks: the proxy returns 403 with
-    // X-Proxy-Error: blocked-by-allowlist when egress is restricted
-    if (
-      axios.isAxiosError(error) &&
-      error.response?.status === 403 &&
-      error.response.headers['x-proxy-error'] === 'blocked-by-allowlist'
-    ) {
-      const hostname = new URL(url).hostname
-      throw new EgressBlockedError(hostname)
-    }
+  // Detect egress proxy blocks: the proxy returns 403 with
+  // X-Proxy-Error: blocked-by-allowlist when egress is restricted
+  if (status === 403 && headers['x-proxy-error'] === 'blocked-by-allowlist') {
+    throw new EgressBlockedError(new URL(url).hostname)
+  }
 
-    throw error
+  const retryAfter = headers['retry-after']
+  return {
+    type: 'http_error',
+    statusCode: status,
+    ...(typeof retryAfter === 'string' &&
+      /^[0-9]{1,6}$/.test(retryAfter) && { retryAfter }),
   }
 }
 
 function isRedirectInfo(
-  response: AxiosResponse<ArrayBuffer> | RedirectInfo,
+  response: AxiosResponse<ArrayBuffer> | RedirectInfo | HttpErrorInfo,
 ): response is RedirectInfo {
   return 'type' in response && response.type === 'redirect'
+}
+
+function isHttpErrorInfo(
+  response: AxiosResponse<ArrayBuffer> | RedirectInfo | HttpErrorInfo,
+): response is HttpErrorInfo {
+  return 'type' in response && response.type === 'http_error'
 }
 
 export type FetchedContent = {
@@ -354,7 +372,7 @@ export type FetchedContent = {
 export async function getURLMarkdownContent(
   url: string,
   abortController: AbortController,
-): Promise<FetchedContent | RedirectInfo> {
+): Promise<FetchedContent | RedirectInfo | HttpErrorInfo> {
   if (!validateURL(url)) {
     throw new Error('Invalid URL')
   }
@@ -427,8 +445,8 @@ export async function getURLMarkdownContent(
     isPermittedRedirect,
   )
 
-  // Check if we got a redirect response
-  if (isRedirectInfo(response)) {
+  // Redirects and HTTP errors are returned as they are: nothing to parse or cache
+  if (isRedirectInfo(response) || isHttpErrorInfo(response)) {
     return response
   }
 

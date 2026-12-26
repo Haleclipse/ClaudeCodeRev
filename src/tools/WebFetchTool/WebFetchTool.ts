@@ -1,4 +1,9 @@
+import { STATUS_CODES } from 'http'
 import { z } from 'zod/v4'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import type { PermissionUpdate } from '../../types/permissions.js'
 import { formatFileSize } from '../../utils/format.js'
@@ -17,9 +22,24 @@ import {
   applyPromptToMarkdown,
   type FetchedContent,
   getURLMarkdownContent,
+  type HttpErrorInfo,
   isPreapprovedUrl,
   MAX_MARKDOWN_LENGTH,
 } from './utils.js'
+
+function getStatusText(statusCode: number): string {
+  return STATUS_CODES[statusCode] ?? 'Unknown Status'
+}
+
+function buildHttpErrorMessage(response: HttpErrorInfo): string {
+  const statusText = getStatusText(response.statusCode)
+  const retryAfter = response.retryAfter
+    ? `\nRetry-After: ${response.retryAfter}`
+    : ''
+  return `The server returned HTTP ${response.statusCode} ${statusText}.${retryAfter}
+
+The response body was not retrieved. If this URL requires authentication, use an authenticated tool (e.g. \`gh\` for GitHub, or an MCP-provided fetch tool) instead of WebFetch.`
+}
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -206,16 +226,29 @@ export const WebFetchTool = buildTool({
 
     const response = await getURLMarkdownContent(url, abortController)
 
+    // A non-2xx status is reported as a normal result, not a tool error
+    if ('type' in response && response.type === 'http_error') {
+      logEvent('tengu_web_fetch_http_error', {
+        statusCode: response.statusCode,
+      })
+      const result = buildHttpErrorMessage(response)
+      const output: Output = {
+        bytes: 0,
+        code: response.statusCode,
+        codeText: getStatusText(response.statusCode),
+        result,
+        durationMs: Date.now() - start,
+        url,
+      }
+
+      return {
+        data: output,
+      }
+    }
+
     // Check if we got a redirect to a different host
     if ('type' in response && response.type === 'redirect') {
-      const statusText =
-        response.statusCode === 301
-          ? 'Moved Permanently'
-          : response.statusCode === 308
-            ? 'Permanent Redirect'
-            : response.statusCode === 307
-              ? 'Temporary Redirect'
-              : 'Found'
+      const statusText = getStatusText(response.statusCode)
 
       const message = `REDIRECT DETECTED: The URL redirects to a different host.
 
