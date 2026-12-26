@@ -15,6 +15,11 @@ import {
 } from '../bootstrap/state.js'
 import { shadowValidateFrontmatter } from '../schemas/frontmatter.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -477,10 +482,15 @@ async function loadSkillsFromSkillsDir(
   try {
     entries = await fs.readdir(basePath)
   } catch (e: unknown) {
-    if (!isFsInaccessible(e)) logError(e)
+    if (!isFsInaccessible(e)) {
+      logError(e)
+      logFeatureSad('skill_load_dir', 'skill_load_readdir_failed')
+    }
     return []
   }
 
+  // The last entry that failed to read or parse
+  let failureCode: string | null = null
   const results = await Promise.all(
     entries.map(async (entry): Promise<SkillWithPath | null> => {
       try {
@@ -503,6 +513,7 @@ async function loadSkillsFromSkillsDir(
             logForDebugging(`[skills] failed to read ${skillFilePath}: ${e}`, {
               level: 'warn',
             })
+            failureCode = 'skill_load_read_failed'
           }
           return null
         }
@@ -539,11 +550,17 @@ async function loadSkillsFromSkillsDir(
         }
       } catch (error) {
         logError(error)
+        failureCode = 'skill_load_parse_failed'
         return null
       }
     }),
   )
 
+  if (failureCode) {
+    logFeatureBad('skill_load_dir', failureCode)
+  } else {
+    logFeatureOk('skill_load_dir')
+  }
   return results.filter((r): r is SkillWithPath => r !== null)
 }
 
@@ -639,6 +656,7 @@ async function loadSkillsFromCommandsDir(
     const processedFiles = transformSkillFiles(markdownFiles)
 
     const skills: SkillWithPath[] = []
+    let hasParseError = false
 
     for (const {
       baseDir,
@@ -681,12 +699,22 @@ async function loadSkillsFromCommandsDir(
         })
       } catch (error) {
         logError(error)
+        hasParseError = true
       }
     }
 
+    if (hasParseError) {
+      logFeatureBad(
+        'skill_load_commands_dir',
+        'skill_load_commands_parse_failed',
+      )
+    } else {
+      logFeatureOk('skill_load_commands_dir')
+    }
     return skills
   } catch (error) {
     logError(error)
+    logFeatureSad('skill_load_commands_dir', 'skill_load_commands_dir_failed')
     return []
   }
 }

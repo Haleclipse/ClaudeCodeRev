@@ -4,6 +4,10 @@ import { mkdir, open } from 'fs/promises'
 import { dirname, isAbsolute, join, normalize, sep as pathSep } from 'path'
 import type { ToolUseContext } from '../Tool.js'
 import type { Command } from '../types/command.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getBundledSkillsRoot } from '../utils/permissions/filesystem.js'
 import type { HooksSettings } from '../utils/settings/types.js'
@@ -145,11 +149,13 @@ async function extractBundledSkillFiles(
   const dir = getBundledSkillExtractDir(skillName)
   try {
     await writeSkillFiles(dir, files)
+    logFeatureOk('skill_bundled_extract')
     return dir
   } catch (e) {
     logForDebugging(
       `Failed to extract bundled skill '${skillName}' to ${dir}: ${e instanceof Error ? e.message : String(e)}`,
     )
+    logFeatureBad('skill_bundled_extract', 'skill_bundled_extract_write_failed')
     return null
   }
 }
