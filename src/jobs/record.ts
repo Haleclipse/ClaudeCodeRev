@@ -266,7 +266,9 @@ export async function replyToJob(
   })
   for (
     let attempt = 0;
-    !response.ok && response.code === 'ESTARTING' && attempt < 10;
+    !response.ok &&
+    (response.code === 'ESTARTING' || response.code === 'ENOREPLY') &&
+    attempt < 10;
     attempt++
   ) {
     await sleep(200)
@@ -292,7 +294,9 @@ export async function replyToJob(
       })
       for (
         let attempt = 0;
-        !response.ok && response.code === 'ESTARTING' && attempt < 10;
+        !response.ok &&
+        (response.code === 'ESTARTING' || response.code === 'ENOREPLY') &&
+        attempt < 10;
         attempt++
       ) {
         await sleep(200)

@@ -4,6 +4,7 @@
 import { readdir, readFile, unlink } from 'fs/promises'
 import { connect } from 'net'
 import { join } from 'path'
+import { settleJob } from '../jobs/state.js'
 import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import {
   isSameProcessStart,
@@ -23,8 +24,9 @@ import { encodeControlFrame } from './ptyProtocol.js'
 import { readRoster, updateRoster } from './roster.js'
 
 /**
- * Stop the sessions of the roster and of the other PTY hosts, and take them out
- * of the roster. A host is found by its socket, on Windows by its pid file;
+ * Stop the sessions of the roster and of the other PTY hosts, mark their jobs
+ * stopped, and take them out of the roster. A host is found by its socket, on
+ * Windows by its pid file;
  * outside Windows the spare hosts are stopped too, and the error files left
  * without a socket are removed. Returns how many were signalled.
  */
@@ -94,6 +96,9 @@ export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
           (await killProcessGroup(session.pid, session.procStart))
         ) {
           reaped++
+        }
+        if (!short.startsWith('spare:')) {
+          await settleJob(short, 'stopped', 'stopped')
         }
         if (isWindows) {
           await unlink(getPtyPidPath(short)).catch(() => {})
