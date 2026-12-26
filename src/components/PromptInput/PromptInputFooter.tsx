@@ -16,7 +16,6 @@ import { useAppState } from '../../state/appStoreContext.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
 import type { PromptInputMode, VimMode } from '../../types/textInputTypes.js'
-import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { isUndercover } from '../../utils/undercover.js'
 import {
@@ -262,7 +261,7 @@ function PromptInputFooter({
           }
         />
       </Box>
-      {isAgentPanelEnabled() && <CoordinatorTaskPanel />}
+      <CoordinatorTaskPanel />
     </>
   )
 }

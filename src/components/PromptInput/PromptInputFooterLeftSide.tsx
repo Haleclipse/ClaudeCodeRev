@@ -496,7 +496,7 @@ function ModeIndicator({
 
   // Add "↓ to manage tasks" hint when panel has visible rows
   const hasCoordinatorTasks =
-    isAgentPanelEnabled() && getDisplayedAgentTasks(tasks, taskDecorations).length > 0
+    getDisplayedAgentTasks(tasks, taskDecorations).length > 0
 
   // Tasks pill renders as a Box sibling (not a parts entry) so its
   // click-target Box isn't nested inside <Text wrap="truncate"> — the
