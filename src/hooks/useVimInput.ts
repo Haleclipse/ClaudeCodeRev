@@ -153,7 +153,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       // Vim behavior: move cursor left by 1 when exiting insert mode
       // (unless at beginning of line or at offset 0)
       const offset = textInput.offset
-      if (offset > 0 && props.value[offset - 1] !== '\n') {
+      if (offset > 0 && props.value.normalize('NFC')[offset - 1] !== '\n') {
         textInput.setOffset(offset - 1)
       }
     }
