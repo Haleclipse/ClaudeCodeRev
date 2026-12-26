@@ -457,6 +457,23 @@ export const BaseHookInputSchema = lazySchema(() =>
           'hook fires from within a subagent (alongside agent_id), or on the main thread ' +
           'of a session started with --agent (without agent_id).',
       ),
+    effort: z
+      .object({
+        level: z
+          .string()
+          .describe(
+            'Active effort level for the current turn (e.g., "low", "medium", "high", "xhigh", "max"), ' +
+              'after any silent downgrade for the selected model. Also exposed to hook commands ' +
+              'and Bash as the CLAUDE_EFFORT env var.',
+          ),
+      })
+      .optional()
+      .describe(
+        'Reasoning effort applied to the current turn. Same shape as StatusLineCommandInput.effort. ' +
+          'Present for hooks that fire within a tool-use context (PreToolUse, PostToolUse, Stop, ' +
+          'SubagentStop, etc.) on a model that supports the effort parameter; absent for ' +
+          'session-lifecycle hooks and models without effort support.',
+      ),
   }),
 )
 
@@ -1262,7 +1279,7 @@ export const AgentDefinitionSchema = lazySchema(() =>
         .array(z.string())
         .optional()
         .describe(
-          'Array of allowed tool names. If omitted, inherits all tools from parent',
+          "Array of allowed tool names. If omitted, inherits all tools from parent. Note: passing 'Skill' here is deprecated — use the `skills` field instead.",
         ),
       disallowedTools: z
         .array(z.string())

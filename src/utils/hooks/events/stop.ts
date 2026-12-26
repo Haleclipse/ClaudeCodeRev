@@ -101,7 +101,7 @@ export async function* executeStopHooks(
 
   const hookInput: StopHookInput | SubagentStopHookInput = subagentId
     ? {
-        ...createBaseHookInput(permissionMode),
+        ...createBaseHookInput(permissionMode, undefined, toolUseContext),
         hook_event_name: 'SubagentStop',
         stop_hook_active: stopHookActive,
         agent_id: subagentId,
@@ -110,7 +110,7 @@ export async function* executeStopHooks(
         last_assistant_message: lastAssistantText,
       }
     : {
-        ...createBaseHookInput(permissionMode),
+        ...createBaseHookInput(permissionMode, undefined, toolUseContext),
         hook_event_name: 'Stop',
         stop_hook_active: stopHookActive,
         last_assistant_message: lastAssistantText,

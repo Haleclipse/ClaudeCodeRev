@@ -39,6 +39,10 @@ import { splitCommand_DEPRECATED } from '../../utils/bash/commands.js'
 import { extractClaudeCodeHints } from '../../utils/claudeCodeHints.js'
 import { detectCodeIndexingFromCommand } from '../../utils/codeIndexing.js'
 import { getCwd } from '../../utils/cwd.js'
+import {
+  getDisplayedEffortLevel,
+  modelSupportsEffort,
+} from '../../utils/effort.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isENOENT, ShellError } from '../../utils/errors.js'
 import {
@@ -978,6 +982,14 @@ export const BashTool = buildTool({
         agentId: toolUseContext.agentId,
         sessionEnvVars: toolUseContext.sessionEnvVars,
         tmuxSocket: toolUseContext.tmuxSocket,
+        extraEnv: modelSupportsEffort(toolUseContext.options.mainLoopModel)
+          ? {
+              CLAUDE_EFFORT: getDisplayedEffortLevel(
+                toolUseContext.options.mainLoopModel,
+                toolUseContext.getEffortValue(),
+              ),
+            }
+          : undefined,
       })
 
       // Consume the generator and capture the return value
@@ -1259,6 +1271,7 @@ async function* runShellCommand({
   agentId,
   sessionEnvVars,
   tmuxSocket,
+  extraEnv,
 }: {
   input: BashToolInput
   abortController: AbortController
@@ -1272,6 +1285,7 @@ async function* runShellCommand({
   agentId?: AgentId
   sessionEnvVars?: ReadonlyMap<string, string>
   tmuxSocket?: TmuxSocket
+  extraEnv?: Record<string, string>
 }): AsyncGenerator<
   {
     type: 'progress'
@@ -1333,6 +1347,7 @@ async function* runShellCommand({
     shouldAutoBackground,
     sessionEnvVars,
     tmuxSocket,
+    extraEnv,
   })
 
   // Start the command execution

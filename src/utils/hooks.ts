@@ -13,6 +13,11 @@ import { randomUUID } from 'crypto'
 import { formatShellPrefixCommand } from './bash/shellPrefix.js'
 import { getHookEnvFilePath } from './sessionEnvironment.js'
 import { subprocessEnv } from './subprocessEnv.js'
+import {
+  type EffortValue,
+  getDisplayedEffortLevel,
+  modelSupportsEffort,
+} from './effort.js'
 import { getPlatform } from './platform.js'
 import { findGitBashPath, windowsPathToPosixPath } from './windowsPaths.js'
 import { getCachedPowerShellPath } from './shell/powershellDetection.js'
@@ -336,7 +341,12 @@ export function createBaseHookInput(
   sessionId?: string,
   // Typed narrowly (not ToolUseContext) so callers can pass toolUseContext
   // directly via structural typing without this function depending on Tool.ts.
-  agentInfo?: { agentId?: string; agentType?: string },
+  agentInfo?: {
+    agentId?: string
+    agentType?: string
+    options?: { mainLoopModel?: string }
+    getEffortValue?: () => EffortValue | undefined
+  },
 ): {
   session_id: string
   transcript_path: string
@@ -344,12 +354,19 @@ export function createBaseHookInput(
   permission_mode?: string
   agent_id?: string
   agent_type?: string
+  effort?: { level: string }
 } {
   const resolvedSessionId = sessionId ?? getSessionId()
   // agent_type: subagent's type (from toolUseContext) takes precedence over
   // the session's --agent flag. Hooks use agent_id presence to distinguish
   // subagent calls from main-thread calls in a --agent session.
   const resolvedAgentType = agentInfo?.agentType ?? getMainThreadAgentType()
+  // The effort level the turn runs at, after model downgrades
+  const model = agentInfo?.options?.mainLoopModel
+  const effort =
+    model && agentInfo?.getEffortValue && modelSupportsEffort(model)
+      ? { level: getDisplayedEffortLevel(model, agentInfo.getEffortValue()) }
+      : undefined
   return {
     session_id: resolvedSessionId,
     transcript_path: getTranscriptPathForSession(resolvedSessionId),
@@ -357,6 +374,7 @@ export function createBaseHookInput(
     permission_mode: permissionMode,
     agent_id: agentInfo?.agentId,
     agent_type: resolvedAgentType,
+    effort,
   }
 }
 
@@ -1013,6 +1031,12 @@ async function execCommandHook(
     ...subprocessEnv(),
     CLAUDE_PROJECT_DIR: toHookPath(projectDir),
   }
+
+  // The effort level of the hook input, when it carries one
+  try {
+    const level = JSON.parse(jsonInput).effort?.level
+    if (typeof level === 'string') envVars.CLAUDE_EFFORT = level
+  } catch {}
 
   // Plugin and skill hooks both set CLAUDE_PLUGIN_ROOT (skills use the same
   // name for consistency — skills can migrate to plugins without code changes)

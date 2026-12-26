@@ -214,6 +214,8 @@ export type ExecOptions = {
   sessionEnvVars?: ReadonlyMap<string, string>
   /** Claude's isolated tmux socket, passed to the provider's getEnvironmentOverrides. */
   tmuxSocket?: TmuxSocket
+  /** Variables set on top of the provider's environment overrides. */
+  extraEnv?: Record<string, string>
 }
 
 /**
@@ -235,6 +237,7 @@ export async function exec(
     onStdout,
     sessionEnvVars,
     tmuxSocket,
+    extraEnv,
   } = options ?? {}
   const commandTimeout = timeout || DEFAULT_TIMEOUT
 
@@ -426,6 +429,7 @@ export async function exec(
         AI_AGENT: getAiAgentName('agent'),
         CLAUDE_CODE_SESSION_ID: getSessionId(),
         ...envOverrides,
+        ...extraEnv,
         ...(traceparent && { TRACEPARENT: traceparent }),
       },
       cwd,
