@@ -56,6 +56,10 @@ import {
 
 const BG_FLAGS = ['--bg', '--background']
 
+// What a session started with nothing to do is waiting for
+const IDLE_NEEDS = 'send a prompt to start'
+const IDLE_DETAIL = `(idle — ${IDLE_NEEDS})`
+
 type BgWorktree = {
   path: string
   branch?: string
@@ -95,9 +99,9 @@ export async function preSeedReplBgJob(
       intent,
       name: seed.name,
       nameSource: seed.nameSource,
-      detail:
-        seed.detail ?? (idle ? '(idle — attach to send a prompt)' : undefined),
-      tempo: idle ? 'idle' : undefined,
+      detail: seed.detail ?? (idle ? IDLE_DETAIL : undefined),
+      tempo: idle ? 'blocked' : undefined,
+      needs: idle ? IDLE_NEEDS : undefined,
       sessionId,
       cwd: seed.cwd,
       worktreePath: seed.worktree?.path,
@@ -230,9 +234,10 @@ async function assembleAndDispatch(
             (idle
               ? routine
                 ? `(idle — waiting for ${formatTriggers(routine.triggers)})`
-                : '(idle — attach to send a prompt)'
+                : IDLE_DETAIL
               : undefined),
-          tempo: idle ? 'idle' : undefined,
+          tempo: idle ? (routine ? 'idle' : 'blocked') : undefined,
+          needs: idle && !routine ? IDLE_NEEDS : undefined,
           sessionId,
           cwd: cwd ?? getCwd(),
           worktreePath: extra?.worktree?.path,
@@ -368,10 +373,7 @@ export async function handleBgFlag(argv: string[]): Promise<void> {
     process.exit(1)
   }
   process.stdout.write(
-    formatBgHints(
-      result.short,
-      result.idle ? '(idle — attach to send a prompt)' : undefined,
-    ) + '\n',
+    formatBgHints(result.short, result.idle ? IDLE_DETAIL : undefined) + '\n',
   )
 }
 

@@ -509,6 +509,7 @@ export function createJobRecord(opts: {
   nameSource?: JobState['nameSource']
   detail?: string
   tempo?: JobState['tempo']
+  needs?: string
   sessionId: string
   cwd: string
   worktreePath?: string
@@ -522,6 +523,7 @@ export function createJobRecord(opts: {
     detail:
       opts.detail !== undefined ? redact(opts.detail) : STARTING_DETAIL,
     tempo: opts.tempo ?? 'active',
+    needs: opts.needs,
     output: null,
     children: null,
     linkScanOffset: 0,
