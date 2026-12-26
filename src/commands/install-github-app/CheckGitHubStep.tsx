@@ -1,6 +1,6 @@
 import React from 'react'
-import { Text } from '../../ink.js'
+import { LoadingState } from '../../components/design-system/LoadingState.js'
 
 export function CheckGitHubStep() {
-  return <Text>Checking GitHub CLI installation…</Text>
+  return <LoadingState message="Checking GitHub CLI installation…" />
 }

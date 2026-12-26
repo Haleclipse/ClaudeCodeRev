@@ -3,6 +3,7 @@ import * as React from 'react'
 import type { CommandResultDisplay } from '../../commands.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { DocsLink } from '../../components/design-system/DocsLink.js'
+import { LoadingState } from '../../components/design-system/LoadingState.js'
 import { MemoryFileSelector } from '../../components/memory/MemoryFileSelector.js'
 import { getRelativeMemoryPath } from '../../components/memory/MemoryUpdateNotification.js'
 import { Box } from '../../ink.js'
@@ -76,17 +77,17 @@ function MemoryCommand({
 
   return (
     <Dialog title="Memory" onCancel={handleCancel} color="remember">
-      <Box flexDirection="column">
-        <React.Suspense fallback={null}>
+      <Box flexDirection="column" gap={1}>
+        <React.Suspense
+          fallback={<LoadingState message="Loading memory files…" dimColor />}
+        >
           <MemoryFileSelector
             onSelect={handleSelectMemoryFile}
             onCancel={handleCancel}
           />
         </React.Suspense>
 
-        <Box marginTop={1}>
-          <DocsLink url="https://code.claude.com/docs/en/memory" />
-        </Box>
+        <DocsLink url="https://code.claude.com/docs/en/memory" />
       </Box>
     </Dialog>
   )
