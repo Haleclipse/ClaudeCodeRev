@@ -17,6 +17,11 @@ import type {
   SDKControlRequestInner,
   SDKControlResponse,
 } from '../entrypoints/sdk/controlTypes.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, toError } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
@@ -140,6 +145,7 @@ export class SessionsV2Client {
         `[SessionsV2Client] Connect error: ${errorMessage(error)}`,
         { level: 'error' },
       )
+      logFeatureSad('remote_connect', 'remote_connect_request_failed')
       this.callbacks.onError?.(toError(error))
       this.handleStreamEnd()
       return
@@ -153,15 +159,18 @@ export class SessionsV2Client {
       void response.body?.cancel()
       if (response.status === 401 && this.onAuth401) {
         logForDebugging('[SessionsV2Client] 401 on SSE connect — refreshing')
+        logFeatureBad('remote_connect', 'remote_connect_auth_401')
         await this.onAuth401(this.getAccessToken())
         this.handleStreamEnd()
         return
       }
       if (PERMANENT_HTTP_STATUSES.has(response.status)) {
+        logFeatureBad('remote_connect', 'remote_connect_permanent_failure')
         this.state = 'closed'
         this.callbacks.onClose?.()
         return
       }
+      logFeatureSad('remote_connect', 'remote_connect_http_error')
       this.handleStreamEnd()
       return
     }
@@ -170,6 +179,7 @@ export class SessionsV2Client {
     this.reconnectAttempts = 0
     this.resetLivenessTimer()
     logForDebugging('[SessionsV2Client] Connected')
+    logFeatureOk('remote_connect')
     this.callbacks.onConnected?.()
 
     const reader = response.body.getReader()
@@ -195,6 +205,7 @@ export class SessionsV2Client {
         `[SessionsV2Client] Stream read error: ${errorMessage(error)}`,
         { level: 'error' },
       )
+      logFeatureSad('remote_connect', 'remote_connect_stream_error')
     } finally {
       reader.releaseLock()
     }
@@ -222,6 +233,7 @@ export class SessionsV2Client {
           `[SessionsV2Client] Failed to parse ${eventType} frame: ${errorMessage(error)}`,
         ),
       )
+      logFeatureSad('remote_connect', 'remote_connect_frame_parse_failed')
       return
     }
 
@@ -278,6 +290,7 @@ export class SessionsV2Client {
       logForDebugging(
         `[SessionsV2Client] Reconnect budget exhausted (${MAX_RECONNECT_ATTEMPTS}), closing`,
       )
+      logFeatureBad('remote_connect', 'remote_connect_reconnect_exhausted')
       this.state = 'closed'
       this.callbacks.onClose?.()
       return
@@ -332,6 +345,7 @@ export class SessionsV2Client {
       logForDebugging('[SessionsV2Client] Cannot send: closed', {
         level: 'warn',
       })
+      logFeatureBad('remote_send_event', 'remote_send_event_closed')
       return null
     }
 
@@ -367,6 +381,7 @@ export class SessionsV2Client {
               const retriedNum = first
                 ? parseInt(String(first.sequence_num), 10)
                 : NaN
+              logFeatureOk('remote_send_event')
               return { sequence_num: isNaN(retriedNum) ? 0 : retriedNum }
             }
             void retry.body?.cancel()
@@ -376,6 +391,7 @@ export class SessionsV2Client {
           `[SessionsV2Client] POST /events returned ${response.status}`,
           { level: 'warn' },
         )
+        logFeatureBad('remote_send_event', 'remote_send_event_http_error')
         return null
       }
       const data = (await response.json()) as {
@@ -385,12 +401,14 @@ export class SessionsV2Client {
       const sequenceNum = result
         ? parseInt(String(result.sequence_num), 10)
         : NaN
+      logFeatureOk('remote_send_event')
       return { sequence_num: isNaN(sequenceNum) ? 0 : sequenceNum }
     } catch (error) {
       logForDebugging(
         `[SessionsV2Client] POST /events failed: ${errorMessage(error)}`,
         { level: 'warn' },
       )
+      logFeatureBad('remote_send_event', 'remote_send_event_request_failed')
       return null
     }
   }

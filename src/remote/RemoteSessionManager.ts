@@ -6,6 +6,10 @@ import type {
   SDKControlRequestInner,
   SDKControlResponse,
 } from '../entrypoints/sdk/controlTypes.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import {
@@ -272,6 +276,9 @@ export class RemoteSessionManager {
           `[RemoteSessionManager] Failed to send message to session ${this.config.sessionId}: ${result.reason}`,
         ),
       )
+      logFeatureBad('remote_send_message', 'remote_send_message_failed')
+    } else {
+      logFeatureOk('remote_send_message')
     }
 
     return result
@@ -300,6 +307,9 @@ export class RemoteSessionManager {
           `[RemoteSessionManager] Failed to send bash_command to session ${this.config.sessionId}: ${result.reason}`,
         ),
       )
+      logFeatureBad('remote_send_bash', 'remote_send_bash_failed')
+    } else {
+      logFeatureOk('remote_send_bash')
     }
 
     return result
@@ -318,6 +328,10 @@ export class RemoteSessionManager {
         new Error(
           `[RemoteSessionManager] No pending permission request with ID: ${requestId}`,
         ),
+      )
+      logFeatureBad(
+        'remote_permission_respond',
+        'remote_permission_respond_no_pending',
       )
       return
     }
@@ -344,6 +358,7 @@ export class RemoteSessionManager {
     logRemoteIO('out', response)
 
     this.client?.sendControlResponse(response)
+    logFeatureOk('remote_permission_respond')
   }
 
   /**
