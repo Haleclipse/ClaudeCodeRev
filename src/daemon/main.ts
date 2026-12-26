@@ -265,6 +265,36 @@ function writeError(line: string): void {
   process.stderr.write(line + '\n')
 }
 
+/**
+ * Warn about arguments the subcommand does not take; debug switches (and the
+ * value of `--debug-file`) are ignored silently.
+ */
+function warnExtraArgs(args: string[], allowed: string[]): void {
+  const extra: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (allowed.includes(arg)) continue
+    if (
+      arg === '--debug' ||
+      arg === '-d' ||
+      arg === '--debug-to-stderr' ||
+      arg === '-d2e' ||
+      arg.startsWith('--debug=') ||
+      arg.startsWith('--debug-file=')
+    ) {
+      continue
+    }
+    if (arg === '--debug-file' && i + 1 < args.length) {
+      i++
+      continue
+    }
+    extra.push(arg)
+  }
+  if (extra.length > 0) {
+    writeError(`warning: extra arguments ignored: ${extra.join(' ')}`)
+  }
+}
+
 /** Give the pending analytics events up to 500ms, then exit. */
 async function flushAndExit(code: number): Promise<never> {
   await Promise.race([
@@ -297,6 +327,7 @@ export async function daemonMain(args: string[]): Promise<void> {
   initialize1PEventLogging()
   switch (sub) {
     case 'list': {
+      warnExtraArgs(rest, ['--json'])
       const { handleListAllKinds } = await import('./manage.js')
       await handleListAllKinds(rest.includes('--json'), jsonPath)
       return
@@ -309,6 +340,7 @@ export async function daemonMain(args: string[]): Promise<void> {
       return
     }
     case 'hub': {
+      warnExtraArgs(rest, [])
       if (!process.stdin.isTTY || !process.stdout.isTTY) {
         writeOut('Interactive hub requires a TTY. See `claude daemon --help`.')
         return
@@ -371,6 +403,7 @@ export async function daemonMain(args: string[]): Promise<void> {
       return flushAndExit(exitCode)
     }
     case 'install': {
+      warnExtraArgs(rest, [])
       if (!isDaemonServiceInstallEnabled()) {
         writeError(
           `\`claude daemon ${sub}\` is disabled in this version — the daemon runs on demand and exits when the last client disconnects.`,
@@ -433,6 +466,7 @@ export async function daemonMain(args: string[]): Promise<void> {
     }
     case 'start':
     case 'restart': {
+      warnExtraArgs(rest, [])
       if (!isDaemonServiceInstallEnabled()) {
         writeError(
           `\`claude daemon ${sub}\` is disabled in this version — the daemon runs on demand and exits when the last client disconnects.`,
@@ -494,6 +528,7 @@ export async function daemonMain(args: string[]): Promise<void> {
       return flushAndExit(result.ok ? 0 : 1)
     }
     case 'uninstall': {
+      warnExtraArgs(rest, [])
       const result = await uninstallService()
       await logEventTo1PAwaitable('tengu_daemon_control', {
         op_uninstall: true,
@@ -513,6 +548,7 @@ export async function daemonMain(args: string[]): Promise<void> {
     }
     case 'stop': {
       const keepWorkers = rest.includes('--keep-workers')
+      warnExtraArgs(rest, ['--keep-workers', '--any'])
       const stoppedMessage = (terminated: number) =>
         keepWorkers || terminated === 0
           ? 'stopped'
@@ -615,6 +651,7 @@ export async function daemonMain(args: string[]): Promise<void> {
       return finish(true, reaped)
     }
     case 'status': {
+      warnExtraArgs(rest, [])
       const lock = await readLiveDaemonLock()
       if (!lock) {
         writeOut('not running')
@@ -675,6 +712,7 @@ export async function daemonMain(args: string[]): Promise<void> {
     }
     case 'logs':
     case 'log': {
+      warnExtraArgs(rest, [])
       await tailLog(logPath)
       return
     }
