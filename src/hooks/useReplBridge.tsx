@@ -37,7 +37,11 @@ import type {
 } from '../entrypoints/agentSdkTypes.js'
 import type { SDKControlResponse } from '../entrypoints/sdk/controlTypes.js'
 import { Text } from '../ink.js'
-import { readJobState, writeJobState } from '../jobs/state.js'
+import {
+  readJobState,
+  setJobColor,
+  writeJobState,
+} from '../jobs/state.js'
 import { cancelAllPendingLoopSessionCrons } from '../utils/loopWakeup.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
@@ -144,7 +148,7 @@ function parseImmediateBridgeCommand(
 export function useReplBridge(
   messages: Message[],
   setMessages: (action: React.SetStateAction<Message[]>) => void,
-  abortControllerRef: React.RefObject<AbortController | null>,
+  onCancelRef: React.RefObject<() => void>,
   commands: readonly Command[],
   mainLoopModel: string,
   runImmediateCommand?: (
@@ -538,7 +542,8 @@ export function useReplBridge(
             if (feature('LOOP_DYNAMIC')) {
               cancelAllPendingLoopSessionCrons()
             }
-            abortControllerRef.current?.abort()
+            logForDebugging('[bridge:repl] Remote interrupt → onCancel()')
+            onCancelRef.current()
           },
           onSetModel(model) {
             const resolved = model === 'default' ? null : (model ?? null)
@@ -720,15 +725,17 @@ export function useReplBridge(
                 error: `Unknown color "${color}". Available: ${AGENT_COLORS.join(', ')}, default`,
               }
             }
+            const nextColor = isDefault
+              ? undefined
+              : (color as AgentColorName)
+            const sessionId = getSessionId()
             void saveAgentColor(
-              getSessionId() as UUID,
+              sessionId as UUID,
               color,
               getTranscriptPath(),
             )
+            void setJobColor(sessionId, nextColor)
             setAppState(prev => {
-              const nextColor = isDefault
-                ? undefined
-                : (color as AgentColorName)
               if (prev.standaloneAgentContext?.color === nextColor) return prev
               return {
                 ...prev,
