@@ -8,6 +8,10 @@ import {
   BASH_STDERR_TAG,
   BASH_STDOUT_TAG,
 } from '../constants/xml.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { getCwd } from '../utils/cwd.js'
 import { execFileNoThrowWithCwd } from '../utils/execFileNoThrow.js'
 import { resolveDefaultShell } from '../utils/shell/resolveDefaultShell.js'
@@ -34,6 +38,8 @@ export async function runHeadlessBashCommand(options: {
     error && !error.startsWith(`Command failed with exit code ${code}`)
       ? error
       : ''
+  if (errorText) logFeatureBad('input_remote_bash', 'spawn_failed')
+  else logFeatureOk('input_remote_bash')
   return {
     outputUuid: randomUUID(),
     outputText: `<${BASH_STDOUT_TAG}>${escapeXml(stdout)}</${BASH_STDOUT_TAG}><${BASH_STDERR_TAG}>${escapeXml(stderr || errorText)}</${BASH_STDERR_TAG}><${BASH_EXIT_CODE_TAG}>${code}</${BASH_EXIT_CODE_TAG}>`,

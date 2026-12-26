@@ -32,6 +32,11 @@ import type { Routine } from '../routines/loadRoutines.js'
 import '../routines/loadRoutines.js'
 import { formatTriggers } from '../routines/triggers.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEventAsync,
 } from '../services/analytics/index.js'
@@ -578,10 +583,12 @@ export async function logsHandler(id: string | undefined): Promise<void> {
     )
   })
   if (typeof tail === 'string') {
+    logFeatureBad('cli_bg_logs', 'read_failed')
     process.stderr.write(`Couldn't read logs for ${short} — ${tail}\n`)
     process.exit(1)
   }
   process.stdout.write(tail.join(''))
+  logFeatureOk('cli_bg_logs')
 }
 
 /**
@@ -596,6 +603,7 @@ export async function attachHandler(id: string | undefined): Promise<void> {
   )
   const daemon = await ensureDaemonOrOfferInstall()
   if (!daemon.ok) {
+    logFeatureBad('cli_bg_attach', 'daemon_unavailable')
     process.stderr.write(
       `Couldn't attach — ${bgSupervisorNoun()} is unavailable (${daemon.reason})${daemonHint('status')}\n`,
     )
@@ -633,6 +641,7 @@ export async function attachHandler(id: string | undefined): Promise<void> {
       }
       result = await attachToSession(short)
     } else {
+      logFeatureBad('cli_bg_attach', 'wake_failed')
       process.stderr.write(`Couldn't wake ${short} — ${woken.error}\n`)
       return process.exit(1)
     }
@@ -640,6 +649,7 @@ export async function attachHandler(id: string | undefined): Promise<void> {
   while (result.outcome === 'disconnected') {
     const restarted = await ensureDaemon({ forceTransient: true })
     if (!restarted.ok) {
+      logFeatureBad('cli_bg_attach', 'daemon_unavailable')
       process.stderr.write(
         `Couldn't reconnect to ${short} — ${bgSupervisorNoun()} is unavailable (${restarted.reason})${daemonHint('status')}\n`,
       )
@@ -676,6 +686,10 @@ export async function attachHandler(id: string | undefined): Promise<void> {
     result.msg &&
     (ATTACH_GIVE_UP_RE.test(result.msg) || ATTACH_RETRY_RE.test(result.msg))
   ) {
+    logFeatureBad(
+      'cli_bg_attach',
+      ATTACH_GIVE_UP_RE.test(result.msg) ? 'stalled' : 'transient_exhausted',
+    )
     process.stderr.write(
       `${result.msg.replace(/^E(STALLED|RESPAWNING|STARTING):\s*/, '')}\n`,
     )
@@ -694,6 +708,9 @@ export async function attachHandler(id: string | undefined): Promise<void> {
         ? `${bgSupervisorNounCap()} is restarting — try again in a moment.`
         : (result.msg ?? 'unknown')
     process.stderr.write(`Couldn't attach to ${short} — ${reason}\n`)
+    logFeatureBad('cli_bg_attach', 'transient_exhausted')
+  } else {
+    logFeatureOk('cli_bg_attach')
   }
   process.exit(result.outcome === 'error' ? 1 : 0)
 }
@@ -726,6 +743,7 @@ export async function respawnHandler(
     process.stderr.write(
       `Couldn't respawn — ${bgSupervisorNoun()} is unavailable (${daemon.reason})${daemonHint('status')}\n`,
     )
+    logFeatureBad('cli_bg_respawn', 'daemon_unavailable')
     process.exitCode = 1
     return
   }
@@ -752,6 +770,9 @@ export async function respawnHandler(
         process.stderr.write(`${job.id}: ${result.error}\n`)
       }
     }
+    if (succeeded === live.length) logFeatureOk('cli_bg_respawn')
+    else if (succeeded > 0) logFeatureSad('cli_bg_respawn', 'partial')
+    else logFeatureBad('cli_bg_respawn', 'spawn_failed')
     return
   }
   const entries = await readdir(getJobsDir()).catch(() => [])
@@ -764,6 +785,10 @@ export async function respawnHandler(
         ? `No job matching '${target}'\n`
         : `Ambiguous prefix '${target}', matches: ${matches.join(', ')}\n`,
     )
+    logFeatureBad(
+      'cli_bg_respawn',
+      matches.length === 0 ? 'no_match' : 'ambiguous',
+    )
     process.exitCode = 1
     return
   }
@@ -771,9 +796,11 @@ export async function respawnHandler(
   const result = await respawnJob(short, { force: true })
   if (!result.ok) {
     process.stderr.write(`${result.error}\n`)
+    logFeatureBad('cli_bg_respawn', 'spawn_failed')
     process.exitCode = 1
     return
   }
+  logFeatureOk('cli_bg_respawn')
   process.stdout.write(
     `respawned ${short}${result.short !== short ? ` → ${result.short}` : ''}\n`,
   )
@@ -788,6 +815,7 @@ export async function stopHandler(id: string | undefined): Promise<void> {
   )
   const { confirmed, error } = await stopJob(short)
   if (!confirmed) {
+    logFeatureBad('cli_bg_stop', 'kill_unconfirmed')
     process.stderr.write(
       error
         ? `couldn't confirm ${short} was stopped — ${error}\n`
@@ -796,6 +824,7 @@ export async function stopHandler(id: string | undefined): Promise<void> {
     process.exit(1)
     return
   }
+  logFeatureOk('cli_bg_stop')
   process.stdout.write(`stopped ${short}\n`)
   const state = await readJobState(getJobDir(short))
   await logEventAsync('tengu_bg_agent_action', {
@@ -848,6 +877,7 @@ export async function rmHandler(id: string | undefined): Promise<void> {
   const state = await readJobState(getJobDir(short))
   const { removed, error, keptWorktree } = await deleteJob(short)
   if (!removed) {
+    logFeatureBad('cli_bg_rm', 'kill_unconfirmed')
     process.stderr.write(
       `couldn't confirm ${short} was stopped — ${error ?? 'the background service may be restarting. Try again in a moment.'}\n`,
     )
@@ -861,6 +891,8 @@ export async function rmHandler(id: string | undefined): Promise<void> {
     jobSessionId: (state?.sessionId ??
       '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
+  if (keptWorktree) logFeatureSad('cli_bg_rm', 'kept_worktree')
+  else logFeatureOk('cli_bg_rm')
   process.stdout.write(
     `removed ${short}` +
       (keptWorktree
