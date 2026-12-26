@@ -1960,8 +1960,25 @@ export const fetchToolsForClient = memoizeWithLRU(
 
       // Check if we should skip the mcp__ prefix for SDK MCP servers
       const skipPrefix =
-        client.config.type === 'sdk' &&
-        isEnvTruthy(process.env.CLAUDE_AGENT_SDK_MCP_NO_PREFIX)
+          client.config.type === 'sdk' &&
+          isEnvTruthy(process.env.CLAUDE_AGENT_SDK_MCP_NO_PREFIX),
+        // The permissions an organization set for a claude.ai connector's tools
+        toolPermissions =
+          client.config.type === 'claudeai-proxy'
+            ? client.config.toolPermissions
+            : undefined
+      if (toolPermissions) {
+        const entryCount = Object.keys(toolPermissions).length
+        if (
+          entryCount > 0 &&
+          !toolsToProcess.some(tool => toolPermissions[tool.name] !== undefined)
+        ) {
+          logForDebugging(
+            `[claudeai-mcp] ${client.name}: toolPermissions has ${entryCount} entries but none matched upstream tool names — backend name drift?`,
+            { level: 'warn' },
+          )
+        }
+      }
 
       // Convert MCP tools to our Tool format
       const tools = toolsToProcess
@@ -1986,6 +2003,7 @@ export const fetchToolsForClient = memoizeWithLRU(
               serverInfoName: client.serverInfo?.name,
               toolName: tool.name,
               execution: tool.execution,
+              effectiveMaxPermission: toolPermissions?.[tool.name],
             },
             isMcp: true,
             // Collapse whitespace: _meta is open to external MCP servers, and
