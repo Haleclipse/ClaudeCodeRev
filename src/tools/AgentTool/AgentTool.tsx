@@ -55,7 +55,10 @@ import {
 } from '../../tasks/RemoteAgentTask/RemoteAgentTask.js'
 import { assembleToolPool } from '../../tools.js'
 import { asAgentId } from '../../types/ids.js'
-import { runWithAgentContext } from '../../utils/agentContext.js'
+import {
+  getAgentContext,
+  runWithAgentContext,
+} from '../../utils/agentContext.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { getCwd, runWithCwdScope } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -876,6 +879,7 @@ export const AgentTool = buildTool({
 
     // Create a stable agent ID early so it can be used for worktree slug
     const earlyAgentId = createAgentId()
+    const parentAgentId = getAgentContext()?.agentId
 
     // Set up worktree isolation if requested
     let worktreeInfo: {
@@ -1031,6 +1035,7 @@ export const AgentTool = buildTool({
       // Wrap async agent execution in agent context for analytics attribution
       const asyncAgentContext = {
         agentId: asyncAgentId,
+        parentAgentId,
         // For subagents from teammates: use team lead's session
         // For subagents from main REPL: undefined (no parent session)
         parentSessionId: getParentSessionId(),
@@ -1101,6 +1106,7 @@ export const AgentTool = buildTool({
       // Set up agent context for sync execution (for analytics attribution)
       const syncAgentContext = {
         agentId: syncAgentId,
+        parentAgentId,
         // For subagents from teammates: use team lead's session
         // For subagents from main REPL: undefined (no parent session)
         parentSessionId: getParentSessionId(),

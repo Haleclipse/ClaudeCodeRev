@@ -66,7 +66,11 @@ import {
 import { evictTaskOutput } from '../../utils/task/diskOutput.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { createAbortController } from '../abortController.js'
-import { type AgentContext, runWithAgentContext } from '../agentContext.js'
+import {
+  type AgentContext,
+  getAgentContext,
+  runWithAgentContext,
+} from '../agentContext.js'
 import { count, uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
 import { cloneFileStateCache } from '../fileStateCache.js'
@@ -927,6 +931,7 @@ export async function runInProcessTeammate(
   // Create AgentContext for analytics attribution
   const agentContext: AgentContext = {
     agentId: identity.agentId,
+    parentAgentId: getAgentContext()?.agentId,
     parentSessionId: identity.parentSessionId,
     agentName: identity.agentName,
     teamName: identity.teamName,

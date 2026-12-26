@@ -28,6 +28,7 @@ import { asAgentId } from '../types/ids.js'
 import type { Message } from '../types/message.js'
 import { createAbortController } from '../utils/abortController.js'
 import {
+  getAgentContext,
   runWithAgentContext,
   type SubagentContext,
 } from '../utils/agentContext.js'
@@ -294,6 +295,7 @@ export function startBackgroundSession({
   // concurrent async chains — this wrapper doesn't affect the foreground.
   const agentContext: SubagentContext = {
     agentId: taskId,
+    parentAgentId: getAgentContext()?.agentId,
     agentType: 'subagent',
     subagentName: 'main-session',
     isBuiltIn: true,

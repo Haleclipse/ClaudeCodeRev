@@ -32,6 +32,9 @@ import { isAgentSwarmsEnabled } from './agentSwarmsEnabled.js'
 export type SubagentContext = {
   /** The subagent's UUID (from createAgentId()) */
   agentId: string
+  /** agentId of the context this agent was spawned from; undefined when spawned
+   *  from the main thread. */
+  parentAgentId?: string
   /** The team lead's session ID (from CLAUDE_CODE_PARENT_SESSION_ID env var), undefined for main REPL subagents */
   parentSessionId?: string
   /** Agent type - 'subagent' for Agent tool agents */
@@ -60,6 +63,8 @@ export type SubagentContext = {
 export type TeammateAgentContext = {
   /** Full agent ID, e.g., "researcher@my-team" */
   agentId: string
+  /** See SubagentContext.parentAgentId. */
+  parentAgentId?: string
   /** Display name, e.g., "researcher" */
   agentName: string
   /** Team name this teammate belongs to */

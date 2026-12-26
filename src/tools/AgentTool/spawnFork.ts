@@ -7,7 +7,10 @@ import {
 import { registerAsyncAgent } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { asAgentId } from '../../types/ids.js'
-import { runWithAgentContext } from '../../utils/agentContext.js'
+import {
+  getAgentContext,
+  runWithAgentContext,
+} from '../../utils/agentContext.js'
 import { createUserMessage } from '../../utils/messages.js'
 import { getAgentModel } from '../../utils/model/agent.js'
 import { getQuerySourceForAgent } from '../../utils/promptCategory.js'
@@ -89,6 +92,7 @@ export async function spawnFork(
   void runWithAgentContext(
     {
       agentId,
+      parentAgentId: getAgentContext()?.agentId,
       parentSessionId: getParentSessionId(),
       agentType: 'subagent',
       subagentName: FORK_AGENT.agentType,
