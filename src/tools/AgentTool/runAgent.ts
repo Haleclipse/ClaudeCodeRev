@@ -1061,15 +1061,15 @@ export async function* runAgent({
     }
   } finally {
     // A background agent that completed with keepalive reasons leaves its
-    // monitors running
-    const keepMonitors =
+    // monitors and background shell tasks running
+    const keepBackgroundTasks =
       isAsync &&
       subagentStopHandled &&
       !agentAbortController.signal.aborted &&
       hasAgentKeepalive(agentId, toolUseContext.taskRegistry)
     const cleanupSteps: Array<{
       name: string
-      /** Skipped while the agent's monitors are kept */
+      /** Skipped while the agent's background tasks are kept */
       keepaliveGated?: boolean
       run: () => unknown
     }> = [
@@ -1200,14 +1200,13 @@ export async function* runAgent({
       // the agent as a PPID=1 zombie once the main session eventually exits.
       {
         name: 'shellTasks',
+        keepaliveGated: true,
         run: () =>
-          killShellTasksForAgent(agentId, toolUseContext.taskRegistry, {
-            skipMonitors: keepMonitors,
-          }),
+          killShellTasksForAgent(agentId, toolUseContext.taskRegistry),
       },
     ]
     for (const step of cleanupSteps) {
-      if (keepMonitors && step.keepaliveGated) continue
+      if (keepBackgroundTasks && step.keepaliveGated) continue
       await step.run()
     }
   }

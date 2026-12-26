@@ -34,8 +34,10 @@ import {
 import type { TaskRegistry } from '../../utils/task/framework.js'
 import { escapeXml } from '../../utils/xml.js'
 import {
+  addAgentKeepalive,
   backgroundAgentTask,
   isLocalAgentTask,
+  removeAgentKeepalive,
 } from '../LocalAgentTask/LocalAgentTask.js'
 import { isMainSessionTask } from '../LocalMainSessionTask.js'
 import {
@@ -51,6 +53,9 @@ export const BACKGROUND_BASH_SUMMARY_PREFIX = 'Background command '
 const STALL_CHECK_INTERVAL_MS = 5_000
 const STALL_THRESHOLD_MS = 45_000
 const STALL_TAIL_BYTES = 1024
+// Default lifetime of a subagent's background command
+// (CLAUDE_SUBAGENT_BG_SHELL_MAX_MS overrides it)
+const SUBAGENT_BG_SHELL_MAX_MS = 3_600_000
 
 // Last-line patterns that suggest a command is blocked waiting for keyboard
 // input. Used to gate the stall notification — we stay silent on commands that
@@ -268,6 +273,51 @@ export async function spawnShellTask(
 
   taskRegistry.register(taskState)
 
+  // A background command other than a monitor keeps its subagent alive until it
+  // ends; a subagent's command is also killed after its maximum lifetime.
+  let subagentTimeout: ReturnType<typeof setTimeout> | undefined
+  if (kind !== 'monitor') {
+    addAgentKeepalive(agentId, `bash:${taskId}`, taskRegistry)
+    if (agentId !== undefined) {
+      const maxMs =
+        parseInt(process.env.CLAUDE_SUBAGENT_BG_SHELL_MAX_MS || '', 10) ||
+        SUBAGENT_BG_SHELL_MAX_MS
+      subagentTimeout = setTimeout(
+        (
+          taskId: string,
+          description: string,
+          taskRegistry: TaskRegistry,
+          abortSpeculation: (() => void) | undefined,
+          toolUseId: string | undefined,
+          kind: BashTaskKind | undefined,
+          agentId: AgentId,
+        ) => {
+          enqueueShellNotification(
+            taskId,
+            description,
+            'killed',
+            undefined,
+            taskRegistry,
+            abortSpeculation,
+            toolUseId,
+            kind,
+            agentId,
+          )
+          killTask(taskId, taskRegistry)
+        },
+        maxMs,
+        taskId,
+        description,
+        taskRegistry,
+        abortSpeculation,
+        toolUseId,
+        kind,
+        agentId,
+      )
+      subagentTimeout.unref?.()
+    }
+  }
+
   // Data flows through TaskOutput automatically — no stream listeners needed.
   // Just transition to backgrounded state so the process keeps running.
   shellCommand.background(taskId)
@@ -282,6 +332,7 @@ export async function spawnShellTask(
 
   void shellCommand.result.then(async result => {
     cancelStallWatchdog()
+    if (subagentTimeout) clearTimeout(subagentTimeout)
     await flushAndCleanup(shellCommand)
     let wasKilled = false
 
@@ -315,6 +366,9 @@ export async function spawnShellTask(
       kind,
       agentId,
     )
+    if (kind !== 'monitor') {
+      removeAgentKeepalive(agentId, `bash:${taskId}`, taskRegistry)
+    }
 
     void evictTaskOutput(taskId)
   })
