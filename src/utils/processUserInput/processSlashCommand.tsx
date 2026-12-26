@@ -28,6 +28,11 @@ import { addInvokedSkill, getSessionId } from '../../bootstrap/state.js'
 import { COMMAND_MESSAGE_TAG, COMMAND_NAME_TAG } from '../../constants/xml.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import {
+  commandFeatureName,
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
@@ -424,6 +429,7 @@ export async function processSlashCommand(
   const parsed = parseSlashCommand(inputString)
   if (!parsed) {
     logEvent('tengu_input_slash_missing', {})
+    logFeatureBad('cmd_dispatch', 'cmd_parse_failed')
     const errorMessage = 'Commands are in the form `/command [args]`'
     return {
       messages: [
@@ -490,6 +496,7 @@ export async function processSlashCommand(
             commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           had_suggestion: false,
         })
+        logFeatureBad('cmd_dispatch', 'cmd_unavailable_headless')
         return {
           messages: [
             createCommandInputMessage(
@@ -516,6 +523,7 @@ export async function processSlashCommand(
           : commandName) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         had_suggestion: Boolean(suggestion),
       })
+      logFeatureBad('cmd_dispatch', 'cmd_unknown')
 
       const unknownMessage = suggestion
         ? `Unknown command: /${commandName}. Did you mean /${suggestion}?`
@@ -717,6 +725,7 @@ export async function processSlashCommand(
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         had_suggestion: false,
       })
+      logFeatureBad('cmd_dispatch', 'cmd_unknown')
     }
 
     return {
@@ -729,6 +738,7 @@ export async function processSlashCommand(
   }
 
   // A valid command
+  logFeatureOk('cmd_dispatch')
   const eventData: Record<string, boolean | number | undefined> = {
     input:
       sanitizedCommandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -831,6 +841,10 @@ async function getMessagesForSlashCommand(
   uuid?: string,
 ): Promise<SlashCommandResult> {
   const command = getCommand(commandName, context.options.commands)
+  // Commands that aren't built in report as `custom`
+  const featureName = commandFeatureName(
+    builtInCommandNames().has(commandName) ? commandName : 'custom',
+  )
 
   // Track skill usage for ranking (only for prompt commands that are user-invocable)
   if (command.type === 'prompt' && command.userInvocable !== false) {
@@ -840,6 +854,7 @@ async function getMessagesForSlashCommand(
   // Check if the command is user-invocable
   // Skills with userInvocable === false can only be invoked by the model via SkillTool
   if (command.userInvocable === false) {
+    logFeatureBad(featureName, 'cmd_not_user_invocable')
     return {
       messages: [
         createUserMessage({
@@ -861,6 +876,7 @@ async function getMessagesForSlashCommand(
     command.type === 'local-jsx' &&
     context.options.isNonInteractiveSession
   ) {
+    logFeatureBad(featureName, 'cmd_local_jsx_headless')
     const unavailableMessage = `/${getCommandName(command)} opens an interactive panel and isn't available in this environment. Run it from the Claude Code terminal instead.`
     return {
       messages: [
@@ -891,6 +907,7 @@ async function getMessagesForSlashCommand(
             },
           ) => {
             doneWasCalled = true
+            logFeatureOk(featureName)
             // If display is 'skip', don't add any messages to the conversation
             if (options?.display === 'skip') {
               void resolve({
@@ -988,6 +1005,7 @@ async function getMessagesForSlashCommand(
               // Promise hangs forever, leaving queryGuard stuck in
               // 'dispatching' and deadlocking the queue processor.
               logError(e)
+              logFeatureBad(featureName, 'cmd_local_jsx_threw')
               if (doneWasCalled) return
               doneWasCalled = true
               setToolJSX({
@@ -1013,6 +1031,7 @@ async function getMessagesForSlashCommand(
           const mod = await command.load()
           const result = await mod.call(args, context)
 
+          logFeatureOk(featureName)
           if (result.type === 'skip') {
             return {
               messages: [],
@@ -1077,6 +1096,7 @@ async function getMessagesForSlashCommand(
           }
         } catch (e) {
           logError(e)
+          logFeatureBad(featureName, 'cmd_local_threw')
           return {
             messages: [
               userMessage,
@@ -1101,12 +1121,13 @@ async function getMessagesForSlashCommand(
             context,
           )
           if ('blocked' in expansion) {
+            logFeatureBad(featureName, 'cmd_hook_blocked')
             return expansion.blocked
           }
 
           // Check if command should run as forked sub-agent
           if (command.context === 'fork') {
-            return await executeForkedSlashCommand(
+            const forkResult = await executeForkedSlashCommand(
               command,
               args,
               context,
@@ -1115,9 +1136,11 @@ async function getMessagesForSlashCommand(
               canUseTool ?? hasPermissionsToUseTool,
               expansion.hookMessages,
             )
+            logFeatureOk(featureName)
+            return forkResult
           }
 
-          return await getMessagesForPromptSlashCommand(
+          const promptResult = await getMessagesForPromptSlashCommand(
             command,
             args,
             context,
@@ -1126,9 +1149,12 @@ async function getMessagesForSlashCommand(
             uuid,
             expansion.hookMessages,
           )
+          logFeatureOk(featureName)
+          return promptResult
         } catch (e) {
           // Handle abort errors specially to show proper "Interrupted" message
           if (e instanceof AbortError) {
+            logFeatureBad(featureName, 'cmd_prompt_aborted')
             return {
               messages: [
                 createUserMessage({
@@ -1143,6 +1169,7 @@ async function getMessagesForSlashCommand(
               command,
             }
           }
+          logFeatureBad(featureName, 'cmd_prompt_threw')
           return {
             messages: [
               createUserMessage({
@@ -1163,6 +1190,7 @@ async function getMessagesForSlashCommand(
     }
   } catch (e) {
     if (e instanceof MalformedCommandError) {
+      logFeatureBad(featureName, 'cmd_malformed')
       return {
         messages: [
           createUserMessage({

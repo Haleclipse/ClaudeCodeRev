@@ -51,6 +51,12 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
 import {
+  hookFeatureName,
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
+import {
   isToolDetailsLoggingEnabled,
   sanitizeToolNameForAnalytics,
 } from '../services/analytics/metadata.js'
@@ -3477,6 +3483,14 @@ export async function* executeHooks({
     numNonBlockingError: outcomes.non_blocking_error,
     numCancelled: outcomes.cancelled,
   })
+
+  if (outcomes.non_blocking_error > 0) {
+    logFeatureBad(hookFeatureName(hookEvent), 'hook_non_blocking_error')
+  } else if (outcomes.cancelled > 0) {
+    logFeatureSad(hookFeatureName(hookEvent), 'hook_cancelled')
+  } else {
+    logFeatureOk(hookFeatureName(hookEvent))
+  }
 }
 
 export type HookOutsideReplResult = {
@@ -3585,9 +3599,12 @@ export async function executeHooksOutsideREPL({
     jsonInput = jsonStringify(hookInput)
   } catch (error) {
     logError(error)
+    logFeatureBad(hookFeatureName(hookEvent), 'hook_input_stringify_failed')
     return []
   }
 
+  // The first failure among the hooks, if any
+  let failureCode: string | undefined
   // Run all hooks in parallel with individual timeouts
   const hookPromises = matchingHooks.map(
     async ({ hook, pluginRoot, pluginId, skillRoot }, hookIndex) => {
@@ -3648,6 +3665,7 @@ export async function executeHooksOutsideREPL({
             `${hookName} [callback] failed to run: ${errorMessage}`,
             { level: 'error' },
           )
+          failureCode ??= 'hook_callback_failed'
           return {
             command: 'callback',
             succeeded: false,
@@ -3659,6 +3677,7 @@ export async function executeHooksOutsideREPL({
 
       // TODO: Implement prompt stop hooks outside REPL
       if (hook.type === 'prompt') {
+        failureCode ??= 'hook_type_unsupported'
         return {
           command: hook.prompt,
           succeeded: false,
@@ -3680,6 +3699,7 @@ export async function executeHooksOutsideREPL({
           )
 
           if (mcpResult.aborted) {
+            failureCode ??= 'hook_cancelled'
             return {
               command,
               succeeded: false,
@@ -3689,6 +3709,7 @@ export async function executeHooksOutsideREPL({
           }
 
           if (mcpResult.error || !mcpResult.ok) {
+            failureCode ??= 'hook_mcp_tool_failed'
             return {
               command,
               succeeded: false,
@@ -3724,6 +3745,7 @@ export async function executeHooksOutsideREPL({
             `${hookName} [${command}] failed to run: ${errorMessage}`,
             { level: 'error' },
           )
+          failureCode ??= 'hook_mcp_exec_failed'
           return {
             command,
             succeeded: false,
@@ -3735,6 +3757,7 @@ export async function executeHooksOutsideREPL({
 
       // TODO: Implement agent stop hooks outside REPL
       if (hook.type === 'agent') {
+        failureCode ??= 'hook_type_unsupported'
         return {
           command: hook.prompt,
           succeeded: false,
@@ -3751,6 +3774,7 @@ export async function executeHooksOutsideREPL({
             `Function hook reached executeHooksOutsideREPL for ${hookEvent}. Function hooks should only be used in REPL context (Stop hooks).`,
           ),
         )
+        failureCode ??= 'hook_type_unsupported'
         return {
           command: 'function',
           succeeded: false,
@@ -3773,6 +3797,7 @@ export async function executeHooksOutsideREPL({
 
           if (httpResult.aborted) {
             logForDebugging(`${hookName} [${hook.url}] cancelled`)
+            failureCode ??= 'hook_cancelled'
             return {
               command: hook.url,
               succeeded: false,
@@ -3788,6 +3813,7 @@ export async function executeHooksOutsideREPL({
             logForDebugging(`${hookName} [${hook.url}] failed: ${errMsg}`, {
               level: 'error',
             })
+            failureCode ??= 'hook_http_request_failed'
             return {
               command: hook.url,
               succeeded: false,
@@ -3843,6 +3869,7 @@ export async function executeHooksOutsideREPL({
             `${hookName} [${hook.url}] failed to run: ${errorMessage}`,
             { level: 'error' },
           )
+          failureCode ??= 'hook_http_exec_failed'
           return {
             command: hook.url,
             succeeded: false,
@@ -3877,6 +3904,7 @@ export async function executeHooksOutsideREPL({
 
         if (result.aborted) {
           logForDebugging(`${hookName} [${hook.command}] cancelled`)
+          failureCode ??= 'hook_cancelled'
           return {
             command: hook.command,
             succeeded: false,
@@ -3928,6 +3956,10 @@ export async function executeHooksOutsideREPL({
         const systemMessage =
           json && isSyncHookJSONOutput(json) ? json.systemMessage : undefined
 
+        if (result.status !== 0 && !blocked) {
+          failureCode ??= 'hook_nonzero_exit'
+        }
+
         return {
           command: hook.command,
           succeeded: result.status === 0,
@@ -3946,6 +3978,7 @@ export async function executeHooksOutsideREPL({
           `${hookName} [${hook.command}] failed to run: ${errorMessage}`,
           { level: 'error' },
         )
+        failureCode ??= 'hook_exec_failed'
         return {
           command: hook.command,
           succeeded: false,
@@ -3957,7 +3990,13 @@ export async function executeHooksOutsideREPL({
   )
 
   // Wait for all hooks to complete and collect results
-  return await Promise.all(hookPromises)
+  const results = await Promise.all(hookPromises)
+  if (failureCode) {
+    logFeatureBad(hookFeatureName(hookEvent), failureCode)
+  } else {
+    logFeatureOk(hookFeatureName(hookEvent))
+  }
+  return results
 }
 
 /**

@@ -1,6 +1,10 @@
 import chokidar, { type FSWatcher } from 'chokidar'
 import { isAbsolute, join } from 'path'
 import { getMainThreadAgentHooks } from '../../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { uniq } from '../array.js'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
@@ -99,11 +103,23 @@ export function createFileChangedWatcher(): FileChangedWatcher {
     watcher.on('change', p => handleFileEvent(p, 'change'))
     watcher.on('add', p => handleFileEvent(p, 'add'))
     watcher.on('unlink', p => handleFileEvent(p, 'unlink'))
-    watcher.on('error', error =>
+    // Whether this watcher's start outcome has been recorded
+    let startReported = false
+    watcher.on('error', error => {
+      if (!startReported) {
+        startReported = true
+        logFeatureBad('file_watcher_start', 'fs_error')
+      }
       logForDebugging(`FileChanged: watcher error: ${errorMessage(error)}`, {
         level: 'warn',
-      }),
-    )
+      })
+    })
+    watcher.on('ready', () => {
+      if (!startReported) {
+        startReported = true
+        logFeatureOk('file_watcher_start')
+      }
+    })
   }
 
   function handleFileEvent(
@@ -113,6 +129,7 @@ export function createFileChangedWatcher(): FileChangedWatcher {
     logForDebugging(`FileChanged: ${event} ${path}`)
     void executeFileChangedHooks(path, event)
       .then(({ results, watchPaths, systemMessages }) => {
+        logFeatureOk('file_watcher_change_detected')
         if (watchPaths.length > 0) {
           updateWatchPaths(watchPaths)
         }
@@ -126,6 +143,7 @@ export function createFileChangedWatcher(): FileChangedWatcher {
         }
       })
       .catch(e => {
+        logFeatureBad('file_watcher_change_detected', 'hook_exec_failed')
         const msg = errorMessage(e)
         logForDebugging(`FileChanged hook failed: ${msg}`, {
           level: 'error',
