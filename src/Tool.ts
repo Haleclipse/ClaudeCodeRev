@@ -576,6 +576,8 @@ export type Tool<
     serverInfoName?: string
     toolName: string
     execution?: ToolExecution
+    /** Organization cap on a claude.ai connector tool's permission. */
+    effectiveMaxPermission?: 'allow' | 'ask' | 'blocked'
   }
   readonly name: string
   /**
