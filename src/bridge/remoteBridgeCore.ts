@@ -510,12 +510,12 @@ export async function initEnvLessBridgeCore(
       ),
     )
   }
-  // Set by subscribePR: the agent that receives the PR's webhook events
-  let prWebhookTarget: {
-    agentId: string
-    repo: string
-    prNumber: number
-  } | null = null
+  // Set by subscribePR: the agent that receives each PR's webhook events,
+  // keyed by repo#prNumber
+  const prWebhookTargets = new Map<
+    string,
+    { agentId: string; repo: string; prNumber: number }
+  >()
   // Latch for onUserMessage — flips true when the callback returns true
   // (policy says "done deriving"). sessionId is const (no re-create path —
   // rebuildTransport swaps JWT/epoch, same session), so no reset needed.
@@ -1268,8 +1268,9 @@ export async function initEnvLessBridgeCore(
       logForDebugging(`[remote-bridge] Sent result`)
     },
     async subscribePR(repo, prNumber, agentId) {
-      const previousTarget = prWebhookTarget
-      if (agentId) prWebhookTarget = { agentId, repo, prNumber }
+      const key = `${repo}#${prNumber}`
+      const previousTarget = prWebhookTargets.get(key)
+      if (agentId) prWebhookTargets.set(key, { agentId, repo, prNumber })
       const subscribed = await setPrSubscription(
         'subscribe',
         sessionId,
@@ -1278,7 +1279,10 @@ export async function initEnvLessBridgeCore(
         baseUrl,
         getAccessToken,
       )
-      if (!subscribed && agentId) prWebhookTarget = previousTarget
+      if (!subscribed && agentId) {
+        if (previousTarget) prWebhookTargets.set(key, previousTarget)
+        else prWebhookTargets.delete(key)
+      }
       return subscribed
     },
     async unsubscribePR(repo, prNumber) {
@@ -1290,17 +1294,11 @@ export async function initEnvLessBridgeCore(
         baseUrl,
         getAccessToken,
       )
-      if (
-        unsubscribed &&
-        prWebhookTarget?.repo === repo &&
-        prWebhookTarget.prNumber === prNumber
-      ) {
-        prWebhookTarget = null
-      }
+      if (unsubscribed) prWebhookTargets.delete(`${repo}#${prNumber}`)
       return unsubscribed
     },
-    getPRWebhookTarget() {
-      return prWebhookTarget
+    getPRWebhookTargets() {
+      return [...prWebhookTargets.values()]
     },
     subscribeSlackThread(channel, threadTs) {
       return setSlackThreadSubscription(
