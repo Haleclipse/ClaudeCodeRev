@@ -3444,7 +3444,7 @@ async function loadSessionOnlyPlugins(
               }
               let received = 0
               const body = Readable.fromWeb(
-                response.body as import('stream/web').ReadableStream,
+                response.body as unknown as import('stream/web').ReadableStream,
               )
               body.on('data', (chunk: Buffer) => {
                 received += chunk.byteLength
