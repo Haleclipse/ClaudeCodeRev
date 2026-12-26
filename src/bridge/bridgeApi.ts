@@ -559,6 +559,7 @@ export function isSuppressible403(err: BridgeFatalError): boolean {
   )
 }
 
+/** Error code of a failed environment registration or session reconnect. */
 function classifyBridgeApiError(error: unknown): string {
   if (error instanceof BridgeFatalError) {
     return error.status === 401 ? 'auth_failed' : 'http_error'
