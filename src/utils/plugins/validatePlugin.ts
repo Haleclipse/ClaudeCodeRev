@@ -836,10 +836,10 @@ export async function validatePluginContents(
     ) {
       continue
     }
-    const hint =
-      entry.name.toLowerCase() === 'claude.local.md'
-        ? 'Remove it from the plugin root.'
-        : 'To ship context with your plugin, use a skill (skills/<name>/SKILL.md) instead.'
+    const isLocal = entry.name.toLowerCase() === 'claude.local.md'
+    const hint = isLocal
+      ? 'Remove it from the plugin root.'
+      : 'To ship context with your plugin, use a skill (skills/<name>/SKILL.md) instead.'
     results.push({
       success: true,
       errors: [],
