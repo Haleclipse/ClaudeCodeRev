@@ -15,6 +15,11 @@ import {
 } from '../utils/settings/settings.js'
 import { createSignal } from '../utils/signal.js'
 import { getClaudeCodeUserAgent } from '../utils/userAgent.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from './analytics/featureHealth.js'
 import { logEvent } from './analytics/index.js'
 
 const REQUEST_TIMEOUT_MS = 10_000
@@ -97,15 +102,20 @@ async function patchPreferences(body: {
   try {
     await checkAndRefreshOAuthTokenIfNeeded()
     const headers = getAuthHeaders()
-    if (!headers) return
+    if (!headers) {
+      logFeatureSad('notif_prefs_patch', 'no_auth')
+      return
+    }
     await axios.patch(getPreferencesUrl(), body, {
       headers,
       timeout: REQUEST_TIMEOUT_MS,
     })
     logForDiagnosticsNoPII('info', 'notif_prefs_patch_ok', {})
+    logFeatureOk('notif_prefs_patch')
   } catch (error) {
     const { kind } = classifyAxiosError(error)
     logForDiagnosticsNoPII('warn', 'notif_prefs_patch_failed', { kind })
+    logFeatureBad('notif_prefs_patch', 'http_error')
   }
 }
 
@@ -145,11 +155,20 @@ export function restorePreferencesOnServer(
 }
 
 export async function hydratePreferencesFromServer(): Promise<void> {
-  const response = await fetchPreferences()
-  if (!response) {
+  if (getAuthHeaders() === null) {
+    logFeatureSad('notif_prefs_hydrate', 'no_auth')
     pushReachabilityStore.setState(() => null)
     logForDiagnosticsNoPII('info', 'notif_prefs_hydrate_skipped', {
-      reason: 'fetch_failed_or_no_auth',
+      reason: 'no_auth',
+    })
+    return
+  }
+  const response = await fetchPreferences()
+  if (!response) {
+    logFeatureBad('notif_prefs_hydrate', 'fetch_failed')
+    pushReachabilityStore.setState(() => null)
+    logForDiagnosticsNoPII('info', 'notif_prefs_hydrate_skipped', {
+      reason: 'fetch_failed',
     })
     return
   }
@@ -187,7 +206,11 @@ export async function hydratePreferencesFromServer(): Promise<void> {
     server_code_requires_action: serverInputNeeded,
     seeded: Object.keys(seeded).length > 0,
   })
-  if (Object.keys(seeded).length === 0) return
+  if (Object.keys(seeded).length === 0) {
+    logFeatureOk('notif_prefs_hydrate')
+    return
+  }
   updateSettingsForSource('userSettings', seeded)
   preferencesHydrated.emit()
+  logFeatureOk('notif_prefs_hydrate')
 }
