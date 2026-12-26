@@ -77,7 +77,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   UPLOAD_USER_SETTINGS: false, // official 2.1.88: bundle token-distance search; module-presence evidence was a false positive
   SKIP_DETECTION_WHEN_AUTOUPDATES_DISABLED: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   QUICK_SEARCH: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
-  MESSAGE_ACTIONS: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
+  MESSAGE_ACTIONS: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs); since 2.1.129 only the message-rating branches use it
   SKILL_IMPROVEMENT: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   EXPERIMENTAL_SKILL_SEARCH: false, // official 2.1.88: gated modules absent from its sourcemap
   RUN_SKILL_GENERATOR: false, // official 2.1.88: gated modules absent from its sourcemap
@@ -94,7 +94,6 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   ULTRAPLAN: true, // official 2.1.91: on (gated ultraplan code is in the bundle — tengu_ultraplan_keyword, ultraplan-launch/choice dialogs; 2.1.88–2.1.90 off: bundle token-distance search, module-presence evidence was a false positive)
   ULTRATHINK: true,
   TORCH: false, // official 2.1.88: gated modules absent from its sourcemap
-  VERIFICATION_AGENT: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   NEW_INIT: true,
   HARD_FAIL: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   TEAM_ONBOARDING: true, // official 2.1.94: on (the team-onboarding module is in the bundle — /team-onboarding command, discovery step; 2.1.90–2.1.92 off: the gate leaves `= null`); flag name invented
