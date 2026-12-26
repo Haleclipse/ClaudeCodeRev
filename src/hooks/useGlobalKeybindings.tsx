@@ -232,33 +232,25 @@ export function GlobalKeybindingHandlers({
 
   // Toggle built-in terminal panel (meta+j).
   // toggle() blocks in spawnSync until the user detaches from tmux.
-  useKeybinding(
-    'app:toggleTerminal',
-    () => {
-      if (feature('TERMINAL_PANEL')) {
-        if (
-          !getFeatureValue_CACHED_MAY_BE_STALE('tengu_terminal_panel', false)
-        ) {
-          return
-        }
-        getTerminalPanel().toggle()
+  const handleToggleTerminal = () => {
+    if (feature('TERMINAL_PANEL')) {
+      if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_terminal_panel', false)) {
+        return
       }
-    },
-    {
-      context: 'Global',
-    },
-  )
+      getTerminalPanel().toggle()
+    }
+  }
+  useKeybinding('app:toggleTerminal', handleToggleTerminal, {
+    context: 'Global',
+  })
 
   // Clear screen and force full redraw (ctrl+l). Recovery path when the
   // terminal was cleared externally (macOS Cmd+K) and Ink's diff engine
   // thinks unchanged cells don't need repainting.
-  useKeybinding(
-    'app:redraw',
-    () => {
-      instances.get(process.stdout)?.forceRedraw()
-    },
-    { context: 'Global' },
-  )
+  const handleRedraw = () => {
+    instances.get(process.stdout)?.forceRedraw()
+  }
+  useKeybinding('app:redraw', handleRedraw, { context: 'Global' })
 
   // Transcript-specific bindings (only active when in transcript mode)
   const isInTranscript = screen === 'transcript'
