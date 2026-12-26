@@ -2,6 +2,10 @@ import { feature } from 'bun:bundle'
 import { randomBytes } from 'crypto'
 import { basename, dirname, extname, isAbsolute, join } from 'path'
 import type { ImageLimits } from '../constants/apiLimits.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { getImageProcessor } from '../tools/FileReadTool/imageProcessor.js'
 import { quote } from './bash/shellQuote.js'
 import { logForDebugging } from './debug.js'
@@ -175,6 +179,7 @@ export async function getImageFromClipboard(
           'png',
           limits,
         )
+        logFeatureOk('clipboard_read')
         return {
           base64: resized.buffer.toString('base64'),
           mediaType: `image/${resized.mediaType}`,
@@ -187,6 +192,7 @@ export async function getImageFromClipboard(
           },
         }
       }
+      logFeatureOk('clipboard_read')
       return {
         base64: buffer.toString('base64'),
         mediaType: 'image/png',
@@ -215,6 +221,7 @@ export async function getImageFromClipboard(
     await getFsImplementation().mkdir(dirname(screenshotPath), { mode: 0o700 })
     const saveResult = await runClipboardCommand(commands.saveImage)
     if (saveResult.exitCode !== 0) {
+      logFeatureBad('clipboard_read', 'save_failed')
       return null
     }
 
@@ -247,12 +254,14 @@ export async function getImageFromClipboard(
     // Cleanup (fire-and-forget, don't await)
     void runClipboardCommand(commands.deleteFile)
 
+    logFeatureOk('clipboard_read')
     return {
       base64: base64Image,
       mediaType,
       dimensions: resized.dimensions,
     }
   } catch {
+    logFeatureBad('clipboard_read', 'read_failed')
     return null
   }
 }

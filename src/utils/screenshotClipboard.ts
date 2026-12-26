@@ -1,5 +1,9 @@
 import { mkdir, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { type AnsiToPngOptions, ansiToPng } from './ansiToPng.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { logError } from './log.js'
@@ -33,9 +37,15 @@ export async function copyAnsiToClipboard(
       // Ignore cleanup errors
     }
 
+    if (result.success) {
+      logFeatureOk('clipboard_write')
+    } else {
+      logFeatureBad('clipboard_write', 'copy_failed')
+    }
     return result
   } catch (error) {
     logError(error)
+    logFeatureBad('clipboard_write', 'render_failed')
     return {
       success: false,
       message: `Failed to copy screenshot: ${error instanceof Error ? error.message : 'Unknown error'}`,

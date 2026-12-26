@@ -7,6 +7,11 @@ import * as os from 'os'
 import { basename, join, sep as pathSeparator, resolve } from 'path'
 import { logEvent } from 'src/services/analytics/index.js'
 import { getIsScrollDraining, getOriginalCwd } from '../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { callIdeRpc } from '../services/mcp/client.js'
 import type {
   ConnectedMCPServer,
@@ -597,6 +602,7 @@ export async function maybeInstallIDEExtension(
     const installedVersion = await installIDEExtension(ideType)
     // Only track successful installations
     logEvent('tengu_ext_installed', {})
+    logFeatureOk('ide_extension_install')
 
     // Set diff tool config to auto if it has not been set already
     const globalConfig = getGlobalConfig()
@@ -611,6 +617,7 @@ export async function maybeInstallIDEExtension(
     }
   } catch (error) {
     logEvent('tengu_ext_install_error', {})
+    logFeatureBad('ide_extension_install', 'ide_extension_install_failed')
     // Handle installation errors
     const errorMessage = error instanceof Error ? error.message : String(error)
     logError(error as Error)
@@ -826,11 +833,14 @@ export async function detectIDEs(
         ide => ide.isValid && ide.port === envPort,
       )
       if (envPortMatch.length === 1) {
+        logFeatureOk('ide_detect')
         return envPortMatch
       }
     }
+    logFeatureOk('ide_detect')
   } catch (error) {
     logError(error as Error)
+    logFeatureSad('ide_detect', 'ide_detect_failed')
   }
 
   return detectedIDEs

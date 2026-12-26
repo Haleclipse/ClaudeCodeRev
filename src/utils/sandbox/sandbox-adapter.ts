@@ -29,6 +29,11 @@ import {
   getCwdState,
   getOriginalCwd,
 } from '../../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { logForDebugging } from '../debug.js'
 import { expandPath } from '../path.js'
 import { getPlatform, type Platform } from '../platform.js'
@@ -737,6 +742,7 @@ async function setSandboxSettings(options: {
       }),
     },
   })
+  logFeatureOk('sandbox_set_settings')
 }
 
 /**
@@ -761,16 +767,19 @@ async function wrapWithSandbox(
     if (initializationPromise) {
       await initializationPromise
     } else {
+      logFeatureBad('sandbox_exec', 'sandbox_exec_not_initialized')
       throw new Error('Sandbox failed to initialize. ')
     }
   }
 
-  return BaseSandboxManager.wrapWithSandbox(
+  const wrapped = await BaseSandboxManager.wrapWithSandbox(
     command,
     binShell,
     customConfig,
     abortSignal,
   )
+  logFeatureOk('sandbox_exec')
+  return wrapped
 }
 
 /**
@@ -829,9 +838,11 @@ async function initialize(
         BaseSandboxManager.updateConfig(newConfig)
         logForDebugging('Sandbox configuration updated from settings change')
       })
+      logFeatureOk('sandbox_init')
     } catch (error) {
       // Clear the promise on error so initialization can be retried
       initializationPromise = undefined
+      logFeatureSad('sandbox_init', 'sandbox_init_failed')
 
       // Log error but don't throw - let sandboxing fail gracefully
       logForDebugging(`Failed to initialize sandbox: ${errorMessage(error)}`)
@@ -920,6 +931,7 @@ export function addToExcludedCommands(
     })
   }
 
+  logFeatureOk('sandbox_exclude_command')
   return commandPattern
 }
 

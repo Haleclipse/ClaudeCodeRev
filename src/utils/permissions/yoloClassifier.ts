@@ -12,6 +12,11 @@ import {
   setLastClassifierRequests,
 } from '../../bootstrap/state.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
+import {
   getFeatureValue_CACHED_MAY_BE_STALE,
   getFeatureValue_CACHED_WITH_REFRESH,
 } from '../../services/analytics/growthbook.js'
@@ -1723,6 +1728,25 @@ function logAutoModeOutcome(
   },
 ): void {
   const { classifierType, failureKind, ...rest } = extra ?? {}
+  switch (outcome) {
+    case 'success':
+      logFeatureOk('permission_auto_mode_classifier')
+      break
+    case 'error':
+      logFeatureBad('permission_auto_mode_classifier', 'classifier_api_error')
+      break
+    case 'transcript_too_long':
+      logFeatureBad('permission_auto_mode_classifier', 'transcript_too_long')
+      break
+    case 'parse_failure':
+      logFeatureSad(
+        'permission_auto_mode_classifier',
+        failureKind ?? 'parse_failure',
+      )
+      break
+    case 'interrupted':
+      break
+  }
   logEvent('tengu_auto_mode_outcome', {
     outcome:
       outcome as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

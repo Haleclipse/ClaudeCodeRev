@@ -7,6 +7,9 @@ import {
   setMainLoopModelOverride,
 } from '../../bootstrap/state.js'
 import {
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
+import {
   getDefaultMainLoopModel,
   getUserSpecifiedModelSetting,
   parseUserSpecifiedModel,
@@ -32,5 +35,6 @@ export function resolveInitialModels(opts: {
   const resolvedInitialModel = parseUserSpecifiedModel(
     initialMainLoopModel ?? getDefaultMainLoopModel(),
   )
+  logFeatureOk('startup_resolve_model')
   return { effectiveModel, initialMainLoopModel, resolvedInitialModel }
 }
