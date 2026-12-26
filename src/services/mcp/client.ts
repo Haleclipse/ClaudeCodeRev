@@ -549,9 +549,27 @@ export function createClaudeAiProxyFetch(innerFetch: FetchLike): FetchLike {
       return { response, sentToken: currentTokens.accessToken }
     }
 
+    // An error response sent as an event stream gets its first data line as
+    // the body
+    async function unwrapSseErrorBody(response: Response): Promise<Response> {
+      if (
+        response.status >= 400 &&
+        response.headers.get('content-type')?.includes('text/event-stream')
+      ) {
+        const body = await response.text()
+        const data = body.split('\n').find(line => line.startsWith('data: '))
+        return new Response(data ? data.slice(6) : body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        })
+      }
+      return response
+    }
+
     const { response, sentToken } = await doRequest()
     if (response.status !== 401) {
-      return response
+      return unwrapSseErrorBody(response)
     }
     // A 401 carrying an error code is returned as is, without a refresh
     const proxyErrorCode =
@@ -583,7 +601,7 @@ export function createClaudeAiProxyFetch(innerFetch: FetchLike): FetchLike {
       }
     }
     try {
-      return (await doRequest()).response
+      return unwrapSseErrorBody((await doRequest()).response)
     } catch {
       // Retry itself failed (network error). Return the original 401 so the
       // outer handler can classify it.
@@ -1272,7 +1290,7 @@ export const connectToServer = memoize(
 
           // StreamableHTTPError has a `code` property with the HTTP status
           const errorCode = (error as Error & { code?: number }).code
-          if (errorCode === 401) {
+          if (errorCode === 401 || errorCode === 403) {
             return handleRemoteAuthFailure(name, serverRef, 'claudeai-proxy')
           }
         } else if (

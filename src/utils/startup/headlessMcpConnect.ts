@@ -27,6 +27,7 @@ import type {
 import {
   excludeCommandsByServer,
   excludeResourcesByServer,
+  isRetryableConnectionFailure,
 } from '../../services/mcp/utils.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type { Command } from '../../commands.js'
@@ -44,7 +45,6 @@ const MCP_CONNECT_TIMEOUT_MS = 5_000
 // Upper bound on waiting for the claude.ai connector config fetch
 const CLAUDE_AI_CONFIG_TIMEOUT_MS = 1_000
 const REMOTE_RETRY_BACKOFF_MS = [500, 1500, 4000]
-const RETRYABLE_REMOTE_TYPES = new Set(['http', 'sse', 'claudeai-proxy'])
 
 export function createHeadlessMcpConnector(opts: {
   regularMcpConfigs: Record<string, ScopedMcpServerConfig>
@@ -198,27 +198,29 @@ function applyServerUpdate(
   closeDropped?.()
 }
 
-// Remote (http / sse / claudeai-proxy) servers that failed to connect get up
-// to three more attempts, after 500 / 1500 / 4000ms of backoff.
+// Remote (http / sse / claudeai-proxy) servers whose connection failed with a
+// retryable error get up to three more attempts, after 500 / 1500 / 4000ms of
+// backoff. Which ones qualify is re-read from the store on every round.
 async function retryFailedRemoteServers(
   configs: Record<string, ScopedMcpServerConfig>,
   state: HeadlessMcpState,
 ): Promise<void> {
-  const remoteEntries = Object.entries(configs).filter(([_name, config]) =>
-    RETRYABLE_REMOTE_TYPES.has(config.type ?? ''),
-  )
-  if (remoteEntries.length === 0) return
+  const entries = Object.entries(configs)
+  const retryableEntries = () =>
+    entries.filter(([name]) => {
+      const client = state.getClients().find(c => c.name === name)
+      return client !== undefined && isRetryableConnectionFailure(client)
+    })
+  if (retryableEntries().length === 0) return
   for (const backoffMs of REMOTE_RETRY_BACKOFF_MS) {
     await sleep(backoffMs)
-    const failedEntries = remoteEntries.filter(([name]) =>
-      state.getClients().some(c => c.name === name && c.type === 'failed'),
-    )
+    const failedEntries = retryableEntries()
     if (failedEntries.length === 0) {
-      logForDebugging('[MCP] Retry: all remote servers connected, stopping')
+      logForDebugging('[MCP] Retry: all remote servers recovered, stopping')
       return
     }
     logForDebugging(
-      `[MCP] Retry: ${failedEntries.length} failed remote server(s) after ${backoffMs}ms backoff`,
+      `[MCP] Retry: ${failedEntries.length} transiently-failed remote server(s) after ${backoffMs}ms backoff`,
     )
     for (const [name, config] of failedEntries) {
       connectToServer.cache.delete(getServerCacheKey(name, config))
@@ -229,9 +231,7 @@ async function retryFailedRemoteServers(
       failedConfigs,
     )
   }
-  const stillFailed = remoteEntries.filter(([name]) =>
-    state.getClients().some(c => c.name === name && c.type === 'failed'),
-  )
+  const stillFailed = retryableEntries()
   if (stillFailed.length > 0) {
     logForDebugging(
       `[MCP] Retry: ${stillFailed.length} remote server(s) still failed after all retries: ${stillFailed.map(([name]) => name).join(', ')}`,

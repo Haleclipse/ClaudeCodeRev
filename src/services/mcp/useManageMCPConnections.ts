@@ -93,26 +93,19 @@ import {
 } from './claudeai.js'
 import { registerElicitationHandler } from './elicitationHandler.js'
 import { getMcpPrefix } from './mcpStringUtils.js'
-import { commandBelongsToServer, excludeStalePluginClients } from './utils.js'
+import {
+  commandBelongsToServer,
+  excludeStalePluginClients,
+  isRetryableConnectionFailure,
+} from './utils.js'
 
 // Constants for reconnection with exponential backoff
 const MAX_RECONNECT_ATTEMPTS = 5
 const INITIAL_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 30000
 
-// Retries of a first connection that failed with a transient error
+// Retries of a first connection that failed with a retryable error
 const MAX_INITIAL_CONNECT_RETRIES = 3
-const TRANSIENT_CONNECT_ERROR_CODES = new Set([
-  '500',
-  '502',
-  '503',
-  '504',
-  'ECONNREFUSED',
-  'ETIMEDOUT',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-])
 
 /**
  * Create a unique key for a plugin error to enable deduplication
@@ -852,15 +845,10 @@ export function useManageMCPConnections(
         }
 
         case 'failed': {
-          const configType = client.config.type ?? 'stdio'
           const retry =
             (initialConnectRetriesRef.current.get(client.name) ?? 0) + 1
           if (
-            (configType === 'http' ||
-              configType === 'sse' ||
-              configType === 'claudeai-proxy') &&
-            client.errorCode !== undefined &&
-            TRANSIENT_CONNECT_ERROR_CODES.has(client.errorCode) &&
+            isRetryableConnectionFailure(client) &&
             retry <= MAX_INITIAL_CONNECT_RETRIES &&
             getFeatureValue_CACHED_MAY_BE_STALE(
               'tengu_mcp_retry_failed_remote',
@@ -874,7 +862,7 @@ export function useManageMCPConnections(
             )
             logMCPDebug(
               client.name,
-              `Transient ${client.errorCode} on initial connect — retry ${retry}/${MAX_INITIAL_CONNECT_RETRIES} in ${backoffMs}ms`,
+              `Transient ${client.errorCode ?? '<sse-no-code>'} on initial connect — retry ${retry}/${MAX_INITIAL_CONNECT_RETRIES} in ${backoffMs}ms`,
             )
             updateServer({
               name: client.name,
