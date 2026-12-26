@@ -18,6 +18,10 @@ import {
   useIdeAtMentioned,
 } from 'src/hooks/useIdeAtMentioned.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from 'src/services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
@@ -1529,6 +1533,7 @@ function PromptInput({
 
       // Allow submission if there are images attached, even without text
       if (inputParam.trim() === '' && !hasImages) {
+        logFeatureOk('prompt_submit_empty')
         return
       }
 
@@ -1818,6 +1823,7 @@ function PromptInput({
     sourcePath?: string,
   ) {
     logEvent('tengu_paste_image', {})
+    logFeatureOk(sourcePath ? 'input_image_drag' : 'input_image_paste')
     onModeChange('prompt')
 
     const pasteId = nextPasteIdRef.current++
@@ -1924,6 +1930,7 @@ function PromptInput({
     // Use special handling for long pasted text (>PASTE_THRESHOLD chars)
     // or if it exceeds the number of lines we want to show
     if (text.length > PASTE_THRESHOLD || numLines > maxLines) {
+      logFeatureOk('input_paste_large')
       const pasteId = nextPasteIdRef.current++
 
       const newContent: PastedContent = {
@@ -2263,6 +2270,7 @@ function PromptInput({
       logEvent('tengu_mode_cycle', {
         to: nextMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureOk('mode_switch')
 
       const teammateTaskId = viewingAgentTaskId
       setAppState(prev => {
@@ -2303,6 +2311,7 @@ function PromptInput({
     const nextMode = getNextPermissionMode(currentContext, teamContext)
     if (nextMode === currentContext.mode) {
       // Nothing else to cycle to
+      logFeatureBad('mode_switch', 'no_other_modes')
       if (getIsRemoteMode()) {
         addNotification({
           key: 'remote-permission-mode-noop',
@@ -2347,6 +2356,7 @@ function PromptInput({
           setShowAutoModeOptIn,
           autoModeOptInTimeoutRef,
         )
+        logFeatureOk('mode_switch')
 
         if (helpOpen) {
           setHelpOpen(false)
@@ -2377,14 +2387,18 @@ function PromptInput({
 
     // A writable remote session switches too; if it refuses, roll back
     const remote = getRemoteSessionHandle()
-    if (remote && isWritableRemoteSession() && nextMode !== 'bubble') {
+    const switchRemote =
+      remote && isWritableRemoteSession() && nextMode !== 'bubble'
+    if (switchRemote) {
       const previousContext = toolPermissionContext
       remote
         .sendControlRequest({ subtype: 'set_permission_mode', mode: nextMode })
+        .then(() => logFeatureOk('mode_switch'))
         .catch(error => {
           logForDebugging(
             `[remote] set_permission_mode rejected: ${errorMessage(error)}`,
           )
+          logFeatureBad('mode_switch', 'remote_rejected')
           setAppState(prev => {
             if (prev.toolPermissionContext.mode !== nextMode) return prev
             return { ...prev, toolPermissionContext: previousContext }
@@ -2410,6 +2424,13 @@ function PromptInput({
     logEvent('tengu_mode_cycle', {
       to: nextMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    // A remote switch reports its own outcome above
+    if (!switchRemote) logFeatureOk('mode_switch')
+    if (nextMode === 'plan') logFeatureOk('mode_plan_enter')
+    else if (toolPermissionContext.mode === 'plan') {
+      logFeatureOk('mode_plan_exit')
+    }
+    if (nextMode === 'auto') logFeatureOk('mode_auto_enter')
 
     // Track when user enters plan mode
     if (nextMode === 'plan') {
@@ -2495,6 +2516,7 @@ function PromptInput({
         ...strippedContext,
         mode: 'auto',
       })
+      logFeatureOk('mode_auto_enter')
 
       // Close help tips if they're open when auto mode is enabled
       if (helpOpen) {
@@ -2557,6 +2579,7 @@ function PromptInput({
       if (imageData) {
         onImagePaste(imageData.base64, imageData.mediaType)
       } else {
+        logFeatureBad('input_image_paste', 'not_found')
         const shortcutDisplay = getShortcutDisplay(
           'chat:imagePaste',
           'Chat',
@@ -3149,10 +3172,11 @@ function PromptInput({
           subtype: 'set_max_thinking_tokens',
           max_thinking_tokens: enabled ? null : 0,
         })
-        .catch(error =>
-          logForDebugging(`[remote] set_max_thinking_tokens failed: ${error}`),
-        )
+        .catch(error => {
+          logForDebugging(`[remote] set_max_thinking_tokens failed: ${error}`)
+        })
       logEvent('tengu_thinking_toggled_hotkey', { enabled })
+      logFeatureOk('thinking_toggle')
       addNotification({
         key: 'thinking-toggled-hotkey',
         jsx: (

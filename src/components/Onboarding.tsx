@@ -10,6 +10,10 @@ import {
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Newline, Text, useTheme } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { isAnthropicAuthEnabled } from '../utils/auth.js'
 import { normalizeApiKeyForConfig } from '../utils/authPortable.js'
 import { getCustomApiKeyStatus } from '../utils/config.js'
@@ -67,7 +71,9 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
         stepId: steps[nextIndex]
           ?.id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
+      logFeatureOk('onboarding_step_complete')
     } else {
+      logFeatureOk('onboarding_complete')
       onDone()
     }
   }
@@ -196,9 +202,15 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
               confirmLabel="Yes, use recommended settings"
               cancelLabel="No, maybe later with /terminal-setup"
               onConfirm={() =>
-                // Errors already logged in setupTerminal, just swallow and proceed
+                // Errors already logged in setupTerminal, record the outcome and proceed
                 void setupTerminal(theme)
-                  .catch(() => {})
+                  .then(() => logFeatureOk('onboarding_terminal_setup'))
+                  .catch(() =>
+                    logFeatureBad(
+                      'onboarding_terminal_setup',
+                      'onboarding_terminal_setup_failed',
+                    ),
+                  )
                   .finally(goToNextStep)
               }
               onCancel={goToNextStep}
@@ -222,18 +234,17 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
   const currentStep = steps[currentStepIndex]
 
   // Handle Enter on security step and Escape on terminal-setup step
-  // Dependencies match what goToNextStep uses internally
   const handleSecurityContinue = useCallback(() => {
     if (currentStepIndex === steps.length - 1) {
       onDone()
     } else {
       goToNextStep()
     }
-  }, [currentStepIndex, steps.length, oauthEnabled, onDone])
+  }, [currentStepIndex, onDone, goToNextStep])
 
   const handleTerminalSetupSkip = useCallback(() => {
     goToNextStep()
-  }, [currentStepIndex, steps.length, oauthEnabled, onDone])
+  }, [goToNextStep])
 
   useKeybindings(
     {

@@ -60,6 +60,7 @@ import {
   logEvent,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
+import { logFeatureOk } from '../../services/analytics/featureHealth.js'
 import {
   applyRemoteControlToAppState,
   isBridgeEnabled,
@@ -513,6 +514,7 @@ export function Config({
           alwaysThinkingEnabled: enabled ? undefined : false,
         })
         logEvent('tengu_thinking_toggled', { enabled })
+        logFeatureOk('thinking_toggle')
       },
     },
     // Fast mode toggle (ant-only, eliminated from external builds)

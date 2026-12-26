@@ -2,6 +2,7 @@ import React from 'react'
 import { envDynamic } from 'src/utils/envDynamic.js'
 import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { env } from '../utils/env.js'
 import {
@@ -107,4 +108,5 @@ function markDialogAsShown(): void {
       [terminal]: true,
     },
   }))
+  logFeatureOk('onboarding_ide_dialog_shown')
 }

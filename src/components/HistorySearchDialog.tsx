@@ -14,6 +14,7 @@ import { Box, Text } from '../ink.js'
 // useShortcutChord before useKeybinding: import order is module init order.
 import { useShortcutChord } from '../keybindings/useShortcutChord.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
+import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -54,6 +55,10 @@ export function HistorySearchDialog({
   const [query, setQuery] = useState(initialQuery ?? '')
   // Loaded lists per scope, kept until the dialog closes
   const itemsByScope = useRef<Partial<Record<HistoryScope, Item[]>>>({})
+
+  useEffect(() => {
+    logFeatureOk('history_search_open')
+  }, [])
 
   useEffect(() => {
     const cached = itemsByScope.current[scope]

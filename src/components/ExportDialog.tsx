@@ -4,6 +4,10 @@ import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { setClipboard } from '../ink/termio/osc.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { Select } from './CustomSelect/select.js'
 import { Byline } from './design-system/Byline.js'
@@ -43,6 +47,7 @@ export function ExportDialog({
       // Copy to clipboard immediately
       const raw = await setClipboard(content)
       if (raw) process.stdout.write(raw)
+      logFeatureOk('export_clipboard')
       onDone({ success: true, message: 'Conversation copied to clipboard' })
     } else if (value === 'file') {
       setSelectedOption('file')
@@ -53,11 +58,13 @@ export function ExportDialog({
   const handleFilenameSubmit = async () => {
     try {
       const filepath = await writeExportFile(filename, content)
+      logFeatureOk('export_file')
       onDone({
         success: true,
         message: `Conversation exported to: ${filepath}`,
       })
     } catch (error) {
+      logFeatureBad('export_file', 'write_failed')
       onDone({
         success: false,
         message: `Failed to export conversation: ${error instanceof Error ? error.message : 'Unknown error'}`,

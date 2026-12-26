@@ -6,6 +6,10 @@ import type { Command } from '../../commands.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Link, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../../services/analytics/featureHealth.js'
 import { getMcpConfigsByScope } from '../../services/mcp/config.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import {
@@ -122,12 +126,14 @@ export function TrustDialog({ onDone, commands }: Props): React.ReactNode {
 
   function onChange(value: 'enable_all' | 'exit') {
     if (value === 'exit') {
+      logFeatureBad('onboarding_trust_dialog', 'onboarding_trust_denied')
       gracefulShutdownSync(1)
       return
     }
 
     const isHomeDir = homedir() === getCwd()
 
+    logFeatureOk('onboarding_trust_dialog')
     logEvent('tengu_trust_dialog_accept', {
       isHomeDir,
       hasMcpServers,
