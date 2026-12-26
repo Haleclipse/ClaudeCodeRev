@@ -620,7 +620,7 @@ export function BriefIdleStatus(): React.ReactNode {
 }
 
 export function Spinner(): React.ReactNode {
-  // Also rendered outside AppStateProvider, where the setting reads as off
+  // Outside AppStateProvider the setting reads as off
   const reducedMotion =
     useAppStateMaybeOutsideOfProvider(
       s => s.settings.prefersReducedMotion,

@@ -70,7 +70,7 @@ export function ConsoleOAuthFlow({
   urlOutdent = 0,
 }: Props): React.ReactNode {
   const insideModal = useIsInsideModal()
-  // A Dialog already pads its content
+  // No extra padding inside a Dialog
   const insideDialog = useIsInsideDialog()
   const urlMarginX = (insideModal ? MODAL_PADDING_X : 0) + urlOutdent
   const settings = getSettings_DEPRECATED() || {}
@@ -465,7 +465,7 @@ function OAuthStatusMessage({
   setOAuthStatus,
   setLoginWithClaudeAi,
 }: OAuthStatusMessageProps): React.ReactNode {
-  // A Dialog already spaces its content from the title
+  // No extra top margin inside a Dialog
   const topMargin = useIsInsideDialog() ? undefined : 1
   switch (oauthStatus.state) {
     case 'idle':

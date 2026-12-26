@@ -4542,8 +4542,7 @@ export async function loadTranscriptFile(
       if (entry.parentUuid && progressBridge.has(entry.parentUuid)) {
         entry.parentUuid = progressBridge.get(entry.parentUuid) ?? null
       }
-      // A surrogate pair cut in half while the session was written makes the
-      // API reject the resumed request.
+      // Repair unpaired surrogates in the loaded strings (an emoji cut in half)
       replaceLoneSurrogatesInPlace(entry)
       messages.set(entry.uuid, entry)
       if (!entry.isSidechain) {

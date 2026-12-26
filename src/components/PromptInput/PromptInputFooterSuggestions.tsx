@@ -339,7 +339,7 @@ export function PromptInputFooterSuggestions({
   // Maximum number of rows to show at once (leaving space for prompt).
   // Overlay mode (fullscreen) uses a fixed 5 — the floating box sits over
   // the ScrollBox, so terminal height isn't the constraint.
-  // Inline, it grows with the terminal up to half its height.
+  // Inline, it is half the terminal height (at least 6, leaving 3 rows)
   const rowBudget = overlay
     ? OVERLAY_MAX_ITEMS
     : Math.max(1, Math.min(Math.max(6, Math.floor(rows / 2)), rows - 3))

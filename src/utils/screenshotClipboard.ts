@@ -123,9 +123,9 @@ async function copyPngToClipboard(
 }
 
 /**
- * Runs a command detached with no pipes, waiting only for its exit: xclip
- * stays in the background to serve the clipboard. Resolves with the exit code,
- * or null when it cannot start, errors or exceeds the timeout.
+ * Runs a command detached with no pipes, waiting only for its exit. Resolves
+ * with the exit code, or null when it cannot start, errors or exceeds the
+ * timeout.
  */
 function runDetached(
   command: string,
