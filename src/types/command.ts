@@ -201,7 +201,9 @@ export type CommandBase = {
     | 'bundled'
     | 'mcp' // Where the command was loaded from
   kind?: 'workflow' // Distinguishes workflow-backed commands (badged in autocomplete)
-  immediate?: boolean // If true, command executes immediately without waiting for a stop point (bypasses queue)
+  // If true, command executes immediately without waiting for a stop point
+  // (bypasses queue); a function decides from the arguments
+  immediate?: boolean | ((args: string) => boolean)
   isSensitive?: boolean // If true, args are redacted from the conversation history
   /** Defaults to `name`. Only override when the displayed name differs (e.g. plugin prefix stripping). */
   userFacingName?: () => string
@@ -225,4 +227,13 @@ export function getCommandName(cmd: CommandBase): string {
 /** Resolves whether the command is enabled, defaulting to true. */
 export function isCommandEnabled(cmd: CommandBase): boolean {
   return cmd.isEnabled?.() ?? true
+}
+
+/** Resolves `immediate` for an invocation with these arguments. */
+export function isCommandImmediate(
+  cmd: CommandBase | undefined,
+  args: string,
+): boolean {
+  const immediate = cmd?.immediate
+  return typeof immediate === 'function' ? immediate(args) : immediate === true
 }

@@ -18,7 +18,10 @@ import type { CanUseToolFn } from '../hooks/useCanUseTool.js'
 import type { IDESelection } from '../hooks/useIdeSelection.js'
 import type { AppState } from '../state/AppStateStore.js'
 import type { SetToolJSXFn } from '../Tool.js'
-import type { LocalJSXCommandOnDone } from '../types/command.js'
+import {
+  isCommandImmediate,
+  type LocalJSXCommandOnDone,
+} from '../types/command.js'
 import type {
   Message,
   MessageOrigin,
@@ -264,7 +267,7 @@ export async function handlePromptSubmit(
 
     const immediateCommand = commands.find(
       cmd =>
-        cmd.immediate &&
+        isCommandImmediate(cmd, commandArgs) &&
         isCommandEnabled(cmd) &&
         (cmd.name === commandName ||
           cmd.aliases?.includes(commandName) ||
