@@ -74,7 +74,7 @@ export function ChannelsNotice(): React.ReactNode {
           {flag} ignored ({list})
         </Text>
         <Text dimColor>
-          Channels are not available on Bedrock, Vertex, or Foundry
+          Channels are not available on third-party providers
         </Text>
       </Box>
     )

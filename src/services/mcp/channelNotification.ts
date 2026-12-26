@@ -249,7 +249,7 @@ export function gateChannelServer(
     return {
       action: 'skip',
       kind: 'provider',
-      reason: 'channels are not available on Bedrock, Vertex, or Foundry',
+      reason: 'channels are not available on third-party providers',
     }
   }
 
