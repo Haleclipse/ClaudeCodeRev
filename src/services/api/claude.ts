@@ -1730,8 +1730,9 @@ async function* queryModel(
     }
 
     // Bedrock: model-based betas and the tool search header
+    const retryProvider = getAPIProviderForModel(retryContext.model)
     const bedrockBetas =
-      getAPIProviderForModel(retryContext.model) === 'bedrock'
+      retryProvider === 'bedrock'
         ? [
             ...getBedrockExtraBodyParamsBetas(retryContext.model),
             ...(toolSearchHeader ? [toolSearchHeader] : []),
