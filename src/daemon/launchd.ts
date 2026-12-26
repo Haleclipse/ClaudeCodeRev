@@ -124,7 +124,7 @@ export async function installService(options: {
   }
   return {
     ok: false,
-    error: `service install not supported on ${process.platform}`,
+    error: `service install not available on ${process.platform} — the daemon runs on demand instead`,
     serviceId: SERVICE_LABEL,
     servicePath: '',
   }
@@ -146,7 +146,10 @@ export async function uninstallService(): Promise<ServiceControlResult> {
     }
     return { ok: true }
   }
-  return { ok: false, error: `not supported on ${process.platform}` }
+  return {
+    ok: false,
+    error: `service uninstall not available on ${process.platform}`,
+  }
 }
 
 export async function startService(): Promise<ServiceControlResult> {
@@ -216,7 +219,10 @@ async function controlService(
     }
     return { ok: true }
   }
-  return { ok: false, error: `not supported on ${process.platform}` }
+  return {
+    ok: false,
+    error: `service ${action} not available on ${process.platform} — the daemon runs on demand instead`,
+  }
 }
 
 /** Whether the plist names an executable that is no longer there. */

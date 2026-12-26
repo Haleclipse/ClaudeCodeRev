@@ -415,7 +415,9 @@ export async function daemonMain(args: string[]): Promise<void> {
         return flushAndExit(1)
       }
       if (!isServiceInstallSupported()) {
-        writeError(`service install not supported on ${process.platform}`)
+        writeError(
+          `Service install isn't available on ${process.platform} — the daemon still runs on demand when a client connects.`,
+        )
         logFeatureBad(
           'daemon_service_install',
           'daemon_service_install_unsupported',
@@ -478,7 +480,9 @@ export async function daemonMain(args: string[]): Promise<void> {
         return flushAndExit(1)
       }
       if (!isServiceInstallSupported()) {
-        writeError(`service ${sub} not supported on ${process.platform}`)
+        writeError(
+          `\`claude daemon ${sub}\` isn't available on ${process.platform} (no launchd/systemd) — the daemon runs on demand instead.`,
+        )
         process.exit(1)
       }
       if (process.env.CLAUDE_CONFIG_DIR) {

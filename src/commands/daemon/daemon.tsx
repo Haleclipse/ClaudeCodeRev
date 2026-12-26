@@ -600,7 +600,11 @@ function ServiceStatusLine({
 }): React.ReactNode {
   if (message) return <Text dimColor>{message}</Text>
   if (!data.serviceSupported) {
-    return <Text dimColor>not supported on this platform</Text>
+    return (
+      <Text dimColor>
+        service install not available on this platform — runs on demand
+      </Text>
+    )
   }
   if (data.lock === null) {
     return (
