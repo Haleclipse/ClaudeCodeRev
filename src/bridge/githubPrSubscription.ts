@@ -4,6 +4,10 @@
  */
 
 import axios from 'axios'
+import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { extractErrorDetail } from './debugUtils.js'
@@ -24,9 +28,12 @@ export async function setPrSubscription(
   baseUrl: string,
   getAccessToken: () => string | undefined,
 ): Promise<boolean> {
+  const featureName =
+    action === 'subscribe' ? 'bridge_pr_subscribe' : 'bridge_pr_unsubscribe'
   const accessToken = getAccessToken()
   if (!accessToken) {
     logForDebugging(`[bridge] No access token for ${action}-pr`)
+    logFeatureBad(featureName, 'no_token')
     return false
   }
   const url = `${baseUrl}/v1/code/github/${action}-pr`
@@ -44,6 +51,7 @@ export async function setPrSubscription(
     })
   } catch (err: unknown) {
     logForDebugging(`[bridge] ${action}-pr request failed: ${errorMessage(err)}`)
+    logFeatureBad(featureName, 'request_failed')
     return false
   }
   const ok =
@@ -53,9 +61,11 @@ export async function setPrSubscription(
     logForDebugging(
       `[bridge] ${action}-pr failed ${response.status}${detail ? `: ${detail}` : ''}`,
     )
+    logFeatureBad(featureName, 'http_error')
     return false
   }
   logForDebugging(`[bridge] ${action}-pr ${repo}#${prNumber} ok`)
+  logFeatureOk(featureName)
   return true
 }
 
@@ -71,9 +81,14 @@ export async function setSlackThreadSubscription(
   baseUrl: string,
   getAccessToken: () => string | undefined,
 ): Promise<boolean> {
+  const featureName =
+    action === 'subscribe'
+      ? 'bridge_slack_subscribe'
+      : 'bridge_slack_unsubscribe'
   const accessToken = getAccessToken()
   if (!accessToken) {
     logForDebugging(`[bridge] No access token for ${action}-thread`)
+    logFeatureBad(featureName, 'no_token')
     return false
   }
   const url = `${baseUrl}/v1/code/slack/${action}-thread`
@@ -93,6 +108,7 @@ export async function setSlackThreadSubscription(
     logForDebugging(
       `[bridge] ${action}-thread request failed: ${errorMessage(err)}`,
     )
+    logFeatureBad(featureName, 'request_failed')
     return false
   }
   const ok =
@@ -102,9 +118,11 @@ export async function setSlackThreadSubscription(
     logForDebugging(
       `[bridge] ${action}-thread failed ${response.status}${detail ? `: ${detail}` : ''}`,
     )
+    logFeatureBad(featureName, 'http_error')
     return false
   }
   logForDebugging(`[bridge] ${action}-thread ${channel}/${threadTs} ok`)
+  logFeatureOk(featureName)
   return true
 }
 

@@ -17,6 +17,11 @@ import { mkdir, writeFile } from 'fs/promises'
 import { basename, join } from 'path'
 import { z } from 'zod/v4'
 import { getSessionId } from '../bootstrap/state.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { lazySchema } from '../utils/lazySchema.js'
@@ -127,9 +132,22 @@ export async function resolveInboundAttachments(
 ): Promise<string> {
   if (attachments.length === 0) return ''
   debug(`resolving ${attachments.length} attachment(s)`)
+  if (!getBridgeAccessToken()) {
+    debug('skip: no oauth token')
+    logFeatureSad('bridge_attachment_resolve', 'no_token')
+    return ''
+  }
   const paths = await Promise.all(attachments.map(resolveOne))
   const ok = paths.filter((p): p is string => p !== undefined)
-  if (ok.length === 0) return ''
+  if (ok.length === 0) {
+    logFeatureBad('bridge_attachment_resolve', 'all_failed')
+    return ''
+  }
+  if (ok.length < attachments.length) {
+    logFeatureSad('bridge_attachment_resolve', 'partial_failed')
+  } else {
+    logFeatureOk('bridge_attachment_resolve')
+  }
   // Quoted form — extractAtMentionedFiles truncates unquoted @refs at the
   // first space, which breaks any home dir with spaces (/Users/John Smith/).
   return ok.map(p => `@"${p}"`).join(' ') + ' '

@@ -4,6 +4,11 @@ import { hostname } from 'os'
 import { basename, join, resolve } from 'path'
 import { getRemoteSessionUrl } from '../constants/product.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
@@ -1593,6 +1598,7 @@ async function stopWorkWithRetry(
       logForDebugging(
         `[bridge:work] stopWork succeeded for workId=${workId} on attempt ${attempt}/${MAX_ATTEMPTS}`,
       )
+      logFeatureOk('bridge_work_stop')
       return
     } catch (err) {
       // Auth/permission errors won't be fixed by retrying
@@ -1601,8 +1607,10 @@ async function stopWorkWithRetry(
           logForDebugging(
             `[bridge:work] Suppressed stopWork 403 for ${workId}: ${err.message}`,
           )
+          logFeatureSad('bridge_work_stop', 'fatal_403')
         } else {
           logger.logError(`Failed to stop work ${workId}: ${err.message}`)
+          logFeatureBad('bridge_work_stop', 'fatal_403')
         }
         logForDiagnosticsNoPII('error', 'bridge_stop_work_failed', {
           attempts: attempt,
@@ -1624,6 +1632,7 @@ async function stopWorkWithRetry(
         logForDiagnosticsNoPII('error', 'bridge_stop_work_failed', {
           attempts: MAX_ATTEMPTS,
         })
+        logFeatureBad('bridge_work_stop', 'retries_exhausted')
       }
     }
   }

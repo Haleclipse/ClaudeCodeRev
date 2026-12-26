@@ -1,5 +1,6 @@
 import axios, { type AxiosResponse } from 'axios'
 
+import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import { redactGitRemoteCredentials } from '../utils/git.js'
 import {
   debugBody,
@@ -147,58 +148,64 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
     async registerBridgeEnvironment(
       config: BridgeConfig,
     ): Promise<{ environment_id: string; environment_secret: string }> {
-      debug(
-        `[bridge:api] POST /v1/environments/bridge bridgeId=${config.bridgeId}`,
-      )
+      return withFeatureHealth(
+        'bridge_environment_register',
+        async () => {
+          debug(
+            `[bridge:api] POST /v1/environments/bridge bridgeId=${config.bridgeId}`,
+          )
 
-      const response = await withOAuthRetry(
-        (token: string) =>
-          axios.post<{
-            environment_id: string
-            environment_secret: string
-          }>(
-            `${deps.baseUrl}/v1/environments/bridge`,
-            {
-              machine_name: config.machineName,
-              directory: config.dir,
-              branch: config.branch,
-              git_repo_url: config.gitRepoUrl,
-              // Advertise session capacity so claude.ai/code can show
-              // "2/4 sessions" badges and only block the picker when
-              // actually at capacity. Backends that don't yet accept
-              // this field will silently ignore it.
-              max_sessions: config.maxSessions,
-              // worker_type lets claude.ai filter environments by origin
-              // (e.g. assistant picker only shows assistant-mode workers).
-              // Desktop cowork app sends "cowork"; we send a distinct value.
-              metadata: { worker_type: config.workerType },
-              // Idempotent re-registration: if we have a backend-issued
-              // environment_id from a prior session (--session-id resume),
-              // send it back so the backend reattaches instead of creating
-              // a new env. The backend may still hand back a fresh ID if
-              // the old one expired — callers must compare the response.
-              ...(config.reuseEnvironmentId && {
-                environment_id: config.reuseEnvironmentId,
-              }),
-            },
-            {
-              headers: getHeaders(token),
-              timeout: 15_000,
-              validateStatus: status => status < 500,
-            },
-          ),
-        'Registration',
-      )
+          const response = await withOAuthRetry(
+            (token: string) =>
+              axios.post<{
+                environment_id: string
+                environment_secret: string
+              }>(
+                `${deps.baseUrl}/v1/environments/bridge`,
+                {
+                  machine_name: config.machineName,
+                  directory: config.dir,
+                  branch: config.branch,
+                  git_repo_url: config.gitRepoUrl,
+                  // Advertise session capacity so claude.ai/code can show
+                  // "2/4 sessions" badges and only block the picker when
+                  // actually at capacity. Backends that don't yet accept
+                  // this field will silently ignore it.
+                  max_sessions: config.maxSessions,
+                  // worker_type lets claude.ai filter environments by origin
+                  // (e.g. assistant picker only shows assistant-mode workers).
+                  // Desktop cowork app sends "cowork"; we send a distinct value.
+                  metadata: { worker_type: config.workerType },
+                  // Idempotent re-registration: if we have a backend-issued
+                  // environment_id from a prior session (--session-id resume),
+                  // send it back so the backend reattaches instead of creating
+                  // a new env. The backend may still hand back a fresh ID if
+                  // the old one expired — callers must compare the response.
+                  ...(config.reuseEnvironmentId && {
+                    environment_id: config.reuseEnvironmentId,
+                  }),
+                },
+                {
+                  headers: getHeaders(token),
+                  timeout: 15_000,
+                  validateStatus: status => status < 500,
+                },
+              ),
+            'Registration',
+          )
 
-      handleErrorStatus(response.status, response.data, 'Registration')
-      debug(
-        `[bridge:api] POST /v1/environments/bridge -> ${response.status} environment_id=${response.data.environment_id}`,
+          handleErrorStatus(response.status, response.data, 'Registration')
+          debug(
+            `[bridge:api] POST /v1/environments/bridge -> ${response.status} environment_id=${response.data.environment_id}`,
+          )
+          debug(
+            `[bridge:api] >>> ${debugBody({ machine_name: config.machineName, directory: config.dir, branch: config.branch, git_repo_url: redactGitRemoteCredentials(config.gitRepoUrl), max_sessions: config.maxSessions, metadata: { worker_type: config.workerType } })}`,
+          )
+          debug(`[bridge:api] <<< ${debugBody(response.data)}`)
+          return response.data
+        },
+        classifyBridgeApiError,
       )
-      debug(
-        `[bridge:api] >>> ${debugBody({ machine_name: config.machineName, directory: config.dir, branch: config.branch, git_repo_url: redactGitRemoteCredentials(config.gitRepoUrl), max_sessions: config.maxSessions, metadata: { worker_type: config.workerType } })}`,
-      )
-      debug(`[bridge:api] <<< ${debugBody(response.data)}`)
-      return response.data
     },
 
     async pollForWork(
@@ -369,29 +376,35 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
       environmentId: string,
       sessionId: string,
     ): Promise<void> {
-      validateBridgeId(environmentId, 'environmentId')
-      validateBridgeId(sessionId, 'sessionId')
+      return withFeatureHealth(
+        'bridge_session_reconnect',
+        async () => {
+          validateBridgeId(environmentId, 'environmentId')
+          validateBridgeId(sessionId, 'sessionId')
 
-      debug(
-        `[bridge:api] POST /v1/environments/${environmentId}/bridge/reconnect session_id=${sessionId}`,
+          debug(
+            `[bridge:api] POST /v1/environments/${environmentId}/bridge/reconnect session_id=${sessionId}`,
+          )
+
+          const response = await withOAuthRetry(
+            (token: string) =>
+              axios.post(
+                `${deps.baseUrl}/v1/environments/${environmentId}/bridge/reconnect`,
+                { session_id: sessionId },
+                {
+                  headers: getHeaders(token),
+                  timeout: 10_000,
+                  validateStatus: s => s < 500,
+                },
+              ),
+            'ReconnectSession',
+          )
+
+          handleErrorStatus(response.status, response.data, 'ReconnectSession')
+          debug(`[bridge:api] POST .../bridge/reconnect -> ${response.status}`)
+        },
+        classifyBridgeApiError,
       )
-
-      const response = await withOAuthRetry(
-        (token: string) =>
-          axios.post(
-            `${deps.baseUrl}/v1/environments/${environmentId}/bridge/reconnect`,
-            { session_id: sessionId },
-            {
-              headers: getHeaders(token),
-              timeout: 10_000,
-              validateStatus: s => s < 500,
-            },
-          ),
-        'ReconnectSession',
-      )
-
-      handleErrorStatus(response.status, response.data, 'ReconnectSession')
-      debug(`[bridge:api] POST .../bridge/reconnect -> ${response.status}`)
     },
 
     async heartbeatWork(
@@ -544,6 +557,19 @@ export function isSuppressible403(err: BridgeFatalError): boolean {
     err.message.includes('external_poll_sessions') ||
     err.message.includes('environments:manage')
   )
+}
+
+function classifyBridgeApiError(error: unknown): string {
+  if (error instanceof BridgeFatalError) {
+    return error.status === 401 ? 'auth_failed' : 'http_error'
+  }
+  if (error instanceof Error) {
+    if (error.message === BRIDGE_LOGIN_INSTRUCTION) return 'no_token'
+    if ('status' in error && typeof error.status === 'number') {
+      return 'http_error'
+    }
+  }
+  return 'request_failed'
 }
 
 function extractErrorTypeFromData(data: unknown): string | undefined {

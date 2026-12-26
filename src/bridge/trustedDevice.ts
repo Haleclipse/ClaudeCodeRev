@@ -3,6 +3,10 @@ import memoize from 'lodash-es/memoize.js'
 import { hostname } from 'os'
 import { getOauthConfig } from '../constants/oauth.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+} from '../services/analytics/featureHealth.js'
+import {
   checkGate_CACHED_OR_BLOCKING,
   getFeatureValue_CACHED_MAY_BE_STALE,
 } from '../services/analytics/growthbook.js'
@@ -231,6 +235,7 @@ export async function enrollTrustedDevice(): Promise<void> {
       logForDebugging(
         `[trusted-device] Enrollment request failed: ${errorMessage(err)}`,
       )
+      logFeatureBad('bridge_trusted_device_enroll', 'request_failed')
       return
     }
 
@@ -238,6 +243,7 @@ export async function enrollTrustedDevice(): Promise<void> {
       logForDebugging(
         `[trusted-device] Enrollment failed ${response.status}: ${jsonStringify(response.data).slice(0, 200)}`,
       )
+      logFeatureBad('bridge_trusted_device_enroll', 'http_error')
       return
     }
 
@@ -246,6 +252,7 @@ export async function enrollTrustedDevice(): Promise<void> {
       logForDebugging(
         '[trusted-device] Enrollment response missing device_token field',
       )
+      logFeatureBad('bridge_trusted_device_enroll', 'missing_token')
       return
     }
 
@@ -255,6 +262,7 @@ export async function enrollTrustedDevice(): Promise<void> {
         logForDebugging(
           '[trusted-device] Cannot read storage, skipping token persist',
         )
+        logFeatureBad('bridge_trusted_device_enroll', 'storage_failed')
         return
       }
       storageData.trustedDeviceToken = token
@@ -263,18 +271,22 @@ export async function enrollTrustedDevice(): Promise<void> {
         logForDebugging(
           `[trusted-device] Failed to persist token: ${result.warning ?? 'unknown'}`,
         )
+        logFeatureBad('bridge_trusted_device_enroll', 'storage_failed')
         return
       }
       readStoredTrustedDeviceToken.cache?.clear?.()
       logForDebugging(
         `[trusted-device] Enrolled device_id=${response.data.device_id ?? 'unknown'}`,
       )
+      logFeatureOk('bridge_trusted_device_enroll')
     } catch (err: unknown) {
       logForDebugging(
         `[trusted-device] Storage write failed: ${errorMessage(err)}`,
       )
+      logFeatureBad('bridge_trusted_device_enroll', 'storage_failed')
     }
   } catch (err: unknown) {
     logForDebugging(`[trusted-device] Enrollment error: ${errorMessage(err)}`)
+    logFeatureBad('bridge_trusted_device_enroll', 'unexpected_error')
   }
 }
