@@ -31,15 +31,16 @@ import {
 import { homedir } from 'os'
 import { basename, delimiter, dirname, join, resolve } from 'path'
 import { valid } from 'semver'
-import {
-  logFeatureOk,
-  logFeatureSad,
-} from 'src/services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
 import { getMaxVersion, shouldSkipVersion } from '../autoUpdater.js'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { getGlobalConfig, saveGlobalConfig } from '../config.js'
@@ -859,6 +860,7 @@ export async function checkInstall(
 
   const dirs = getBaseDirectories()
   const messages: SetupMessage[] = []
+  const problems: string[] = []
   const localBinDir = dirname(dirs.executable)
   const resolvedLocalBinPath = resolve(localBinDir)
   const platform = getPlatform()
@@ -873,6 +875,7 @@ export async function checkInstall(
       userActionRequired: true,
       type: 'error',
     })
+    problems.push('bin_dir_missing')
   }
 
   // Check if claude executable exists and is valid.
@@ -890,6 +893,7 @@ export async function checkInstall(
         userActionRequired: true,
         type: 'error',
       })
+      problems.push('executable_missing')
     }
   } else {
     try {
@@ -901,6 +905,7 @@ export async function checkInstall(
           userActionRequired: true,
           type: 'error',
         })
+        problems.push('executable_invalid')
       }
     } catch (e) {
       if (isENOENT(e)) {
@@ -909,6 +914,7 @@ export async function checkInstall(
           userActionRequired: true,
           type: 'error',
         })
+        problems.push('executable_missing')
       } else {
         // EINVAL (not a symlink) or other — check as regular binary
         if (!(await isPossibleClaudeBinary(dirs.executable))) {
@@ -917,6 +923,7 @@ export async function checkInstall(
             userActionRequired: true,
             type: 'error',
           })
+          problems.push('executable_invalid')
         }
       }
     }
@@ -941,6 +948,7 @@ export async function checkInstall(
     })
 
   if (!isInCurrentPath) {
+    problems.push('not_in_path')
     if (isWindows) {
       // Windows-specific PATH instructions
       const windowsBinPath = localBinDir.replaceAll('/', '\\')
@@ -966,6 +974,11 @@ export async function checkInstall(
     }
   }
 
+  if (problems.length === 0) {
+    logFeatureOk('native_check_install')
+  } else {
+    logFeatureSad('native_check_install', problems[0]!)
+  }
   return messages
 }
 
@@ -1302,6 +1315,9 @@ export async function cleanupOldVersions(): Promise<void> {
   } catch (error) {
     if (!isENOENT(error)) {
       logForDebugging(`Failed to readdir versions directory: ${error}`)
+      logFeatureSad('native_cleanup_versions', 'readdir_failed')
+    } else {
+      logFeatureOk('native_cleanup_versions')
     }
     return
   }
@@ -1371,6 +1387,7 @@ export async function cleanupOldVersions(): Promise<void> {
   }
 
   if (versionFiles.length === 0) {
+    logFeatureOk('native_cleanup_versions')
     return
   }
 
@@ -1439,6 +1456,7 @@ export async function cleanupOldVersions(): Promise<void> {
         lock_failed_count: 0,
         error_count: 0,
       })
+      logFeatureOk('native_cleanup_versions')
       return
     }
 
@@ -1477,9 +1495,19 @@ export async function cleanupOldVersions(): Promise<void> {
       lock_failed_count: lockFailedCount,
       error_count: errorCount,
     })
+    if (errorCount > 0) {
+      logFeatureSad('native_cleanup_versions', 'delete_errors')
+    } else if (lockFailedCount > 0) {
+      logFeatureSad('native_cleanup_versions', 'lock_failed')
+    } else {
+      logFeatureOk('native_cleanup_versions')
+    }
   } catch (error) {
     if (!isENOENT(error)) {
       logError(new Error(`Version cleanup failed: ${error}`))
+      logFeatureSad('native_cleanup_versions', 'unexpected_error')
+    } else {
+      logFeatureOk('native_cleanup_versions')
     }
   }
 }
@@ -1514,17 +1542,21 @@ export async function removeInstalledSymlink(): Promise<void> {
       logForDebugging(
         `Skipping removal of ${dirs.executable} - appears to be npm-managed`,
       )
+      logFeatureOk('native_remove_symlink')
       return
     }
 
     // It's a native binary symlink, safe to remove
     await unlink(dirs.executable)
     logForDebugging(`Removed claude symlink at ${dirs.executable}`)
+    logFeatureOk('native_remove_symlink')
   } catch (error) {
     if (isENOENT(error)) {
+      logFeatureOk('native_remove_symlink')
       return
     }
     logError(new Error(`Failed to remove claude symlink: ${error}`))
+    logFeatureBad('native_remove_symlink', 'unlink_failed')
   }
 }
 
@@ -1535,6 +1567,7 @@ export async function removeInstalledSymlink(): Promise<void> {
 export async function cleanupShellAliases(): Promise<SetupMessage[]> {
   const messages: SetupMessage[] = []
   const configMap = getShellConfigPaths()
+  let writeFailed = false
 
   for (const [shellType, configFile] of Object.entries(configMap)) {
     try {
@@ -1553,6 +1586,7 @@ export async function cleanupShellAliases(): Promise<SetupMessage[]> {
         logForDebugging(`Cleaned up claude alias from ${shellType} config`)
       }
     } catch (error) {
+      writeFailed = true
       logError(error)
       messages.push({
         message: `Failed to clean up ${configFile}: ${error}`,
@@ -1562,6 +1596,11 @@ export async function cleanupShellAliases(): Promise<SetupMessage[]> {
     }
   }
 
+  if (writeFailed) {
+    logFeatureSad('native_cleanup_aliases', 'config_write_failed')
+  } else {
+    logFeatureOk('native_cleanup_aliases')
+  }
   return messages
 }
 
@@ -1704,6 +1743,8 @@ export async function cleanupNpmInstallations(): Promise<{
   const errors: string[] = []
   const warnings: string[] = []
   let removed = 0
+  let npmFailed = false
+  let localFailed = false
 
   // Always attempt to remove @anthropic-ai/claude-code
   const codePackageResult = await attemptNpmUninstall(
@@ -1716,6 +1757,7 @@ export async function cleanupNpmInstallations(): Promise<{
     }
   } else if (codePackageResult.error) {
     errors.push(codePackageResult.error)
+    npmFailed = true
   }
 
   // Also attempt to remove MACRO.PACKAGE_URL if it's defined and different
@@ -1728,6 +1770,7 @@ export async function cleanupNpmInstallations(): Promise<{
       }
     } else if (macroPackageResult.error) {
       errors.push(macroPackageResult.error)
+      npmFailed = true
     }
   }
 
@@ -1744,8 +1787,20 @@ export async function cleanupNpmInstallations(): Promise<{
       logForDebugging(`Failed to remove local installation: ${error}`, {
         level: 'error',
       })
+      localFailed = true
     }
   }
 
+  if (errors.length === 0) {
+    logFeatureOk('native_cleanup_npm')
+  } else if (removed > 0) {
+    logFeatureSad('native_cleanup_npm', 'partial_errors')
+  } else if (npmFailed && !localFailed) {
+    logFeatureBad('native_cleanup_npm', 'npm_uninstall_failed')
+  } else if (localFailed && !npmFailed) {
+    logFeatureBad('native_cleanup_npm', 'local_install_remove_failed')
+  } else {
+    logFeatureBad('native_cleanup_npm', 'npm_uninstall_failed')
+  }
   return { removed, errors, warnings }
 }
