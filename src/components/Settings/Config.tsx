@@ -114,6 +114,7 @@ import type {
   CommandResultDisplay,
 } from '../../commands.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import { isAgentsFleetEnabled } from '../../cli/fleetGate.js'
 import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetUsage.js'
 import {
   getPushReachability,
@@ -890,6 +891,30 @@ export function Config({
           },
         ]
       : []),
+    ...(isAgentsFleetEnabled()
+      ? [
+          {
+            id: 'defaultToAgentsView',
+            label: 'Open agents view by default',
+            value: globalConfig.defaultToAgentsView ?? false,
+            type: 'boolean' as const,
+            onChange(defaultToAgentsView: boolean) {
+              saveGlobalConfig(current => ({
+                ...current,
+                defaultToAgentsView,
+              }))
+              setGlobalConfig({ ...getGlobalConfig(), defaultToAgentsView })
+              logEvent('tengu_config_changed', {
+                setting:
+                  'defaultToAgentsView' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                value: String(
+                  defaultToAgentsView,
+                ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              })
+            },
+          },
+        ]
+      : []),
     ...(isFgLeftArrowAgentsAvailable()
       ? [
           {
@@ -1615,6 +1640,14 @@ export function Config({
     ) {
       formattedChanges.push(
         `${(globalConfig.leftArrowOpensAgents ?? true) ? 'Enabled' : 'Disabled'} ${LEFT_ARROW} opens agents`,
+      )
+    }
+    if (
+      globalConfig.defaultToAgentsView !==
+      initialConfig.current.defaultToAgentsView
+    ) {
+      formattedChanges.push(
+        `${globalConfig.defaultToAgentsView ? 'Enabled' : 'Disabled'} open agents view by default`,
       )
     }
     if (

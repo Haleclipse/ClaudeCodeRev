@@ -495,6 +495,8 @@ export type GlobalConfig = {
 
   // Left arrow on an empty prompt opens agents (undefined → true)
   leftArrowOpensAgents?: boolean
+  // A bare `claude` opens the agents view (undefined → false)
+  defaultToAgentsView?: boolean
   // Set once background sessions have been used
   hasUsedAgentsFleet?: boolean
 
@@ -716,6 +718,7 @@ export const GLOBAL_CONFIG_KEYS = [
   'copyFullResponse',
   'copyOnSelect',
   'leftArrowOpensAgents',
+  'defaultToAgentsView',
   'permissionExplainerEnabled',
   'prStatusFooterEnabled',
   'remoteControlAtStartup',

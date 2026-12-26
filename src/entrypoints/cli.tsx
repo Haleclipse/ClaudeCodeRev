@@ -47,7 +47,7 @@ if (feature('ABLATION_BASELINE') && process.env.CLAUDE_CODE_ABLATION_BASELINE) {
   }
 }
 
-/** Whether `claude agents` has nothing but debug flags after it. */
+/** Whether `args` are nothing but debug flags. */
 function isOnlyDebugArgs(args: string[]): boolean {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
@@ -363,48 +363,68 @@ async function main(): Promise<void> {
     return
   }
 
-  // Fast-path for `claude agents`: the agents view instead of the CLI
+  // Fast-path for the agents view instead of the CLI: `claude agents`, or a bare
+  // `claude` at a terminal with `defaultToAgentsView` set
+  const isAgentsCommand =
+    args[0] === 'agents' && isOnlyDebugArgs(args.slice(1))
   if (
     feature('BG_SESSIONS') &&
-    args[0] === 'agents' &&
-    isOnlyDebugArgs(args.slice(1)) &&
+    (isAgentsCommand || (isOnlyDebugArgs(args) && process.stdin.isTTY)) &&
     process.stdout.isTTY
   ) {
-    const { enableConfigs } = await import('../utils/config.js')
-    enableConfigs()
-    const { applySafeConfigEnvironmentVariables } = await import(
-      '../utils/managedEnv.js'
+    const { startCapturingEarlyInput, consumeEarlyInput } = await import(
+      '../utils/earlyInput.js'
     )
-    applySafeConfigEnvironmentVariables()
-    const { isAgentsFleetEnabled, ensureFleetGateHydrated } = await import(
-      '../cli/fleetGate.js'
+    startCapturingEarlyInput()
+    const { enableConfigs, getGlobalConfig } = await import(
+      '../utils/config.js'
     )
-    await ensureFleetGateHydrated()
-    if (isAgentsFleetEnabled()) {
-      const { initializeErrorLogSink } = await import('../utils/errorLogSink.js')
-      const { initializeAnalyticsSink } = await import(
-        '../services/analytics/sink.js'
+    let openAgentsView = false
+    // A config that cannot be read leaves it to the normal startup
+    try {
+      enableConfigs()
+      openAgentsView =
+        isAgentsCommand || getGlobalConfig().defaultToAgentsView === true
+    } catch {}
+    if (openAgentsView) {
+      const { applySafeConfigEnvironmentVariables } = await import(
+        '../utils/managedEnv.js'
       )
-      const { initialize1PEventLogging } = await import(
-        '../services/analytics/firstPartyEventLogger.js'
+      applySafeConfigEnvironmentVariables()
+      const { isAgentsFleetEnabled, ensureFleetGateHydrated } = await import(
+        '../cli/fleetGate.js'
       )
-      const { setupGracefulShutdown, gracefulShutdown } = await import(
-        '../utils/gracefulShutdown.js'
-      )
-      const { setIsInteractive } = await import('../bootstrap/state.js')
-      initializeErrorLogSink()
-      initializeAnalyticsSink()
-      initialize1PEventLogging()
-      const { logEvent } = await import('../services/analytics/index.js')
-      logEvent('tengu_fleetview', {})
-      setIsInteractive(true)
-      setupGracefulShutdown()
-      const { mountFleetView } = await import('../screens/FleetView.js')
-      const { createRoot } = await import('../ink.js')
-      const root = await createRoot({ exitOnCtrlC: false })
-      await mountFleetView(root)
-      await gracefulShutdown(0, 'other', { suppressResumeHint: true })
-      return
+      await ensureFleetGateHydrated()
+      if (isAgentsFleetEnabled()) {
+        const { initializeErrorLogSink } = await import(
+          '../utils/errorLogSink.js'
+        )
+        const { initializeAnalyticsSink } = await import(
+          '../services/analytics/sink.js'
+        )
+        const { initialize1PEventLogging } = await import(
+          '../services/analytics/firstPartyEventLogger.js'
+        )
+        const { setupGracefulShutdown, gracefulShutdown } = await import(
+          '../utils/gracefulShutdown.js'
+        )
+        const { setIsInteractive } = await import('../bootstrap/state.js')
+        initializeErrorLogSink()
+        initializeAnalyticsSink()
+        initialize1PEventLogging()
+        const { logEvent } = await import('../services/analytics/index.js')
+        logEvent('tengu_fleetview', {})
+        setIsInteractive(true)
+        setupGracefulShutdown()
+        const { mountFleetView } = await import('../screens/FleetView.js')
+        const { createRoot } = await import('../ink.js')
+        // Keys typed while loading are not for the view
+        consumeEarlyInput()
+        const root = await createRoot({ exitOnCtrlC: false })
+        await mountFleetView(root)
+        await gracefulShutdown(0, 'other', { suppressResumeHint: true })
+        return
+      }
     }
   }
 
