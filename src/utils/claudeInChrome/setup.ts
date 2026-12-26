@@ -40,11 +40,6 @@ const NATIVE_HOST_IDENTIFIER = 'com.anthropic.claude_code_browser_extension'
 const NATIVE_HOST_MANIFEST_NAME = `${NATIVE_HOST_IDENTIFIER}.json`
 
 export function shouldEnableClaudeInChrome(chromeFlag?: boolean): boolean {
-  // Disable by default in non-interactive sessions (e.g., SDK, CI)
-  if (getIsNonInteractiveSession() && chromeFlag !== true) {
-    return false
-  }
-
   // Check CLI flags
   if (chromeFlag === true) {
     return true
@@ -58,6 +53,11 @@ export function shouldEnableClaudeInChrome(chromeFlag?: boolean): boolean {
     return true
   }
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_ENABLE_CFC)) {
+    return false
+  }
+
+  // Disable by default in non-interactive sessions (e.g., SDK, CI)
+  if (getIsNonInteractiveSession()) {
     return false
   }
 
