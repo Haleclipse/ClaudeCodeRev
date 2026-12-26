@@ -2,6 +2,7 @@ import figures from 'figures'
 import * as React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import {
+  clearCommandMemoizationCaches,
   type Command,
   type CommandBase,
   type CommandResultDisplay,
@@ -21,7 +22,10 @@ import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import { estimateSkillFrontmatterTokens } from '../../skills/loadSkillsDir.js'
 import { formatTokens } from '../../utils/format.js'
 import { getSettingSourceName } from '../../utils/settings/constants.js'
-import { getSettingsForSource } from '../../utils/settings/settings.js'
+import {
+  getSettingsForSource,
+  updateSettingsForSource,
+} from '../../utils/settings/settings.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { EmptyState } from '../design-system/EmptyState.js'
@@ -174,7 +178,6 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
 
   // Effective state per skill: locked value, then localSettings, then
   // project / user settings, then "on"
-  // The setter has no visible caller
   const [draftStates, setDraftStates] = useState(() => {
     const states: Record<string, SkillOverrideState> = {}
     for (const skill of skills) {
@@ -220,37 +223,63 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
   const { rows } = useModalOrTerminalSize(useTerminalSize())
   const visibleCount = clamp(rows - 13, 4, filteredSkills.length)
 
-  // Toggling and saving overrides are not visible: space does nothing. Enter
-  // puts the focused skill in the prompt while it is still listed.
+  // Space cycles the focused skill's drafted state, unless it is locked
   const handleToggle = () => {
-    return
-    // Gated: not visible. Inferred from the state list the bundle keeps: cycle
-    // the focused skill's drafted state
-    const index = SKILL_OVERRIDE_STATES.indexOf(draftStates[focusedSkill.name])
-    setDraftStates({
-      ...draftStates,
-      [focusedSkill.name]:
-        SKILL_OVERRIDE_STATES[(index + 1) % SKILL_OVERRIDE_STATES.length],
+    const skill = focusedSkill
+    if (!skill || !filteredSkills.includes(skill)) return
+    if (lockedOverrides.has(skill)) return
+    setDraftStates(prev => {
+      const current = prev[skill.name] ?? 'on'
+      const next =
+        SKILL_OVERRIDE_STATES[
+          (SKILL_OVERRIDE_STATES.indexOf(current) + 1) %
+            SKILL_OVERRIDE_STATES.length
+        ]
+      return { ...prev, [skill.name]: next }
     })
   }
+  // Enter saves the drafts to localSettings: a draft equal to the inherited
+  // value removes the local entry, and only entries that differ from the
+  // current local value are written
   const handleDone = () => {
-    if (focusedSkill && filteredSkills.includes(focusedSkill)) {
-      const nextInput =
-        focusedSkill.userInvocable !== false
-          ? `/${focusedSkill.name} `
-          : `use the ${focusedSkill.name} skill `
-      onExit(undefined, { display: 'skip', nextInput })
-    } else {
-      onExit('Skills dialog dismissed', { display: 'system' })
+    const lockedNames = new Set(
+      Array.from(lockedOverrides.keys(), skill => skill.name),
+    )
+    const seen = new Set(lockedNames)
+    const updates: Record<string, SkillOverrideState | undefined> = {}
+    let writeCount = 0
+    let changedCount = 0
+    for (const skill of skills) {
+      if (seen.has(skill.name)) continue
+      seen.add(skill.name)
+      const draft = draftStates[skill.name] ?? 'on'
+      const inherited = mergedOverrides.get(skill.name) ?? 'on'
+      const effective = localOverrides[skill.name] ?? inherited
+      const value = draft === inherited ? undefined : draft
+      if (value !== localOverrides[skill.name]) {
+        updates[skill.name] = value
+        writeCount++
+      }
+      if (draft !== effective) changedCount++
     }
-    return
-    // Gated: saving the drafted states is not visible. The bundle leaves five
-    // name slots for locals declared here
-    const previous = localOverrides
-    const next: Record<string, SkillOverrideState> = {}
-    const changed: string[] = []
-    const locked = lockedOverrides
-    const inherited = mergedOverrides
+    if (writeCount > 0) {
+      const { error } = updateSettingsForSource('localSettings', {
+        skillOverrides: updates,
+      })
+      if (error) {
+        onExit(`Failed to save skill overrides: ${error.message}`, {
+          display: 'system',
+        })
+        return
+      }
+      clearCommandMemoizationCaches()
+    }
+    onExit(
+      changedCount > 0
+        ? `Updated ${changedCount} skill ${plural(changedCount, 'override')}`
+        : 'No changes',
+      { display: 'system' },
+    )
   }
 
   const cycleKey = useShortcutDisplay('select:accept', 'Settings', 'space')
@@ -342,7 +371,7 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
     ? 'type to filter · ↓/enter to select · esc to clear'
     : filteredSkills.length === 0
       ? `/ to search, ${cancelKey} to cancel`
-      : `${doneKey} to use, / to search, ${sortKey} to sort, ${cancelKey} to close`
+      : `${cycleKey} to cycle, ${doneKey} to save, / to search, ${sortKey} to sort, ${cancelKey} to cancel`
 
   return (
     <Dialog

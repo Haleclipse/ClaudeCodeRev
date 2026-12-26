@@ -238,8 +238,7 @@ import oauthRefresh from './commands/oauth-refresh/index.js'
 import debugToolCall from './commands/debug-tool-call/index.js'
 import internalStubB from './commands/internal-stub-b/index.js'
 import { getSettingSourceName } from './utils/settings/constants.js'
-// Side-effect import; no visible usage.
-import './utils/settings/settings.js'
+import { getInitialSettings } from './utils/settings/settings.js'
 import {
   type Command,
   getCommandName,
@@ -642,10 +641,12 @@ export function getMcpSkillCommands(
 export type SkillOverride = 'on' | 'name-only' | 'user-invocable-only' | 'off'
 
 /**
- * Per-skill override from the skillOverrides setting. Always 'on'.
+ * Per-skill override from the skillOverrides setting. Plugin skills and
+ * non-prompt commands are always 'on'.
  */
-export function getSkillOverride(_cmd: Command): SkillOverride {
-  return 'on'
+export function getSkillOverride(cmd: Command): SkillOverride {
+  if (cmd.type !== 'prompt' || cmd.source === 'plugin') return 'on'
+  return getInitialSettings().skillOverrides?.[cmd.name] ?? 'on'
 }
 
 /** Overridden to 'user-invocable-only' or 'off': not model-invocable. */
