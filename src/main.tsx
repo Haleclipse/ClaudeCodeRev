@@ -317,13 +317,11 @@ import {
   parseToolListFromCLI,
   verifyAutoModeGateAccess,
 } from './utils/permissions/permissionSetup.js'
-import { cleanupOrphanedPluginVersionsInBackground } from './utils/plugins/cacheUtils.js'
-import { initializeVersionedPlugins } from './utils/plugins/installedPluginsManager.js'
 import { loadPluginLspServers } from './utils/plugins/lspPluginIntegration.js'
 import { getManagedPluginNames } from './utils/plugins/managedPlugins.js'
 import { loadPluginMcpServers } from './utils/plugins/mcpPluginIntegration.js'
-import { getGlobExclusionsForPluginCache } from './utils/plugins/orphanedPluginFilter.js'
 import { getPluginSeedDirs } from './utils/plugins/pluginDirectories.js'
+import { initPluginsOnStartup } from './utils/plugins/initPluginsOnStartup.js'
 import { countFilesRoundedRg } from './utils/ripgrep.js'
 import {
   cacheAgentName,
@@ -3787,34 +3785,17 @@ async function run(): Promise<CommanderCommand> {
         })
       })
 
-      // Initialize versioned plugins system (triggers V1→V2 migration if
-      // needed). Then run orphan GC, THEN warm the Grep/Glob exclusion cache.
-      // Sequencing matters: the warmup scans disk for .orphaned_at markers,
-      // so it must see the GC's Pass 1 (remove markers from reinstalled
-      // versions) and Pass 2 (stamp unmarked orphans) already applied. The
-      // warm also lands before autoupdate (fires on first submit in REPL)
-      // can orphan this session's active version underneath us.
+      // Initialize versioned plugins system, orphan GC and the exclusion cache.
       // --bare / SIMPLE: skip plugin version sync + orphan cleanup. These
       // are install/upgrade bookkeeping that scripted calls don't need —
-      // the next interactive session will reconcile. The await here was
-      // blocking -p on a marketplace round-trip.
+      // the next interactive session will reconcile.
       if (isBareMode()) {
         // skip — no-op
-      } else if (isNonInteractiveSession) {
-        // In headless mode, await to ensure plugin sync completes before CLI exits
-        await initializeVersionedPlugins()
-        profileCheckpoint('action_after_plugins_init')
-        void cleanupOrphanedPluginVersionsInBackground().then(() =>
-          getGlobExclusionsForPluginCache(),
-        )
       } else {
-        // In interactive mode, fire-and-forget — this is purely bookkeeping
-        // that doesn't affect runtime behavior of the current session
-        void initializeVersionedPlugins().then(async () => {
-          profileCheckpoint('action_after_plugins_init')
-          await cleanupOrphanedPluginVersionsInBackground()
-          void getGlobExclusionsForPluginCache()
-        })
+        // Fire-and-forget: this is purely bookkeeping that doesn't affect
+        // runtime behavior of the current session. In headless mode the exit
+        // cleanup waits for the plugin sync.
+        initPluginsOnStartup({ deferToCleanup: isNonInteractiveSession })
       }
 
       const setupTrigger =

@@ -50,6 +50,13 @@ const PHASE_DEFINITIONS = {
   import_time: ['cli_entry', 'main_tsx_imports_loaded'],
   init_time: ['init_function_start', 'init_function_end'],
   settings_time: ['eagerLoadSettings_start', 'eagerLoadSettings_end'],
+  tools_loaded: ['init_function_end', 'action_tools_loaded'],
+  mcp_configs: ['action_tools_loaded', 'action_mcp_configs_loaded'],
+  plugins_init: ['action_mcp_configs_loaded', 'action_after_plugins_init'],
+  headless_setup: ['action_after_plugins_init', 'before_validateForceLoginOrg'],
+  force_login_org: ['before_validateForceLoginOrg', 'before_connectMcp'],
+  mcp_connect: ['before_connectMcp', 'after_connectMcp_claudeai'],
+  prewait: ['after_connectMcp_claudeai', 'after_print_import'],
   total_time: ['cli_entry', 'main_after_run'],
 } as const
 
