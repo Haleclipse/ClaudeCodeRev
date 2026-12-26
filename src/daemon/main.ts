@@ -30,14 +30,14 @@ import { safeParseJSON } from '../utils/json.js'
 import { logError } from '../utils/log.js'
 import { lockCurrentVersion } from '../utils/nativeInstaller/index.js'
 import { getPlatform } from '../utils/platform.js'
-import { getRelaunchCommand } from '../utils/relaunchCommand.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { plural } from '../utils/stringUtils.js'
 import { sendControlRequest } from './link.js'
-import { daemonSpawnEnv, waitForPing } from './onDemand.js'
+import { waitForPing } from './onDemand.js'
 import { DAEMON_PROTOCOL_VERSION, type LeaseClient } from './protocol.js'
 import { reapBackgroundSessions } from './reap.js'
+import { spawnDaemon } from './spawnDaemon.js'
 import {
   type DaemonLock,
   readLiveDaemonLock,
@@ -398,7 +398,7 @@ export async function daemonMain(args: string[]): Promise<void> {
         if (runOrigin === 'service') {
           return flushAndExit(EXIT_CODE_SERVICE_RESTART)
         }
-        restartIntoNewBinary(jsonPath, logPath, runOrigin, spawnedBy)
+        await restartIntoNewBinary(jsonPath, logPath, runOrigin, spawnedBy)
       }
       return flushAndExit(exitCode)
     }
@@ -729,34 +729,31 @@ export async function daemonMain(args: string[]): Promise<void> {
 }
 
 /** Start the new binary detached with the same config, log and origin. */
-function restartIntoNewBinary(
+async function restartIntoNewBinary(
   jsonPath: string,
   logPath: string,
   origin: DaemonOrigin,
   spawnedBy: LeaseClient | undefined,
-): void {
-  const { cmd, prefixArgs } = getRelaunchCommand()
-  spawn(
-    cmd,
-    [
-      ...prefixArgs,
-      'daemon',
-      'run',
-      '--json-path',
-      jsonPath,
-      '--log-file',
-      logPath,
-      '--origin',
-      origin,
-      ...(spawnedBy ? ['--spawned-by', jsonStringify(spawnedBy)] : []),
-    ],
-    {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      env: daemonSpawnEnv(),
-    },
-  ).unref()
+): Promise<void> {
+  const error = await spawnDaemon([
+    'daemon',
+    'run',
+    '--json-path',
+    jsonPath,
+    '--log-file',
+    logPath,
+    '--origin',
+    origin,
+    ...(spawnedBy ? ['--spawned-by', jsonStringify(spawnedBy)] : []),
+  ])
+  if (error) {
+    logError(`daemon: upgrade self-respawn failed: ${errorMessage(error)}`)
+    await logEventTo1PAwaitable('tengu_bg_daemon_spawn_failed', {
+      respawn: true,
+      errno_enoent: getErrnoCode(error) === 'ENOENT',
+      errno_eacces: getErrnoCode(error) === 'EACCES',
+    })
+  }
 }
 
 /** Follow the daemon log until interrupted. */

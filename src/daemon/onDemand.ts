@@ -1,6 +1,5 @@
 // Client side: make sure a daemon is reachable, starting one when it is not.
 
-import { spawn } from 'child_process'
 import {
   bgSupervisorNoun,
   isDaemonCliEnabled,
@@ -17,10 +16,8 @@ import { logForDebugging } from 'src/utils/debug.js'
 import { errorMessage, getErrnoCode } from 'src/utils/errors.js'
 import { killProcess } from 'src/utils/killProcess.js'
 import { getPlatform } from 'src/utils/platform.js'
-import { plainTextStorage } from 'src/utils/secureStorage/plainTextStorage.js'
 import { lstat, readFile } from 'fs/promises'
 import { setTimeout as delay } from 'timers/promises'
-import { getRelaunchCommand } from '../utils/relaunchCommand.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { readLiveDaemonLock } from './daemonLock.js'
 import {
@@ -32,6 +29,7 @@ import {
 import { sendControlRequest } from './link.js'
 import { getDaemonControlSockPath } from './paths.js'
 import { DAEMON_PROTOCOL_VERSION } from './protocol.js'
+import { spawnDaemon } from './spawnDaemon.js'
 
 export type EnsureDaemonResult =
   | { ok: true }
@@ -201,42 +199,19 @@ export async function ensureDaemon(
       return { ok: false, reason: failure }
     }
   }
-  const { cmd, prefixArgs } = getRelaunchCommand()
   const spawnedBy = jsonStringify({
     label: getSpawnedByLabel(),
     cwd: getCwd(),
     pid: process.pid,
   })
-  let spawnError: unknown
-  try {
-    const child = spawn(
-      cmd,
-      [
-        ...prefixArgs,
-        'daemon',
-        'run',
-        '--origin',
-        'transient',
-        '--spawned-by',
-        spawnedBy,
-      ],
-      {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-        env: daemonSpawnEnv(),
-      },
-    )
-    child.once('error', error => {
-      spawnError = error
-    })
-    child.unref()
-  } catch (error) {
-    spawnError = error
-  }
-  // A launch that fails (ENOENT, EACCES) is reported by the child's 'error'
-  // event rather than thrown
-  await new Promise(resolve => setImmediate(resolve))
+  const spawnError = await spawnDaemon([
+    'daemon',
+    'run',
+    '--origin',
+    'transient',
+    '--spawned-by',
+    spawnedBy,
+  ])
   if (spawnError) {
     logEvent('tengu_bg_daemon_spawn_failed', {
       errno_enoent: getErrnoCode(spawnError) === 'ENOENT',
@@ -354,25 +329,4 @@ function canOfferServiceInstall(): boolean {
     !process.env.CLAUDE_CONFIG_DIR &&
     isDaemonCliEnabled()
   )
-}
-
-/**
- * Environment of a daemon started from here. Outside macOS an OAuth token from
- * the environment is dropped when the stored credentials can be refreshed.
- */
-export function daemonSpawnEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, INVOCATION_ID: '' }
-  if (
-    getPlatform() !== 'macos' &&
-    process.env.CLAUDE_CODE_OAUTH_TOKEN &&
-    (
-      plainTextStorage.read() as {
-        claudeAiOauth?: { refreshToken?: string }
-      } | null
-    )?.claudeAiOauth?.refreshToken
-  ) {
-    delete env.CLAUDE_CODE_OAUTH_TOKEN
-    delete env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR
-  }
-  return env
 }
