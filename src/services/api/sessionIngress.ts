@@ -12,6 +12,11 @@ import { getSessionIngressAuthToken } from '../../utils/sessionIngressAuth.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { getOAuthHeaders } from '../../utils/teleport/api.js'
+import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
 
 interface SessionIngressError {
   error?: {
@@ -334,6 +339,7 @@ export async function getTeleportEvents(
     } catch (e) {
       logError(new Error(`Teleport events fetch failed: ${errorMessage(e)}`))
       logForDiagnosticsNoPII('error', 'teleport_events_fetch_fail')
+      logFeatureBad('api_teleport_events_fetch', 'network_error')
       return null
     }
 
@@ -355,11 +361,13 @@ export async function getTeleportEvents(
         `[teleport] Session ${sessionId} not found (page ${pages})`,
       )
       logForDiagnosticsNoPII('warn', 'teleport_events_not_found')
+      logFeatureSad('api_teleport_events_fetch', 'not_found')
       return pages === 0 ? null : all
     }
 
     if (response.status === 401) {
       logForDiagnosticsNoPII('error', 'teleport_events_bad_token')
+      logFeatureSad('api_teleport_events_fetch', 'auth_expired')
       const message =
         'Your session has expired. Please run /login to sign in again.'
       throw new TeleportOperationError(message, message)
@@ -367,6 +375,7 @@ export async function getTeleportEvents(
 
     if (response.status === 403) {
       logForDiagnosticsNoPII('error', 'teleport_events_forbidden')
+      logFeatureSad('api_teleport_events_fetch', 'forbidden')
       const body = response.data as unknown as
         | { error?: { resource?: string; message?: string } }
         | undefined
@@ -388,6 +397,7 @@ export async function getTeleportEvents(
         ),
       )
       logForDiagnosticsNoPII('error', 'teleport_events_bad_status')
+      logFeatureBad('api_teleport_events_fetch', 'bad_status')
       return null
     }
 
@@ -399,6 +409,7 @@ export async function getTeleportEvents(
         ),
       )
       logForDiagnosticsNoPII('error', 'teleport_events_invalid_shape')
+      logFeatureBad('api_teleport_events_fetch', 'bad_status')
       return null
     }
 
@@ -428,6 +439,9 @@ export async function getTeleportEvents(
       new Error(`Teleport events hit page cap (${maxPages}) for ${sessionId}`),
     )
     logForDiagnosticsNoPII('warn', 'teleport_events_page_cap')
+    logFeatureSad('api_teleport_events_fetch', 'page_cap')
+  } else {
+    logFeatureOk('api_teleport_events_fetch')
   }
 
   logForDebugging(
@@ -465,6 +479,7 @@ async function fetchSessionLogsFromUrl(
           ),
         )
         logForDiagnosticsNoPII('error', 'session_get_fail_invalid_response')
+        logFeatureBad('api_session_logs_fetch', 'invalid_response')
         return null
       }
 
@@ -472,18 +487,21 @@ async function fetchSessionLogsFromUrl(
       logForDebugging(
         `Fetched ${logs.length} session logs for session ${sessionId}`,
       )
+      logFeatureOk('api_session_logs_fetch')
       return logs
     }
 
     if (response.status === 404) {
       logForDebugging(`No existing logs for session ${sessionId}`)
       logForDiagnosticsNoPII('warn', 'session_get_no_logs_for_session')
+      logFeatureOk('api_session_logs_fetch')
       return []
     }
 
     if (response.status === 401) {
       logForDebugging('Auth token expired or invalid')
       logForDiagnosticsNoPII('error', 'session_get_fail_bad_token')
+      logFeatureSad('api_session_logs_fetch', 'auth_expired')
       throw new Error(
         'Your session has expired. Please run /login to sign in again.',
       )
@@ -495,6 +513,7 @@ async function fetchSessionLogsFromUrl(
     logForDiagnosticsNoPII('error', 'session_get_fail_status', {
       status: response.status,
     })
+    logFeatureBad('api_session_logs_fetch', 'bad_status')
     return null
   } catch (error) {
     // Non-axios errors propagate to the caller
@@ -503,6 +522,7 @@ async function fetchSessionLogsFromUrl(
     logForDiagnosticsNoPII('error', 'session_get_fail_status', {
       status: error.status,
     })
+    logFeatureBad('api_session_logs_fetch', 'network_error')
     return null
   }
 }

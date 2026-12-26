@@ -18,6 +18,11 @@ import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { sleep } from '../../utils/sleep.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../analytics/featureHealth.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
@@ -340,6 +345,14 @@ export async function downloadSessionFiles(
   logDebug(
     `Downloaded ${successCount}/${files.length} file(s) in ${elapsedMs}ms`,
   )
+
+  if (successCount === files.length) {
+    logFeatureOk('api_files_download')
+  } else if (successCount > 0) {
+    logFeatureSad('api_files_download', 'partial_failed')
+  } else {
+    logFeatureBad('api_files_download', 'all_failed')
+  }
 
   return results
 }

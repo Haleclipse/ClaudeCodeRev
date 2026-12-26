@@ -101,6 +101,7 @@ import {
   type SystemPrompt,
 } from '../../utils/systemPromptType.js'
 import { tokenCountFromLastAPIResponse } from '../../utils/tokens.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { getDynamicConfig_BLOCKS_ON_INIT } from '../analytics/growthbook.js'
 import { normalizeQuerySourceForTelemetry } from '../analytics/querySourceCategory.js'
 import {
@@ -598,7 +599,7 @@ export async function verifyApiKey(
     // WARNING: if you change this to use a non-Haiku model, this request will fail in 1P unless it uses getCLISyspromptPrefix.
     const model = getSmallFastModel()
     const betas = getModelBetas(model)
-    return await returnValue(
+    const result = await returnValue(
       withRetry(
         () =>
           getAnthropicClient({
@@ -624,6 +625,8 @@ export async function verifyApiKey(
         { maxRetries: 2, model, thinkingConfig: { type: 'disabled' } }, // Use fewer retries for API key verification
       ),
     )
+    logFeatureOk('api_key_verify')
+    return result
   } catch (errorFromRetry) {
     let error = errorFromRetry
     if (errorFromRetry instanceof CannotRetryError) {
@@ -637,8 +640,10 @@ export async function verifyApiKey(
         '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
       )
     ) {
+      logFeatureBad('api_key_verify', 'invalid_key')
       return false
     }
+    logFeatureBad('api_key_verify', 'network_error')
     throw error
   }
 }
