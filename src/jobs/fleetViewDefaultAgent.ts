@@ -474,9 +474,10 @@ export async function respawnJob(
   })
   invalidateJobState(jobDir)
   const current = (await readJobState(jobDir)) ?? latest
+  // A prompt to run puts the job back to work
+  const base = prompt ? withPendingReply(current, prompt) : current
   const respawned = {
-    // A prompt to run puts the job back to work
-    ...(prompt ? withPendingReply(current, prompt) : current),
+    ...base,
     // As it was before the previous worker was stopped
     state: latest.state,
     // A bare resume keeps where it was, with nothing in flight
