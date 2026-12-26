@@ -4195,6 +4195,7 @@ You have exited auto mode. The user may now want to interact more directly. You 
   hook_system_message: () => [],
   hook_permission_decision: () => [],
   hook_deferred_tool: () => [],
+  goal_status: () => [],
   structured_output: () => [],
   max_turns_reached: () => [],
   teammate_shutdown_batch: () => [],
