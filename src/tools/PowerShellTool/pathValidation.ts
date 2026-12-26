@@ -790,6 +790,29 @@ function matchesParam(paramLower: string, paramList: string[]): boolean {
 }
 
 /**
+ * On Windows, drop the trailing dots and spaces of each path segment, keeping
+ * `.` and `..` as they are. Other platforms get the path unchanged.
+ */
+function stripSegmentTails(filePath: string): string {
+  if (getPlatform() !== 'windows') return filePath
+  return filePath
+    .split(/([/\\])/)
+    .map((part, i) => {
+      // Odd entries are the separators
+      if (i % 2 !== 0) return part
+      let segment = part
+      for (;;) {
+        const trimmed = segment.replace(/ +$/, '')
+        if (trimmed === '.' || trimmed === '..') return trimmed
+        const stripped = trimmed.replace(/\.+$/, '')
+        if (stripped === segment) return stripped
+        segment = stripped
+      }
+    })
+    .join('')
+}
+
+/**
  * Returns true if a colon-syntax value contains expression constructs that
  * mask the real runtime path (arrays, subexpressions, variables, backtick
  * escapes). The outer CommandParameterAst 'Parameter' element type hides
@@ -1029,7 +1052,7 @@ function checkDenyRuleForGuessedPath(
   if (!strippedPath || strippedPath.includes('\0')) return null
   // Red-team P3: `~/.ssh/x strips to ~/.ssh/x but expandTilde only fires
   // on leading ~ — the backtick was in front of it. Re-run here.
-  const tildeExpanded = expandTilde(strippedPath)
+  const tildeExpanded = expandTilde(stripSegmentTails(strippedPath))
   const abs = isAbsolute(tildeExpanded)
     ? tildeExpanded
     : resolve(cwd, tildeExpanded)
@@ -1060,7 +1083,7 @@ function validatePath(
   // platforms, but path.resolve on Linux/Mac treats them as literal characters.
   // Normalize before resolution so traversal patterns like dir\..\..\etc\shadow
   // are correctly detected.
-  const normalizedPath = cleanPath.replaceAll('\\', '/')
+  let normalizedPath = cleanPath.replaceAll('\\', '/')
 
   if (/^~[^/]/.test(normalizedPath)) {
     return {
@@ -1143,6 +1166,9 @@ function validatePath(
       },
     }
   }
+
+  // The checks and rule matching below see the path without segment tails
+  normalizedPath = stripSegmentTails(normalizedPath)
 
   // SECURITY: Block UNC paths — they can trigger network requests and
   // leak NTLM/Kerberos credentials
@@ -1823,9 +1849,13 @@ function checkPathConstraintsForStatement(
       if (hasRecurse) {
         const normalizedCwd = normalizeCaseForComparison(cwd)
         for (const filePath of paths) {
-          const absolute = isAbsolute(filePath)
-            ? resolve(filePath)
-            : resolve(cwd, filePath)
+          const expanded = expandTilde(stripSegmentTails(filePath)).replace(
+            /\\/g,
+            '/',
+          )
+          const absolute = isAbsolute(expanded)
+            ? resolve(expanded)
+            : resolve(cwd, expanded)
           const target = normalizeCaseForComparison(absolute)
           if (
             target === normalizedCwd ||
