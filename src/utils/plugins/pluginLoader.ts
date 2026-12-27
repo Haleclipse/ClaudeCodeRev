@@ -1446,6 +1446,7 @@ function resolvePluginRelativePath(
  *   (e.g. "specified in manifest but", "from marketplace entry")
  * @param errors - Error array to push path-not-found / path-traversal
  *   errors into (mutated)
+ * @param expectDirectory - Also reject files, as component-load-failed
  * @returns Array of full paths that exist on disk, in original order
  */
 async function validatePluginPaths(
@@ -1457,18 +1458,31 @@ async function validatePluginPaths(
   componentLabel: string,
   contextLabel: string,
   errors: PluginError[],
+  expectDirectory = false,
 ): Promise<string[]> {
-  // Parallelize the async pathExists checks
+  // Parallelize the async stat checks
   const checks = await Promise.all(
     relPaths.map(async relPath => {
       const fullPath = resolvePluginRelativePath(pluginPath, relPath)
-      if (fullPath === null) return { relPath, fullPath: null, exists: false }
-      return { relPath, fullPath, exists: await pathExists(fullPath) }
+      if (fullPath === null) {
+        return { relPath, fullPath: null, exists: false, isDirectory: false }
+      }
+      try {
+        const stats = await stat(fullPath)
+        return {
+          relPath,
+          fullPath,
+          exists: true,
+          isDirectory: stats.isDirectory(),
+        }
+      } catch {
+        return { relPath, fullPath, exists: false, isDirectory: false }
+      }
     }),
   )
   // Process results in original order to keep error/log ordering deterministic
   const validPaths: string[] = []
-  for (const { relPath, fullPath, exists } of checks) {
+  for (const { relPath, fullPath, exists, isDirectory } of checks) {
     if (fullPath === null) {
       logForDebugging(
         `${componentLabel} path ${relPath} ${contextLabel} escapes plugin directory for ${pluginName}`,
@@ -1483,9 +1497,7 @@ async function validatePluginPaths(
       })
       continue
     }
-    if (exists) {
-      validPaths.push(fullPath)
-    } else {
+    if (!exists) {
       logForDebugging(
         `${componentLabel} path ${relPath} ${contextLabel} not found at ${fullPath} for ${pluginName}`,
         { level: 'warn' },
@@ -1502,6 +1514,21 @@ async function validatePluginPaths(
         path: fullPath,
         component,
       })
+    } else if (expectDirectory && !isDirectory) {
+      logForDebugging(
+        `${componentLabel} path ${relPath} ${contextLabel} is a file, not a directory, for ${pluginName}`,
+        { level: 'error' },
+      )
+      errors.push({
+        type: 'component-load-failed',
+        source,
+        plugin: pluginName,
+        path: relPath,
+        component,
+        reason: 'path is a file; expected a directory',
+      })
+    } else {
+      validPaths.push(fullPath)
     }
   }
   return validPaths
@@ -1590,7 +1617,8 @@ export async function createPluginFromPath(
   ] = await Promise.all([
     !manifest.commands ? pathExists(join(pluginPath, 'commands')) : false,
     !manifest.agents ? pathExists(join(pluginPath, 'agents')) : false,
-    !manifest.skills ? pathExists(join(pluginPath, 'skills')) : false,
+    // skills/ is loaded even when the manifest declares other skill paths
+    pathExists(join(pluginPath, 'skills')),
     !manifest.outputStyles
       ? pathExists(join(pluginPath, 'output-styles'))
       : false,
@@ -1606,7 +1634,6 @@ export async function createPluginFromPath(
     const all = [
       [Boolean(manifest.commands), 'commands', 'commands'],
       [Boolean(manifest.agents), 'agents', 'agents'],
-      [Boolean(manifest.skills), 'skills', 'skills'],
       [Boolean(manifest.outputStyles), 'output-styles', 'outputStyles'],
       [Boolean(manifest.themes), 'themes', 'themes'],
       [
@@ -1841,16 +1868,21 @@ export async function createPluginFromPath(
       ? manifest.skills
       : [manifest.skills]
 
-    const validPaths = await validatePluginPaths(
-      skillPaths,
-      pluginPath,
-      manifest.name,
-      source,
-      'skills',
-      'Skill',
-      'specified in manifest but',
-      errors,
-    )
+    // Declared paths that are the default skills/ directory are not listed again
+    const defaultSkillsPath = resolve(skillsPath)
+    const validPaths = (
+      await validatePluginPaths(
+        skillPaths,
+        pluginPath,
+        manifest.name,
+        source,
+        'skills',
+        'Skill',
+        'specified in manifest but',
+        errors,
+        true,
+      )
+    ).filter(path => resolve(path) !== defaultSkillsPath)
 
     if (validPaths.length > 0) {
       plugin.skillsPaths = validPaths
@@ -3020,41 +3052,20 @@ async function finishLoadingPluginFromPath(
         ? entry.skills
         : [entry.skills]
 
-      // Parallelize pathExists checks; process results in order.
-      // Note: previously this loop called pathExists() TWICE per iteration
-      // (once in a debug log template, once in the if) — now called once.
-      const checks = await Promise.all(
-        skillPaths.map(async skillPath => {
-          const fullPath = join(pluginPath, skillPath)
-          return { skillPath, fullPath, exists: await pathExists(fullPath) }
-        }),
-      )
-      const validPaths: string[] = []
-      for (const { skillPath, fullPath, exists } of checks) {
-        logForDebugging(
-          `Checking skill path: ${skillPath} -> ${fullPath} (exists: ${exists})`,
+      const defaultSkillsPath = resolve(join(pluginPath, 'skills'))
+      const validPaths = (
+        await validatePluginPaths(
+          skillPaths,
+          pluginPath,
+          entry.name,
+          pluginId,
+          'skills',
+          'Skill',
+          'from marketplace entry',
+          errors,
+          true,
         )
-        if (exists) {
-          validPaths.push(fullPath)
-        } else {
-          logForDebugging(
-            `Skill path ${skillPath} from marketplace entry not found at ${fullPath} for ${entry.name}`,
-            { level: 'warn' },
-          )
-          logError(
-            new Error(
-              `Plugin component file not found: ${fullPath} for ${entry.name}`,
-            ),
-          )
-          errors.push({
-            type: 'path-not-found',
-            source: pluginId,
-            plugin: entry.name,
-            path: fullPath,
-            component: 'skills',
-          })
-        }
-      }
+      ).filter(path => resolve(path) !== defaultSkillsPath)
 
       logForDebugging(
         `Found ${validPaths.length} valid skill paths for plugin ${entry.name}, setting skillsPaths`,
@@ -3299,16 +3310,20 @@ async function finishLoadingPluginFromPath(
         ? entry.skills
         : [entry.skills]
 
-      const validPaths = await validatePluginPaths(
-        skillPaths,
-        pluginPath,
-        entry.name,
-        pluginId,
-        'skills',
-        'Skill',
-        'from marketplace entry',
-        errors,
-      )
+      const defaultSkillsPath = resolve(join(pluginPath, 'skills'))
+      const validPaths = (
+        await validatePluginPaths(
+          skillPaths,
+          pluginPath,
+          entry.name,
+          pluginId,
+          'skills',
+          'Skill',
+          'from marketplace entry',
+          errors,
+          true,
+        )
+      ).filter(path => resolve(path) !== defaultSkillsPath)
 
       if (validPaths.length > 0) {
         plugin.skillsPaths = [...(plugin.skillsPaths || []), ...validPaths]
