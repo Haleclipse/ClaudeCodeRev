@@ -8,6 +8,8 @@
  * Usage: Call initializeAnalyticsSink() during app startup to attach the sink.
  */
 
+// Side-effect import; no visible usage.
+import '../metrics/gateDeps.js'
 import { trackDatadogEvent } from './datadog.js'
 import {
   logEventTo1P,

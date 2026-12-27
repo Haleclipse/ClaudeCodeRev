@@ -20,6 +20,8 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
+// Side-effect import; no visible usage.
+import '../services/metrics/index.js'
 import type { AppState } from '../state/AppStateStore.js'
 import { runCleanupFunctions } from './cleanupRegistry.js'
 import { isBgSession } from './concurrentSessions.js'

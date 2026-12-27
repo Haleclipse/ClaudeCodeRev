@@ -41,7 +41,7 @@ export function PrBadge({
   return (
     <Text>
       <Text dimColor={!bold}>PR</Text>{' '}
-      <Link url={url} fallback={label}>
+      <Link url={url} fallback={label} assumeSupport={false}>
         <Text
           color={statusColor}
           dimColor={!statusColor && !bold}

@@ -17,6 +17,8 @@ import {
   extractTextContent,
   getLastAssistantMessage,
 } from '../../utils/messages.js'
+// Side-effect import; no visible usage.
+import '../../utils/privacyLevel.js'
 import { logOTelEvent } from '../../utils/telemetry/events.js'
 import { submitTranscriptShare } from './submitTranscriptShare.js'
 import type { TranscriptShareResponse } from './TranscriptSharePrompt.js'
