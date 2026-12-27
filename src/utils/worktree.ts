@@ -72,7 +72,7 @@ import {
  * Set the current worktree session and persist it as the project config's
  * activeWorktreeSession (null clears both).
  */
-export function setActiveWorktreeSession(
+export function persistWorktreeSession(
   session: WorktreeSession | null,
 ): void {
   setCurrentWorktreeSession(session)
@@ -1008,7 +1008,7 @@ export async function createWorktreeForSession(
   }
 
   // Save to project config for persistence
-  setActiveWorktreeSession(session)
+  persistWorktreeSession(session)
 
   logFeatureOk('git_worktree_create')
   return session
@@ -1114,7 +1114,7 @@ export async function enterExistingWorktreeForSession(
     sessionId,
     enteredExisting: true,
   }
-  setActiveWorktreeSession(session)
+  persistWorktreeSession(session)
   return session
 }
 
@@ -1132,7 +1132,7 @@ export async function keepWorktree(): Promise<void> {
 
     // Clear the session but keep the worktree intact (the last worktree name
     // stays recorded for the exit resume hint)
-    setActiveWorktreeSession(null)
+    persistWorktreeSession(null)
 
     logForDebugging(
       `Linked worktree preserved at: ${worktreePath}${worktreeBranch ? ` on branch: ${worktreeBranch}` : ''}`,
@@ -1161,7 +1161,7 @@ export async function cleanupWorktree(): Promise<void> {
 
     // An existing worktree the session entered is left in place
     if (session.enteredExisting) {
-      setActiveWorktreeSession(null)
+      persistWorktreeSession(null)
       return
     }
 
@@ -1214,7 +1214,7 @@ export async function cleanupWorktree(): Promise<void> {
 
     // Clear the last worktree name and the session
     clearLastWorktreeName()
-    setActiveWorktreeSession(null)
+    persistWorktreeSession(null)
 
     // Delete the temporary worktree branch (git-based only)
     if (!hookBased && worktreeBranch) {
