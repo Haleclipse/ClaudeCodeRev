@@ -405,7 +405,9 @@ export async function mcpAddJsonHandler(
       parsedJson &&
       typeof parsedJson === 'object' &&
       'type' in parsedJson &&
-      (parsedJson.type === 'sse' || parsedJson.type === 'http') &&
+      (parsedJson.type === 'sse' ||
+        parsedJson.type === 'http' ||
+        parsedJson.type === 'streamable-http') &&
       'url' in parsedJson &&
       typeof parsedJson.url === 'string' &&
       'oauth' in parsedJson &&
@@ -420,19 +422,25 @@ export async function mcpAddJsonHandler(
       parsedJson && typeof parsedJson === 'object' && 'type' in parsedJson
         ? String(parsedJson.type || 'stdio')
         : 'stdio'
+    if (transportType === 'streamable-http') transportType = 'http'
 
     if (
       clientSecret &&
       parsedJson &&
       typeof parsedJson === 'object' &&
       'type' in parsedJson &&
-      (parsedJson.type === 'sse' || parsedJson.type === 'http') &&
+      (parsedJson.type === 'sse' ||
+        parsedJson.type === 'http' ||
+        parsedJson.type === 'streamable-http') &&
       'url' in parsedJson &&
       typeof parsedJson.url === 'string'
     ) {
       const saved = await saveMcpClientSecret(
         name,
-        { type: parsedJson.type, url: parsedJson.url },
+        {
+          type: parsedJson.type === 'sse' ? 'sse' : 'http',
+          url: parsedJson.url,
+        },
         clientSecret,
       )
       if (!saved.success) {
