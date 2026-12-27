@@ -35,6 +35,7 @@ export class RemoteIO extends StructuredIO {
   private inputStream: PassThrough
   private readonly isBridge: boolean = false
   private readonly isDebug: boolean = false
+  private readonly teeStdout: boolean = false
   private ccrClient: CCRClient | null = null
   private keepAliveTimer: ReturnType<typeof setInterval> | null = null
 
@@ -93,6 +94,7 @@ export class RemoteIO extends StructuredIO {
     // Set up data callback
     this.isBridge = process.env.CLAUDE_CODE_ENVIRONMENT_KIND === 'bridge'
     this.isDebug = isDebugMode()
+    this.teeStdout = isEnvTruthy(process.env.CLAUDE_CODE_TEE_SDK_STDOUT)
     this.transport.setOnData((data: string) => {
       this.inputStream.write(data)
       if (this.isBridge && this.isDebug) {
@@ -235,12 +237,27 @@ export class RemoteIO extends StructuredIO {
    * Send output to the transport.
    * In bridge mode, control_request messages are always echoed to stdout so the
    * bridge parent can detect permission requests. Other messages are echoed only
-   * in debug mode.
+   * in debug mode. Outside bridge mode, CLAUDE_CODE_TEE_SDK_STDOUT echoes the
+   * type and subtype of result, user and assistant messages before sending.
    */
   async write(message: StdoutMessage): Promise<void> {
     // transcript_mirror frames are for the local SDK parent only
     if (message.type === 'transcript_mirror') return
     this.trackWrite(message)
+    if (
+      this.teeStdout &&
+      !this.isBridge &&
+      (message.type === 'result' ||
+        message.type === 'user' ||
+        message.type === 'assistant')
+    ) {
+      writeToStdout(
+        ndjsonSafeStringify({
+          type: message.type,
+          subtype: (message as { subtype?: string }).subtype,
+        }) + '\n',
+      )
+    }
     if (this.ccrClient) {
       await this.ccrClient.writeEvent(message)
     } else {
