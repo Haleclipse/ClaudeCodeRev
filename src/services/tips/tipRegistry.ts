@@ -16,7 +16,11 @@ import { color } from '../../components/design-system/color.js'
 import { isFullscreenUpsellEnabled } from '../../components/LogoV2/FullscreenUpsell.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import { isKairosCronEnabled } from '../../tools/ScheduleCronTool/prompt.js'
-import { is1PApiCustomer } from '../../utils/auth.js'
+import {
+  is1PApiCustomer,
+  isClaudeAISubscriber,
+  isMaxSubscriber,
+} from '../../utils/auth.js'
 import { countConcurrentSessions } from '../../utils/concurrentSessions.js'
 import {
   getGlobalConfig,
@@ -191,6 +195,20 @@ const externalTips: Tip[] = [
         return null
       })
       return unseen !== null && unseen.length > 0
+    },
+  },
+  {
+    id: 'powerup-onboarding',
+    providerAgnostic: true,
+    content: async ctx => {
+      return `New to Claude Code? Run ${color('suggestion', ctx.theme)('/powerup')} for a quick interactive tutorial`
+    },
+    cooldownSessions: 1,
+    async isRelevant() {
+      const config = getGlobalConfig()
+      if (config.numStartups >= 10) return false
+      if (config.powerupsUnlocked?.length) return false
+      return getFeatureValue_CACHED_MAY_BE_STALE('tengu_alder_compass', false)
     },
   },
   {
@@ -599,7 +617,7 @@ const externalTips: Tip[] = [
     id: 'remote-control',
     content: async ctx => {
       const blue = color('suggestion', ctx.theme)
-      return `Control this session from ${createHyperlink('https://claude.com/download#mobile', 'the Claude mobile app')} · run ${blue('/remote-control')}`
+      return `Control this session from ${createHyperlink('https://claude.com/download#mobile', 'the Claude mobile app', { themeName: ctx.theme })} · run ${blue('/remote-control')}`
     },
     cooldownSessions: 15,
     isRelevant: async () =>
@@ -634,6 +652,24 @@ const externalTips: Tip[] = [
     cooldownSessions: 10,
     isRelevant: async () =>
       !isFullscreenEnvEnabled() && isFullscreenUpsellEnabled(),
+  },
+  {
+    id: 'console-api-key',
+    content: async ctx => {
+      return `Build your AI product with Claude API. Run ${color('suggestion', ctx.theme)('/claude-api')} to get started`
+    },
+    cooldownSessions: 15,
+    isRelevant: async () => {
+      if (!isClaudeAISubscriber() || !isMaxSubscriber()) return false
+      const config = getGlobalConfig()
+      if (config.primaryApiKey) return false
+      if (config.customApiKeyResponses?.approved?.length) return false
+      if (process.env.ANTHROPIC_API_KEY) return false
+      if (config.numStartups <= 10) return false
+      return (
+        getFeatureValue_CACHED_MAY_BE_STALE('tengu_kestrel_arch', 'off') === 'on'
+      )
+    },
   },
   {
     id: 'opusplan-mode-reminder',
@@ -806,6 +842,14 @@ const externalTips: Tip[] = [
         ) !== 'off'
       )
     },
+  },
+  {
+    id: 'goal-command-nudge',
+    content: async ctx => {
+      return `Set an objective with ${color('suggestion', ctx.theme)('/goal')} — Claude keeps working until it's met`
+    },
+    cooldownSessions: 3,
+    isRelevant: async () => is1PApiCustomer(),
   },
   {
     id: 'guest-passes',
