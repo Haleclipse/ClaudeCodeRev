@@ -23,7 +23,7 @@ function getTriggersHeaders(
   }
 }
 
-export async function fetchRoutineTriggers(): Promise<RoutineTrigger[]> {
+export async function fetchTriggers(): Promise<RoutineTrigger[]> {
   const { accessToken, orgUUID } = await prepareApiRequest()
   const headers = getTriggersHeaders(accessToken, orgUUID)
   const url = `${getOauthConfig().BASE_API_URL}/v1/code/triggers`

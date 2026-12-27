@@ -12,7 +12,7 @@ import {
 } from '../../services/analytics/index.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import {
-  fetchRoutineTriggers,
+  fetchTriggers,
   type RoutineTrigger,
 } from '../../services/routines/triggersApi.js'
 import { isClaudeAISubscriber } from '../../utils/auth.js'
@@ -132,7 +132,7 @@ export function useRoutineFiredNotification(): void {
     void (async () => {
       let triggers: RoutineTrigger[]
       try {
-        triggers = await fetchRoutineTriggers()
+        triggers = await fetchTriggers()
       } catch (error) {
         logForDebugging(`[routine-fired] fetchTriggers failed: ${error}`, {
           level: 'warn',
