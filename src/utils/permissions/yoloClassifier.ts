@@ -586,7 +586,9 @@ function buildClaudeMdMessage(): Anthropic.MessageParam | null {
  */
 function getDenyRuleStrings(context: ToolPermissionContext): string[] {
   const rules = new Set<string>()
-  for (const sourceRules of Object.values(context.alwaysDenyRules)) {
+  for (const [source, sourceRules] of Object.entries(context.alwaysDenyRules)) {
+    // The denies made by --tools are left out
+    if (source === 'toolsNarrowing') continue
     for (const rule of sourceRules ?? []) {
       if (
         permissionRuleValueFromString(rule).ruleContent?.startsWith(

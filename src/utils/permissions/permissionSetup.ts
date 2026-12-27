@@ -939,6 +939,8 @@ export async function initializeToolPermissionContext({
     rule => permissionRuleValueToString(permissionRuleValueFromString(rule)),
   )
   let parsedDisallowedToolsCli = parseToolListFromCLI(disallowedToolsCli)
+  // Denies for the tools left out by --tools, a rule source of their own
+  let narrowedTools: string[] = []
 
   // If base tools are specified, automatically deny all tools NOT in the base set
   // We need to check if base tools were explicitly provided (not just empty default)
@@ -966,7 +968,7 @@ export async function initializeToolPermissionContext({
         }
       }
     }
-    parsedDisallowedToolsCli = [...parsedDisallowedToolsCli, ...toolsToDisallow]
+    narrowedTools = toolsToDisallow
   }
 
   const warnings: string[] = []
@@ -1006,7 +1008,7 @@ export async function initializeToolPermissionContext({
   // Load all permission rules from disk
   const rulesFromDisk = loadAllPermissionRulesFromDisk()
 
-  const parsedDenyRules = parsedDisallowedToolsCli.map(
+  const parsedDenyRules = [...parsedDisallowedToolsCli, ...narrowedTools].map(
     permissionRuleValueFromString,
   )
   const isBashDeniedEntirely = parsedDenyRules.some(
@@ -1111,7 +1113,10 @@ export async function initializeToolPermissionContext({
       mode: permissionMode,
       additionalWorkingDirectories,
       alwaysAllowRules: { cliArg: parsedAllowedToolsCli },
-      alwaysDenyRules: { cliArg: parsedDisallowedToolsCli },
+      alwaysDenyRules: {
+        cliArg: parsedDisallowedToolsCli,
+        ...(narrowedTools.length > 0 ? { toolsNarrowing: narrowedTools } : {}),
+      },
       alwaysAskRules: {},
       isBypassPermissionsModeAvailable,
       ...(feature('TRANSCRIPT_CLASSIFIER')

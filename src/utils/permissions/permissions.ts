@@ -116,6 +116,7 @@ const PERMISSION_RULE_SOURCES = [
   'cliArg',
   'command',
   'session',
+  'toolsNarrowing',
 ] as const satisfies readonly PermissionRuleSource[]
 
 export function permissionRuleSourceDisplayString(
@@ -298,10 +299,11 @@ export function toolAlwaysAllowedRule(
 
 /**
  * Whether a tool-wide deny or ask rule also covers the MCP tools that stand in
- * for the built-in: rules passed on the command line cover only the named tool
+ * for the built-in: rules passed on the command line, and those made by
+ * --tools, cover only the named tool
  */
 function appliesToProxyTools(rule: PermissionRule): boolean {
-  return rule.source !== 'cliArg'
+  return rule.source !== 'cliArg' && rule.source !== 'toolsNarrowing'
 }
 
 /**

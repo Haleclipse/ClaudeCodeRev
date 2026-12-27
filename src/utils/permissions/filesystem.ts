@@ -828,6 +828,7 @@ function rootPathForSource(source: PermissionRuleSource): string {
     case 'cliArg':
     case 'command':
     case 'session':
+    case 'toolsNarrowing':
       return expandPath(getOriginalCwd())
     case 'userSettings':
     case 'policySettings':
