@@ -13,11 +13,13 @@ import { buildTool, type ToolDef } from '../../Tool.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
+  isClaudeAISubscriber,
 } from '../../utils/auth.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { formatRelativeTime } from '../../utils/format.js'
 import { getClientPlatform } from '../../utils/http.js'
 import { lazySchema } from '../../utils/lazySchema.js'
+import { isFirstPartyProvider } from '../../utils/model/providers.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { DESCRIPTION, PROMPT, REMOTE_TRIGGER_TOOL_NAME } from './prompt.js'
 import { renderToolResultMessage, renderToolUseMessage } from './UI.js'
@@ -120,6 +122,8 @@ export const RemoteTriggerTool = buildTool({
   },
   isEnabled() {
     return (
+      isFirstPartyProvider() &&
+      isClaudeAISubscriber() &&
       !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
       getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
       isPolicyAllowed('allow_remote_sessions')

@@ -4,10 +4,12 @@ import { createStore } from '../state/store.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
+  isClaudeAISubscriber,
 } from '../utils/auth.js'
 import { type GlobalConfig, getGlobalConfig } from '../utils/config.js'
 import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
 import { classifyAxiosError } from '../utils/errors.js'
+import { isFirstPartyProvider } from '../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import {
   getInitialSettings,
@@ -68,6 +70,7 @@ function getPreferencesUrl(): string {
 }
 
 function getAuthHeaders(): Record<string, string> | null {
+  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) return null
   if (isEssentialTrafficOnly()) return null
   const tokens = getClaudeAIOAuthTokens()
   if (!tokens?.accessToken) return null
@@ -79,6 +82,7 @@ function getAuthHeaders(): Record<string, string> | null {
 }
 
 async function fetchPreferences(): Promise<NotificationPreferencesResponse | null> {
+  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) return null
   try {
     await checkAndRefreshOAuthTokenIfNeeded()
     const headers = getAuthHeaders()
@@ -99,6 +103,7 @@ async function fetchPreferences(): Promise<NotificationPreferencesResponse | nul
 async function patchPreferences(body: {
   preferences: { feature_preference: FeaturePreference }
 }): Promise<void> {
+  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) return
   try {
     await checkAndRefreshOAuthTokenIfNeeded()
     const headers = getAuthHeaders()

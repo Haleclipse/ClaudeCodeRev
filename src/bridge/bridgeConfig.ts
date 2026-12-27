@@ -13,7 +13,8 @@
 
 import { hostname } from 'os'
 import { getOauthConfig } from '../constants/oauth.js'
-import { getClaudeAIOAuthTokens } from '../utils/auth.js'
+import { getClaudeAIOAuthTokens, isClaudeAISubscriber } from '../utils/auth.js'
+import { isFirstPartyProvider } from '../utils/model/providers.js'
 
 /** Ant-only dev override: CLAUDE_BRIDGE_OAUTH_TOKEN, else undefined. */
 export function getBridgeTokenOverride(): string | undefined {
@@ -34,10 +35,14 @@ export function getBridgeBaseUrlOverride(): string | undefined {
 
 /**
  * Access token for bridge API calls: dev override first, then the OAuth
- * keychain. Undefined means "not logged in".
+ * keychain, which is read only for a claude.ai subscriber on the first-party
+ * provider. Undefined means no token is available, as when not logged in.
  */
 export function getBridgeAccessToken(): string | undefined {
-  return getBridgeTokenOverride() ?? getClaudeAIOAuthTokens()?.accessToken
+  const override = getBridgeTokenOverride()
+  if (override !== undefined) return override
+  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) return undefined
+  return getClaudeAIOAuthTokens()?.accessToken
 }
 
 /**

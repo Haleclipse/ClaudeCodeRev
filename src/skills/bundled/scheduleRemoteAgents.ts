@@ -4,7 +4,10 @@ import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/AskUserQuestionTool/prompt.js'
 import { REMOTE_TRIGGER_TOOL_NAME } from '../../tools/RemoteTriggerTool/prompt.js'
-import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
+import {
+  getClaudeAIOAuthTokens,
+  isClaudeAISubscriber,
+} from '../../utils/auth.js'
 import { checkRepoForRemoteAccess } from '../../utils/background/remote/preconditions.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
@@ -13,6 +16,7 @@ import {
 } from '../../utils/detectRepository.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getRemoteUrl } from '../../utils/git.js'
+import { isFirstPartyProvider } from '../../utils/model/providers.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import {
   createDefaultCloudEnvironment,
@@ -356,6 +360,8 @@ export function registerScheduleRemoteAgentsSkill(): void {
     },
     userInvocable: true,
     isEnabled: () =>
+      isFirstPartyProvider() &&
+      isClaudeAISubscriber() &&
       !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
       getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
       isPolicyAllowed('allow_remote_sessions'),

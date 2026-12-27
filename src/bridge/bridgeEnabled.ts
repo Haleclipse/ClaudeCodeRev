@@ -16,6 +16,7 @@ import type { AppState } from '../state/AppStateStore.js'
 import { getGlobalConfig } from '../utils/config.js'
 import { isDebugMode } from '../utils/debug.js'
 import { isBareMode, isEnvTruthy } from '../utils/envUtils.js'
+import { isFirstPartyProvider } from '../utils/model/providers.js'
 import { lt } from '../utils/semver.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
 
@@ -23,8 +24,9 @@ import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
  * Runtime check for bridge mode entitlement.
  *
  * Remote Control requires a claude.ai subscription (the bridge auths to CCR
- * with the claude.ai OAuth token). hasClaudeAIInferenceScope() looks for the
- * inference scope on the stored claude.ai token.
+ * with the claude.ai OAuth token) and the first-party API provider. The
+ * subscription check is false when an API key or auth token takes precedence
+ * over claude.ai OAuth.
  * See github.com/deshaw/anthropic-issues/issues/24.
  *
  * The `feature('BRIDGE_MODE')` guard ensures the GrowthBook string literal
@@ -35,7 +37,8 @@ export function hasBridgeEntitlement(): boolean {
   // Negative pattern (if (!feature(...)) return) does not eliminate
   // inline string literals from external builds.
   return feature('BRIDGE_MODE')
-    ? hasClaudeAIInferenceScope() &&
+    ? isFirstPartyProvider() &&
+        isSubscriber() &&
         getFeatureValue_CACHED_MAY_BE_STALE('tengu_ccr_bridge', false)
     : false
 }
@@ -81,8 +84,9 @@ export async function isBridgeEnabledBlocking(): Promise<boolean> {
   if (isBridgeCheckBypassed()) return true
   if (isRemoteControlHardDisabled()) return false
   return feature('BRIDGE_MODE')
-    ? !isRunningInRemoteEnvironment() &&
-        hasClaudeAIInferenceScope() &&
+    ? isFirstPartyProvider() &&
+        !isRunningInRemoteEnvironment() &&
+        isSubscriber() &&
         (await checkGate_CACHED_OR_BLOCKING('tengu_ccr_bridge'))
     : false
 }
@@ -103,6 +107,9 @@ export async function isBridgeEnabledBlocking(): Promise<boolean> {
 export async function getBridgeDisabledReason(): Promise<string | null> {
   if (isBridgeCheckBypassed()) return null
   if (feature('BRIDGE_MODE')) {
+    if (!isFirstPartyProvider()) {
+      return 'Remote Control is only available when using Claude via api.anthropic.com.'
+    }
     if (isRunningInRemoteEnvironment()) {
       return 'Remote Control is not available inside a remote session.'
     }
@@ -111,6 +118,9 @@ export async function getBridgeDisabledReason(): Promise<string | null> {
     }
     if (!hasClaudeAIInferenceScope()) {
       return 'Remote Control requires a claude.ai subscription. Run `claude auth login` to sign in with your claude.ai account.'
+    }
+    if (!isSubscriber()) {
+      return getSubscriptionAuthReason()
     }
     if (!hasProfileScope()) {
       return 'Remote Control requires a full-scope login token. Long-lived tokens (from `claude setup-token` or CLAUDE_CODE_OAUTH_TOKEN) are limited to inference-only for security reasons. Run `claude auth login` to use Remote Control.'
@@ -150,6 +160,7 @@ export function getBridgeAuthDebugInfo(): string {
       `  hasOAuthAccessToken=${!!tokens?.accessToken}`,
       `  oauthScopes=${tokens?.scopes?.join(',') ?? 'none'}`,
       `  hasClaudeAIInferenceScope=${hasClaudeAIInferenceScope()}`,
+      `  isClaudeAISubscriber=${isSubscriber()}`,
       `  hasProfileScope=${hasProfileScope()}`,
       `  oauthAccount.organizationUuid=${getOauthAccountInfo()?.organizationUuid ? 'set' : 'unset'}`,
       `  ANTHROPIC_API_KEY=${presence(process.env.ANTHROPIC_API_KEY)}`,
@@ -165,6 +176,40 @@ export function getBridgeAuthDebugInfo(): string {
   }
 }
 
+/**
+ * Why Remote Control is unavailable to a session that holds the inference
+ * scope but is not a claude.ai subscriber: names the API key or token source
+ * that takes precedence, and how to stop using it where known.
+ */
+function getSubscriptionAuthReason(): string {
+  const prefix = 'Remote Control requires claude.ai subscription auth.'
+  const suffix = 'to use Remote Control.'
+  try {
+    const { source } = authModule.getAnthropicApiKeyWithSource({
+      skipRetrievingKeyFromApiKeyHelper: true,
+    })
+    if (source === 'ANTHROPIC_API_KEY') {
+      return `${prefix} ANTHROPIC_API_KEY is set, so this session is using API-key auth — unset it (or run in a shell without it) ${suffix}`
+    }
+    if (source === 'apiKeyHelper') {
+      return `${prefix} apiKeyHelper is configured, so this session is using API-key auth — unset it ${suffix}`
+    }
+    if (process.env.ANTHROPIC_AUTH_TOKEN) {
+      return `${prefix} ANTHROPIC_AUTH_TOKEN is set, so this session is using API-key auth — unset it (or run in a shell without it) ${suffix}`
+    }
+    const { source: tokenSource } = authModule.getAuthTokenSource()
+    const howToDisable =
+      authModule.describeHowToDisableAuthTokenSource(tokenSource)
+    if (tokenSource !== 'none' && howToDisable) {
+      return `${prefix} This session is using ${tokenSource} auth — ${howToDisable}`
+    }
+    if (process.env.ANTHROPIC_UNIX_SOCKET) {
+      return `${prefix} ANTHROPIC_UNIX_SOCKET is set (claude ssh remote), and the local proxy is API-key-authed.`
+    }
+  } catch {}
+  return `${prefix} Unset ANTHROPIC_API_KEY / apiKeyHelper / ANTHROPIC_AUTH_TOKEN ${suffix}`
+}
+
 // try/catch: main.tsx:5698 calls isBridgeEnabled() while defining the Commander
 // program, before enableConfigs() runs, and getGlobalConfig() throws "Config
 // accessed before allowed" there. Pre-config, no OAuth token can exist anyway —
@@ -177,6 +222,13 @@ function hasClaudeAIInferenceScope(): boolean {
         .getClaudeAIOAuthTokens()
         ?.scopes?.includes(CLAUDE_AI_INFERENCE_SCOPE),
     )
+  } catch {
+    return false
+  }
+}
+function isSubscriber(): boolean {
+  try {
+    return authModule.isClaudeAISubscriber()
   } catch {
     return false
   }

@@ -12,6 +12,7 @@ import {
 } from '../services/analytics/growthbook.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
+import { isFirstPartyProvider } from '../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { getSecureStorage } from '../utils/secureStorage/index.js'
 import { jsonStringify } from '../utils/slowOperations.js'
@@ -126,10 +127,18 @@ export function clearTrustedDeviceTokenCache(): void {
  * previous account isn't sent as X-Trusted-Device-Token while enrollment is
  * in-flight (enrollTrustedDevice is async — bridge API calls between login and
  * enrollment completion would otherwise still read the old cached token).
- * Runs whether or not the trusted-device gate is on. With proactive enrollment
- * disabled it does nothing and the stored token is kept.
+ * Runs whether or not the trusted-device gate is on. Without a first-party
+ * claude.ai subscriber session, or with proactive enrollment disabled, it does
+ * nothing and the stored token is kept.
  */
 export function clearTrustedDeviceToken(): void {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { isClaudeAISubscriber } =
+    require('../utils/auth.js') as typeof import('../utils/auth.js')
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) {
+    return
+  }
   if (isProactiveEnrollmentDisabled()) {
     return
   }
@@ -155,6 +164,16 @@ export function clearTrustedDeviceToken(): void {
  * (e.g. lazy enrollment on /bridge 403) will fail with 403 stale_session.
  */
 export async function enrollTrustedDevice(): Promise<void> {
+  // Lazy require — utils/auth.ts transitively pulls ~1300 modules
+  // (config → file → permissions → sessionStorage → commands). Daemon callers
+  // of getTrustedDeviceToken() don't need this; only /login does.
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { isClaudeAISubscriber, getClaudeAIOAuthTokens } =
+    require('../utils/auth.js') as typeof import('../utils/auth.js')
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) {
+    return
+  }
   try {
     // checkGate_CACHED_OR_BLOCKING awaits any in-flight GrowthBook re-init
     // (triggered by refreshGrowthBookAfterAuthChange in login.tsx) before
@@ -188,13 +207,6 @@ export async function enrollTrustedDevice(): Promise<void> {
       )
       return
     }
-    // Lazy require — utils/auth.ts transitively pulls ~1300 modules
-    // (config → file → permissions → sessionStorage → commands). Daemon callers
-    // of getTrustedDeviceToken() don't need this; only /login does.
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const { getClaudeAIOAuthTokens } =
-      require('../utils/auth.js') as typeof import('../utils/auth.js')
-    /* eslint-enable @typescript-eslint/no-require-imports */
     const accessToken = getClaudeAIOAuthTokens()?.accessToken
     if (!accessToken) {
       logForDebugging('[trusted-device] No OAuth token, skipping enrollment')

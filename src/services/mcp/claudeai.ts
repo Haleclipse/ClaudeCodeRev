@@ -10,11 +10,13 @@ import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
   getOauthAccountInfo,
+  isClaudeAISubscriber,
 } from 'src/utils/auth.js'
 import { getGlobalConfig, saveGlobalConfig } from 'src/utils/config.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { isEnvDefinedFalsy } from 'src/utils/envUtils.js'
 import { withOAuth401Retry } from 'src/utils/http.js'
+import { isFirstPartyProvider } from 'src/utils/model/providers.js'
 import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { normalizeNameForMCP } from './normalization.js'
 import {
@@ -85,6 +87,28 @@ export const fetchClaudeAIMcpConfigsIfEligible = memoize(
         return {}
       }
 
+      if (!isFirstPartyProvider()) {
+        logForDebugging('[claudeai-mcp] Disabled on third-party provider')
+        logEvent('tengu_claudeai_mcp_eligibility', {
+          state:
+            'third_party_provider' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        return {}
+      }
+
+      // False when an API key or auth token takes precedence over claude.ai
+      // OAuth, and when there is no claude.ai login
+      if (!isClaudeAISubscriber()) {
+        logForDebugging(
+          '[claudeai-mcp] Disabled: API-key auth precedence active',
+        )
+        logEvent('tengu_claudeai_mcp_eligibility', {
+          state:
+            'api_key_precedence' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        return {}
+      }
+
       await checkAndRefreshOAuthTokenIfNeeded()
       const tokens = getClaudeAIOAuthTokens()
       if (!tokens?.accessToken) {
@@ -96,15 +120,11 @@ export const fetchClaudeAIMcpConfigsIfEligible = memoize(
         return {}
       }
 
-      // Check for user:mcp_servers scope directly instead of isClaudeAISubscriber().
-      // In non-interactive mode, isClaudeAISubscriber() returns false when ANTHROPIC_API_KEY
-      // is set (even with valid OAuth tokens) because preferThirdPartyAuthentication() causes
-      // isAnthropicAuthEnabled() to return false. Checking the scope directly allows users
-      // with both API keys and OAuth tokens to access claude.ai MCPs in print mode.
       if (!tokens.scopes?.includes('user:mcp_servers')) {
-        logForDebugging(
-          `[claudeai-mcp] Missing user:mcp_servers scope (scopes=${tokens.scopes?.join(',') || 'none'})`,
-        )
+        const message = process.env.CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE
+          ? '[claudeai-mcp] inference token lacks user:mcp_servers scope — claude.ai org connectors disabled (locally-configured MCP servers in managed-mcp.json / .claude.json / .mcp.json are NOT affected by this check)'
+          : `[claudeai-mcp] Missing user:mcp_servers scope (scopes=${tokens.scopes?.join(',') || 'none'})`
+        logForDebugging(message)
         logEvent('tengu_claudeai_mcp_eligibility', {
           state:
             'missing_scope' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

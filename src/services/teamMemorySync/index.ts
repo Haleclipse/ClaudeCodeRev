@@ -44,6 +44,7 @@ import { count } from '../../utils/array.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
+  isClaudeAISubscriber,
 } from '../../utils/auth.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { classifyAxiosError, getErrnoCode } from '../../utils/errors.js'
@@ -168,6 +169,7 @@ function isUsingOAuth(): boolean {
   if (getAPIProvider() !== 'firstParty' || !isFirstPartyAnthropicBaseUrl()) {
     return false
   }
+  if (!isClaudeAISubscriber()) return false
   const tokens = getClaudeAIOAuthTokens()
   return Boolean(
     tokens?.accessToken &&
