@@ -643,9 +643,14 @@ function logSessionTelemetry(): void {
 // reported, not the rule text.
 function getAutoModeRuleTelemetry() {
   const config = getAutoModeConfig()
-  const lines = { allow: 0, soft_deny: 0, environment: 0 }
+  const lines = { allow: 0, soft_deny: 0, hard_deny: 0, environment: 0 }
   let words = 0
-  for (const category of ['allow', 'soft_deny', 'environment'] as const) {
+  for (const category of [
+    'allow',
+    'soft_deny',
+    'hard_deny',
+    'environment',
+  ] as const) {
     for (const rule of config?.[category] ?? []) {
       if (rule === AUTO_MODE_DEFAULTS_TOKEN) continue
       lines[category] += count(rule.split('\n'), line => line.trim().length > 0)
@@ -655,6 +660,7 @@ function getAutoModeRuleTelemetry() {
   return {
     auto_mode_allow_rule_count: lines.allow,
     auto_mode_soft_deny_rule_count: lines.soft_deny,
+    auto_mode_hard_deny_rule_count: lines.hard_deny,
     auto_mode_environment_rule_count: lines.environment,
     auto_mode_rule_word_count: words,
   }
@@ -6018,7 +6024,7 @@ async function run(): Promise<CommanderCommand> {
       autoModeCmd
         .command('defaults')
         .description(
-          'Print the default auto mode environment, allow, and deny rules as JSON',
+          'Print the default auto mode environment, allow, soft_deny, and hard_deny rules as JSON',
         )
         .action(async () => {
           const [{ autoModeDefaultsHandler }, { createSubcommandRoot }] =
