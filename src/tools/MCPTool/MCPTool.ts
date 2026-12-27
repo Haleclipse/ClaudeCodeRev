@@ -1,7 +1,8 @@
+import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-import { stripTextMeta } from '../../utils/mcpValidation.js'
+import { type MCPToolResult, stripTextMeta } from '../../utils/mcpValidation.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
 import { isOutputLineTruncated } from '../../utils/terminal.js'
 import { DESCRIPTION, PROMPT } from './prompt.js'
@@ -26,7 +27,7 @@ export const outputSchema = lazySchema(() =>
 )
 type OutputSchema = ReturnType<typeof outputSchema>
 
-export type Output = z.infer<OutputSchema>
+export type Output = MCPToolResult
 
 // Re-export MCPProgress from centralized types to break import cycles
 export type { MCPProgress } from '../../types/tools.js'
@@ -76,8 +77,7 @@ export const MCPTool = buildTool({
     if (typeof output === 'string') return isOutputLineTruncated(output)
     if (Array.isArray(output)) {
       return output.some(
-        block =>
-          block.type === 'text' && isOutputLineTruncated(block.text as string),
+        block => block.type === 'text' && isOutputLineTruncated(block.text),
       )
     }
     return false
@@ -86,7 +86,7 @@ export const MCPTool = buildTool({
     return {
       tool_use_id: toolUseID,
       type: 'tool_result',
-      content: stripTextMeta(content),
+      content: stripTextMeta(content) as ToolResultBlockParam['content'],
     }
   },
 } satisfies ToolDef<InputSchema, Output>)
