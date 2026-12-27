@@ -7,7 +7,7 @@
  */
 
 import { homedir } from 'os'
-import { isAbsolute, resolve } from 'path'
+import { isAbsolute, normalize, resolve } from 'path'
 import type { ToolPermissionContext } from '../../Tool.js'
 import type { PermissionRule } from '../../types/permissions.js'
 import { getCwd } from '../../utils/cwd.js'
@@ -44,6 +44,10 @@ import {
 } from '../../utils/powershell/parser.js'
 import { COMMON_SWITCHES, COMMON_VALUE_PARAMS } from './commonParameters.js'
 import { resolveToCanonical } from './readOnlyValidation.js'
+import {
+  stripLeadingBlockComments,
+  stripSurroundingQuotes,
+} from './stringUtils.js'
 
 const MAX_DIRS_TO_LIST = 5
 // PowerShell wildcards are only * ? [ ] — braces are LITERAL characters
@@ -812,6 +816,11 @@ function stripSegmentTails(filePath: string): string {
     .join('')
 }
 
+/** A colon-bound value without leading block comments and surrounding quotes. */
+function normalizeColonValue(value: string): string {
+  return stripSurroundingQuotes(stripLeadingBlockComments(value))
+}
+
 /**
  * Returns true if a colon-syntax value contains expression constructs that
  * mask the real runtime path (arrays, subexpressions, variables, backtick
@@ -864,16 +873,19 @@ function expandTilde(filePath: string): string {
  * targets. safeResolvePath/realpathSync canonicalizes in ways that defeat
  * isDangerousRemovalPath: on Windows '/' → 'C:\' (fails the === '/' check);
  * on macOS homedir() may be under /var which realpathSync rewrites to
- * /private/var (fails the === homedir() check). Checking the tilde-expanded,
- * backslash-normalized form catches the dangerous shapes (/, ~, /etc, /usr)
- * as the user typed them.
+ * /private/var (fails the === homedir() check). Checking the unquoted,
+ * provider-stripped, tilde-expanded, backslash-normalized form (absolute paths
+ * also `.` / `..` resolved) catches the dangerous shapes (/, ~, /etc, /usr) as
+ * the user typed them.
  */
 export function isDangerousRemovalRawPath(filePath: string): boolean {
-  const expanded = expandTilde(filePath.replace(/^['"]|['"]$/g, '')).replace(
-    /\\/g,
-    '/',
-  )
-  return isDangerousRemovalPath(expanded)
+  let rawPath = stripSurroundingQuotes(filePath)
+  // Drop a provider prefix such as FileSystem::
+  const providerEnd = rawPath.indexOf('::')
+  if (providerEnd >= 0) rawPath = rawPath.slice(providerEnd + 2)
+  rawPath = expandTilde(rawPath).replace(/\\/g, '/')
+  if (isAbsolute(rawPath)) rawPath = normalize(rawPath)
+  return isDangerousRemovalPath(rawPath)
 }
 
 export function dangerousRemovalDeny(path: string): PermissionResult {
@@ -1077,7 +1089,7 @@ function validatePath(
   operationType: FileOperationType,
 ): ResolvedPathCheckResult {
   // Remove surrounding quotes if present
-  const cleanPath = expandTilde(filePath.replace(/^['"]|['"]$/g, ''))
+  const cleanPath = expandTilde(stripSurroundingQuotes(filePath))
 
   // SECURITY: PowerShell Core normalizes backslashes to forward slashes on all
   // platforms, but path.resolve on Linux/Mac treats them as literal characters.
@@ -1460,7 +1472,7 @@ function extractPathsFromCommand(cmd: ParsedCommandElement): {
           // SECURITY: comma-separated values (e.g., -Path:safe.txt,/etc/passwd)
           // produce ArrayLiteralExpressionAst inside the CommandParameterAst.
           // PowerShell writes to ALL paths, but we see a single string.
-          const rawValue = arg.substring(colonIdx + 1)
+          const rawValue = normalizeColonValue(arg.substring(colonIdx + 1))
           if (hasComplexColonValue(rawValue)) {
             hasUnvalidatablePathArg = true
           } else {
@@ -1491,7 +1503,7 @@ function extractPathsFromCommand(cmd: ParsedCommandElement): {
         // path-like.
         let value: string | undefined
         if (colonIdx > 0) {
-          const rawValue = arg.substring(colonIdx + 1)
+          const rawValue = normalizeColonValue(arg.substring(colonIdx + 1))
           if (hasComplexColonValue(rawValue)) {
             hasUnvalidatablePathArg = true
           } else {
@@ -1539,7 +1551,7 @@ function extractPathsFromCommand(cmd: ParsedCommandElement): {
           // The outer CommandParameterAst 'Parameter' type masks the inner
           // expression type. Check for expression markers that indicate a
           // non-static value (mirrors pathParams colon-syntax guards).
-          const rawValue = arg.substring(colonIdx + 1)
+          const rawValue = normalizeColonValue(arg.substring(colonIdx + 1))
           if (hasComplexColonValue(rawValue)) {
             hasUnvalidatablePathArg = true
           }
@@ -1567,7 +1579,7 @@ function extractPathsFromCommand(cmd: ParsedCommandElement): {
         // downgrading deny to ask. This is defense-in-depth: the primary
         // fix is adding all known aliases to pathParams above.
         if (colonIdx > 0) {
-          const rawValue = arg.substring(colonIdx + 1)
+          const rawValue = normalizeColonValue(arg.substring(colonIdx + 1))
           if (!hasComplexColonValue(rawValue)) {
             paths.push(rawValue)
           }
@@ -1754,7 +1766,7 @@ function checkPathConstraintsForStatement(
       // Strip surrounding quotes (string literals are quoted in .text) and
       // feed through the same deny-guess helper used for ::/backtick paths.
       if (pipelineSourceText !== undefined) {
-        const stripped = pipelineSourceText.replace(/^['"]|['"]$/g, '')
+        const stripped = stripSurroundingQuotes(pipelineSourceText)
         const denyHit = checkDenyRuleForGuessedPath(
           stripped,
           cwd,

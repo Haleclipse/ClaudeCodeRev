@@ -310,7 +310,8 @@ type RawParsedOutput = {
  * - Get-SecurityPatterns: FindAll for security flags (hasSubExpressions via
  *   Sub/Array/ParenExpressionAst, hasScriptBlocks, etc.)
  * - Type literals: emit TypeExpressionAst names for CLM allowlist check
- * - --% token: a Generic token that reads --% once long dashes are folded to -
+ * - --% token: any token that reads --% once long dashes are folded to - and
+ *   backticks and quotes (smart quotes included) are removed
  * - CommandExpressionAst.Redirections: inherits from CommandBaseAst —
  *   `1 > /tmp/x` statement has FileRedirectionAst that element-iteration misses
  * - Nested commands: FindAll for ALL statement types (if/for/foreach/while/
@@ -405,9 +406,9 @@ foreach ($t in $ast.FindAll({ param($n)
 }, $true)) { [void]$typeLiterals.Add($t.TypeName.FullName) }
 
 $hasStopParsing = $false
-$tk = [System.Management.Automation.Language.TokenKind]
 foreach ($tok in $tokens) {
-    if ($tok.Kind -eq $tk::Generic -and ($tok.Text -replace '[\u2013\u2014\u2015]','-') -eq '--%') {
+    $norm = $tok.Text -replace '[\\u2013\\u2014\\u2015]','-' -replace '[\`''""\\u2018-\\u201f]',''
+    if ($norm -eq '--%') {
         $hasStopParsing = $true; break
     }
 }
@@ -672,6 +673,11 @@ function makeInvalidResult(
   }
 }
 
+// PowerShell accepts en dash, em dash and horizontal bar where `-` is written
+function foldLongDashes(text: string): string {
+  return text.replace(/[\u2013\u2014\u2015]/g, '-')
+}
+
 /**
  * Base64-encode a string as UTF-16LE, which is the encoding required by
  * PowerShell's -EncodedCommand parameter.
@@ -894,7 +900,7 @@ export function transformCommandAst(
     } else {
       nameType = classifyCommandName(rawName)
     }
-    name = stripModulePrefix(rawName)
+    name = foldLongDashes(stripModulePrefix(rawName))
     elementTypes.push(mapElementType(first.type, first.expressionType))
 
     for (let i = 1; i < cmdElements.length; i++) {
@@ -906,7 +912,11 @@ export function transformCommandAst(
       const isStringLiteral =
         ce.type === 'StringConstantExpressionAst' ||
         ce.type === 'ExpandableStringExpressionAst'
-      args.push(isStringLiteral && ce.value != null ? ce.value : ce.text)
+      args.push(
+        foldLongDashes(
+          isStringLiteral && ce.value != null ? ce.value : ce.text,
+        ),
+      )
       elementTypes.push(mapElementType(ce.type, ce.expressionType))
       // Map raw children (CommandParameterAst.Argument) through
       // mapElementType so consumers see 'Variable', 'StringConstant', etc.
@@ -916,7 +926,7 @@ export function transformCommandAst(
         children.push(
           rawChildren.map(c => ({
             type: mapElementType(c.type),
-            text: c.text,
+            text: foldLongDashes(c.text),
           })),
         )
       } else {
@@ -930,7 +940,7 @@ export function transformCommandAst(
     nameType,
     elementType: 'CommandAst',
     args,
-    text: raw.text,
+    text: foldLongDashes(raw.text),
     elementTypes,
     ...(hasChildren && { children }),
   }
@@ -958,11 +968,11 @@ export function transformExpressionElement(
   ]
 
   return {
-    name: raw.text,
+    name: foldLongDashes(raw.text),
     nameType: 'unknown',
     elementType,
     args: [],
-    text: raw.text,
+    text: foldLongDashes(raw.text),
     elementTypes,
   }
 }
@@ -1004,7 +1014,11 @@ export function transformRedirection(raw: RawRedirection): ParsedRedirection {
     }
   }
 
-  return { operator, target: raw.locationText ?? '', isMerging: false }
+  return {
+    operator,
+    target: foldLongDashes(raw.locationText ?? ''),
+    isMerging: false,
+  }
 }
 
 /** Transform a raw statement into ParsedStatement */
@@ -1057,11 +1071,11 @@ export function transformStatement(raw: RawStatement): ParsedStatement {
   } else {
     // Non-pipeline statement: add synthetic command entry with full text
     commands.push({
-      name: raw.text,
+      name: foldLongDashes(raw.text),
       nameType: 'unknown',
       elementType: 'CommandExpressionAst',
       args: [],
-      text: raw.text,
+      text: foldLongDashes(raw.text),
     })
     // SECURITY: The PS1 else-branch does a direct recursive FindAll on
     // FileRedirectionAst to catch expression redirections inside control flow
@@ -1101,7 +1115,7 @@ export function transformStatement(raw: RawStatement): ParsedStatement {
     statementType,
     commands,
     redirections,
-    text: raw.text,
+    text: foldLongDashes(raw.text),
     nestedCommands,
   }
 
@@ -1163,6 +1177,15 @@ async function parsePowerShellCommandImpl(
       command,
       `Command too long for parsing (${commandBytes} bytes). Maximum supported length is ${MAX_COMMAND_LENGTH} bytes.`,
       'CommandTooLong',
+    )
+  }
+
+  // `u{...} escapes are resolved at runtime and cannot be checked statically
+  if (/`u\{[0-9A-Fa-f]/.test(command)) {
+    return makeInvalidResult(
+      command,
+      'PowerShell `u{HEX} codepoint escape is runtime-resolved and cannot be statically validated.',
+      'UnicodeCodepointEscape',
     )
   }
 

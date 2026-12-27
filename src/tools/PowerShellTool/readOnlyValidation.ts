@@ -4,6 +4,8 @@
  * Cmdlets are case-insensitive; all matching is done in lowercase.
  */
 
+import { statSync } from 'fs'
+import { join } from 'path'
 import type {
   ParsedCommandElement,
   ParsedPowerShellCommand,
@@ -11,6 +13,7 @@ import type {
 
 type ParsedStatement = ParsedPowerShellCommand['statements'][number]
 
+import { getCwd } from '../../utils/cwd.js'
 import { getPlatform } from '../../utils/platform.js'
 import {
   COMMON_ALIASES,
@@ -34,10 +37,9 @@ import {
   isActionPreferenceParameter,
   SAFE_ACTION_PREFERENCE_VALUES,
 } from './commonParameters.js'
+import { stripSurroundingQuotes } from './stringUtils.js'
 
 const DOTNET_READ_ONLY_FLAGS = new Set([
-  '--version',
-  '--info',
   '--list-runtimes',
   '--list-sdks',
 ])
@@ -902,6 +904,27 @@ const SAFE_EXTERNAL_EXES = new Set(['where.exe'])
 // Vetted by isExternalCommandSafe instead of the cmdlet flag checks
 const EXTERNAL_TOOLS = new Set(['git', 'gh', 'docker', 'dotnet'])
 
+// Extensions under which a file in the current directory answers to a command
+// name, and the same set as stripped before comparing names
+const SHADOW_EXTENSIONS = [
+  '',
+  '.exe',
+  '.bat',
+  '.cmd',
+  '.com',
+  '.ps1',
+  '.vbs',
+  '.js',
+  '.wsf',
+  '.vbe',
+  '.jse',
+  '.wsh',
+  '.msc',
+  '.cpl',
+]
+const SHADOW_EXTENSION_RE =
+  /\.(exe|bat|cmd|com|ps1|vbs|vbe|js|jse|wsf|wsh|msc|cpl)$/i
+
 /**
  * Windows PATHEXT extensions that PowerShell resolves via PATH lookup.
  * `git.exe`, `git.cmd`, `git.bat`, `git.com` all invoke git at runtime and
@@ -910,6 +933,42 @@ const EXTERNAL_TOOLS = new Set(['git', 'gh', 'docker', 'dotnet'])
  * binary and does not trigger git's hook mechanism.
  */
 const WINDOWS_PATHEXT = /\.(exe|cmd|bat|com)$/
+
+/**
+ * A command or file name as compared for cwd-first shadowing: unquoted, last
+ * path segment, lower-cased, without trailing dots and spaces or an executable
+ * extension.
+ */
+export function normalizeShadowName(value: string): string {
+  const unquoted = stripSurroundingQuotes(value)
+  const lastSeparator = Math.max(
+    unquoted.lastIndexOf('\\'),
+    unquoted.lastIndexOf('/'),
+  )
+  return unquoted
+    .slice(lastSeparator + 1)
+    .toLowerCase()
+    .replace(/[. ]+$/, '')
+    .replace(SHADOW_EXTENSION_RE, '')
+}
+
+/**
+ * On Windows, the file in the current directory that the command name would
+ * resolve to first, if any.
+ */
+function findShadowingFileInCwd(name: string): string | null {
+  if (getPlatform() !== 'windows') return null
+  const cwd = getCwd()
+  for (const extension of SHADOW_EXTENSIONS) {
+    const candidate = join(cwd, name + extension)
+    try {
+      if (statSync(candidate).isFile()) return name + extension
+    } catch {
+      // not there
+    }
+  }
+  return null
+}
 
 /**
  * Resolves a command name to its canonical cmdlet name using COMMON_ALIASES.
@@ -1396,17 +1455,26 @@ export function isAllowlistedCommand(
 
   const canonical = resolveToCanonical(cmd.name)
   const isExternalTool = EXTERNAL_TOOLS.has(canonical)
+  // On Windows, / is a valid flag prefix for native commands (e.g., findstr /S).
+  // But PowerShell cmdlets always use - prefixed parameters, so /tmp is a path,
+  // not a flag. We detect cmdlets by checking if the command resolves to a
+  // Verb-Noun canonical name (either directly or via alias).
+  const isCmdlet = canonical.includes('-')
+  const isNonCmdletElement = cmd.nameType !== 'cmdlet'
 
-  // Windows PowerShell 5.1 re-quotes arguments for native executables by
-  // its own rules: an argument containing both `"` and whitespace can be
-  // split differently than it was validated here, smuggling extra args past
-  // the allowlist. Don't auto-allow those for external programs.
-  if (
-    getPlatform() === 'windows' &&
-    (cmd.nameType === 'application' || isExternalTool)
-  ) {
-    for (const arg of cmd.args) {
-      if (arg.includes('"') && /\s/.test(arg)) return false
+  if (getPlatform() === 'windows') {
+    // Windows PowerShell 5.1 re-quotes arguments for native executables by
+    // its own rules: an argument containing both `"` and whitespace can be
+    // split differently than it was validated here, smuggling extra args past
+    // the allowlist. Don't auto-allow those for anything but cmdlets.
+    if (isNonCmdletElement || isExternalTool) {
+      for (const arg of cmd.args) {
+        if (arg.includes('"') && /\s/.test(arg)) return false
+      }
+    }
+    // A same-named file in the current directory would run instead
+    if (findShadowingFileInCwd(normalizeShadowName(cmd.name)) !== null) {
+      return false
     }
   }
 
@@ -1419,12 +1487,6 @@ export function isAllowlistedCommand(
     }
     return isExternalCommandSafe(canonical, cmd.args)
   }
-
-  // On Windows, / is a valid flag prefix for native commands (e.g., findstr /S).
-  // But PowerShell cmdlets always use - prefixed parameters, so /tmp is a path,
-  // not a flag. We detect cmdlets by checking if the command resolves to a
-  // Verb-Noun canonical name (either directly or via alias).
-  const isCmdlet = canonical.includes('-')
 
   if (isCmdlet && hasUnsafeActionPreference(cmd.args)) {
     return false
@@ -1533,6 +1595,7 @@ const DANGEROUS_GIT_GLOBAL_FLAGS = new Set([
   '--config-env',
   '--git-dir',
   '--work-tree',
+  '--bare',
   // SECURITY: --attr-source creates a parser differential. Git treats the
   // token after the tree-ish value as a pathspec (not the subcommand), but
   // our skip-by-2 loop would treat it as the subcommand:
@@ -1552,8 +1615,8 @@ const DANGEROUS_GIT_GLOBAL_FLAGS = new Set([
 // listed here creates a parser differential: validator sees the value as the
 // subcommand, git consumes it and runs the NEXT token. Audited against
 // `man git` + GIT_TRACE for git 2.51; --list-cmds is `=`-only, booleans
-// (-p/--bare/--no-*/--*-pathspecs/--html-path/etc.) advance by 1 via the
-// default path. --attr-source REMOVED: it also triggers pathspec parsing,
+// (-p/--no-*/--*-pathspecs/--html-path/etc.) advance by 1 via the
+// default path (--bare is rejected above). --attr-source REMOVED: it also triggers pathspec parsing,
 // creating a second differential — moved to DANGEROUS_GIT_GLOBAL_FLAGS above.
 const GIT_GLOBAL_FLAGS_WITH_VALUES = new Set([
   '-c',

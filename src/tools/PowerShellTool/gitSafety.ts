@@ -10,6 +10,10 @@
 import { basename, posix, resolve, sep } from 'path'
 import { getCwd } from '../../utils/cwd.js'
 import { PS_TOKENIZER_DASH_CHARS } from '../../utils/powershell/parser.js'
+import {
+  stripLeadingBlockComments,
+  stripSurroundingQuotes,
+} from './stringUtils.js'
 
 /**
  * If a normalized path starts with `../<cwd-basename>/`, it re-enters cwd
@@ -51,9 +55,9 @@ function normalizeGitPathArg(arg: string): string {
   // (PS 5.1). /Path:hooks/pre-commit → extract colon-bound value. (bug #28)
   if (s.length > 0 && (PS_TOKENIZER_DASH_CHARS.has(s[0]!) || s[0] === '/')) {
     const c = s.indexOf(':', 1)
-    if (c > 0) s = s.slice(c + 1)
+    if (c > 0) s = stripLeadingBlockComments(s.slice(c + 1))
   }
-  s = s.replace(/^['"]|['"]$/g, '')
+  s = stripSurroundingQuotes(s)
   s = s.replaceAll('`', '')
   // PS provider-qualified path: FileSystem::hooks/pre-commit → hooks/pre-commit
   // Also handles fully-qualified form: Microsoft.PowerShell.Core\FileSystem::path

@@ -54,8 +54,14 @@ import {
   isProvablySafeStatement,
   isReadOnlyCommand,
   isSafeOutputCommand,
+  normalizeShadowName,
   resolveToCanonical,
 } from './readOnlyValidation.js'
+import {
+  PS_WHITESPACE_SPLIT_RE,
+  stripLeadingBlockComments,
+  stripSurroundingQuotes,
+} from './stringUtils.js'
 import { POWERSHELL_TOOL_NAME } from './toolName.js'
 
 /**
@@ -797,9 +803,9 @@ export async function powershellToolHasPermission(
       // syntax (findings #5/#22, bug #10/#24). Over-deny is acceptable here:
       // parse-failed is already a degraded state and this is a
       // deny-DOWNGRADE fix.
-      const tokens = trimmedFrag.split(/\s+/)
+      const tokens = trimmedFrag.split(PS_WHITESPACE_SPLIT_RE)
       for (let i = 0; i < tokens.length; i++) {
-        const tok = tokens[i]!.replace(/^['"]|['"]$/g, '')
+        const tok = stripSurroundingQuotes(tokens[i]!)
         if (!tok) continue
         // SECURITY: parse-independent dangerous-removal hard-deny. The
         // isDangerousRemovalPath check in checkPathConstraintsForStatement
@@ -1225,6 +1231,42 @@ export async function powershellToolHasPermission(
         behavior: 'ask',
         message:
           'Command writes to a git-internal path (HEAD, objects/, refs/, hooks/, .git/) and runs git. This could plant a malicious hook that git then executes.',
+      })
+    }
+  }
+
+  // Windows PowerShell 5.1 resolves a command name against the current
+  // directory first: ask when a file written by the compound (top-level
+  // redirection, or an earlier sub-command's redirection or writer argument)
+  // shares the name of a later sub-command
+  if (getPlatform() === 'windows' && allSubCommands.length > 1) {
+    const writtenNames = new Set<string>()
+    for (const redirection of getFileRedirections(parsed)) {
+      writtenNames.add(normalizeShadowName(redirection.target))
+    }
+    let shadowedCommand: string | null = null
+    for (const { element } of allSubCommands) {
+      const name = normalizeShadowName(element.name)
+      if (name !== '' && writtenNames.has(name)) {
+        shadowedCommand = element.name
+        break
+      }
+      for (const redirection of element.redirections ?? []) {
+        writtenNames.add(normalizeShadowName(redirection.target))
+      }
+      const canonical = resolveToCanonical(element.name)
+      if (GIT_SAFETY_WRITE_CMDLETS.has(canonical)) {
+        for (const arg of element.args.flatMap(a => a.split(','))) {
+          const value = arg.replace(/^[-\u2013\u2014\u2015]+[A-Za-z]+:?/, ''),
+            target = stripSurroundingQuotes(stripLeadingBlockComments(value))
+          if (target !== '') writtenNames.add(normalizeShadowName(target))
+        }
+      }
+    }
+    if (shadowedCommand !== null) {
+      decisions.push({
+        behavior: 'ask',
+        message: `An earlier sub-command writes a file (./${shadowedCommand}.*) that would shadow the later \`${shadowedCommand}\` command under Windows PowerShell 5.1 cwd-first resolution.`,
       })
     }
   }
