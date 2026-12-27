@@ -80,10 +80,16 @@ import {
   getPolicyHelperClaudeMd,
   POLICY_HELPER_MEMORY_PATH,
 } from './settings/policyHelper.js'
-import { getInitialSettings } from './settings/settings.js'
+import {
+  getInitialSettings,
+  getSettingsForSource,
+} from './settings/settings.js'
 
 
 let hasLoggedInitialLoad = false
+
+/** Path of the memory entry that carries the managed settings' claudeMd. */
+export const MANAGED_SETTINGS_CLAUDEMD_PATH = '<managed-settings>'
 
 const MEMORY_INSTRUCTION_PROMPT =
   'Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.'
@@ -239,6 +245,13 @@ export type MemoryFileInfo = {
   // explicit Read before proceeding.
   contentDiffersFromDisk?: boolean
   rawContent?: string
+}
+
+/** Whether `path` names a memory entry that has no file behind it. */
+export function isSyntheticMemoryPath(path: string): boolean {
+  return (
+    path === POLICY_HELPER_MEMORY_PATH || path === MANAGED_SETTINGS_CLAUDEMD_PATH
+  )
 }
 
 function pathInOriginalCwd(path: string): boolean {
@@ -835,6 +848,18 @@ export const getMemoryFiles = memoize(
         rawContent: helperClaudeMd,
       })
     }
+    // Then the claudeMd of the managed settings
+    const settingsClaudeMd = getSettingsForSource('policySettings')?.claudeMd
+    if (settingsClaudeMd) {
+      result.push({
+        path: MANAGED_SETTINGS_CLAUDEMD_PATH,
+        type: 'Managed',
+        content: settingsClaudeMd,
+        globs: [],
+        contentDiffersFromDisk: true,
+        rawContent: settingsClaudeMd,
+      })
+    }
     // Process Managed .claude/rules/*.md files
     const managedClaudeRulesDir = getManagedClaudeRulesDir()
     result.push(
@@ -1086,7 +1111,7 @@ export const getMemoryFiles = memoize(
       if (eagerLoadReason !== undefined && hasInstructionsLoadedHook()) {
         for (const file of result) {
           if (!isInstructionsMemoryType(file.type)) continue
-          if (file.path === POLICY_HELPER_MEMORY_PATH) continue
+          if (isSyntheticMemoryPath(file.path)) continue
           const loadReason = file.parent ? 'include' : eagerLoadReason
           void executeInstructionsLoadedHooks(
             file.path,
@@ -1163,7 +1188,7 @@ export function resetGetMemoryFilesCache(
 export function getLargeMemoryFiles(files: MemoryFileInfo[]): MemoryFileInfo[] {
   return files.filter(
     f =>
-      f.path !== POLICY_HELPER_MEMORY_PATH &&
+      !isSyntheticMemoryPath(f.path) &&
       isInstructionsMemoryType(f.type) &&
       f.content.length > MAX_MEMORY_CHARACTER_COUNT,
   )
@@ -1493,7 +1518,7 @@ export function getAllMemoryFilePaths(
 ): string[] {
   const paths = new Set<string>()
   for (const file of files) {
-    if (file.path === POLICY_HELPER_MEMORY_PATH) continue
+    if (isSyntheticMemoryPath(file.path)) continue
     if (file.content.trim().length > 0) {
       paths.add(file.path)
     }

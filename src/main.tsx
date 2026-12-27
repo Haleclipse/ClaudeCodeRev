@@ -1472,8 +1472,18 @@ async function run(): Promise<CommanderCommand> {
       // The environment variables of the helper's output apply before the
       // command runs
       if (hasPolicyHelperOutput()) applySafeConfigEnvironmentVariables()
-      policyHelperRefreshed.subscribe(clearMemoryFileCaches)
+      policyHelperRefreshed.subscribe(() => {
+        clearMemoryFileCaches()
+        getUserContext.cache.clear?.()
+      })
     }
+    // A change of the managed settings can change their claudeMd
+    settingsChangeDetector.subscribe(source => {
+      if (source === 'policySettings') {
+        clearMemoryFileCaches()
+        getUserContext.cache.clear?.()
+      }
+    })
 
     profileCheckpoint('preAction_after_remote_settings')
 

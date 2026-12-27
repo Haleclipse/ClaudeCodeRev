@@ -23,12 +23,15 @@ import { readLastConsolidatedAt } from '../../services/autoDream/consolidationLo
 import { useAppState } from '../../state/appStoreContext.js'
 import { getAgentMemoryDir } from '../../tools/AgentTool/agentMemory.js'
 import { openPath } from '../../utils/browser.js'
-import { getMemoryFiles, type MemoryFileInfo } from '../../utils/claudemd.js'
+import {
+  getMemoryFiles,
+  isSyntheticMemoryPath,
+  type MemoryFileInfo,
+} from '../../utils/claudemd.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import { getDisplayPath } from '../../utils/file.js'
 import { formatRelativeTimeAgo } from '../../utils/format.js'
 import { projectIsInGitRepo } from '../../utils/memory/versions.js'
-import { POLICY_HELPER_MEMORY_PATH } from '../../utils/settings/policyHelper.js'
 import {
   getInitialSettings,
   updateSettingsForSource,
@@ -75,11 +78,11 @@ export function MemoryFileSelector({
 
   // Filter out AutoMem entrypoints: these are MEMORY.md files, and /memory
   // already surfaces "Open auto-memory folder" below. Listing the entrypoint
-  // file separately is redundant. The policyHelper entry has no file to open.
+  // file separately is redundant. The synthetic entries have no file to open.
   const allMemoryFiles: ExtendedMemoryFileInfo[] = [
     ...existingMemoryFiles
       .filter(
-        f => f.type !== 'AutoMem' && f.path !== POLICY_HELPER_MEMORY_PATH,
+        f => f.type !== 'AutoMem' && !isSyntheticMemoryPath(f.path),
       )
       .map(f => ({ ...f, exists: true })),
     // Add User memory if it doesn't exist

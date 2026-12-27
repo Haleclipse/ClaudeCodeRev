@@ -1129,6 +1129,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
             'Typically set in managed settings by enterprise administrators ' +
             'to pre-configure SSH connections for team members.',
         ),
+      claudeMd: z
+        .string()
+        .optional()
+        .describe(
+          'CLAUDE.md-style instructions injected as organization-managed memory. Only honored from managed/policy settings.',
+        ),
       claudeMdExcludes: z
         .array(z.string())
         .optional()

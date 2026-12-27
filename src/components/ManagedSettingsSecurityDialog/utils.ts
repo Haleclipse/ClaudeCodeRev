@@ -12,6 +12,8 @@ export type DangerousSettings = {
   envVars: Record<string, string>
   hasHooks: boolean
   hooks?: unknown
+  hasClaudeMd: boolean
+  claudeMd?: string
 }
 
 /**
@@ -29,6 +31,7 @@ export function extractDangerousSettings(
       shellSettings: {},
       envVars: {},
       hasHooks: false,
+      hasClaudeMd: false,
     }
   }
 
@@ -74,11 +77,16 @@ export function extractDangerousSettings(
     typeof settings.hooks === 'object' &&
     Object.keys(settings.hooks).length > 0
 
+  const hasClaudeMd =
+    typeof settings.claudeMd === 'string' && settings.claudeMd.length > 0
+
   return {
     shellSettings,
     envVars,
     hasHooks,
     hooks: hasHooks ? settings.hooks : undefined,
+    hasClaudeMd,
+    claudeMd: hasClaudeMd ? settings.claudeMd : undefined,
   }
 }
 
@@ -89,7 +97,8 @@ export function hasDangerousSettings(dangerous: DangerousSettings): boolean {
   return (
     Object.keys(dangerous.shellSettings).length > 0 ||
     Object.keys(dangerous.envVars).length > 0 ||
-    dangerous.hasHooks
+    dangerous.hasHooks ||
+    dangerous.hasClaudeMd
   )
 }
 
@@ -119,11 +128,13 @@ export function hasDangerousSettingsChanged(
     shellSettings: oldDangerous.shellSettings,
     envVars: oldDangerous.envVars,
     hooks: oldDangerous.hooks,
+    claudeMd: oldDangerous.claudeMd,
   })
   const newJson = jsonStringify({
     shellSettings: newDangerous.shellSettings,
     envVars: newDangerous.envVars,
     hooks: newDangerous.hooks,
+    claudeMd: newDangerous.claudeMd,
   })
 
   return oldJson !== newJson
@@ -151,6 +162,10 @@ export function formatDangerousSettingsList(
   // Hooks
   if (dangerous.hasHooks) {
     items.push('hooks')
+  }
+
+  if (dangerous.hasClaudeMd) {
+    items.push('claudeMd')
   }
 
   return items
