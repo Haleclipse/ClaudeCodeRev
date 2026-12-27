@@ -37,7 +37,6 @@ import {
   triggerFastModeCooldown,
 } from '../../utils/fastMode.js'
 import { isNonCustomOpusModel } from '../../utils/model/model.js'
-import { getPlatform } from '../../utils/platform.js'
 import {
   clearProxyAuthHelperCache,
   disableKeepAlive,
@@ -115,10 +114,9 @@ function shouldRetry529(querySource: QuerySource | undefined): boolean {
 }
 
 // Persistent retry: for unattended sessions. Enabled by
-// CLAUDE_CODE_UNATTENDED_RETRY (ant-only), or by CLAUDE_CODE_RETRY_WATCHDOG in a
-// remote session on Linux. Retries 429/529 indefinitely with higher backoff and
-// periodic keep-alive yields so the host environment does not mark the session
-// idle mid-wait.
+// CLAUDE_CODE_UNATTENDED_RETRY (ant-only), or by CLAUDE_CODE_RETRY_WATCHDOG.
+// Retries 429/529 indefinitely with higher backoff and periodic keep-alive
+// yields so the host environment does not mark the session idle mid-wait.
 // TODO(ANT-344): the keep-alive via SystemAPIErrorMessage yields is a stopgap
 // until there's a dedicated keep-alive channel.
 const PERSISTENT_MAX_BACKOFF_MS = 5 * 60 * 1000
@@ -129,11 +127,7 @@ function isPersistentRetryEnabled(): boolean {
   if (feature('UNATTENDED_RETRY')) {
     if (isEnvTruthy(process.env.CLAUDE_CODE_UNATTENDED_RETRY)) return true
   }
-  return (
-    getPlatform() === 'linux' &&
-    process.env.CLAUDE_CODE_ENTRYPOINT === 'remote' &&
-    isEnvTruthy(process.env.CLAUDE_CODE_RETRY_WATCHDOG)
-  )
+  return isEnvTruthy(process.env.CLAUDE_CODE_RETRY_WATCHDOG)
 }
 
 function isTransientCapacityError(error: unknown): boolean {
@@ -416,7 +410,11 @@ export async function* withRetry<T>(
 
       // Non-foreground sources bail immediately on 529 — no retry amplification
       // during capacity cascades. User never sees these fail.
-      if (is529Error(error) && !shouldRetry529(options.querySource)) {
+      if (
+        is529Error(error) &&
+        !shouldRetry529(options.querySource) &&
+        !isPersistentRetryEnabled()
+      ) {
         logEvent('tengu_api_529_background_dropped', {
           query_source:
             options.querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
