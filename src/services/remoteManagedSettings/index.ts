@@ -76,7 +76,7 @@ let loadingCompleteResolve: (() => void) | null = null
 const LOADING_PROMISE_TIMEOUT_MS = 30000 // 30 seconds
 
 const REMOTE_SETTINGS_REQUIRED_MESSAGE =
-  'Your organization requires remote managed settings to load, but they could not be loaded. Check your network connection and credentials, or contact your administrator.'
+  'Your organization requires remote managed settings to load, but they could not be loaded. Run `claude auth login` to re-authenticate, check your network connection, or contact your administrator.'
 
 /**
  * Initialize the loading promise for remote managed settings
