@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import { readFile, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { getCwd } from 'src/utils/cwd.js'
 import { logForDebugging } from 'src/utils/debug.js'
@@ -91,7 +92,12 @@ async function isOfficialMarketplaceInstalled(): Promise<boolean> {
 async function isMarketplacePluginRelevant(
   pluginName: string,
   context: TipContext | undefined,
-  signals: { filePath?: RegExp; cli?: string[] },
+  signals: {
+    filePath?: RegExp
+    cli?: string[]
+    // A dependency named in a manifest file read this session
+    manifestDep?: { file: RegExp; pattern: RegExp }[]
+  },
 ): Promise<boolean> {
   if (!(await isOfficialMarketplaceInstalled())) {
     return false
@@ -105,9 +111,38 @@ async function isMarketplacePluginRelevant(
       return true
     }
   }
-  if (signals.filePath && context?.readFileState) {
-    const readFiles = cacheKeys(context.readFileState)
-    if (readFiles.some(fp => signals.filePath!.test(fp))) {
+  const readFileState = context?.readFileState
+  const readFiles = readFileState ? cacheKeys(readFileState) : []
+  if (signals.filePath && readFiles.some(fp => signals.filePath!.test(fp))) {
+    return true
+  }
+  if (signals.manifestDep && readFileState && readFiles.length > 0) {
+    const states = new Map(readFileState.entries())
+    const scan = (async () => {
+      for (const { file, pattern } of signals.manifestDep!) {
+        for (const filePath of readFiles) {
+          if (!file.test(filePath)) continue
+          try {
+            const state = states.get(filePath)
+            // Use the cached content only when it is the whole file
+            let content =
+              state &&
+              state.limit === undefined &&
+              (state.offset ?? 1) <= 1 &&
+              !state.isPartialView
+                ? state.content
+                : undefined
+            if (!content) {
+              if ((await stat(filePath)).size > 512 * 1024) continue
+              content = await readFile(filePath, 'utf8')
+            }
+            if (pattern.test(content)) return true
+          } catch {}
+        }
+      }
+      return false
+    })()
+    if (await withTimeout(scan, 50, 'manifestDep scan').catch(() => false)) {
       return true
     }
   }
@@ -643,6 +678,53 @@ const externalTips: Tip[] = [
       isMarketplacePluginRelevant('vercel', context, {
         filePath: /(?:^|[/\\])vercel\.json$/i,
         cli: ['vercel'],
+      }),
+  },
+  {
+    id: 'stripe-plugin',
+    providerAgnostic: true,
+    content: async ctx => {
+      const blue = color('suggestion', ctx.theme)
+      return `Working with Stripe? Install the stripe plugin:\n${blue(`/plugin install stripe@${OFFICIAL_MARKETPLACE_NAME}`)}`
+    },
+    cooldownSessions: 3,
+    isRelevant: async context =>
+      isMarketplacePluginRelevant('stripe', context, {
+        cli: ['stripe'],
+        manifestDep: [
+          {
+            file: /(?:^|[/\\])package\.json$/i,
+            pattern: /"stripe"\s*:|"@stripe\//,
+          },
+          {
+            file: /(?:^|[/\\])(?:requirements[^/\\]*\.txt|Pipfile)$/i,
+            pattern: /^\s*stripe\b/im,
+          },
+          {
+            file: /(?:^|[/\\])pyproject\.toml$/i,
+            pattern: /(?:^|[\s"',[])stripe["']?\s*[=>~]/im,
+          },
+          {
+            file: /(?:^|[/\\])Gemfile$/i,
+            pattern: /gem\s+['"]stripe['"]/,
+          },
+          {
+            file: /(?:^|[/\\])go\.mod$/i,
+            pattern: /github\.com\/stripe\/stripe-go/,
+          },
+          {
+            file: /(?:^|[/\\])composer\.json$/i,
+            pattern: /"stripe\/stripe-php"/,
+          },
+          {
+            file: /(?:\.csproj|(?:^|[/\\])Directory\.Packages\.props)$/i,
+            pattern: /Include="Stripe\.net"/i,
+          },
+          {
+            file: /(?:^|[/\\])(?:pom\.xml|build\.gradle(?:\.kts)?)$/i,
+            pattern: /com\.stripe/,
+          },
+        ],
       }),
   },
   {
