@@ -10,6 +10,7 @@ import type { LocalJSXCommandContext } from '../types/command.js'
 import type { AttachmentMessage } from '../types/message.js'
 import { getSessionHooks } from './hooks/sessionHooks.js'
 import type { PromptHook } from './settings/types.js'
+import { firstLineOf } from './stringUtils.js'
 
 /**
  * The session goal (/goal): a prompt Stop hook of this session that keeps the
@@ -19,11 +20,34 @@ import type { PromptHook } from './settings/types.js'
 /** Longest condition /goal accepts. */
 export const GOAL_CONDITION_MAX_LENGTH = 4000
 
+/** Arguments of /goal that clear the goal, in any case. */
+const GOAL_CLEAR_WORDS = new Set([
+  'clear',
+  'stop',
+  'off',
+  'reset',
+  'none',
+  'cancel',
+])
+
+/** Tells the model a goal was set, so it starts on it at once. */
+export const goalSetReminder = (condition: string): string =>
+  `A session-scoped Stop hook is now active with condition: "${condition}". Briefly acknowledge the goal, then immediately start (or continue) working toward it — treat the condition itself as your directive and do not pause to ask the user what to do. The hook will block stopping until the condition holds (clearable via \`/goal clear\`).`
+
 /** What setting and clearing the goal reach into. */
 type GoalContext = Pick<
   LocalJSXCommandContext,
   'getAppState' | 'sessionHooksRegistry' | 'setActiveGoal' | 'applyMessageOp'
 >
+
+export function isGoalClearWord(arg: string): boolean {
+  return GOAL_CLEAR_WORDS.has(arg.toLowerCase())
+}
+
+/** The line a goal status shows for the latest evaluation. */
+export function formatLastCheck(reason: string): string {
+  return `Last check: ${firstLineOf(reason.trim())}`
+}
 
 /** The goal hooks: this session's prompt Stop hooks with no matcher or skill root. */
 export function getGoalHooks(
@@ -53,6 +77,11 @@ export function setGoal(condition: string, context: GoalContext): void {
     prompt: condition,
   })
   context.setActiveGoal({ condition, iterations: 0, setAt: Date.now() })
+  // Unmet marker: a resumed session finds the goal by it
+  context.applyMessageOp({
+    type: 'append',
+    messages: [goalStatusMessage(false, condition)],
+  })
   logEvent('tengu_stop_hook_added', {
     promptLength: condition.length,
     via: 'goal' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -72,7 +101,7 @@ export function clearGoal(context: GoalContext): string | null {
   context.setActiveGoal(undefined)
   context.applyMessageOp({
     type: 'append',
-    messages: [goalClearedMessage(condition)],
+    messages: [goalStatusMessage(true, condition)],
   })
   logEvent('tengu_stop_hook_removed', {
     via: 'goal' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -80,15 +109,19 @@ export function clearGoal(context: GoalContext): string | null {
   return condition
 }
 
-function goalClearedMessage(condition: string): AttachmentMessage {
+// The transcript marker setting and clearing a goal leave behind
+function goalStatusMessage(
+  met: boolean,
+  condition: string,
+): AttachmentMessage {
   return {
     type: 'attachment',
     uuid: randomUUID(),
     timestamp: new Date().toISOString(),
     attachment: {
       type: 'goal_status',
-      met: true,
-      cleared: true,
+      met,
+      sentinel: true,
       condition,
     },
   }

@@ -382,6 +382,8 @@ export type AppState = DeepImmutable<{
     condition: string
     iterations: number
     setAt: number
+    /** Why the latest evaluation found the condition unmet */
+    lastReason?: string
   }
   inbox: {
     messages: Array<{

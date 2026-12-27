@@ -21,6 +21,8 @@ export type LocalCommandResult =
       compactionResult: CompactionResult
       displayText?: string
     }
+  // Shows `value` as the command's output, then queries the model with `prompt`
+  | { type: 'query'; value: string; prompt: string }
   | { type: 'skip' } // Skip messages
 
 export type PromptCommand = {

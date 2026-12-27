@@ -2,7 +2,10 @@ import type { LocalCommandCall } from '../../types/command.js'
 import { plural } from '../../utils/stringUtils.js'
 import {
   clearGoal,
+  formatLastCheck,
   GOAL_CONDITION_MAX_LENGTH,
+  goalSetReminder,
+  isGoalClearWord,
   setGoal,
 } from '../../utils/sessionGoal.js'
 
@@ -10,14 +13,20 @@ export const call: LocalCommandCall = async (args, context) => {
   const condition = args.trim()
   if (condition === '') {
     const goal = context.getAppState().activeGoal
+    if (!goal) {
+      return {
+        type: 'text',
+        value: 'No goal set. Usage: `/goal <condition>`',
+      }
+    }
+    const progress = `${goal.iterations} ${plural(goal.iterations, 'iteration')}`,
+      lastCheck = goal.lastReason ? `\n${formatLastCheck(goal.lastReason)}` : ''
     return {
       type: 'text',
-      value: goal
-        ? `Goal active: ${goal.condition} (${goal.iterations} ${plural(goal.iterations, 'iteration')})`
-        : 'No goal set. Usage: `/goal <condition>`',
+      value: `Goal active: ${goal.condition} (${progress})${lastCheck}`,
     }
   }
-  if (condition === 'clear') {
+  if (isGoalClearWord(condition)) {
     const cleared = clearGoal(context)
     return {
       type: 'text',
@@ -31,5 +40,10 @@ export const call: LocalCommandCall = async (args, context) => {
     }
   }
   setGoal(condition, context)
-  return { type: 'text', value: `Goal set: ${condition}` }
+  // The goal is sent as a query, so work on it starts right away
+  return {
+    type: 'query',
+    value: `Goal set: ${condition}`,
+    prompt: goalSetReminder(condition),
+  }
 }

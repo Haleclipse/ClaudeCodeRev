@@ -1079,6 +1079,22 @@ async function getMessagesForSlashCommand(
             }
           }
 
+          // The command wants the model to take the turn from here
+          if (result.type === 'query') {
+            return {
+              messages: [
+                userMessage,
+                createUserMessage({
+                  content: `<local-command-stdout>${result.value}</local-command-stdout>`,
+                }),
+                createUserMessage({ content: result.prompt, isMeta: true }),
+              ],
+              shouldQuery: true,
+              command,
+              resultText: result.value,
+            }
+          }
+
           // Text result — use system message so it doesn't render as a user bubble
           return {
             messages: [

@@ -704,9 +704,13 @@ export type Attachment =
   | {
       type: 'goal_status'
       met: boolean
-      cleared?: boolean
+      /** Marks a goal being set or cleared, not an evaluation of it */
+      sentinel?: boolean
       condition: string
       reason?: string
+      /** On an achieved goal: evaluations taken and time since it was set */
+      iterations?: number
+      durationMs?: number
     }
   | TeammateMailboxAttachment
   | TeamContextAttachment
