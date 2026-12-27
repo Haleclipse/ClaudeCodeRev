@@ -17,6 +17,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
+import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.js'
 import { clearDumpState } from '../../services/api/dumpPrompts.js'
 import { isMcpTool } from '../../services/mcp/mcpToolName.js'
 import type { AppState } from '../../state/AppStateStore.js'
@@ -51,6 +52,7 @@ import { isInProtectedNamespace } from '../../utils/envUtils.js'
 import { AbortError, errorMessage } from '../../utils/errors.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { lazySchema } from '../../utils/lazySchema.js'
+import { THIRD_PARTY_NAME } from '../../utils/messageAttribution.js'
 import {
   extractTextContent,
   getLastAssistantMessage,
@@ -61,9 +63,15 @@ import {
   buildTranscriptForClassifier,
   classifyYoloAction,
 } from '../../utils/permissions/yoloClassifier.js'
+import {
+  isOfficialMarketplaceName,
+  type ParsedPluginIdentifier,
+} from '../../utils/plugins/pluginIdentifier.js'
 import type { TaskRegistry } from '../../utils/task/framework.js'
 import { emitTaskProgress as emitTaskProgressEvent } from '../../utils/task/sdkProgress.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
+import { logOTelEvent } from '../../utils/telemetry/events.js'
+import { hashPluginId } from '../../utils/telemetry/pluginTelemetry.js'
 import { getTokenCountFromUsage } from '../../utils/tokens.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../ExitPlanModeTool/constants.js'
@@ -472,6 +480,9 @@ export function finalizeAgentTool(
     startTime: number
     agentType: string
     isAsync: boolean
+    source?: string
+    /** The plugin of a plugin agent */
+    pluginId?: ParsedPluginIdentifier
   },
 ): AgentToolResult {
   const {
@@ -481,6 +492,8 @@ export function finalizeAgentTool(
     startTime,
     agentType,
     isAsync,
+    source,
+    pluginId,
   } = metadata
 
   const lastAssistantMessage = getLastAssistantMessage(agentMessages)
@@ -507,6 +520,11 @@ export function finalizeAgentTool(
 
   const totalTokens = getTokenCountFromUsage(lastAssistantMessage.message.usage)
   const totalToolUseCount = countToolUses(agentMessages)
+  const durationMs = Date.now() - startTime
+  const assistantMessageIds = new Set<string>()
+  for (const m of agentMessages) {
+    if (m.type === 'assistant') assistantMessageIds.add(m.message.id)
+  }
 
   logEvent('tengu_agent_tool_completed', {
     agent_type:
@@ -514,13 +532,33 @@ export function finalizeAgentTool(
     model:
       resolvedAgentModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     prompt_char_count: prompt.length,
-    response_char_count: content.length,
-    assistant_message_count: agentMessages.length,
+    response_char_count: content.reduce((sum, b) => sum + b.text.length, 0),
+    assistant_message_count: assistantMessageIds.size,
     total_tool_uses: totalToolUseCount,
-    duration_ms: Date.now() - startTime,
+    duration_ms: durationMs,
     total_tokens: totalTokens,
     is_built_in_agent: isBuiltInAgent,
     is_async: isAsync,
+  })
+
+  const logDetails = isToolDetailsLoggingEnabled()
+  const isOfficialPlugin =
+    pluginId && isOfficialMarketplaceName(pluginId.marketplace)
+  void logOTelEvent('subagent_completed', {
+    agent_type:
+      isBuiltInAgent || isOfficialPlugin || logDetails ? agentType : 'custom',
+    ...(source && { 'agent.source': source }),
+    is_built_in: isBuiltInAgent,
+    is_async: isAsync,
+    total_tokens: totalTokens,
+    total_tool_uses: totalToolUseCount,
+    duration_ms: durationMs,
+    model: resolvedAgentModel,
+    ...(pluginId && {
+      plugin_id_hash: hashPluginId(pluginId.name, pluginId.marketplace),
+      'plugin.name':
+        isOfficialPlugin || logDetails ? pluginId.name : THIRD_PARTY_NAME,
+    }),
   })
 
   // Signal to inference that this subagent's cache chain can be evicted.

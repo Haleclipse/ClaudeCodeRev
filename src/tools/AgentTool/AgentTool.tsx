@@ -831,6 +831,8 @@ export const AgentTool = buildTool({
       isAsync:
         (run_in_background === true || selectedAgent.background === true) &&
         !isBackgroundTasksDisabled,
+      source: selectedAgent.source,
+      pluginId,
     }
 
     // Use inline env check instead of coordinatorModule to avoid circular

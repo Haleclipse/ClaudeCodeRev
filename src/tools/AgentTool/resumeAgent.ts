@@ -25,6 +25,7 @@ import {
   filterWhitespaceOnlyAssistantMessages,
 } from '../../utils/messages.js'
 import { getAgentModel } from '../../utils/model/agent.js'
+import { parsePluginIdentifier } from '../../utils/plugins/pluginIdentifier.js'
 import { getQuerySourceForAgent } from '../../utils/promptCategory.js'
 import {
   getAgentTranscript,
@@ -39,7 +40,7 @@ import { runAsyncAgentLifecycle } from './agentToolUtils.js'
 import { GENERAL_PURPOSE_AGENT } from './built-in/generalPurposeAgent.js'
 import { FORK_AGENT, isForkSubagentEnabled } from './forkSubagent.js'
 import type { AgentDefinition } from './loadAgentsDir.js'
-import { isBuiltInAgent } from './loadAgentsDir.js'
+import { isBuiltInAgent, isPluginAgent } from './loadAgentsDir.js'
 import { runAgent } from './runAgent.js'
 
 export type ResumeAgentResult = {
@@ -241,6 +242,10 @@ export async function resumeAgentBackground({
     startTime,
     agentType: selectedAgent.agentType,
     isAsync: true,
+    source: selectedAgent.source,
+    pluginId: isPluginAgent(selectedAgent)
+      ? parsePluginIdentifier(selectedAgent.plugin)
+      : undefined,
   }
 
   const asyncAgentContext = {

@@ -87,6 +87,7 @@ export async function spawnFork(
     startTime,
     agentType: FORK_AGENT.agentType,
     isAsync: true,
+    source: FORK_AGENT.source,
   }
 
   void runWithAgentContext(
