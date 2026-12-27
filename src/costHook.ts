@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { getIsRemoteMode } from './bootstrap/state.js'
 import { formatTotalCost, saveCurrentSessionCosts } from './cost-tracker.js'
+import { getVersionBase } from './services/analytics/metadata.js'
 import { hasConsoleBillingAccess } from './utils/billing.js'
 import {
   getCurrentProjectConfig,
@@ -16,10 +17,16 @@ export function useCostSummary(
     if (getIsRemoteMode()) return
     // Stays false unless this session reaches saveCurrentSessionCosts during
     // graceful shutdown (which writes it back to true).
-    if (getCurrentProjectConfig().lastGracefulShutdown !== false) {
+    const config = getCurrentProjectConfig()
+    const versionBase = getVersionBase()
+    if (
+      config.lastGracefulShutdown !== false ||
+      config.lastVersionBase !== versionBase
+    ) {
       saveCurrentProjectConfig(current => ({
         ...current,
         lastGracefulShutdown: false,
+        lastVersionBase: versionBase,
       }))
     }
     const f = () => {

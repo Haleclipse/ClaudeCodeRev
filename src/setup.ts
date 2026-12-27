@@ -20,6 +20,7 @@ import {
   switchSession,
 } from './bootstrap/state.js'
 import { getCommands } from './commands.js'
+import { setBgExitCause } from './daemon/workerExitCause.js'
 import { asSessionId } from './types/ids.js'
 import { isAgentSwarmsEnabled } from './utils/agentSwarmsEnabled.js'
 import { checkAndRestoreTerminalBackup } from './utils/appleTerminalBackup.js'
@@ -259,6 +260,7 @@ export async function setup(
       process.stderr.write(
         chalk.red(`Error creating worktree: ${errorMessage(error)}\n`),
       )
+      setBgExitCause('worktree_create')
       process.exit(1)
     }
 
@@ -495,6 +497,8 @@ export async function setup(
       last_session_fps_low_1_pct: projectConfig.lastFpsLow1Pct,
       last_session_graceful_shutdown:
         projectConfig.lastGracefulShutdown ?? false,
+      last_session_version_base: (projectConfig.lastVersionBase ??
+        'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       last_session_id:
         projectConfig.lastSessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...projectConfig.lastSessionMetrics,

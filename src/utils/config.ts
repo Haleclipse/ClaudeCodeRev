@@ -99,6 +99,9 @@ export type ProjectConfig = {
   // saveCurrentSessionCosts during graceful shutdown; reported as
   // last_session_graceful_shutdown in the next session's tengu_exit.
   lastGracefulShutdown?: boolean
+  // Version base of the session that last wrote the record; reported as
+  // last_session_version_base
+  lastVersionBase?: string
   lastSessionId?: string
   // Written by the REPL for the resume hint shown at startup
   lastHintSessionId?: string

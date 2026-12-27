@@ -35,6 +35,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from './services/analytics/index.js'
+import { getVersionBase } from './services/analytics/metadata.js'
 import { getQuerySourceCategory } from './services/analytics/querySourceCategory.js'
 import { getAdvisorUsage } from './utils/advisor.js'
 import {
@@ -163,6 +164,7 @@ export function saveCurrentSessionCosts(fpsMetrics?: FpsMetrics): void {
     lastFpsAverage: fpsMetrics?.averageFps,
     lastFpsLow1Pct: fpsMetrics?.low1PctFps,
     lastGracefulShutdown: isShuttingDown(),
+    lastVersionBase: getVersionBase(),
     lastModelUsage: mapValues(getModelUsage(), usage => ({
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,
