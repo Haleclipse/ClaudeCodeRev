@@ -6,6 +6,8 @@ import { Ansi, Text } from '../../ink.js'
 import { createHyperlink } from '../../utils/hyperlink.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
 import { renderTruncatedContent } from '../../utils/terminal.js'
+import type { ThemeName } from '../../utils/theme.js'
+import { useTheme } from '../design-system/ThemeProvider.js'
 import { MessageResponse } from '../MessageResponse.js'
 import { InVirtualListContext } from '../messageActions.js'
 import { useExpandShellOutput } from './ExpandShellOutputContext.js'
@@ -49,10 +51,15 @@ const URL_IN_JSON = /https?:\/\/[^\s"'<>\\\x00-\x1f]+/g
 
 const MAX_LINKIFY_LENGTH = 100_000
 
-export function linkifyUrlsInText(content: string): string {
+export function linkifyUrlsInText(
+  content: string,
+  themeName: ThemeName,
+): string {
   if (content.length > MAX_LINKIFY_LENGTH) return content
   const linkify = (text: string) =>
-    text.replace(URL_IN_JSON, url => createHyperlink(url))
+    text.replace(URL_IN_JSON, url =>
+      createHyperlink(url, undefined, { themeName }),
+    )
   if (!content.includes(OSC8_PREFIX)) return linkify(content)
   return content
     .split('\n')
@@ -72,6 +79,7 @@ export function OutputLine({
   isWarning?: boolean
 }): React.ReactNode {
   const { columns } = useTerminalSize()
+  const [theme] = useTheme()
   // Context-based expansion for latest user shell output (from ! commands)
   const expandShellOutput = useExpandShellOutput()
   const inVirtualList = useContext(InVirtualListContext)
@@ -80,8 +88,8 @@ export function OutputLine({
   const shouldShowFull = verbose || expandShellOutput
 
   const formatted = useMemo(
-    () => linkifyUrlsInText(tryJsonFormatContent(content)),
-    [content],
+    () => linkifyUrlsInText(tryJsonFormatContent(content), theme),
+    [content, theme],
   )
 
   const formattedContent = (() => {

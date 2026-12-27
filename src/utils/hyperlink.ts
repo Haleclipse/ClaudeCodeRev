@@ -1,6 +1,7 @@
 import chalk from 'chalk'
 import { stripAnsi } from '../ink/stripAnsi.js'
 import { supportsHyperlinks } from '../ink/supports-hyperlinks.js'
+import { isLightTheme, type ThemeName } from './theme.js'
 
 // OSC 8 hyperlink escape sequences
 // Format: \e]8;;URL\e\\TEXT\e]8;;\e\\
@@ -10,6 +11,8 @@ export const OSC8_END = '\x07'
 
 type HyperlinkOptions = {
   supportsHyperlinks?: boolean
+  /** Theme the link color is picked for */
+  themeName?: ThemeName
 }
 
 /**
@@ -21,7 +24,8 @@ type HyperlinkOptions = {
  *                  If provided and hyperlinks are supported, this text is shown as a clickable link.
  *                  If hyperlinks are not supported, it is shown as `content (url)`, unless it is
  *                  just the URL, with or without its http(s) scheme; then only the URL is shown.
- * @param options - Optional overrides for testing (supportsHyperlinks)
+ * @param options - Theme name for the link color, and an optional override for
+ *                  testing (supportsHyperlinks)
  */
 export function createHyperlink(
   url: string,
@@ -43,9 +47,10 @@ export function createHyperlink(
     return url
   }
 
-  // Apply basic ANSI blue color - wrapAnsi preserves this across line breaks
-  // RGB colors (like theme colors) are NOT preserved by wrapAnsi with OSC 8
-  const displayText = content ?? url
-  const coloredText = chalk.blue(displayText)
+  // Apply basic ANSI color - wrapAnsi preserves this across line breaks
+  // RGB colors (like theme colors) are NOT preserved by wrapAnsi with OSC 8.
+  // Blue on light themes, bright blue otherwise (also with no theme name)
+  const isLight = options?.themeName ? isLightTheme(options.themeName) : false
+  const coloredText = (isLight ? chalk.blue : chalk.blueBright)(content ?? url)
   return `${OSC8_START}${url}${OSC8_END}${coloredText}${OSC8_START}${OSC8_END}`
 }

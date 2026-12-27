@@ -92,6 +92,10 @@ export { THEME_NAMES, THEME_SETTINGS }
 /** A renderable theme. Always resolvable to a concrete color palette. */
 export type ThemeName = (typeof THEME_NAMES)[number]
 
+export function isLightTheme(name: ThemeName): boolean {
+  return name.startsWith('light')
+}
+
 export function isThemeName(value: unknown): value is ThemeName {
   return (
     typeof value === 'string' &&

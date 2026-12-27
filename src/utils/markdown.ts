@@ -173,10 +173,10 @@ export function formatToken(
       // show it as a clickable hyperlink. In terminals that support OSC 8,
       // users see the text and can hover/click to see the URL.
       if (plainLinkText && plainLinkText !== token.href) {
-        return createHyperlink(token.href, linkText)
+        return createHyperlink(token.href, linkText, { themeName: theme })
       }
       // When the display text matches the URL (or is empty), just show the URL
-      return createHyperlink(token.href)
+      return createHyperlink(token.href, undefined, { themeName: theme })
     }
     case 'list': {
       return token.items
@@ -248,12 +248,14 @@ export function formatToken(
                 ),
               )
               .join('')
-          : keepNumberWithPreviousWord(linkifyIssueReferences(token.text))
+          : keepNumberWithPreviousWord(
+              linkifyIssueReferences(token.text, theme),
+            )
         return `${orderedListNumber === null ? '-' : getListNumber(listDepth, orderedListNumber) + '.'} ${text}${EOL}`
       }
       return inListItem
-        ? keepNumberWithPreviousWord(linkifyIssueReferences(token.text))
-        : linkifyIssueReferences(token.text)
+        ? keepNumberWithPreviousWord(linkifyIssueReferences(token.text, theme))
+        : linkifyIssueReferences(token.text, theme)
     case 'table': {
       const tableToken = token as Tokens.Table
 
@@ -409,7 +411,7 @@ const NON_GITHUB_HOSTS = new Set([
  * the current repository's host (github.com when it is unknown or not a
  * GitHub host).
  */
-function linkifyIssueReferences(text: string): string {
+function linkifyIssueReferences(text: string, themeName: ThemeName): string {
   if (!supportsHyperlinks()) {
     return text
   }
@@ -423,6 +425,7 @@ function linkifyIssueReferences(text: string): string {
       createHyperlink(
         `https://${host}/${repo}/issues/${num}`,
         `${repo}#${num}`,
+        { themeName },
       ),
   )
 }
