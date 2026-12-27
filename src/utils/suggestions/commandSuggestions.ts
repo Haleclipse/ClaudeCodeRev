@@ -13,6 +13,8 @@ import { getSkillUsageScore } from './skillUsageTracking.js'
 
 // Treat these characters as word separators for command search
 const SEPARATORS = /[:_-]/g
+// An input opening with one of these commands gets no mid-input completion
+const NO_MID_INPUT_COMMANDS = new Set(['add-dir', 'resume'])
 
 type CommandSearchItem = {
   descriptionKey: string[]
@@ -137,9 +139,15 @@ export function findMidInputSlashCommand(
   input: string,
   cursorOffset: number,
 ): MidInputSlashCommand | null {
-  // If input starts with "/", this is start-of-input case (handled elsewhere)
+  // A "/" at position 0 is the start-of-input case (handled elsewhere); after
+  // it, later "/" tokens still complete unless the leading command is excluded
   if (input.startsWith('/')) {
-    return null
+    const spaceIndex = input.indexOf(' ')
+    const leading =
+      spaceIndex === -1 ? input.slice(1) : input.slice(1, spaceIndex)
+    if (NO_MID_INPUT_COMMANDS.has(leading)) {
+      return null
+    }
   }
 
   // Look backwards from cursor to find a "/" preceded by whitespace or CJK
