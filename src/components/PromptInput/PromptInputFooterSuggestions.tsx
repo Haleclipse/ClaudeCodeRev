@@ -76,10 +76,11 @@ function findMatchRanges(
   for (const char of query) {
     const at = lowerText.indexOf(char, from)
     if (at === -1) return []
+    const end = at + char.length
     const last = ranges.at(-1)
-    if (last && last[1] === at) last[1] = at + 1
-    else ranges.push([at, at + 1])
-    from = at + 1
+    if (last && last[1] === at) last[1] = end
+    else ranges.push([at, end])
+    from = end
   }
   return ranges
 }
