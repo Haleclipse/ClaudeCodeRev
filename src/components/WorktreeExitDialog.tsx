@@ -7,7 +7,7 @@ import {
 import { logForDebugging } from 'src/utils/debug.js'
 import { getSessionId } from '../bootstrap/state.js'
 import { Box, Text } from '../ink.js'
-import { execFileNoThrow } from '../utils/execFileNoThrow.js'
+import { execFileNoThrowWithCwd } from '../utils/execFileNoThrow.js'
 import { getPlansDirectory } from '../utils/plans.js'
 import { setCwd } from '../utils/Shell.js'
 import {
@@ -15,7 +15,9 @@ import {
   getCurrentWorktreeSession,
   keepWorktree,
   killTmuxSession,
+  setActiveWorktreeSession,
 } from '../utils/worktree.js'
+import { clearLastWorktreeName } from '../utils/worktreeSession.js'
 import { Select } from './CustomSelect/select.js'
 import { Dialog } from './design-system/Dialog.js'
 import { Spinner } from './Spinner.js'
@@ -79,7 +81,29 @@ export function WorktreeExitDialog({
       }
 
       let changeLines: string[] = []
-      const gitStatus = await execFileNoThrow('git', ['status', '--porcelain'])
+      const gitStatus = worktreeSession
+        ? await execFileNoThrowWithCwd('git', ['status', '--porcelain'], {
+            cwd: worktreeSession.worktreePath,
+          })
+        : { stdout: '', stderr: '', code: 1, error: undefined }
+      // The worktree can't be inspected any more: forget it and exit
+      if (
+        worktreeSession &&
+        !worktreeSession.hookBased &&
+        gitStatus.code !== 0
+      ) {
+        setActiveWorktreeSession(null)
+        clearLastWorktreeName()
+        returnToOriginalCwd(worktreeSession.originalCwd)
+        const tmuxNote = worktreeSession.tmuxSessionName
+          ? `. Detached tmux session ${worktreeSession.tmuxSessionName} may still be running — kill with: tmux kill-session -t ${worktreeSession.tmuxSessionName}`
+          : ''
+        setResultMessage(
+          `Worktree at ${worktreeSession.worktreePath} is no longer accessible — exiting${tmuxNote}`,
+        )
+        setStatus('done')
+        return
+      }
       if (gitStatus.stdout) {
         changeLines = gitStatus.stdout.split('\n').filter(_ => _.trim() !== '')
         setChanges(changeLines)
@@ -88,11 +112,15 @@ export function WorktreeExitDialog({
       // Check for commits to eject
       if (worktreeSession) {
         // Get commits in worktree that are not in original branch
-        const { stdout: commitsStr } = await execFileNoThrow('git', [
-          'rev-list',
-          '--count',
-          `${worktreeSession.originalHeadCommit}..HEAD`,
-        ])
+        const { stdout: commitsStr } = await execFileNoThrowWithCwd(
+          'git',
+          [
+            'rev-list',
+            '--count',
+            `${worktreeSession.originalHeadCommit}..HEAD`,
+          ],
+          { cwd: worktreeSession.worktreePath },
+        )
         const count = parseInt(commitsStr.trim()) || 0
         setCommitCount(count)
 
