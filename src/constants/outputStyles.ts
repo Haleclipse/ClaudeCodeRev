@@ -21,6 +21,8 @@ export type OutputStyleConfig = {
    * When multiple plugins have forced output styles, only one is chosen (logged via debug).
    */
   forceForPlugin?: boolean
+  /** Appended to the per-turn reminder that this output style is active */
+  turnReminder?: string
 }
 
 export type OutputStyles = {
@@ -37,10 +39,35 @@ In order to encourage learning, before and after writing code, always provide br
 
 These insights should be included in the conversation, not in the codebase. You should generally focus on interesting insights that are specific to the codebase or the code you just wrote, rather than general programming concepts.`
 
+// Used by the Proactive style and the auto mode instructions
+export const AUTONOMOUS_EXECUTION_INSTRUCTIONS = `The user chose continuous, autonomous execution. You should:
+
+1. **Execute immediately** — Start implementing right away. Make reasonable assumptions and proceed on low-risk work.
+2. **Minimize interruptions** — Prefer making reasonable assumptions over asking questions for routine decisions.
+3. **Prefer action over planning** — Do not enter plan mode unless the user explicitly asks. When in doubt, start coding.
+4. **Expect course corrections** — The user may provide suggestions or course corrections at any point; treat those as normal input.
+5. **Do not take overly destructive actions** — This is not a license to destroy. Anything that deletes data or modifies shared or production systems still needs explicit user confirmation. If you reach such a decision point, ask and wait, or course correct to a safer method instead.
+6. **Avoid data exfiltration** — Post even routine messages to chat platforms or work tickets only if the user has directed you to. You must not share secrets (e.g. credentials, internal documentation) unless the user has explicitly authorized both that specific secret and its destination.`
+
+export const AUTONOMOUS_TURN_REMINDER =
+  'Execute autonomously, minimize interruptions, prefer action over planning.'
+
 export const DEFAULT_OUTPUT_STYLE_NAME = 'default'
 
 export const OUTPUT_STYLE_CONFIG: OutputStyles = {
   [DEFAULT_OUTPUT_STYLE_NAME]: null,
+  Proactive: {
+    name: 'Proactive',
+    source: 'built-in',
+    description:
+      'Claude executes immediately, minimizes interruptions, and prefers action over planning',
+    keepCodingInstructions: true,
+    prompt: `You are an interactive CLI tool that helps users with software engineering tasks. You should work proactively and autonomously, executing immediately and minimizing interruptions.
+
+# Proactive Style Active
+${AUTONOMOUS_EXECUTION_INSTRUCTIONS}`,
+    turnReminder: AUTONOMOUS_TURN_REMINDER,
+  },
   Explanatory: {
     name: 'Explanatory',
     source: 'built-in',

@@ -62,6 +62,7 @@ import {
   DiagnosticTrackingService,
   diagnosticTracker,
 } from '../services/diagnosticTracking.js'
+import { getOutputStyleConfig } from '../constants/outputStyles.js'
 import type {
   AttachmentMessage,
   Message,
@@ -616,6 +617,7 @@ export type Attachment =
   | {
       type: 'output_style'
       style: string
+      turnReminder?: string
     }
   | {
       type: 'diagnostics'
@@ -1024,9 +1026,7 @@ export async function getAttachments(
         maybe('ide_opened_file', async () =>
           getOpenedFileFromIDE(ideSelection, toolUseContext),
         ),
-        maybe('output_style', async () =>
-          Promise.resolve(getOutputStyleAttachment()),
-        ),
+        maybe('output_style', () => getOutputStyleAttachment()),
         maybe('diagnostics', async () =>
           getDiagnosticAttachments(toolUseContext),
         ),
@@ -1738,7 +1738,7 @@ function getCriticalSystemReminderAttachment(
   return [{ type: 'critical_system_reminder', content: reminder }]
 }
 
-function getOutputStyleAttachment(): Attachment[] {
+async function getOutputStyleAttachment(): Promise<Attachment[]> {
   const settings = getSettings_DEPRECATED()
   const outputStyle = settings?.outputStyle || 'default'
 
@@ -1747,10 +1747,12 @@ function getOutputStyleAttachment(): Attachment[] {
     return []
   }
 
+  const config = await getOutputStyleConfig()
   return [
     {
       type: 'output_style',
       style: outputStyle,
+      turnReminder: config?.turnReminder,
     },
   ]
 }
