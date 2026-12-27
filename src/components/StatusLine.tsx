@@ -431,7 +431,9 @@ function StatusLineInner({
   }, [messagesRef, setAppState])
 
   // Debounced update through the shared clock
-  const scheduleUpdate = useDebouncedCallback(() => void doUpdate(), 300)
+  const scheduleUpdate = useDebouncedCallback(() => {
+    void doUpdate()
+  }, 300)
 
   // Only trigger update when assistant message, token usage, permission mode,
   // vim mode, model, fast mode, effort or thinking actually changes
