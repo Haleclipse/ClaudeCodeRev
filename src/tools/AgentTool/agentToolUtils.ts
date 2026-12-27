@@ -544,9 +544,10 @@ export function finalizeAgentTool(
   const logDetails = isToolDetailsLoggingEnabled()
   const isOfficialPlugin =
     pluginId && isOfficialMarketplaceName(pluginId.marketplace)
+  const reportedAgentType =
+    isBuiltInAgent || isOfficialPlugin || logDetails ? agentType : 'custom'
   void logOTelEvent('subagent_completed', {
-    agent_type:
-      isBuiltInAgent || isOfficialPlugin || logDetails ? agentType : 'custom',
+    agent_type: reportedAgentType,
     ...(source && { 'agent.source': source }),
     is_built_in: isBuiltInAgent,
     is_async: isAsync,
