@@ -255,6 +255,26 @@ async function loadRipgrepIgnorePatterns(
 }
 
 /**
+ * Filter paths through the ignore rules, yielding to the event loop every 256
+ * paths once a chunk has run longer than CHUNK_MS
+ */
+export async function filterIgnoredAsync(
+  ig: ReturnType<typeof ignore>,
+  files: string[],
+): Promise<string[]> {
+  const kept: string[] = []
+  let chunkStart = performance.now()
+  for (let i = 0; i < files.length; i++) {
+    if (!ig.ignores(files[i]!)) kept.push(files[i]!)
+    if ((i & 255) === 255 && performance.now() - chunkStart > CHUNK_MS) {
+      await yieldToEventLoop()
+      chunkStart = performance.now()
+    }
+  }
+  return kept
+}
+
+/**
  * Get files using git ls-files (much faster than ripgrep for git repos)
  * Returns tracked files immediately, fetches untracked in background
  * @param respectGitignore If true, excludes gitignored files from untracked results
@@ -312,7 +332,10 @@ async function getFilesUsingGit(
     )
     if (ignorePatterns) {
       const beforeCount = normalizedTracked.length
-      normalizedTracked = ignorePatterns.filter(normalizedTracked)
+      normalizedTracked = await filterIgnoredAsync(
+        ignorePatterns,
+        normalizedTracked,
+      )
       logForDebugging(
         `[FileIndex] applied ignore patterns: ${beforeCount} -> ${normalizedTracked.length} files`,
       )
@@ -379,7 +402,10 @@ async function getFilesUsingGit(
             )
             if (ignorePatterns && normalizedUntracked.length > 0) {
               const beforeCount = normalizedUntracked.length
-              normalizedUntracked = ignorePatterns.filter(normalizedUntracked)
+              normalizedUntracked = await filterIgnoredAsync(
+                ignorePatterns,
+                normalizedUntracked,
+              )
               logForDebugging(
                 `[FileIndex] applied ignore patterns to untracked: ${beforeCount} -> ${normalizedUntracked.length} files`,
               )
