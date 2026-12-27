@@ -15,6 +15,7 @@ import {
 } from '../services/analytics/index.js'
 import { errorMessage } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
+import { getPlatform } from '../utils/platform.js'
 import {
   canonicalizePath,
   getProjectDir,
