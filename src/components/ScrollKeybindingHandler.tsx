@@ -547,7 +547,7 @@ export function ScrollKeybindingHandler({
         }
         if (isTracked) recordScroll()
         wheelAccel.current ??= initAndLogWheelAccel()
-        // Follow a base changed by /scroll-speed
+        // The base follows the current config
         wheelAccel.current.base = getScrollWheelConfig().base
         const now = performance.now()
         const step = computeWheelStep(wheelAccel.current, -1, now)
