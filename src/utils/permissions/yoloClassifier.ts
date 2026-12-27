@@ -19,7 +19,6 @@ import {
 import {
   logFeatureBad,
   logFeatureOk,
-  logFeatureSad,
 } from '../../services/analytics/featureHealth.js'
 import {
   getFeatureValue_CACHED_MAY_BE_STALE,
@@ -1817,7 +1816,7 @@ function logAutoModeOutcome(
       logFeatureBad('permission_auto_mode_classifier', 'transcript_too_long')
       break
     case 'parse_failure':
-      logFeatureSad(
+      logFeatureBad(
         'permission_auto_mode_classifier',
         failureKind ?? 'parse_failure',
       )
