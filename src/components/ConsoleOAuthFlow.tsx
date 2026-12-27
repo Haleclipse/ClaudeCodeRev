@@ -24,6 +24,8 @@ import { BedrockSetupWizard } from './BedrockSetup/BedrockSetupWizard.js'
 import { Select } from './CustomSelect/select.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { MODAL_PADDING_X } from './design-system/Pane.js'
+// Side-effect import; no visible usage.
+import './GatewayLoginFlow.js'
 import { Spinner } from './Spinner.js'
 import TextInput from './TextInput.js'
 import { VertexSetupWizard } from './VertexSetup/VertexSetupWizard.js'
@@ -48,6 +50,8 @@ type OAuthStatus =
   | { state: 'bedrock_done'; message: string }
   | { state: 'vertex_wizard' }
   | { state: 'vertex_done'; message: string }
+  | { state: 'gateway_setup' }
+  | { state: 'gateway_done' }
   | { state: 'ready_to_start' } // Flow started, waiting for browser to open
   | { state: 'waiting_for_login'; url: string } // Browser opened, waiting for user to login
   | { state: 'creating_api_key' } // Got access token, creating API key
@@ -144,7 +148,7 @@ export function ConsoleOAuthFlow({
 
   const app = useApp()
   // Handle Enter to restart after the Bedrock or Vertex wizard saved its
-  // settings
+  // settings, or after connecting to a Cloud gateway
   useKeybinding(
     'confirm:yes',
     () => {
@@ -160,7 +164,8 @@ export function ConsoleOAuthFlow({
       context: 'Confirmation',
       isActive:
         oauthStatus.state === 'bedrock_done' ||
-        oauthStatus.state === 'vertex_done',
+        oauthStatus.state === 'vertex_done' ||
+        oauthStatus.state === 'gateway_done',
     },
   )
 
@@ -513,11 +518,15 @@ function OAuthStatusMessage({
                   ),
                   value: 'platform',
                 },
+                ...[],
               ]}
               onChange={value => {
                 if (value === 'platform') {
                   logEvent('tengu_oauth_platform_selected', {})
                   setOAuthStatus({ state: 'platform_setup' })
+                } else if (value === 'gateway') {
+                  logEvent('tengu_oauth_gateway_selected', {})
+                  setOAuthStatus({ state: 'gateway_setup' })
                 } else {
                   setOAuthStatus({ state: 'ready_to_start' })
                   if (value === 'claudeai') {
@@ -531,6 +540,24 @@ function OAuthStatusMessage({
               }}
             />
           </Box>
+        </Box>
+      )
+
+    case 'gateway_setup':
+      // Gated; contents not visible. The branch only keeps the memo cache slots
+      // it takes in the bundle
+      if (!!(0 as number)) {
+        return [setOAuthStatus] as unknown as React.ReactNode
+      }
+      return null
+
+    case 'gateway_done':
+      return (
+        <Box flexDirection="column" gap={1} marginTop={1}>
+          <Text color="success">Connected to Cloud gateway.</Text>
+          <Text dimColor>
+            Press <Text bold>Enter</Text> to restart Claude Code.
+          </Text>
         </Box>
       )
 

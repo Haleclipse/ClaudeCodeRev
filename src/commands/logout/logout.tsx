@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { setOauthTokenFromFd } from '../../bootstrap/state.js'
+import { setGatewayAuth, setOauthTokenFromFd } from '../../bootstrap/state.js'
 import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js'
 import { getUserContext } from '../../context.js'
 import { Text } from '../../ink.js'
@@ -49,7 +49,8 @@ export async function performLogout({
 
   // Wipe all secure storage data on logout
   const secureStorage = getSecureStorage()
-  secureStorage.delete()
+  await secureStorage.delete()
+  setGatewayAuth(null)
 
   await clearAuthRelatedCaches()
   saveGlobalConfig(current => {
