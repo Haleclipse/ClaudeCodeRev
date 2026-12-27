@@ -18,7 +18,7 @@ import { dirname, join } from 'path'
 import { getUserTempDir } from '../utils/tempfile.js'
 import figures from 'figures'
 // eslint-disable-next-line custom-rules/prefer-use-keybindings -- / n N Esc [ v are bare letters in transcript modal context, same class as g/G/j/k in ScrollKeybindingHandler
-import { getFocusManager } from '../ink/focus.js'
+import { useKeepFocus } from '../ink/hooks/use-keep-focus.js'
 import { useSearchInput } from '../hooks/useSearchInput.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { useSearchHighlight } from '../ink/hooks/use-search-highlight.js'
@@ -6284,21 +6284,16 @@ export function REPL({
     }
   }, [transcriptCols, searchQuery, searchOpen, setHighlight])
 
-  // Transcript keys (/, n/N, [, v) go to a focusable Box that takes focus
-  // while the transcript is open and the search bar is closed, and gives it
-  // up otherwise. tabIndex -1 keeps it out of Tab navigation. Bare letters
+  // Transcript keys (/, n/N, [, v) go to a focusable Box that keeps focus
+  // while the transcript is open and the search bar is closed (a mouse click
+  // does not take it away), and gives it up otherwise. tabIndex -1 keeps it
+  // out of Tab navigation. Bare letters
   // in modal context (no prompt competing for input) — same class as
   // g/G/j/k in ScrollKeybindingHandler. q exits via the Transcript
   // keybinding (transcript:exit).
   const transcriptKeysRef = useRef<DOMElement>(null)
   const transcriptKeysActive = screen === 'transcript' && !searchOpen
-  useEffect(() => {
-    const node = transcriptKeysRef.current
-    if (!node) return
-    const focusManager = getFocusManager(node)
-    if (transcriptKeysActive) focusManager.focus(node)
-    else if (focusManager.activeElement === node) focusManager.blur()
-  }, [transcriptKeysActive, dumpMode])
+  useKeepFocus(transcriptKeysRef, transcriptKeysActive, true)
 
   function handleTranscriptKeyDown(e: KeyboardEvent): void {
     // Search needs virtual scroll (jumpRef drives VirtualMessageList).
