@@ -107,6 +107,7 @@ import {
 import { WebSocketTransport } from '../../utils/mcpWebSocketTransport.js'
 import { memoizeWithLRU } from '../../utils/memoize.js'
 import { getImageLimits } from '../../utils/model/imageLimits.js'
+import { isFirstPartyProvider } from '../../utils/model/providers.js'
 import { getWebSocketTLSOptions } from '../../utils/mtls.js'
 import {
   getProxyFetchOptions,
@@ -140,6 +141,10 @@ import {
   isAnalyticsToolDetailsLoggingEnabled,
   isToolDetailsLoggingEnabled,
 } from '../analytics/metadata.js'
+import {
+  HTTP_BODY_OVERFLOW_MARKER,
+  wrapFetchWithBodyLimit,
+} from './boundedHttpBody.js'
 import {
   BoundedStdioClientTransport,
   StdoutOverflowError,
@@ -790,7 +795,10 @@ export const connectToServer = memoize(
           // Step-up detection wraps innermost so the 403 is seen before the
           // SDK's handler calls auth() → tokens().
           fetch: wrapFetchWithTimeout(
-            wrapFetchWithStepUpDetection(createFetchWithInit(), authProvider),
+            wrapFetchWithStepUpDetection(
+              wrapFetchWithBodyLimit(createFetchWithInit()),
+              authProvider,
+            ),
           ),
           requestInit: {
             headers: {
@@ -807,29 +815,31 @@ export const connectToServer = memoize(
         // The timeout is only meant for individual API requests (POST, auth refresh), not
         // the persistent SSE stream.
         transportOptions.eventSourceInit = {
-          fetch: async (url: string | URL, init?: RequestInit) => {
-            // Get auth headers from the auth provider
-            const authHeaders: Record<string, string> = {}
-            const tokens = await authProvider.tokens()
-            if (tokens) {
-              authHeaders.Authorization = `Bearer ${tokens.access_token}`
-            }
+          fetch: wrapFetchWithBodyLimit(
+            async (url: string | URL, init?: RequestInit) => {
+              // Get auth headers from the auth provider
+              const authHeaders: Record<string, string> = {}
+              const tokens = await authProvider.tokens()
+              if (tokens) {
+                authHeaders.Authorization = `Bearer ${tokens.access_token}`
+              }
 
-            const proxyOptions = getProxyFetchOptions({ url: String(url) })
-            // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-            return fetch(url, {
-              ...init,
-              ...proxyOptions,
-              headers: {
-                'User-Agent': getMCPUserAgent(),
-                'Accept-Encoding': 'identity',
-                ...authHeaders,
-                ...init?.headers,
-                ...combinedHeaders,
-                Accept: 'text/event-stream',
-              },
-            })
-          },
+              const proxyOptions = getProxyFetchOptions({ url: String(url) })
+              // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
+              return fetch(url, {
+                ...init,
+                ...proxyOptions,
+                headers: {
+                  'User-Agent': getMCPUserAgent(),
+                  'Accept-Encoding': 'identity',
+                  ...authHeaders,
+                  ...init?.headers,
+                  ...combinedHeaders,
+                  Accept: 'text/event-stream',
+                },
+              })
+            },
+          ),
         }
 
         transport = new SSEClientTransport(
@@ -842,6 +852,7 @@ export const connectToServer = memoize(
         // IDE servers don't need authentication
         // TODO: Use the auth token provided in the lockfile
         const transportOptions: SSEClientTransportOptions = {
+          fetch: wrapFetchWithBodyLimit(globalThis.fetch),
           requestInit: {
             headers: {
               'User-Agent': getMCPUserAgent(),
@@ -951,7 +962,10 @@ export const connectToServer = memoize(
           // Step-up detection wraps innermost so the 403 is seen before the
           // SDK's handler calls auth() → tokens().
           fetch: wrapFetchWithTimeout(
-            wrapFetchWithStepUpDetection(createFetchWithInit(), authProvider),
+            wrapFetchWithStepUpDetection(
+              wrapFetchWithBodyLimit(createFetchWithInit()),
+              authProvider,
+            ),
           ),
           requestInit: {
             ...proxyOptions,
@@ -996,6 +1010,11 @@ export const connectToServer = memoize(
       } else if (serverRef.type === 'sdk') {
         throw new Error('SDK servers should be handled in print.ts')
       } else if (serverRef.type === 'claudeai-proxy') {
+        if (!isFirstPartyProvider()) {
+          throw new Error(
+            'claude.ai MCP proxy is not available on third-party providers',
+          )
+        }
         logMCPDebug(
           name,
           `Initializing claude.ai proxy transport for server ${serverRef.id}`,
@@ -1012,7 +1031,9 @@ export const connectToServer = memoize(
         logMCPDebug(name, `Using claude.ai proxy at ${proxyUrl}`)
 
         // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-        const fetchWithAuth = createClaudeAiProxyFetch(globalThis.fetch)
+        const fetchWithAuth = createClaudeAiProxyFetch(
+          wrapFetchWithBodyLimit(globalThis.fetch),
+        )
 
         const proxyOptions = getProxyFetchOptions({ url: proxyUrl })
         const transportOptions: StreamableHTTPClientTransportOptions = {
@@ -1429,6 +1450,22 @@ export const connectToServer = memoize(
           logMCPError(name, error.message)
           hasErrorOccurred = true
           closeTransportAndRejectPending('stdout overflow')
+          if (originalOnerror) {
+            originalOnerror(error)
+          }
+          return
+        }
+
+        if (
+          (transportType === 'sse' ||
+            transportType === 'sse-ide' ||
+            transportType === 'http' ||
+            transportType === 'claudeai-proxy') &&
+          error.message.includes(HTTP_BODY_OVERFLOW_MARKER)
+        ) {
+          logMCPError(name, error.message)
+          hasErrorOccurred = true
+          closeTransportAndRejectPending('http body overflow')
           if (originalOnerror) {
             originalOnerror(error)
           }

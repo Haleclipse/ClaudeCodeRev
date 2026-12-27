@@ -62,7 +62,7 @@ class BoundedReadBuffer {
   }
 }
 
-const MAX_STDOUT_BUFFER_BYTES = 16 * 1024 * 1024
+export const MAX_STDOUT_BUFFER_BYTES = 16 * 1024 * 1024
 
 export class StdoutOverflowError extends Error {
   constructor(capBytes: number) {
