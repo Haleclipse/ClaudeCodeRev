@@ -31,6 +31,7 @@ type LimitBarProps = {
   limit: RateLimit
   maxWidth: number
   showTimeInReset?: boolean
+  alwaysShowDateInReset?: boolean
   extraSubtext?: string
 }
 
@@ -39,6 +40,7 @@ function LimitBar({
   limit,
   maxWidth,
   showTimeInReset = true,
+  alwaysShowDateInReset = false,
   extraSubtext,
 }: LimitBarProps): React.ReactNode {
   const { utilization, resets_at } = limit
@@ -51,7 +53,7 @@ function LimitBar({
 
   let subtext: string | undefined
   if (resets_at) {
-    subtext = `Resets ${formatResetText(resets_at, true, showTimeInReset)}`
+    subtext = `Resets ${formatResetText(resets_at, true, showTimeInReset, alwaysShowDateInReset)}`
   }
 
   if (extraSubtext) {
@@ -317,16 +319,19 @@ function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
     {
       title: 'Current session',
       limit: utilization.five_hour,
+      alwaysShowDateInReset: false,
     },
     {
       title: 'Current week (all models)',
       limit: utilization.seven_day,
+      alwaysShowDateInReset: true,
     },
     ...(showSonnetBar
       ? [
           {
             title: 'Current week (Sonnet only)',
             limit: utilization.seven_day_sonnet,
+            alwaysShowDateInReset: true,
           },
         ]
       : []),
@@ -335,13 +340,14 @@ function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
   return (
     <Box flexDirection="column" gap={1}>
       {limits.map(
-        ({ title, limit }) =>
+        ({ title, limit, alwaysShowDateInReset }) =>
           limit && (
             <LimitBar
               key={title}
               title={title}
               limit={limit}
               maxWidth={maxWidth}
+              alwaysShowDateInReset={alwaysShowDateInReset}
             />
           ),
       )}
@@ -442,6 +448,7 @@ function ExtraUsageSection({
         resets_at: oneMonthReset.toISOString(),
       }}
       showTimeInReset={false}
+      alwaysShowDateInReset
       extraSubtext={`${formattedUsedCredits} / ${formattedMonthlyLimit} spent`}
       maxWidth={maxWidth}
     />
