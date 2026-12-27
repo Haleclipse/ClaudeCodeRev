@@ -1,5 +1,5 @@
 import chokidar, { type FSWatcher } from 'chokidar'
-import { stat } from 'fs/promises'
+import { realpath, stat } from 'fs/promises'
 import * as platformPath from 'path'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { registerCleanup } from '../cleanupRegistry.js'
@@ -98,6 +98,8 @@ export function createSettingsChangeDetector(
   let disposed = false
   const pendingDeletions = new Map<string, ReturnType<typeof setTimeout>>()
   let unregisterCleanup: (() => void) | null = null
+  // Symlink targets of settings files, mapped to the settings file paths
+  let realpathToCanonical = new Map<string, string>()
 
   /**
    * Initialize file watching
@@ -113,13 +115,20 @@ export function createSettingsChangeDetector(
     // Register cleanup to properly dispose during graceful shutdown
     unregisterCleanup = registerCleanup(dispose)
 
-    const { dirs, settingsFiles, dropInDir } = await getWatchTargets()
+    const targets = await getWatchTargets()
+    const { dirs, settingsFiles, dropInDir } = targets
+    realpathToCanonical = targets.realpathToCanonical
     if (disposed) return // dispose() ran during the await
     if (dirs.length === 0) return
 
     logForDebugging(
       `Watching for changes in setting files ${[...settingsFiles].join(', ')}...${dropInDir ? ` and drop-in directory ${dropInDir}` : ''}`,
     )
+    for (const [target, canonical] of realpathToCanonical) {
+      logForDebugging(
+        `Settings file ${canonical} is a symlink to ${target}; also watching ${platformPath.dirname(target)} so atomic-save edits to the target are detected`,
+      )
+    }
 
     watcher = chokidar.watch(dirs, {
       persistent: true,
@@ -187,6 +196,7 @@ export function createSettingsChangeDetector(
     }
     for (const timer of pendingDeletions.values()) clearTimeout(timer)
     pendingDeletions.clear()
+    realpathToCanonical = new Map()
     lastMdmSnapshot = null
     clearInternalWrites()
     unsubscribeGlobal()
@@ -196,7 +206,13 @@ export function createSettingsChangeDetector(
     return w ? w.close() : Promise.resolve()
   }
 
-  function handleChange(path: string): void {
+  /** The settings file path that an event on `path` is about. */
+  function toCanonicalPath(path: string): string {
+    return realpathToCanonical.get(platformPath.normalize(path)) ?? path
+  }
+
+  function handleChange(eventPath: string): void {
+    const path = toCanonicalPath(eventPath)
     const source = getSourceForPath(path)
     if (!source) return
 
@@ -213,10 +229,15 @@ export function createSettingsChangeDetector(
 
     // Check if this was an internal write
     if (consumeInternalWrite(path, INTERNAL_WRITE_WINDOW_MS)) {
+      logForDebugging(
+        `Suppressed change to ${path} — echo of our own write within the last ${INTERNAL_WRITE_WINDOW_MS}ms`,
+      )
       return
     }
 
-    logForDebugging(`Detected change to ${path}`)
+    logForDebugging(
+      `Detected change to ${path}${eventPath !== path ? ` (via symlink target ${eventPath})` : ''}`,
+    )
 
     // Fire ConfigChange hook first — if blocked (exit code 2 or decision: 'block'),
     // skip applying the change to the session
@@ -236,9 +257,9 @@ export function createSettingsChangeDetector(
    * Handle a file being re-added (e.g. after a delete-and-recreate). Cancels any
    * pending deletion grace timer and treats the event as a change.
    */
-  function handleAdd(path: string): void {
-    const source = getSourceForPath(path)
-    if (!source) return
+  function handleAdd(eventPath: string): void {
+    const path = toCanonicalPath(eventPath)
+    if (!getSourceForPath(path)) return
 
     // Cancel any pending deletion — the file is back
     const pendingTimer = pendingDeletions.get(path)
@@ -251,7 +272,7 @@ export function createSettingsChangeDetector(
     }
 
     // Treat as a change (re-read settings)
-    handleChange(path)
+    handleChange(eventPath)
   }
 
   /**
@@ -260,7 +281,8 @@ export function createSettingsChangeDetector(
    * recreated within the grace period (detected via 'add' or 'change' event),
    * the deletion is cancelled and treated as a normal change instead.
    */
-  function handleDelete(path: string): void {
+  function handleDelete(eventPath: string): void {
+    const path = toCanonicalPath(eventPath)
     const source = getSourceForPath(path)
     if (!source) return
 
@@ -395,10 +417,12 @@ async function getWatchTargets(): Promise<{
   dirs: string[]
   settingsFiles: Set<string>
   dropInDir: string | null
+  realpathToCanonical: Map<string, string>
 }> {
   // Map from directory to all potential settings files in that directory
   const dirToSettingsFiles = new Map<string, Set<string>>()
   const existingDirs = new Set<string>()
+  const realpathToCanonical = new Map<string, string>()
 
   for (const source of SETTING_SOURCES) {
     // Skip flagSettings - they're provided via CLI and won't change during the session.
@@ -432,6 +456,33 @@ async function getWatchTargets(): Promise<{
         // Directory doesn't exist, that's fine
       }
     }
+
+    // A settings file that is itself a symlink: watch its target too, so that
+    // edits to the target are seen
+    try {
+      const target = await realpath(path)
+      if (target === path) continue
+      const realDir = await realpath(dir)
+      const targetDir = platformPath.dirname(target)
+      // Only a parent directory is a symlink
+      if (platformPath.join(realDir, platformPath.basename(path)) === target) {
+        continue
+      }
+      if (targetDir === realDir) {
+        const sibling = platformPath.join(dir, platformPath.basename(target))
+        realpathToCanonical.set(sibling, path)
+        dirToSettingsFiles.get(dir)!.add(sibling)
+      } else {
+        realpathToCanonical.set(target, path)
+        if (!dirToSettingsFiles.has(targetDir)) {
+          dirToSettingsFiles.set(targetDir, new Set())
+        }
+        dirToSettingsFiles.get(targetDir)!.add(target)
+        existingDirs.add(targetDir)
+      }
+    } catch {
+      // The settings file doesn't exist
+    }
   }
 
   // For watched directories, include ALL potential settings file paths
@@ -462,7 +513,12 @@ async function getWatchTargets(): Promise<{
     // Drop-in directory doesn't exist, that's fine
   }
 
-  return { dirs: [...existingDirs], settingsFiles, dropInDir }
+  return {
+    dirs: [...existingDirs],
+    settingsFiles,
+    dropInDir,
+    realpathToCanonical,
+  }
 }
 
 function settingSourceToConfigChangeSource(
