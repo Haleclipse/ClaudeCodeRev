@@ -382,6 +382,7 @@ import {
   endInteractionSpan,
   runInInteractionSpan,
 } from 'src/utils/telemetry/sessionTracing.js'
+import { activityManager } from 'src/utils/activityManager.js'
 import { runWithWorkload, WORKLOAD_CRON } from 'src/utils/workloadContext.js'
 import type { UUID } from 'crypto'
 import { randomUUID } from 'crypto'
@@ -2716,6 +2717,7 @@ function runHeadlessStreaming(
               // Reset at a compact boundary
               let toolStatsStartIndex = mutableMessages.length
               turnStartedAt = Date.now()
+              activityManager.startCLIActivity('print-ask')
               try {
                 for await (const message of ask({
                   commands: uniqBy(
@@ -2895,6 +2897,7 @@ function runHeadlessStreaming(
                 }
               } finally {
                 endInteractionSpan()
+                activityManager.endCLIActivity('print-ask')
               }
             }),
           ) // end runWithWorkload
