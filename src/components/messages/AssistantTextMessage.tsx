@@ -259,7 +259,7 @@ export function AssistantTextMessage({
             </NoSelect>
           )}
           <Box flexDirection="column">
-            <Markdown>{text}</Markdown>
+            <Markdown streaming={true}>{text}</Markdown>
             {feature('MESSAGE_ACTIONS') && ratingVisible
               ? showRating && (
                   <>

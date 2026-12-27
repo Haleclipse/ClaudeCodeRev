@@ -16,6 +16,11 @@ type Props = {
   children: string
   /** When true, render all text content as dim */
   dimColor?: boolean
+  /**
+   * Passed to tables: one whose columns do not all fit at their natural widths
+   * takes the vertical layout
+   */
+  streaming?: boolean
 }
 
 // Module-level token cache — marked.lexer is the hot cost on virtual-scroll
@@ -92,6 +97,7 @@ function MarkdownBody({
   children,
   dimColor,
   highlight,
+  streaming,
 }: Props & { highlight: CliHighlight | null }): React.ReactNode {
   const [theme] = useTheme()
   configureMarked()
@@ -120,6 +126,7 @@ function MarkdownBody({
             key={elements.length}
             token={token as Tokens.Table}
             highlight={highlight}
+            streaming={streaming}
           />,
         )
       } else if (token.type === 'blockquote') {
@@ -140,7 +147,7 @@ function MarkdownBody({
 
     flushNonTableContent()
     return elements
-  }, [children, dimColor, highlight, theme])
+  }, [children, dimColor, highlight, theme, streaming])
 
   return (
     <Box flexDirection="column" gap={1}>
@@ -243,8 +250,8 @@ export function StreamingMarkdown({
   // so it never re-parses as the unstable suffix grows
   return (
     <Box flexDirection="column" gap={1}>
-      {stablePrefix && <Markdown>{stablePrefix}</Markdown>}
-      {unstableSuffix && <Markdown>{unstableSuffix}</Markdown>}
+      {stablePrefix && <Markdown streaming={true}>{stablePrefix}</Markdown>}
+      {unstableSuffix && <Markdown streaming={true}>{unstableSuffix}</Markdown>}
     </Box>
   )
 }
