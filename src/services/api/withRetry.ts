@@ -5,6 +5,7 @@ import {
   APIError,
   APIUserAbortError,
 } from '@anthropic-ai/sdk'
+import { WorkloadIdentityError } from '@anthropic-ai/sdk/lib/credentials/types'
 import type { QuerySource } from 'src/constants/querySource.js'
 import type { SystemAPIErrorMessage } from 'src/types/message.js'
 import { isAwsCredentialsProviderError } from 'src/utils/aws.js'
@@ -58,7 +59,6 @@ import {
   checkMockRateLimitError,
   isMockRateLimitError,
 } from '../rateLimitMocking.js'
-import { WorkloadIdentityError } from '../wif/sdkCredentials/types.js'
 import { getWIFTokenCache } from '../wif/workloadIdentity.js'
 import { REPEATED_529_ERROR_MESSAGE } from './errors.js'
 import { extractConnectionErrorDetails } from './errorUtils.js'

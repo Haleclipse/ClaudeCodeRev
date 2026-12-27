@@ -29,6 +29,7 @@ export function createSyntheticAssistantMessage(
         },
       ],
       model: '',
+      stop_details: null,
       stop_reason: null,
       stop_sequence: null,
       container: null,

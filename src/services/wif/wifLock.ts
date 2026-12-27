@@ -1,13 +1,13 @@
 // Cross-process lock around token fetches for user_oauth profiles.
+import {
+  type AccessTokenProvider,
+  WorkloadIdentityError,
+} from '@anthropic-ai/sdk/lib/credentials/types'
 import { dirname } from 'path'
 import { lock } from '../../utils/lockfile.js'
 import { logError } from '../../utils/log.js'
 import { sleep } from '../../utils/sleep.js'
 import { logEvent } from '../analytics/index.js'
-import {
-  type AccessTokenProvider,
-  WorkloadIdentityError,
-} from './sdkCredentials/types.js'
 
 const MAX_LOCK_RETRIES = 5
 
