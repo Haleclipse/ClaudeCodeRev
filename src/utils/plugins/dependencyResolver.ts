@@ -485,9 +485,11 @@ export function verifyAndDemote(plugins: readonly LoadedPlugin[]): {
         }
         if (error) {
           enabled.delete(p.source)
-          const count = enabledByName.get(p.name) ?? 0
-          if (count <= 1) enabledByName.delete(p.name)
-          else enabledByName.set(p.name, count - 1)
+          // Keyed by the name in the source id, as the counts were built
+          const name = parsePluginIdentifier(p.source).name
+          const count = enabledByName.get(name) ?? 0
+          if (count <= 1) enabledByName.delete(name)
+          else enabledByName.set(name, count - 1)
           errors.push(error)
           changed = true
           break
