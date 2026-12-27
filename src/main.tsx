@@ -308,6 +308,7 @@ import { logError } from './utils/log.js'
 import { registerMainThreadAgentHooks } from './utils/mainThreadAgentHooks.js'
 import { getModelDeprecationWarning } from './utils/model/deprecation.js'
 import {
+  bytesPerTokenForModel,
   getDefaultMainLoopModel,
   normalizeModelStringForAPI,
   parseUserSpecifiedModel,
@@ -623,7 +624,11 @@ function logSessionTelemetry(): void {
   const model = parseUserSpecifiedModel(
     getInitialMainLoopModel() ?? getDefaultMainLoopModel(),
   )
-  void logSkillsLoaded(getCwd(), getContextWindowForModel(model, getSdkBetas()))
+  void logSkillsLoaded(
+    getCwd(),
+    getContextWindowForModel(model, getSdkBetas()),
+    bytesPerTokenForModel(model),
+  )
   void loadAllPluginsCacheOnly()
     .then(async ({ enabled, errors }) => {
       const managedNames = getManagedPluginNames()
@@ -4206,15 +4211,14 @@ async function run(): Promise<CommanderCommand> {
         agentDefinitions,
         skillTruncationStats: computeSkillListingBudget(
           commands.filter(isSkillToolCommand),
-          initialMainLoopModel
-            ? getContextWindowForModel(initialMainLoopModel, getSdkBetas())
-            : undefined,
+          getContextWindowForModel(resolvedInitialModel, getSdkBetas()),
           new Set(
             commands
               .filter(c => getSkillOverride(c) === 'name-only')
               .map(c => c.name),
           ),
           c => getSkillUsageScore(c.name),
+          bytesPerTokenForModel(resolvedInitialModel),
         ),
         skillTools: [],
         mcp: {
