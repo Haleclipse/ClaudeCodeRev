@@ -102,7 +102,7 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<void> {
 
   logAuthEvent({ action: 'login', success: true, authMethod: 'oauth' })
 
-  const storageResult = saveOAuthTokensIfNeeded(tokens)
+  const storageResult = await saveOAuthTokensIfNeeded(tokens)
   clearOAuthTokenCache()
   // A token injected at launch is read ahead of stored credentials, so drop it
   // for the new login to take effect in this process; if saving failed,

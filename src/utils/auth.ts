@@ -1313,10 +1313,10 @@ async function maybeRemoveApiKeyFromMacOSKeychain(): Promise<void> {
 const knownDeadRefreshTokens = new Set<string>()
 
 // Function to store OAuth tokens in secure storage
-export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
+export async function saveOAuthTokensIfNeeded(tokens: OAuthTokens): Promise<{
   success: boolean
   warning?: string
-} {
+}> {
   if (!shouldUseClaudeAIAuth(tokens.scopes)) {
     logEvent('tengu_oauth_tokens_not_claude_ai', {})
     return { success: true }
@@ -1328,33 +1328,35 @@ export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
     return { success: true }
   }
 
+  const { accessToken, refreshToken, expiresAt, scopes, clientId } = tokens
   const secureStorage = getSecureStorage()
   const storageBackend =
     secureStorage.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 
   try {
-    // The entry is rewritten as a whole: read it fresh so tokens written
-    // concurrently are not overwritten with cached ones
-    clearKeychainCache()
-    const storageData = secureStorage.read() || {}
-    const existingOauth = storageData.claudeAiOauth
-
-    storageData.claudeAiOauth = {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      expiresAt: tokens.expiresAt,
-      scopes: tokens.scopes,
-      // Profile fetch in refreshOAuthToken swallows errors and returns null on
-      // transient failures (network, 5xx, rate limit). Don't clobber a valid
-      // stored subscription with null — fall back to the existing value.
-      subscriptionType:
-        tokens.subscriptionType ?? existingOauth?.subscriptionType ?? null,
-      rateLimitTier:
-        tokens.rateLimitTier ?? existingOauth?.rateLimitTier ?? null,
-      clientId: tokens.clientId,
-    }
-
-    const updateStatus = secureStorage.update(storageData)
+    // The entry is rewritten as a whole: mutate reads it fresh under the write
+    // lock, so tokens written concurrently are not overwritten with cached ones
+    const updateStatus = await secureStorage.mutate(storageData => {
+      const existingOauth = storageData.claudeAiOauth
+      return {
+        ...storageData,
+        claudeAiOauth: {
+          accessToken,
+          refreshToken,
+          expiresAt,
+          scopes,
+          // Profile fetch in refreshOAuthToken swallows errors and returns null
+          // on transient failures (network, 5xx, rate limit). Don't clobber a
+          // valid stored subscription with null — fall back to the existing
+          // value.
+          subscriptionType:
+            tokens.subscriptionType ?? existingOauth?.subscriptionType ?? null,
+          rateLimitTier:
+            tokens.rateLimitTier ?? existingOauth?.rateLimitTier ?? null,
+          clientId,
+        },
+      }
+    })
 
     if (updateStatus.success) {
       logEvent('tengu_oauth_tokens_saved', { storageBackend })
@@ -1780,7 +1782,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
           : lockedTokens.scopes,
       clientId: lockedTokens.clientId,
     })
-    saveOAuthTokensIfNeeded(refreshedTokens)
+    await saveOAuthTokensIfNeeded(refreshedTokens)
 
     // Clear the cache after refreshing token
     getClaudeAIOAuthTokens.cache?.clear?.()

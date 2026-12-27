@@ -4,6 +4,7 @@ import {
   logFeatureSad,
 } from '../../services/analytics/featureHealth.js'
 import type { SecureStorage, SecureStorageData } from './types.js'
+import { mutateSecureStorage } from './writeLock.js'
 
 /**
  * Creates a fallback storage that tries to use the primary storage first,
@@ -13,7 +14,7 @@ export function createFallbackStorage(
   primary: SecureStorage,
   secondary: SecureStorage,
 ): SecureStorage {
-  return {
+  const storage = {
     name: `${primary.name}-with-${secondary.name}-fallback`,
     read(): SecureStorageData {
       const result = primary.read()
@@ -28,6 +29,15 @@ export function createFallbackStorage(
         return result
       }
       return (await secondary.readAsync()) || {}
+    },
+    invalidateCache(): void {
+      primary.invalidateCache?.()
+      secondary.invalidateCache?.()
+    },
+    mutate(
+      updater: (current: SecureStorageData) => SecureStorageData,
+    ): Promise<{ success: boolean; warning?: string }> {
+      return mutateSecureStorage(storage, updater)
     },
     update(data: SecureStorageData): { success: boolean; warning?: string } {
       // Capture state before update
@@ -80,5 +90,6 @@ export function createFallbackStorage(
 
       return primarySuccess || secondarySuccess
     },
-  }
+  } satisfies SecureStorage
+  return storage
 }

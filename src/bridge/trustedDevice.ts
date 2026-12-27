@@ -133,17 +133,16 @@ export function clearTrustedDeviceToken(): void {
   if (isProactiveEnrollmentDisabled()) {
     return
   }
-  const secureStorage = getSecureStorage()
-  try {
-    const data = secureStorage.read()
-    if (data?.trustedDeviceToken) {
-      delete data.trustedDeviceToken
-      secureStorage.update(data)
-    }
-  } catch {
-    // Best-effort — don't block login if storage is inaccessible
-  }
   readStoredTrustedDeviceToken.cache?.clear?.()
+  void getSecureStorage()
+    .mutate(data =>
+      data.trustedDeviceToken
+        ? { ...data, trustedDeviceToken: undefined }
+        : data,
+    )
+    .catch(() => {
+      // Best-effort — don't block login if storage is inaccessible
+    })
 }
 
 /**
@@ -204,7 +203,6 @@ export async function enrollTrustedDevice(): Promise<void> {
     // Always re-enroll on /login — the existing token may belong to a
     // different account (account-switch without /logout). Skipping enrollment
     // would send the old account's token on the new account's bridge calls.
-    const secureStorage = getSecureStorage()
 
     if (isEssentialTrafficOnly()) {
       logForDebugging(
@@ -257,16 +255,10 @@ export async function enrollTrustedDevice(): Promise<void> {
     }
 
     try {
-      const storageData = secureStorage.read()
-      if (!storageData) {
-        logForDebugging(
-          '[trusted-device] Cannot read storage, skipping token persist',
-        )
-        logFeatureBad('bridge_trusted_device_enroll', 'storage_failed')
-        return
-      }
-      storageData.trustedDeviceToken = token
-      const result = secureStorage.update(storageData)
+      const result = await getSecureStorage().mutate(storageData => ({
+        ...storageData,
+        trustedDeviceToken: token,
+      }))
       if (!result.success) {
         logForDebugging(
           `[trusted-device] Failed to persist token: ${result.warning ?? 'unknown'}`,

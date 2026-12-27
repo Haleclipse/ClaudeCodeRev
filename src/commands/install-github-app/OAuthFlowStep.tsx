@@ -123,7 +123,7 @@ export function OAuthFlowStep({
       // OAuthFlowStep creates inference-only tokens for GitHub Actions, not a
       // replacement login. Use saveOAuthTokensIfNeeded directly to avoid
       // performLogout which would destroy the user's existing auth session.
-      saveOAuthTokensIfNeeded(result)
+      await saveOAuthTokensIfNeeded(result)
 
       // For OAuth flow, the access token can be used as an API key
       const timer1 = setTimeout(

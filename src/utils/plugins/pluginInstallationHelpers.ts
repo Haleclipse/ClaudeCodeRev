@@ -469,7 +469,7 @@ export async function pruneOrphanedAutoDeps(
   clearAllCaches()
   for (const { id, installPath } of lastInstallations) {
     await markPluginVersionOrphaned(installPath)
-    deletePluginOptions(id)
+    await deletePluginOptions(id)
     if (deleteDataDir) await deletePluginDataDir(id)
   }
   return removed

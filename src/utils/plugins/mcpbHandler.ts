@@ -5,6 +5,7 @@ import type {
 import axios from 'axios'
 import { createHash } from 'crypto'
 import { chmod, writeFile } from 'fs/promises'
+import omitBy from 'lodash-es/omitBy.js'
 import { dirname, join } from 'path'
 import type { McpServerConfig } from '../../services/mcp/types.js'
 import { logForDebugging } from '../debug.js'
@@ -190,12 +191,12 @@ export function loadMcpServerUserConfig(
  * @param schema - The userConfig schema for this server (manifest.user_config
  *   or channels[].userConfig) — drives the sensitive/non-sensitive split
  */
-export function saveMcpServerUserConfig(
+export async function saveMcpServerUserConfig(
   pluginId: string,
   serverName: string,
   config: UserConfigValues,
   schema: UserConfigSchema,
-): void {
+): Promise<void> {
   try {
     const nonSensitive: UserConfigValues = {}
     const sensitive: Record<string, string> = {}
@@ -227,52 +228,50 @@ export function saveMcpServerUserConfig(
     // sensitive→false and they're being written to settings.json now. Without
     // this, loadMcpServerUserConfig's merge would let the stale secureStorage
     // value win on next read.
-    const storage = getSecureStorage()
     const k = serverSecretsKey(pluginId, serverName)
-    const existingInSecureStorage =
-      storage.read()?.pluginSecrets?.[k] ?? undefined
-    const secureScrubbed = existingInSecureStorage
-      ? Object.fromEntries(
-          Object.entries(existingInSecureStorage).filter(
-            ([key]) => !nonSensitiveKeysInThisSave.has(key),
-          ),
-        )
-      : undefined
-    const needSecureScrub =
-      secureScrubbed &&
-      existingInSecureStorage &&
-      Object.keys(secureScrubbed).length !==
-        Object.keys(existingInSecureStorage).length
-    if (Object.keys(sensitive).length > 0 || needSecureScrub) {
-      const existing = storage.read() ?? {}
-      if (!existing.pluginSecrets) {
-        existing.pluginSecrets = {}
+    let scrubbedCount = 0
+    const secureResult = await getSecureStorage().mutate(existing => {
+      const existingInSecureStorage = existing.pluginSecrets?.[k]
+      const secureScrubbed = existingInSecureStorage
+        ? omitBy(existingInSecureStorage, (_value, key) =>
+            nonSensitiveKeysInThisSave.has(key),
+          )
+        : undefined
+      scrubbedCount =
+        secureScrubbed && existingInSecureStorage
+          ? Object.keys(existingInSecureStorage).length -
+            Object.keys(secureScrubbed).length
+          : 0
+      if (Object.keys(sensitive).length === 0 && scrubbedCount === 0) {
+        return existing
       }
-      // secureStorage keyvault is a flat object — direct replace, no merge
-      // semantics to worry about (unlike settings.json's mergeWith).
-      existing.pluginSecrets[k] = {
-        ...secureScrubbed,
-        ...sensitive,
+      return {
+        ...existing,
+        pluginSecrets: {
+          ...existing.pluginSecrets,
+          // secureStorage keyvault is a flat object — direct replace, no merge
+          // semantics to worry about (unlike settings.json's mergeWith).
+          [k]: {
+            ...secureScrubbed,
+            ...sensitive,
+          },
+        },
       }
-      const result = storage.update(existing)
-      if (!result.success) {
-        throw new Error(
-          `Failed to save sensitive config to secure storage for ${k}`,
-        )
-      }
-      if (result.warning) {
-        logForDebugging(`Server secrets save warning: ${result.warning}`, {
-          level: 'warn',
-        })
-      }
-      if (needSecureScrub) {
-        logForDebugging(
-          `saveMcpServerUserConfig: scrubbed ${
-            Object.keys(existingInSecureStorage!).length -
-            Object.keys(secureScrubbed!).length
-          } stale non-sensitive key(s) from secureStorage for ${k}`,
-        )
-      }
+    })
+    if (!secureResult.success) {
+      throw new Error(
+        `Failed to save sensitive config to secure storage for ${k}`,
+      )
+    }
+    if (secureResult.warning) {
+      logForDebugging(`Server secrets save warning: ${secureResult.warning}`, {
+        level: 'warn',
+      })
+    }
+    if (scrubbedCount > 0) {
+      logForDebugging(
+        `saveMcpServerUserConfig: scrubbed ${scrubbedCount} stale non-sensitive key(s) from secureStorage for ${k}`,
+      )
     }
 
     // Non-sensitive → settings.json. Write whenever there are new non-sensitive
@@ -761,7 +760,7 @@ export async function loadMcpbFile(
 
       // Save config if it was provided (first time or reconfiguration)
       if (providedUserConfig) {
-        saveMcpServerUserConfig(
+        await saveMcpServerUserConfig(
           pluginId,
           serverName,
           providedUserConfig,
@@ -906,7 +905,7 @@ export async function loadMcpbFile(
 
     // Save config if it was provided (first time or reconfiguration)
     if (providedUserConfig) {
-      saveMcpServerUserConfig(
+      await saveMcpServerUserConfig(
         pluginId,
         serverName,
         providedUserConfig,

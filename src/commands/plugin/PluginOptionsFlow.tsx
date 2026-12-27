@@ -58,7 +58,7 @@ type ConfigStep = {
   /** Returns any already-saved values so PluginOptionsDialog can pre-fill and
    *  skip unchanged sensitive fields on reconfigure. */
   load: () => PluginOptionValues | undefined
-  save: (values: PluginOptionValues) => void
+  save: (values: PluginOptionValues) => Promise<void>
 }
 
 type Props = {
@@ -141,9 +141,9 @@ export function PluginOptionsFlow({
 
   const current = steps[index]!
 
-  function handleSave(values: PluginOptionValues): void {
+  async function handleSave(values: PluginOptionValues): Promise<void> {
     try {
-      current.save(values)
+      await current.save(values)
     } catch (err) {
       onDone('error', errorMessage(err))
       return

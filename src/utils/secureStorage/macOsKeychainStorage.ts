@@ -12,6 +12,7 @@ import {
   keychainCacheState,
 } from './macOsKeychainHelpers.js'
 import type { SecureStorage, SecureStorageData } from './types.js'
+import { mutateSecureStorage } from './writeLock.js'
 
 // Timeout for the synchronous keychain read, write and delete commands
 const SECURITY_TIMEOUT_MS = 2000
@@ -97,6 +98,14 @@ export const macOsKeychainStorage = {
     })
     keychainCacheState.readInFlight = promise
     return promise
+  },
+  invalidateCache(): void {
+    clearKeychainCache()
+  },
+  mutate(
+    updater: (current: SecureStorageData) => SecureStorageData,
+  ): Promise<{ success: boolean; warning?: string }> {
+    return mutateSecureStorage(macOsKeychainStorage, updater)
   },
   update(data: SecureStorageData): { success: boolean; warning?: string } {
     // Invalidate cache before update

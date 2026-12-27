@@ -16,6 +16,7 @@ import memoize from 'lodash-es/memoize.js'
 import omitBy from 'lodash-es/omitBy.js'
 import type { LoadedPlugin } from '../../types/plugin.js'
 import { logForDebugging } from '../debug.js'
+import { errorMessage } from '../errors.js'
 import { logError } from '../log.js'
 import { getSecureStorage } from '../secureStorage/index.js'
 import {
@@ -88,11 +89,11 @@ export function clearPluginOptionsCache(): void {
  *
  * Clears the load cache on success so the next `loadPluginOptions` sees fresh.
  */
-export function savePluginOptions(
+export async function savePluginOptions(
   pluginId: string,
   values: PluginOptionValues,
   schema: PluginOptionSchema,
-): void {
+): Promise<void> {
   const nonSensitive: PluginOptionValues = {}
   const sensitive: Record<string, string> = {}
 
@@ -112,41 +113,41 @@ export function savePluginOptions(
 
   // secureStorage FIRST — if keychain fails, throw before touching
   // settings.json so old plaintext (if any) stays as fallback.
-  const storage = getSecureStorage()
-  const existingInSecureStorage =
-    storage.read()?.pluginSecrets?.[pluginId] ?? undefined
-  const secureScrubbed = existingInSecureStorage
-    ? omitBy(existingInSecureStorage, (_value, k) =>
-        nonSensitiveKeysInThisSave.has(k),
-      )
-    : undefined
-  const needSecureScrub =
-    secureScrubbed &&
-    existingInSecureStorage &&
-    Object.keys(secureScrubbed).length !==
-      Object.keys(existingInSecureStorage).length
-  if (Object.keys(sensitive).length > 0 || needSecureScrub) {
-    const existing = storage.read() ?? {}
-    if (!existing.pluginSecrets) {
-      existing.pluginSecrets = {}
+  const result = await getSecureStorage().mutate(existing => {
+    const existingInSecureStorage = existing.pluginSecrets?.[pluginId]
+    const secureScrubbed = existingInSecureStorage
+      ? omitBy(existingInSecureStorage, (_value, k) =>
+          nonSensitiveKeysInThisSave.has(k),
+        )
+      : undefined
+    const needSecureScrub =
+      secureScrubbed &&
+      existingInSecureStorage &&
+      Object.keys(secureScrubbed).length !==
+        Object.keys(existingInSecureStorage).length
+    if (Object.keys(sensitive).length === 0 && !needSecureScrub) return existing
+    return {
+      ...existing,
+      pluginSecrets: {
+        ...existing.pluginSecrets,
+        [pluginId]: {
+          ...secureScrubbed,
+          ...sensitive,
+        },
+      },
     }
-    existing.pluginSecrets[pluginId] = {
-      ...secureScrubbed,
-      ...sensitive,
-    }
-    const result = storage.update(existing)
-    if (!result.success) {
-      const err = new Error(
-        `Failed to save sensitive plugin options for ${pluginId} to secure storage`,
-      )
-      logError(err)
-      throw err
-    }
-    if (result.warning) {
-      logForDebugging(`Plugin secrets save warning: ${result.warning}`, {
-        level: 'warn',
-      })
-    }
+  })
+  if (!result.success) {
+    const err = new Error(
+      `Failed to save sensitive plugin options for ${pluginId} to secure storage`,
+    )
+    logError(err)
+    throw err
+  }
+  if (result.warning) {
+    logForDebugging(`Plugin secrets save warning: ${result.warning}`, {
+      level: 'warn',
+    })
   }
 
   // settings.json AFTER secureStorage — scrub sensitive keys via explicit
@@ -199,7 +200,7 @@ export function savePluginOptions(
  * the uninstall itself succeeded and we don't want to surface a confusing
  * "uninstall failed" message for a cleanup side-effect.
  */
-export function deletePluginOptions(pluginId: string): void {
+export async function deletePluginOptions(pluginId: string): Promise<void> {
   // Settings side — also wipes the legacy mcpServers sub-key (same story:
   // orphaned on uninstall, never cleaned up before this PR).
   //
@@ -235,30 +236,37 @@ export function deletePluginOptions(pluginId: string): void {
   // saveMcpServerUserConfig's sensitive split). `/` prefix match is safe:
   // plugin IDs are `name@marketplace`, never contain `/`, so
   // startsWith(`${id}/`) can't false-positive on a different plugin.
-  const storage = getSecureStorage()
-  const existing = storage.read()
-  if (existing?.pluginSecrets) {
-    const prefix = `${pluginId}/`
-    const survivingEntries = Object.entries(existing.pluginSecrets).filter(
-      ([k]) => k !== pluginId && !k.startsWith(prefix),
-    )
-    if (
-      survivingEntries.length !== Object.keys(existing.pluginSecrets).length
-    ) {
-      const result = storage.update({
+  try {
+    const result = await getSecureStorage().mutate(existing => {
+      if (!existing.pluginSecrets) return existing
+      const prefix = `${pluginId}/`
+      const survivingEntries = Object.entries(existing.pluginSecrets).filter(
+        ([k]) => k !== pluginId && !k.startsWith(prefix),
+      )
+      if (
+        survivingEntries.length === Object.keys(existing.pluginSecrets).length
+      ) {
+        return existing
+      }
+      return {
         ...existing,
         pluginSecrets:
           survivingEntries.length > 0
             ? Object.fromEntries(survivingEntries)
             : undefined,
-      })
-      if (!result.success) {
-        logForDebugging(
-          `deletePluginOptions: failed to clear pluginSecrets for ${pluginId} from keychain`,
-          { level: 'warn' },
-        )
       }
+    })
+    if (!result.success) {
+      logForDebugging(
+        `deletePluginOptions: failed to clear pluginSecrets for ${pluginId} from keychain`,
+        { level: 'warn' },
+      )
     }
+  } catch (error) {
+    logForDebugging(
+      `deletePluginOptions: storage lock unavailable for ${pluginId}: ${errorMessage(error)}`,
+      { level: 'warn' },
+    )
   }
 
   clearPluginOptionsCache()

@@ -6,6 +6,7 @@ import { getErrnoCode } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import type { SecureStorage, SecureStorageData } from './types.js'
+import { mutateSecureStorage } from './writeLock.js'
 
 function getStoragePath(): { storageDir: string; storagePath: string } {
   const storageDir = getClaudeConfigHomeDir()
@@ -37,6 +38,11 @@ export const plainTextStorage = {
     } catch {
       return null
     }
+  },
+  mutate(
+    updater: (current: SecureStorageData) => SecureStorageData,
+  ): Promise<{ success: boolean; warning?: string }> {
+    return mutateSecureStorage(plainTextStorage, updater)
   },
   update(data: SecureStorageData): { success: boolean; warning?: string } {
     // sync IO: called from sync context (SecureStorage interface)
