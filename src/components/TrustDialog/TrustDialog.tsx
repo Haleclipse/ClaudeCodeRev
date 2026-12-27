@@ -187,7 +187,7 @@ export function TrustDialog({ onDone, commands }: Props): React.ReactNode {
 
   // Automatically resolve the trust dialog if there is nothing to be shown.
   if (hasTrustDialogAccepted) {
-    setTimeout(onDone)
+    queueMicrotask(onDone)
     return null
   }
 

@@ -8,10 +8,10 @@
 
 import figures from 'figures'
 import * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { BLACK_CIRCLE } from '../constants/figures.js'
 import { stringWidth } from '../ink/stringWidth.js'
-import { Ansi, Box, Text } from '../ink.js'
+import { Ansi, Box, Text, useInterval } from '../ink.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import type { AppState } from '../state/AppStateStore.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
@@ -155,29 +155,22 @@ export function CoordinatorTaskPanel(): React.ReactNode {
   const tasksRef = useRef(tasks)
   tasksRef.current = tasks
   const [, setTick] = useState(0)
-  useEffect(() => {
-    if (!hasTasks) return
-    const interval = setInterval(
-      (tasksRef, taskRegistry, setTick) => {
-        const now = Date.now()
-        let hasActive = false
-        for (const t of Object.values(tasksRef.current)) {
-          if (!isPanelAgentTask(t)) continue
-          if ((t.evictAfter ?? Infinity) <= now) {
-            taskRegistry.evictTerminal(t.id)
-          } else if (!isTerminalStatus(t.status)) {
-            hasActive = true
-          }
+  useInterval(
+    () => {
+      const now = Date.now()
+      let hasActive = false
+      for (const t of Object.values(tasksRef.current)) {
+        if (!isPanelAgentTask(t)) continue
+        if ((t.evictAfter ?? Infinity) <= now) {
+          taskRegistry.evictTerminal(t.id)
+        } else if (!isTerminalStatus(t.status)) {
+          hasActive = true
         }
-        if (hasActive) setTick((prev: number) => prev + 1)
-      },
-      1000,
-      tasksRef,
-      taskRegistry,
-      setTick,
-    )
-    return () => clearInterval(interval)
-  }, [hasTasks, taskRegistry])
+      }
+      if (hasActive) setTick(prev => prev + 1)
+    },
+    hasTasks ? 1000 : null,
+  )
   const nameByAgentId = useMemo(() => {
     const inv = new Map<string, string>()
     for (const [n, id] of agentNameRegistry) inv.set(id, n)

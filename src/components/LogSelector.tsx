@@ -19,7 +19,13 @@ import { applyColor } from '../ink/colorize.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../ink/events/paste-event.js'
 import type { Color } from '../ink/styles.js'
-import { Box, Text, useResolvedTheme, useTerminalFocus } from '../ink.js'
+import {
+  Box,
+  Text,
+  useClock,
+  useResolvedTheme,
+  useTerminalFocus,
+} from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { logEvent } from '../services/analytics/index.js'
 import { parsePrUrl, PR_URL_RE } from '../tools/shared/gitOperationTracking.js'
@@ -223,6 +229,7 @@ export function LogSelector({
   const columns = forceWidth === undefined ? terminalSize.columns : forceWidth
   const exitState = useExitOnCtrlCDWithKeybindings(onCancel)
   const isTerminalFocused = useTerminalFocus()
+  const clock = useClock()
   const isResumeWithRenameEnabled = isCustomTitleEnabled()
   const isDeepSearchEnabled = "external" === 'ant'
   const theme = useResolvedTheme()
@@ -303,13 +310,11 @@ export function LogSelector({
       setDebouncedDeepSearchQuery('')
       return
     }
-    const timeoutId = setTimeout(
-      setDebouncedDeepSearchQuery,
+    return clock.setTimeout(
+      () => setDebouncedDeepSearchQuery(deferredSearchQuery),
       300,
-      deferredSearchQuery,
     )
-    return () => clearTimeout(timeoutId)
-  }, [deferredSearchQuery])
+  }, [deferredSearchQuery, clock])
 
   // State for async deep search results
   const [deepSearchResults, setDeepSearchResults] = useState<{
@@ -489,53 +494,42 @@ export function LogSelector({
       return
     }
 
-    // Use setTimeout(0) to yield to the event loop - prevents UI freeze
-    const timeoutId = setTimeout(
-      (
-        fuseIndex,
-        debouncedDeepSearchQuery,
-        setDeepSearchResults,
-        setIsSearching,
-      ) => {
-        const results = fuseIndex.search(debouncedDeepSearchQuery)
+    // Use a 0ms timeout to yield to the event loop - prevents UI freeze
+    const cancel = clock.setTimeout(() => {
+      const results = fuseIndex.search(debouncedDeepSearchQuery)
 
-        // Sort by date (newest first), with relevance as tie-breaker within same minute
-        results.sort((a, b) => {
-          const aTime = new Date(a.item.log.modified).getTime()
-          const bTime = new Date(b.item.log.modified).getTime()
-          const timeDiff = bTime - aTime
-          if (Math.abs(timeDiff) > DATE_TIE_THRESHOLD_MS) {
-            return timeDiff
-          }
-          // Within same minute window, use relevance score (lower is better)
-          return (a.score ?? 1) - (b.score ?? 1)
-        })
+      // Sort by date (newest first), with relevance as tie-breaker within same minute
+      results.sort((a, b) => {
+        const aTime = new Date(a.item.log.modified).getTime()
+        const bTime = new Date(b.item.log.modified).getTime()
+        const timeDiff = bTime - aTime
+        if (Math.abs(timeDiff) > DATE_TIE_THRESHOLD_MS) {
+          return timeDiff
+        }
+        // Within same minute window, use relevance score (lower is better)
+        return (a.score ?? 1) - (b.score ?? 1)
+      })
 
-        setDeepSearchResults({
-          results: results.map(r => ({
-            log: r.item.log,
-            score: r.score,
-            searchableText: r.item.searchableText,
-          })),
-          query: debouncedDeepSearchQuery,
-        })
-        setIsSearching(false)
-      },
-      0,
-      fuseIndex,
-      debouncedDeepSearchQuery,
-      setDeepSearchResults,
-      setIsSearching,
-    )
+      setDeepSearchResults({
+        results: results.map(r => ({
+          log: r.item.log,
+          score: r.score,
+          searchableText: r.item.searchableText,
+        })),
+        query: debouncedDeepSearchQuery,
+      })
+      setIsSearching(false)
+    }, 0)
 
     return () => {
-      clearTimeout(timeoutId)
+      cancel()
     }
   }, [
     debouncedDeepSearchQuery,
     deferredSearchQuery,
     fuseIndex,
     isDeepSearchEnabled,
+    clock,
   ])
 
   // Merge title matches with async deep search results

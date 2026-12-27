@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import type { CommandResultDisplay } from '../commands.js'
 import { detachFromBgSession } from '../daemon/detach.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
-import { Box, Text } from '../ink.js'
+import { Box, Text, useClock } from '../ink.js'
 import { openBrowser } from '../utils/browser.js'
 import { isBgSession } from '../utils/concurrentSessions.js'
 import {
@@ -45,6 +45,7 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
   const [state, setState] = useState<DesktopHandoffState>('checking')
   const [error, setError] = useState<string | null>(null)
   const [downloadMessage, setDownloadMessage] = useState<string>('')
+  const clock = useClock()
 
   // Handle keyboard input for error and prompt-download states: Esc or Ctrl+C/D
   // cancel, then raw keys for "any key" dismiss and the y/n prompt
@@ -122,23 +123,19 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
       setState('success')
 
       // Give the user a moment to see the success message
-      setTimeout(
-        async (onDone: Props['onDone']) => {
-          onDone('Session transferred to Claude Desktop', { display: 'system' })
-          // A background session detaches its client before exiting
-          if (isBgSession()) detachFromBgSession()
-          await gracefulShutdown(0, 'other')
-        },
-        500,
-        onDone,
-      )
+      clock.setTimeout(async () => {
+        onDone('Session transferred to Claude Desktop', { display: 'system' })
+        // A background session detaches its client before exiting
+        if (isBgSession()) detachFromBgSession()
+        await gracefulShutdown(0, 'other')
+      }, 500)
     }
 
     performHandoff().catch(err => {
       setError(errorMessage(err))
       setState('error')
     })
-  }, [onDone])
+  }, [onDone, clock])
 
   if (state === 'error') {
     return (

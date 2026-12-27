@@ -18,7 +18,8 @@ import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { stringWidth as getStringWidth } from '../ink/stringWidth.js'
 import { stripAnsi } from '../ink/stripAnsi.js'
 import type { Color } from '../ink/styles.js'
-import { Ansi, Box, Text } from '../ink.js'
+import type { Clock } from '../ink/components/ClockContext.js'
+import { Ansi, Box, Text, useClock } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { formatDuration, formatNumber } from '../utils/format.js'
 import { generateHeatmap } from '../utils/heatmap.js'
@@ -134,6 +135,7 @@ function StatsContent({
   const [isLoadingFiltered, setIsLoadingFiltered] = useState(false)
   const [activeTab, setActiveTab] = useState<'Overview' | 'Models'>('Overview')
   const [copyStatus, setCopyStatus] = useState<string | null>(null)
+  const clock = useClock()
 
   // Load filtered stats when date range changes (with caching)
   useEffect(() => {
@@ -203,7 +205,7 @@ function StatsContent({
     // Ctrl+S to copy screenshot to clipboard
     if (e.ctrl && e.key === 's' && displayStats) {
       e.preventDefault()
-      void handleScreenshot(displayStats, activeTab, setCopyStatus)
+      void handleScreenshot(displayStats, activeTab, setCopyStatus, clock)
     }
   }
 
@@ -954,6 +956,7 @@ async function handleScreenshot(
   stats: ClaudeCodeStats,
   activeTab: 'Overview' | 'Models',
   setStatus: (status: string | null) => void,
+  clock: Clock,
 ): Promise<void> {
   setStatus('copying…')
 
@@ -963,7 +966,7 @@ async function handleScreenshot(
   setStatus(result.success ? 'copied!' : 'copy failed')
 
   // Clear status after 2 seconds
-  setTimeout(setStatus, 2000, null)
+  clock.setTimeout(() => setStatus(null), 2000)
 }
 
 function renderStatsToAnsi(

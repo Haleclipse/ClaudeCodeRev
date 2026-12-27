@@ -3,7 +3,7 @@ import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { stringWidth } from '../ink/stringWidth.js'
-import { Box, Text } from '../ink.js'
+import { Box, Text, useClock } from '../ink.js'
 import { useAppState } from '../state/appStoreContext.js'
 import { isInProcessTeammateTask } from '../tasks/InProcessTeammateTask/types.js'
 import {
@@ -42,6 +42,7 @@ export function TaskListV2({
   const appStateTasks = useAppState(s => s.tasks)
   const [, forceUpdate] = useState(0)
   const { rows, columns } = useTerminalSize()
+  const clock = useClock()
 
   // Track when each task was last observed transitioning to completed
   const completionTimestampsRef = useRef(new Map<string, number>())
@@ -88,13 +89,11 @@ export function TaskListV2({
     if (earliestExpiry === Infinity) {
       return
     }
-    const timer = setTimeout(
-      forceUpdate => forceUpdate((n: number) => n + 1),
+    return clock.setTimeout(
+      () => forceUpdate(n => n + 1),
       earliestExpiry - currentNow,
-      forceUpdate,
     )
-    return () => clearTimeout(timer)
-  }, [tasks])
+  }, [tasks, clock])
 
   if (!isTodoV2Enabled()) {
     return null

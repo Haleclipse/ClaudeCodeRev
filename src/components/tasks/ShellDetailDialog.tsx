@@ -2,14 +2,13 @@ import React, {
   Suspense,
   use,
   useDeferredValue,
-  useEffect,
   useState,
 } from 'react'
 import type { DeepImmutable } from 'src/types/utils.js'
 import type { CommandResultDisplay } from '../../commands.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
-import { Box, Text } from '../../ink.js'
+import { Box, Text, useInterval } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { LocalShellTaskState } from '../../tasks/LocalShellTask/guards.js'
 import {
@@ -67,7 +66,7 @@ export function ShellDetailDialog({
   const { columns } = useTerminalSize()
 
   // Promise created in initializer (not during render). For running shells,
-  // the effect timer replaces it periodically to pick up new output.
+  // an interval replaces it every second to pick up new output.
   // useDeferredValue keeps showing the previous output while the new promise
   // resolves, preventing the Suspense fallback from flickering.
   const [outputPromise, setOutputPromise] = useState<Promise<TaskOutputResult>>(
@@ -75,18 +74,10 @@ export function ShellDetailDialog({
   )
   const deferredOutputPromise = useDeferredValue(outputPromise)
 
-  useEffect(() => {
-    if (shell.status !== 'running') {
-      return
-    }
-    const timer = setInterval(
-      (setOutputPromise, shell) => setOutputPromise(getTaskOutput(shell)),
-      1000,
-      setOutputPromise,
-      shell,
-    )
-    return () => clearInterval(timer)
-  }, [shell.id, shell.status])
+  useInterval(
+    () => setOutputPromise(getTaskOutput(shell)),
+    shell.status === 'running' ? 1000 : null,
+  )
 
   // Handle standard close action
   const handleClose = () =>

@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react'
 import { useNotifications } from '../context/notifications.js'
+import { useClock } from '../ink.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -90,32 +91,33 @@ export function MessageRatingProvider({
   const ratingsRef = useRef(ratings)
   ratingsRef.current = ratings
   const { addNotification } = useNotifications()
+  const clock = useClock()
 
-  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const leaveTimerRef = useRef<(() => void) | null>(null)
   useEffect(
     () => () => {
-      if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current)
+      leaveTimerRef.current?.()
     },
     [],
   )
 
-  const setHoveredMessage = useCallback((messageUuid: string | null) => {
-    if (leaveTimerRef.current) {
-      clearTimeout(leaveTimerRef.current)
+  const setHoveredMessage = useCallback(
+    (messageUuid: string | null) => {
+      leaveTimerRef.current?.()
       leaveTimerRef.current = null
-    }
-    if (messageUuid === null) {
-      // Moving between a message and its rating arrows briefly leaves both;
-      // keep the hover through that 500ms gap instead of flickering.
-      leaveTimerRef.current = setTimeout(
-        set => set(null),
-        500,
-        setHoveredMessageNow,
-      )
-    } else {
-      setHoveredMessageNow(messageUuid)
-    }
-  }, [])
+      if (messageUuid === null) {
+        // Moving between a message and its rating arrows briefly leaves both;
+        // keep the hover through that 500ms gap instead of flickering.
+        leaveTimerRef.current = clock.setTimeout(
+          () => setHoveredMessageNow(null),
+          500,
+        )
+      } else {
+        setHoveredMessageNow(messageUuid)
+      }
+    },
+    [clock],
+  )
 
   const rateMessage = useCallback(
     (

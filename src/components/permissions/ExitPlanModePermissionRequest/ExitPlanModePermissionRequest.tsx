@@ -2,7 +2,6 @@ import { feature } from 'bun:bundle'
 import type { UUID } from 'crypto'
 import React, {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -31,7 +30,7 @@ import { generateSessionName } from '../../../commands/rename/generateSessionNam
 import { launchUltraplan } from '../../../commands/ultraplan.js'
 import { useMainLoopModel } from '../../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
-import { Box, Text } from '../../../ink.js'
+import { Box, Text, useTimeout } from '../../../ink.js'
 import { isPolicyAllowed } from '../../../services/policyLimits/index.js'
 import type { AppState } from '../../../state/AppStateStore.js'
 import { AGENT_TOOL_NAME } from '../../../tools/AgentTool/constants.js'
@@ -324,12 +323,11 @@ export function ExitPlanModePermissionRequest({
   const [planEditedLocally, setPlanEditedLocally] = useState(false)
 
   // Auto-hide save message after 5 seconds
-  useEffect(() => {
-    if (showSaveMessage) {
-      const timer = setTimeout(setShowSaveMessage, 5000, false)
-      return () => clearTimeout(timer)
-    }
-  }, [showSaveMessage])
+  useTimeout(
+    () => setShowSaveMessage(false),
+    showSaveMessage ? 5000 : null,
+    [showSaveMessage],
+  )
 
   // Handle Ctrl+G to edit plan in $EDITOR, Shift+Tab for auto-accept edits
   const handleKeyDown = (e: KeyboardEvent): void => {

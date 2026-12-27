@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useClock } from '../../ink.js'
 
 // Delay before accepting a digit as a response, to prevent accidental
 // submissions when users start messages with numbers (e.g., numbered lists).
@@ -36,9 +37,10 @@ export function useDebouncedDigitInput<T extends string = string>({
   debounceMs?: number
   mountDelayMs?: number
 }): void {
+  const clock = useClock()
   const initialInputValue = useRef(inputValue)
   const hasTriggeredRef = useRef(false)
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const debounceRef = useRef<(() => void) | null>(null)
   // When the input became enabled; restarted each time it is re-enabled
   const enabledAtRef = useRef<number | null>(enabled ? Date.now() : null)
   const wasEnabledRef = useRef(enabled)
@@ -58,7 +60,7 @@ export function useDebouncedDigitInput<T extends string = string>({
     }
 
     if (debounceRef.current !== null) {
-      clearTimeout(debounceRef.current)
+      debounceRef.current()
       debounceRef.current = null
     }
 
@@ -74,27 +76,20 @@ export function useDebouncedDigitInput<T extends string = string>({
     if (inputValue !== initialInputValue.current && inputValue.length === 1) {
       const digit = inputValue.normalize('NFKC')
       if (callbacksRef.current.isValidDigit(digit)) {
-        debounceRef.current = setTimeout(
-          (debounceRef, hasTriggeredRef, callbacksRef, digit) => {
-            debounceRef.current = null
-            hasTriggeredRef.current = true
-            callbacksRef.current.setInputValue('')
-            callbacksRef.current.onDigit(digit)
-          },
-          debounceMs,
-          debounceRef,
-          hasTriggeredRef,
-          callbacksRef,
-          digit,
-        )
+        debounceRef.current = clock.setTimeout(() => {
+          debounceRef.current = null
+          hasTriggeredRef.current = true
+          callbacksRef.current.setInputValue('')
+          callbacksRef.current.onDigit(digit)
+        }, debounceMs)
       }
     }
 
     return () => {
       if (debounceRef.current !== null) {
-        clearTimeout(debounceRef.current)
+        debounceRef.current()
         debounceRef.current = null
       }
     }
-  }, [inputValue, enabled, once, debounceMs, mountDelayMs])
+  }, [inputValue, enabled, once, debounceMs, mountDelayMs, clock])
 }

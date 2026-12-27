@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { Box } from '../../ink.js'
+import { Box, useClock } from '../../ink.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { Clawd, type ClawdPose } from './Clawd.js'
 
@@ -111,6 +111,7 @@ function useClawdAnimation(
   )
   const onCompleteRef = useRef(onComplete)
   onCompleteRef.current = onComplete
+  const clock = useClock()
 
   useEffect(() => {
     if (reducedMotion) onCompleteRef.current?.()
@@ -130,9 +131,8 @@ function useClawdAnimation(
       setFrameIndex(autoplay && !sequence ? 0 : -1)
       return
     }
-    const timer = setTimeout(setFrameIndex, FRAME_MS, incrementFrame)
-    return () => clearTimeout(timer)
-  }, [frameIndex, autoplay, sequence])
+    return clock.setTimeout(() => setFrameIndex(incrementFrame), FRAME_MS)
+  }, [frameIndex, autoplay, sequence, clock])
 
   const seq = sequenceRef.current
   const idleFrame = sequence ? seq.at(-1)! : IDLE

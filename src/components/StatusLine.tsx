@@ -24,7 +24,13 @@ import {
 import { useMainLoopModel } from '../hooks/useMainLoopModel.js'
 import { type ReadonlySettings, useSettings } from '../hooks/useSettings.js'
 import { stringWidth } from '../ink/stringWidth.js'
-import { Ansi, Box, Text } from '../ink.js'
+import {
+  Ansi,
+  Box,
+  Text,
+  useDebouncedCallback,
+  useInterval,
+} from '../ink.js'
 import { getRawUtilization } from '../services/claudeAiLimits.js'
 import type { Message } from '../types/message.js'
 import type { StatusLineCommandInput } from '../types/statusLine.js'
@@ -357,11 +363,6 @@ function StatusLineInner({
     thinkingEnabled,
   })
 
-  // Debounce timer ref
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  )
-
   // True when the next invocation should log its result (first run or after settings reload)
   const logNextResultRef = useRef(true)
   // Armed until tengu_status_line_mount / tengu_status_line_result are logged;
@@ -429,21 +430,8 @@ function StatusLineInner({
     })
   }, [messagesRef, setAppState])
 
-  // Stable debounced schedule function — no deps, uses refs
-  const scheduleUpdate = useCallback(() => {
-    if (debounceTimerRef.current !== undefined) {
-      clearTimeout(debounceTimerRef.current)
-    }
-    debounceTimerRef.current = setTimeout(
-      (ref, doUpdate) => {
-        ref.current = undefined
-        void doUpdate()
-      },
-      300,
-      debounceTimerRef,
-      doUpdate,
-    )
-  }, [doUpdate])
+  // Debounced update through the shared clock
+  const scheduleUpdate = useDebouncedCallback(() => void doUpdate(), 300)
 
   // Only trigger update when assistant message, token usage, permission mode,
   // vim mode, model, fast mode, effort or thinking actually changes
@@ -483,12 +471,12 @@ function StatusLineInner({
 
   // Re-run the command every refreshInterval seconds (statusLine.refreshInterval)
   const refreshInterval = settings?.statusLine?.refreshInterval
-  useEffect(() => {
-    if (refreshInterval === undefined) return
-    const intervalMs = Math.max(1, refreshInterval) * 1000
-    const timer = setInterval(scheduleUpdate, intervalMs)
-    return () => clearInterval(timer)
-  }, [refreshInterval, scheduleUpdate])
+  useInterval(
+    scheduleUpdate,
+    refreshInterval !== undefined
+      ? Math.max(1, refreshInterval) * 1000
+      : null,
+  )
 
   // When the statusLine command changes (hot reload), log the next result
   const statusLineCommand = settings?.statusLine?.command
@@ -550,9 +538,6 @@ function StatusLineInner({
 
     return () => {
       abortControllerRef.current?.abort()
-      if (debounceTimerRef.current !== undefined) {
-        clearTimeout(debounceTimerRef.current)
-      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // biome-ignore lint/correctness/useExhaustiveDependencies: intentional

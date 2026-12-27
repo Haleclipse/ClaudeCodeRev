@@ -11,7 +11,7 @@ import { LogSelector } from '../components/LogSelector.js'
 import { restoreCostStateForSession } from '../cost-tracker.js'
 import { useTerminalTitle } from '../ink/hooks/use-terminal-title.js'
 import { setClipboard } from '../ink/termio/osc.js'
-import { Box, Text } from '../ink.js'
+import { Box, Text, useTimeout } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import {
   logFeatureBad,
@@ -528,13 +528,14 @@ function CrossProjectMessage({
 }: {
   command: string
 }): React.ReactNode {
-  useEffect(() => {
-    const timeout = setTimeout(() => {
+  useTimeout(
+    () => {
       // eslint-disable-next-line custom-rules/no-process-exit
       process.exit(0)
-    }, 100)
-    return () => clearTimeout(timeout)
-  }, [])
+    },
+    100,
+    [],
+  )
 
   return (
     <Box flexDirection="column" gap={1}>

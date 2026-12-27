@@ -1,12 +1,13 @@
 import * as React from 'react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Box, Text } from '../../ink.js'
+import { Box, Text, useClock } from '../../ink.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 
 export function SandboxPromptFooterHint(): ReactNode {
   const [recentViolationCount, setRecentViolationCount] = useState(0)
-  const timerRef = useRef<NodeJS.Timeout | null>(null)
+  const timerRef = useRef<(() => void) | null>(null)
+  const clock = useClock()
   const detailsShortcut = useShortcutDisplay(
     'app:toggleTranscript',
     'Global',
@@ -30,20 +31,23 @@ export function SandboxPromptFooterHint(): ReactNode {
         lastCount = currentCount
 
         if (timerRef.current) {
-          clearTimeout(timerRef.current)
+          timerRef.current()
         }
 
-        timerRef.current = setTimeout(setRecentViolationCount, 5000, 0)
+        timerRef.current = clock.setTimeout(
+          () => setRecentViolationCount(0),
+          5000,
+        )
       }
     })
 
     return () => {
       unsubscribe()
       if (timerRef.current) {
-        clearTimeout(timerRef.current)
+        timerRef.current()
       }
     }
-  }, [])
+  }, [clock])
 
   if (!SandboxManager.isSandboxingEnabled() || recentViolationCount === 0) {
     return null

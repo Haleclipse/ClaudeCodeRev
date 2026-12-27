@@ -14,7 +14,7 @@ import { useIdeConnectionStatus } from '../../hooks/useIdeConnectionStatus.js'
 import type { IDESelection } from '../../hooks/useIdeSelection.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { useVoiceEnabled } from '../../hooks/useVoiceEnabled.js'
-import { Box, Text } from '../../ink.js'
+import { Box, Text, useInterval } from '../../ink.js'
 import { CACHE_TTL_1HOUR_MS } from '../../services/api/promptCacheBreakDetection.js'
 import { useClaudeAiLimits } from '../../services/claudeAiLimitsHook.js'
 import { getContextPressureForModel } from '../../services/compact/autoCompact.js'
@@ -261,40 +261,41 @@ function NotificationContent({
   // Pro users: show "~Nk uncached" once a large context has gone longer than
   // the 1h prompt cache TTL since the last API call. Recomputed every 30s.
   const [cacheExpiryHint, setCacheExpiryHint] = useState<string | null>(null)
+  const showCacheExpiryHint =
+    !getIsRemoteMode() && getSubscriptionType() === 'pro'
   useEffect(() => {
-    if (getIsRemoteMode() || getSubscriptionType() !== 'pro') {
+    if (!showCacheExpiryHint) {
       setCacheExpiryHint(prev => (prev === null ? prev : null))
       return
     }
-    const update = () => {
+    const next = getCacheExpiryHint(tokenUsage, getLastApiCompletionTimestamp())
+    setCacheExpiryHint(prev => (prev === next ? prev : next))
+  }, [tokenUsage, showCacheExpiryHint])
+  useInterval(
+    () => {
       const next = getCacheExpiryHint(
         tokenUsage,
         getLastApiCompletionTimestamp(),
       )
       setCacheExpiryHint(prev => (prev === next ? prev : next))
-    }
-    update()
-    const interval = setInterval(update, 30_000)
-    return () => clearInterval(interval)
-  }, [tokenUsage])
+    },
+    showCacheExpiryHint ? 30_000 : null,
+  )
 
   // Poll apiKeyHelper inflight state to show slow-helper notice.
   // Gated on configuration — most users never set apiKeyHelper, so the
-  // effect is a no-op for them (no interval allocated).
+  // poll is off for them.
   const [apiKeyHelperSlow, setApiKeyHelperSlow] = useState<string | null>(null)
-  useEffect(() => {
-    if (getIsRemoteMode() || !getConfiguredApiKeyHelper()) return
-    const interval = setInterval(
-      (setSlow: React.Dispatch<React.SetStateAction<string | null>>) => {
-        const ms = getApiKeyHelperElapsedMs()
-        const next = ms >= 10_000 ? formatDuration(ms) : null
-        setSlow(prev => (next === prev ? prev : next))
-      },
-      1000,
-      setApiKeyHelperSlow,
-    )
-    return () => clearInterval(interval)
-  }, [])
+  const hasApiKeyHelper =
+    !getIsRemoteMode() && Boolean(getConfiguredApiKeyHelper())
+  useInterval(
+    () => {
+      const ms = getApiKeyHelperElapsedMs()
+      const next = ms >= 10_000 ? formatDuration(ms) : null
+      setApiKeyHelperSlow(prev => (next === prev ? prev : next))
+    },
+    hasApiKeyHelper ? 1000 : null,
+  )
 
   // Voice state (VOICE_MODE builds only)
   const voiceState = feature('VOICE_MODE')

@@ -1,7 +1,12 @@
 import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { TEARDROP_ASTERISK } from '../../constants/figures.js'
-import { Box, Text, useAnimationFrame } from '../../ink.js'
+import {
+  Box,
+  Text,
+  useAnimationFrame,
+  useTimeout,
+} from '../../ink.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { hueToRgb, toRGBColor } from '../Spinner/utils.js'
 
@@ -29,11 +34,11 @@ export function FullscreenUpsellAsterisk({
   const startTimeRef = useRef<number | null>(null)
   const [ref, time] = useAnimationFrame(stopped ? null : 50)
 
-  useEffect(() => {
-    if (stopped) return
-    const timer = setTimeout(setStopped, ANIMATION_STOP_MS, true)
-    return () => clearTimeout(timer)
-  }, [stopped])
+  useTimeout(
+    () => setStopped(true),
+    stopped ? null : ANIMATION_STOP_MS,
+    [stopped],
+  )
 
   if (stopped) {
     return (

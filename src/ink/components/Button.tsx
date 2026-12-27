@@ -10,6 +10,7 @@ import type { DOMElement } from '../dom.js'
 import type { ClickEvent } from '../events/click-event.js'
 import type { FocusEvent } from '../events/focus-event.js'
 import type { KeyboardEvent } from '../events/keyboard-event.js'
+import { useClock } from '../hooks/use-clock.js'
 import type { Styles } from '../styles.js'
 import Box from './Box.js'
 
@@ -56,11 +57,12 @@ function Button({
   const [isHovered, setIsHovered] = useState(false)
   const [isActive, setIsActive] = useState(false)
 
-  const activeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clock = useClock()
+  const activeTimer = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     return () => {
-      if (activeTimer.current) clearTimeout(activeTimer.current)
+      activeTimer.current?.()
     }
   }, [])
 
@@ -70,15 +72,11 @@ function Button({
         e.preventDefault()
         setIsActive(true)
         onAction()
-        if (activeTimer.current) clearTimeout(activeTimer.current)
-        activeTimer.current = setTimeout(
-          setter => setter(false),
-          100,
-          setIsActive,
-        )
+        activeTimer.current?.()
+        activeTimer.current = clock.setTimeout(() => setIsActive(false), 100)
       }
     },
-    [onAction],
+    [clock, onAction],
   )
 
   const handleClick = useCallback(

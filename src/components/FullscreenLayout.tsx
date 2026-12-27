@@ -28,7 +28,7 @@ import ScrollBox, { type ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import type { DOMElement } from '../ink/dom.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import instances from '../ink/instances.js'
-import { Box, Text } from '../ink.js'
+import { Box, Text, useInterval } from '../ink.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import type { Message } from '../types/message.js'
 import { openBrowser, openPath } from '../utils/browser.js'
@@ -675,25 +675,26 @@ function ModalScrollContainer({
   // Scrolling doesn't re-render, so follow it by subscription, and poll for
   // what has no notification: content height, another box behind scrollRef,
   // focus moving away
+  const subscribedBoxRef = useRef<ScrollBoxHandle | null>(null)
+  const unsubscribeRef = useRef<(() => void) | undefined>(undefined)
   useEffect(() => {
     measureHints()
-    let box = scrollRef?.current ?? null
-    let unsubscribe = box?.subscribe(measureHints)
-    const timer = setInterval(() => {
-      const current = scrollRef?.current ?? null
-      if (current !== box) {
-        unsubscribe?.()
-        box = current
-        unsubscribe = current?.subscribe(measureHints)
-      }
-      measureHints()
-      takeFocus()
-    }, 50)
+    subscribedBoxRef.current = scrollRef?.current ?? null
+    unsubscribeRef.current = subscribedBoxRef.current?.subscribe(measureHints)
     return () => {
-      clearInterval(timer)
-      unsubscribe?.()
+      unsubscribeRef.current?.()
     }
-  }, [measureHints, scrollRef, takeFocus])
+  }, [measureHints, scrollRef])
+  useInterval(() => {
+    const current = scrollRef?.current ?? null
+    if (current !== subscribedBoxRef.current) {
+      unsubscribeRef.current?.()
+      subscribedBoxRef.current = current
+      unsubscribeRef.current = current?.subscribe(measureHints)
+    }
+    measureHints()
+    takeFocus()
+  }, 50)
 
   const contextValue = useMemo(
     () => ({

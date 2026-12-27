@@ -1,6 +1,6 @@
 import sample from 'lodash-es/sample.js'
 import * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { computeShimmerSegments } from '../../bridge/bridgeStatusUtil.js'
 import {
   BLACK_CIRCLE,
@@ -11,7 +11,13 @@ import {
 } from '../../constants/figures.js'
 import { useSettings } from '../../hooks/useSettings.js'
 import { stringWidth } from '../../ink/stringWidth.js'
-import { Box, type DOMElement, Text, useAnimationFrame } from '../../ink.js'
+import {
+  Box,
+  type DOMElement,
+  Text,
+  useAnimationFrame,
+  useTimeout,
+} from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import type { Theme } from '../../utils/theme.js'
@@ -162,10 +168,7 @@ export function Confetti({ onDone }: { onDone: () => void }): React.ReactNode {
   const startTime = useRef(time)
   const elapsed = time - startTime.current
 
-  useEffect(() => {
-    const timer = setTimeout(onDone, CONFETTI_DURATION_MS + 600)
-    return () => clearTimeout(timer)
-  }, [onDone])
+  useTimeout(onDone, CONFETTI_DURATION_MS + 600, [onDone])
 
   const rows: Particle[][] = Array.from({ length: CONFETTI_ROWS }, () => [])
   for (const p of particles) {

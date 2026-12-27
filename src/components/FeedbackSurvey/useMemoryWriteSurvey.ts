@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
+import { useClock, useInterval } from '../../ink.js'
 import {
   countRenderedLines,
   formatMemoryWriteForSummary,
@@ -68,6 +69,7 @@ export function useMemoryWriteSurvey({
   hasActivePrompt: boolean
   otherSurveyActive: boolean
 }): MemoryWriteSurveyState {
+  const clock = useClock()
   const next = useAppState(s => s.memoryWriteQueue?.[0] ?? null)
   const queueDepth = useAppState(s => s.memoryWriteQueue?.length ?? 0)
   const setAppState = useSetAppState()
@@ -81,10 +83,11 @@ export function useMemoryWriteSurvey({
   const [countdownSec, setCountdownSec] = useState<number | null>(null)
   // The post-reject state and its timer are half-wired: nothing sets either
   const [postReject, setPostReject] = useState<unknown>(null)
-  const postRejectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const postRejectTimerRef = useRef<(() => void) | null>(null)
   const [retryTick, setRetryTick] = useState(0)
   const lastClosedAtRef = useRef(0)
-  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  // When the shown survey times out
+  const countdownEndsAtRef = useRef(0)
   const summaryAbortRef = useRef<AbortController | null>(null)
   const [config] = useState(getMemoryWriteSurveyConfig)
   const [forced] = useState(isMemoryWriteSurveyForced)
@@ -132,10 +135,6 @@ export function useMemoryWriteSurvey({
   )
 
   const resetShown = useCallback(() => {
-    if (countdownTimerRef.current) {
-      clearInterval(countdownTimerRef.current)
-      countdownTimerRef.current = null
-    }
     summaryAbortRef.current?.abort()
     summaryAbortRef.current = null
     setShown(null)
@@ -163,9 +162,18 @@ export function useMemoryWriteSurvey({
       if (outcome === 'reject') void undoMemoryWrite(shown.record)
       close(shown.record.id)
     },
-    [shown, summary, queueDepth, logSurveyEvent, close, resetShown, dequeue],
+    [
+      shown,
+      summary,
+      queueDepth,
+      logSurveyEvent,
+      close,
+      resetShown,
+      dequeue,
+      clock,
+    ],
   )
-  // The countdown timer calls the latest handleOutcome
+  // The countdown calls the latest handleOutcome
   const handleOutcomeRef = useRef(handleOutcome)
   handleOutcomeRef.current = handleOutcome
 
@@ -178,12 +186,10 @@ export function useMemoryWriteSurvey({
     }
     const sinceLastClosed = Date.now() - lastClosedAtRef.current
     if (!forced && sinceLastClosed < config.throttleMs) {
-      const timer = setTimeout(
-        setTick => setTick(tick => tick + 1),
+      return clock.setTimeout(
+        () => setRetryTick(tick => tick + 1),
         config.throttleMs - sinceLastClosed,
-        setRetryTick,
       )
-      return () => clearTimeout(timer)
     }
     const lineCount = countRenderedLines(next, previewWidth)
     setShown({ record: next, lineCount })
@@ -192,23 +198,7 @@ export function useMemoryWriteSurvey({
       wasSummarized: false,
       queueDepth,
     })
-    const deadline = Date.now() + config.timeoutMs
-    countdownTimerRef.current = setInterval(
-      (endsAt, outcomeRef, setSecondsLeft) => {
-        const secondsLeft = Math.ceil((endsAt - Date.now()) / 1000)
-        if (secondsLeft <= 0) {
-          outcomeRef.current('timeout')
-          return
-        }
-        if (secondsLeft <= COUNTDOWN_VISIBLE_SEC) {
-          setSecondsLeft(prev => (prev === secondsLeft ? prev : secondsLeft))
-        }
-      },
-      1000,
-      deadline,
-      handleOutcomeRef,
-      setCountdownSec,
-    )
+    countdownEndsAtRef.current = Date.now() + config.timeoutMs
     if (lineCount > config.summaryLineThreshold) {
       const controller = new AbortController()
       summaryAbortRef.current = controller
@@ -227,14 +217,30 @@ export function useMemoryWriteSurvey({
     config,
     previewWidth,
     retryTick,
+    clock,
     logSurveyEvent,
     dequeue,
   ])
 
+  useInterval(
+    () => {
+      const secondsLeft = Math.ceil(
+        (countdownEndsAtRef.current - Date.now()) / 1000,
+      )
+      if (secondsLeft <= 0) {
+        handleOutcomeRef.current('timeout')
+        return
+      }
+      if (secondsLeft <= COUNTDOWN_VISIBLE_SEC) {
+        setCountdownSec(prev => (prev === secondsLeft ? prev : secondsLeft))
+      }
+    },
+    shown ? 1000 : null,
+  )
+
   useEffect(
     () => () => {
-      if (countdownTimerRef.current) clearInterval(countdownTimerRef.current)
-      if (postRejectTimerRef.current) clearTimeout(postRejectTimerRef.current)
+      postRejectTimerRef.current?.()
       summaryAbortRef.current?.abort()
     },
     [],

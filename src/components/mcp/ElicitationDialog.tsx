@@ -19,7 +19,13 @@ import { useRegisterOverlay } from '../../context/overlayContext.js'
 import { useNotifyAfterTimeout } from '../../hooks/useNotifyAfterTimeout.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
-import { Box, Text, useStdin } from '../../ink.js'
+import {
+  Box,
+  Text,
+  useAnimationFrame,
+  useClock,
+  useStdin,
+} from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { ElicitationRequestEvent } from '../../services/mcp/elicitationHandler.js'
 import { openBrowser } from '../../utils/browser.js'
@@ -56,13 +62,11 @@ const isTextField = (s: PrimitiveSchemaDefinition) =>
 
 const RESOLVING_SPINNER_CHARS =
   '\u280B\u2819\u2839\u2838\u283C\u2834\u2826\u2827\u2807\u280F'
-const advanceSpinnerFrame = (f: number) =>
-  (f + 1) % RESOLVING_SPINNER_CHARS.length
 
 /** Timer callback for enumTypeaheadRef — module-scope to avoid closure capture. */
 function resetTypeahead(ta: {
   buffer: string
-  timer: ReturnType<typeof setTimeout> | undefined
+  timer: (() => void) | undefined
 }): void {
   ta.buffer = ''
   ta.timer = undefined
@@ -70,8 +74,9 @@ function resetTypeahead(ta: {
 
 /**
  * Isolated spinner glyph for a field that is being resolved asynchronously.
- * Owns its own 80ms animation timer so ticks only re-render this tiny leaf,
- * not the entire ElicitationFormDialog (~1200 lines + ElicitationFormFields).
+ * Steps every 80ms on the shared animation clock, so ticks only re-render this
+ * tiny leaf, not the entire ElicitationFormDialog (~1200 lines +
+ * ElicitationFormFields). Stops while scrolled out of view.
  * Mounted/unmounted by the parent via the `isResolving` condition.
  *
  * Not using the shared <Spinner /> from ../Spinner.js: that one renders in a
@@ -79,12 +84,13 @@ function resetTypeahead(ta: {
  * column alignment here (other checkbox states are width-1 glyphs).
  */
 function ResolvingSpinner(): React.ReactNode {
-  const [frame, setFrame] = useState(0)
-  useEffect(() => {
-    const timer = setInterval(setFrame, 80, advanceSpinnerFrame)
-    return () => clearInterval(timer)
-  }, [])
-  return <Text color="warning">{RESOLVING_SPINNER_CHARS[frame]}</Text>
+  const [ref, time] = useAnimationFrame(80)
+  const frame = Math.floor(time / 80) % RESOLVING_SPINNER_CHARS.length
+  return (
+    <Box ref={ref}>
+      <Text color="warning">{RESOLVING_SPINNER_CHARS[frame]}</Text>
+    </Box>
+  )
 }
 
 /** Format an ISO date/datetime for display, keeping the ISO value for submission. */
@@ -266,13 +272,12 @@ function ElicitationFormDialog({
   >()
   const [accordionOptionIndex, setAccordionOptionIndex] = useState(0)
 
-  const dateDebounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  )
+  const clock = useClock()
+  const dateDebounceRef = useRef<(() => void) | undefined>(undefined)
   const resolveAbortRef = useRef<Map<string, AbortController>>(new Map())
   const enumTypeaheadRef = useRef({
     buffer: '',
-    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+    timer: undefined as (() => void) | undefined,
   })
 
   // Clear pending debounce/typeahead timers and abort in-flight async
@@ -281,11 +286,11 @@ function ElicitationFormDialog({
   useEffect(
     () => () => {
       if (dateDebounceRef.current !== undefined) {
-        clearTimeout(dateDebounceRef.current)
+        dateDebounceRef.current()
       }
       const ta = enumTypeaheadRef.current
       if (ta.timer !== undefined) {
-        clearTimeout(ta.timer)
+        ta.timer()
       }
       for (const controller of resolveAbortRef.current.values()) {
         controller.abort()
@@ -376,7 +381,7 @@ function ElicitationFormDialog({
 
       // Cancel any pending debounce — we're resolving now on navigate-away
       if (dateDebounceRef.current !== undefined) {
-        clearTimeout(dateDebounceRef.current)
+        dateDebounceRef.current()
         dateDebounceRef.current = undefined
       }
 
@@ -562,7 +567,7 @@ function ElicitationFormDialog({
 
       // For date/datetime fields, debounce async NL parsing after 2s of inactivity
       if (dateDebounceRef.current !== undefined) {
-        clearTimeout(dateDebounceRef.current)
+        dateDebounceRef.current()
         dateDebounceRef.current = undefined
       }
       if (
@@ -572,18 +577,10 @@ function ElicitationFormDialog({
       ) {
         const fieldName = currentField.name
         const schema = currentField.schema
-        dateDebounceRef.current = setTimeout(
-          (dateDebounceRef, resolveFieldAsync, fieldName, schema, newValue) => {
-            dateDebounceRef.current = undefined
-            resolveFieldAsync(fieldName, schema, newValue)
-          },
-          2000,
-          dateDebounceRef,
-          resolveFieldAsync,
-          fieldName,
-          schema,
-          newValue,
-        )
+        dateDebounceRef.current = clock.setTimeout(() => {
+          dateDebounceRef.current = undefined
+          resolveFieldAsync(fieldName, schema, newValue)
+        }, 2000)
       }
     }
   }
@@ -603,9 +600,9 @@ function ElicitationFormDialog({
     onMatch: (index: number) => void,
   ) {
     const ta = enumTypeaheadRef.current
-    if (ta.timer !== undefined) clearTimeout(ta.timer)
+    if (ta.timer !== undefined) ta.timer()
     ta.buffer += char.toLowerCase()
-    ta.timer = setTimeout(resetTypeahead, 2000, ta)
+    ta.timer = clock.setTimeout(() => resetTypeahead(ta), 2000)
     const match = labels.findIndex(l => l.startsWith(ta.buffer))
     if (match !== -1) onMatch(match)
   }
@@ -841,7 +838,7 @@ function ElicitationFormDialog({
       const ta = enumTypeaheadRef.current
       ta.buffer = ''
       if (ta.timer !== undefined) {
-        clearTimeout(ta.timer)
+        ta.timer()
         ta.timer = undefined
       }
       handleNavigation(e.key === 'up' ? 'up' : 'down')

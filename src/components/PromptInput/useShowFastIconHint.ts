@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useClock } from '../../ink.js'
 
 const HINT_DISPLAY_DURATION_MS = 5000
 
@@ -10,6 +11,7 @@ let hasShownThisSession = false
  */
 export function useShowFastIconHint(showFastIcon: boolean): boolean {
   const [showHint, setShowHint] = useState(false)
+  const clock = useClock()
 
   useEffect(() => {
     if (hasShownThisSession || !showFastIcon) {
@@ -19,13 +21,16 @@ export function useShowFastIconHint(showFastIcon: boolean): boolean {
     hasShownThisSession = true
     setShowHint(true)
 
-    const timer = setTimeout(setShowHint, HINT_DISPLAY_DURATION_MS, false)
+    const cancel = clock.setTimeout(
+      () => setShowHint(false),
+      HINT_DISPLAY_DURATION_MS,
+    )
 
     return () => {
-      clearTimeout(timer)
+      cancel()
       setShowHint(false)
     }
-  }, [showFastIcon])
+  }, [showFastIcon, clock])
 
   return showHint
 }

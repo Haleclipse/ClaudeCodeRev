@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useClock, useTimeout } from '../../ink.js'
 import type { TranscriptShareResponse } from './TranscriptSharePrompt.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
@@ -58,37 +59,33 @@ export function useSurveyState({
   handleUndo: () => void
   handleTranscriptSelect: (selected: TranscriptShareResponse) => void
 } {
+  const clock = useClock()
   const [state, setState] = useState<SurveyState>('closed')
   const [lastResponse, setLastResponse] =
     useState<FeedbackSurveyResponse | null>(null)
   const appearanceId = useRef(randomUUID())
   const lastResponseRef = useRef<FeedbackSurveyResponse | null>(null)
-  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingTimerRef = useRef<(() => void) | null>(null)
 
   useEffect(
     () => () => {
-      if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current)
+      pendingTimerRef.current?.()
     },
     [],
   )
 
   const showThanksThenClose = useCallback(() => {
     setState('thanks')
-    setTimeout(
-      (setState, setLastResponse) => {
-        setState('closed')
-        setLastResponse(null)
-      },
-      hideThanksAfterMs,
-      setState,
-      setLastResponse,
-    )
-  }, [hideThanksAfterMs])
+    clock.setTimeout(() => {
+      setState('closed')
+      setLastResponse(null)
+    }, hideThanksAfterMs)
+  }, [clock, hideThanksAfterMs])
 
   const showSubmittedThenClose = useCallback(() => {
     setState('submitted')
-    setTimeout(setState, hideThanksAfterMs, 'closed')
-  }, [hideThanksAfterMs])
+    clock.setTimeout(() => setState('closed'), hideThanksAfterMs)
+  }, [clock, hideThanksAfterMs])
 
   const open = useCallback(() => {
     if (state !== 'closed') {
@@ -105,22 +102,15 @@ export function useSurveyState({
 
   const onAutoDismissRef = useRef(onAutoDismiss)
   onAutoDismissRef.current = onAutoDismiss
-  useEffect(() => {
-    if (state !== 'open' || !autoDismissAfterMs) return
-    const timer = setTimeout(
-      (shownId, callbackRef, setState, setLastResponse) => {
-        setState('closed')
-        setLastResponse(null)
-        callbackRef.current?.(shownId)
-      },
-      autoDismissAfterMs,
-      appearanceId.current,
-      onAutoDismissRef,
-      setState,
-      setLastResponse,
-    )
-    return () => clearTimeout(timer)
-  }, [state, autoDismissAfterMs])
+  useTimeout(
+    () => {
+      setState('closed')
+      setLastResponse(null)
+      void onAutoDismissRef.current?.(appearanceId.current)
+    },
+    state === 'open' && autoDismissAfterMs ? autoDismissAfterMs : null,
+    [state, autoDismissAfterMs],
+  )
 
   const submitResponse = useCallback(
     (selected: FeedbackSurveyResponse) => {
@@ -155,20 +145,17 @@ export function useSurveyState({
         return
       }
       setState('pending')
-      pendingTimerRef.current = setTimeout(
-        submitResponse,
+      pendingTimerRef.current = clock.setTimeout(
+        () => submitResponse(selected),
         SURVEY_UNDO_WINDOW_MS,
-        selected,
       )
     },
-    [submitResponse],
+    [clock, submitResponse],
   )
 
   const handleUndo = useCallback(() => {
-    if (pendingTimerRef.current) {
-      clearTimeout(pendingTimerRef.current)
-      pendingTimerRef.current = null
-    }
+    pendingTimerRef.current?.()
+    pendingTimerRef.current = null
     setLastResponse(null)
     lastResponseRef.current = null
     setState('open')

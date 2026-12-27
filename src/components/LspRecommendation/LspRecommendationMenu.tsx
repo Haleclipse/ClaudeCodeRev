@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useEffect, useRef } from 'react'
-import { Box, Text } from '../../ink.js'
+import { Box, Text, useTimeout } from '../../ink.js'
 import { Select } from '../CustomSelect/select.js'
 import { PermissionDialog } from '../permissions/PermissionDialog.js'
 
@@ -26,14 +26,7 @@ export function LspRecommendationMenu({
   })
 
   // 30-second auto-dismiss timer - counts as ignored (no)
-  useEffect(() => {
-    const timeoutId = setTimeout(
-      ref => ref.current('no'),
-      AUTO_DISMISS_MS,
-      onResponseRef,
-    )
-    return () => clearTimeout(timeoutId)
-  }, [])
+  useTimeout(() => onResponseRef.current('no'), AUTO_DISMISS_MS, [])
 
   function onSelect(value: string): void {
     switch (value) {
