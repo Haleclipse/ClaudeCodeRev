@@ -140,6 +140,15 @@ export class Query implements AsyncIterator<any, void> {
     })
   }
 
+  async backgroundTasks(toolUseId?: string): Promise<boolean> {
+    return (
+      await this.request({
+        subtype: 'background_tasks',
+        tool_use_id: toolUseId,
+      })
+    ).response.backgrounded ?? true
+  }
+
   close(): void {
     void this.cleanup()
   }

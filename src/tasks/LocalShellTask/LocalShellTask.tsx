@@ -540,6 +540,34 @@ export function backgroundAll(
 }
 
 /**
+ * Background the foreground task started by the tool_use block `toolUseId`: a
+ * shell command, or a subagent other than the main session's.
+ * @returns whether it was backgrounded
+ */
+export function backgroundTaskByToolUseId(
+  toolUseId: string,
+  taskRegistry: TaskRegistry,
+  abortSpeculation?: () => void,
+): boolean {
+  for (const [taskId, task] of Object.entries(taskRegistry.all())) {
+    if (task.toolUseId !== toolUseId) continue
+    if (isLocalShellTask(task) && !task.isBackgrounded && task.shellCommand) {
+      return backgroundTask(taskId, taskRegistry, abortSpeculation)
+    }
+    if (
+      isLocalAgentTask(task) &&
+      !task.isBackgrounded &&
+      !isMainSessionTask(task)
+    ) {
+      backgroundAgentTask(taskId, taskRegistry)
+      return true
+    }
+    return false
+  }
+  return false
+}
+
+/**
  * Background an already-registered foreground task in-place.
  * Unlike spawn(), this does NOT re-register the task — it flips isBackgrounded
  * on the existing registration and sets up a completion handler.

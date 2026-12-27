@@ -447,6 +447,10 @@ import {
   createTaskRegistry,
   getRunningTasks,
 } from '../utils/task/framework.js'
+import {
+  backgroundAll,
+  backgroundTaskByToolUseId,
+} from '../tasks/LocalShellTask/LocalShellTask.js'
 import { isBackgroundTask } from '../tasks/types.js'
 import { stopTask } from '../tasks/stopTask.js'
 import { drainSdkEvents } from '../utils/sdkEventQueue.js'
@@ -4734,6 +4738,25 @@ function runHeadlessStreaming(
               setAppState,
             })
             sendControlResponseSuccess(message, {})
+          } catch (error) {
+            sendControlResponseError(message, errorMessage(error))
+          }
+        } else if (message.request.subtype === 'background_tasks') {
+          try {
+            const taskRegistry = createTaskRegistry(getAppState, setAppState)
+            const { tool_use_id: toolUseId } = message.request
+            if (toolUseId) {
+              const backgrounded = backgroundTaskByToolUseId(
+                toolUseId,
+                taskRegistry,
+                undefined,
+              )
+              sendControlResponseSuccess(message, { backgrounded })
+            } else {
+              // Every foreground task, as Ctrl+B does
+              backgroundAll(taskRegistry, undefined)
+              sendControlResponseSuccess(message, {})
+            }
           } catch (error) {
             sendControlResponseError(message, errorMessage(error))
           }
