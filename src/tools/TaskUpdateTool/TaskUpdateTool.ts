@@ -129,11 +129,14 @@ export const TaskUpdateTool = buildTool({
       metadata,
     },
     context,
+    _canUseTool,
+    _parentMessage,
+    onProgress,
   ) {
     const taskListId = getTaskListId()
 
     // Auto-expand task list when updating tasks
-    context.setExpandedView('tasks')
+    onProgress?.({ type: 'set_expanded_view', expandedView: 'tasks' })
 
     // Check if task exists
     const existingTask = await getTask(taskListId, taskId)

@@ -98,6 +98,7 @@ import type { FileHistoryOp, FileHistoryState } from './utils/fileHistory.js'
 import type { SessionHooksRegistry } from './utils/hooks/sessionHooks.js'
 import type { SessionState } from './utils/sessionState.js'
 import type { TeammateColors } from './utils/swarm/teammateColors.js'
+import type { FlagSettingsPatch } from './utils/applyFlagSettings.js'
 import type { ApiMetricsEvent } from './utils/messages.js'
 import type { TaskRegistry } from './utils/task/framework.js'
 import type { Theme, ThemeName } from './utils/theme.js'
@@ -238,6 +239,10 @@ export type ToolUseContext = {
   abortController: AbortController
   readFileState: FileStateCache
   getAppState(): AppState
+  /**
+   * In a subagent that doesn't share the app state, only the frameUrls and
+   * frameBannerHidden keys of an update reach the parent's state.
+   */
   setAppState(f: (prev: AppState) => AppState): void
   getToolPermissionContext: () => ToolPermissionContext
   getEffortValue: () => AppState['effortValue']
@@ -247,18 +252,8 @@ export type ToolUseContext = {
   getMcp: () => AppState['mcp']
   getWebBrowser: () => AppState['webBrowser']
   getComputerUseMcpState: () => AppState['computerUseMcpState']
-  setActiveGoal: (goal: AppState['activeGoal']) => void
-  setCacheBreakerPhrase: (phrase: AppState['cacheBreakerPhrase']) => void
-  setEffortValue: (value: AppState['effortValue']) => void
-  setAutoCompactWindow: (window: AppState['autoCompactWindow']) => void
-  setBriefTranscript: (brief: AppState['briefTranscript']) => void
-  setIsBriefOnly: (briefOnly: AppState['isBriefOnly']) => void
-  setExpandedView: (view: AppState['expandedView']) => void
-  setPostTurnSummary: (summary: AppState['postTurnSummary']) => void
-  /** Merge a patch into the standalone agent context. No-op for async subagents. */
-  setStandaloneAgentContext: (
-    patch: Partial<NonNullable<AppState['standaloneAgentContext']>>,
-  ) => void
+  /** Change session settings. No-op for subagents that don't share the app state. */
+  applyFlagSettings: (flags: FlagSettingsPatch) => void
   /** Update only toolPermissionContext; accepts a value or an updater. No-op for async subagents. */
   setToolPermissionContext: (
     update:
@@ -338,7 +333,6 @@ export type ToolUseContext = {
    */
   memorySelector?: MemorySelector
   userModified?: boolean
-  setInProgressToolUseIDs: (action: InProgressToolUseIDsAction) => void
   /** Only wired in interactive (REPL) contexts; SDK/QueryEngine don't set this. */
   setHasInterruptibleToolInProgress?: (v: boolean) => void
   addResponseLength: (length: number) => void
@@ -444,8 +438,21 @@ export type ToolNotification = {
 }
 
 /**
- * What a tool reports while it runs: progress to show with its tool use, or a
- * notification for the host.
+ * A state change reported as an event of the query stream, applied by the
+ * stream's consumer.
+ */
+export type ToolStateEvent =
+  | { type: 'set_expanded_view'; expandedView: AppState['expandedView'] }
+  | { type: 'post_turn_summary'; value: AppState['postTurnSummary'] }
+  | { type: 'active_goal'; value: AppState['activeGoal'] }
+  | { type: 'set_in_progress_tool_use_ids'; op: InProgressToolUseIDsAction }
+
+/** The events, other than progress, of tools and the query loop. */
+export type ToolEvent = ToolNotification | ToolStateEvent
+
+/**
+ * What a tool reports while it runs: progress to show with its tool use, or an
+ * event for the consumers of the query stream.
  */
 export type ToolProgress<P extends ToolProgressData> =
   | {
@@ -453,7 +460,7 @@ export type ToolProgress<P extends ToolProgressData> =
       toolUseID: string
       data: P
     }
-  | ToolNotification
+  | ToolEvent
 
 export function filterToolProgressMessages(
   progressMessagesForMessage: ProgressMessage[],

@@ -1,5 +1,5 @@
 import { feature } from 'bun:bundle'
-import { getSessionId } from '../bootstrap/state.js'
+import { getSessionId, getTotalOutputTokens } from '../bootstrap/state.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { isExtractModeActive } from '../memdir/paths.js'
 import {
@@ -11,7 +11,11 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { hasRunningAgentTasks } from '../Task.js'
-import { type ToolUseContext, toolMatchesName } from '../Tool.js'
+import {
+  type ToolStateEvent,
+  type ToolUseContext,
+  toolMatchesName,
+} from '../Tool.js'
 import type { HookProgress } from '../types/hooks.js'
 import type {
   AssistantMessage,
@@ -209,7 +213,8 @@ export async function* handleStopHooks(
   | RequestStartEvent
   | Message
   | TombstoneMessage
-  | ToolUseSummaryMessage,
+  | ToolUseSummaryMessage
+  | ToolStateEvent,
   StopHookResult
 > {
   const hookStartTime = Date.now()
@@ -244,7 +249,9 @@ export async function* handleStopHooks(
     !toolUseContext.agentId
   ) {
     classifierJobState.lastEmittedDetail = ''
-    if (sinks!.has('summary')) toolUseContext.setPostTurnSummary(null)
+    if (sinks!.has('summary')) {
+      yield { type: 'post_turn_summary', value: null }
+    }
     classifierJobState.onClassified = (result, midturn) => {
       if (midturn || !sinks!.has('summary')) return
       const summary =
@@ -547,10 +554,12 @@ export async function* handleStopHooks(
                 )
                 const goal = toolUseContext.getAppState().activeGoal
                 if (goal?.condition === passedHook.prompt) {
-                  // Evaluations taken, this one included, and time since set
+                  // Evaluations taken, this one included, and time and output
+                  // tokens spent since set
                   const iterations = goal.iterations + 1,
-                    durationMs = Date.now() - goal.setAt
-                  toolUseContext.setActiveGoal(undefined)
+                    durationMs = Date.now() - goal.setAt,
+                    tokens = getTotalOutputTokens() - goal.tokensAtStart
+                  yield { type: 'active_goal', value: undefined }
                   yield createAttachmentMessage({
                     type: 'goal_status',
                     met: true,
@@ -558,11 +567,13 @@ export async function* handleStopHooks(
                     reason: result.stopReason,
                     iterations,
                     durationMs,
+                    tokens,
                   })
                   logEvent('tengu_goal_achieved', {
                     promptLength: passedHook.prompt.length,
                     iterations,
                     durationMs,
+                    tokens,
                   })
                   logFeatureOk('goal_met')
                 }
@@ -595,11 +606,14 @@ export async function* handleStopHooks(
           activeGoal = toolUseContext.getAppState().activeGoal
         if (blockingHook && activeGoal?.condition === blockingHook.prompt) {
           // The goal is still open: count the turn instead of reporting an error
-          toolUseContext.setActiveGoal({
-            ...activeGoal,
-            iterations: activeGoal.iterations + 1,
-            lastReason: result.stopReason,
-          })
+          yield {
+            type: 'active_goal',
+            value: {
+              ...activeGoal,
+              iterations: activeGoal.iterations + 1,
+              lastReason: result.stopReason,
+            },
+          }
           yield createAttachmentMessage({
             type: 'goal_status',
             met: false,

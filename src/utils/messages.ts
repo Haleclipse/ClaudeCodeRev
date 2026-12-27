@@ -49,6 +49,7 @@ import type {
   Progress,
   ToolInputJSONSchema,
   ToolNotification,
+  ToolStateEvent,
 } from '../Tool.js'
 import { isConnectorTextBlock } from '../types/connectorText.js'
 import type {
@@ -3500,7 +3501,8 @@ export function handleMessageFromStream(
     | RequestStartEvent
     | ToolUseSummaryMessage
     | CompactEvent
-    | ToolNotification,
+    | ToolNotification
+    | ToolStateEvent,
   handlers: {
     onMessage: (message: Message) => void
     onUpdateLength: (length: number) => void
@@ -3518,6 +3520,25 @@ export function handleMessageFromStream(
     onCompactEvent?: (event: CompactEvent) => void
     /** A notification to show in the host */
     onNotification?: (notification: ToolNotification['notification']) => void
+    /** State changes of the query stream, applied by the host */
+    onExpandedView?: (
+      expandedView: Extract<
+        ToolStateEvent,
+        { type: 'set_expanded_view' }
+      >['expandedView'],
+    ) => void
+    onPostTurnSummary?: (
+      summary: Extract<ToolStateEvent, { type: 'post_turn_summary' }>['value'],
+    ) => void
+    onActiveGoal?: (
+      goal: Extract<ToolStateEvent, { type: 'active_goal' }>['value'],
+    ) => void
+    onInProgressToolUseIDs?: (
+      op: Extract<
+        ToolStateEvent,
+        { type: 'set_in_progress_tool_use_ids' }
+      >['op'],
+    ) => void
   },
 ): void {
   const {
@@ -3543,6 +3564,22 @@ export function handleMessageFromStream(
     }
     if (message.type === 'notification') {
       handlers.onNotification?.(message.notification)
+      return
+    }
+    if (message.type === 'set_expanded_view') {
+      handlers.onExpandedView?.(message.expandedView)
+      return
+    }
+    if (message.type === 'post_turn_summary') {
+      handlers.onPostTurnSummary?.(message.value)
+      return
+    }
+    if (message.type === 'active_goal') {
+      handlers.onActiveGoal?.(message.value)
+      return
+    }
+    if (message.type === 'set_in_progress_tool_use_ids') {
+      handlers.onInProgressToolUseIDs?.(message.op)
       return
     }
     // Capture complete thinking blocks for real-time display in transcript mode

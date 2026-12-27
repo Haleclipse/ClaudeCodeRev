@@ -2,7 +2,7 @@ import type { ToolUseBlock } from '@anthropic-ai/sdk/resources/index.mjs'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import {
   findToolByName,
-  type ToolNotification,
+  type ToolEvent,
   type ToolUseContext,
 } from '../../Tool.js'
 import type { AssistantMessage, Message } from '../../types/message.js'
@@ -28,7 +28,7 @@ export async function* runTools(
   assistantMessages: AssistantMessage[],
   canUseTool: CanUseToolFn,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<MessageUpdate | ToolNotification, void> {
+): AsyncGenerator<MessageUpdate | ToolEvent, void> {
   let currentContext = toolUseContext
   for (const { isConcurrencySafe, blocks } of partitionToolCalls(
     toolUseMessages,
@@ -135,7 +135,7 @@ async function* runToolsSerially(
   assistantMessages: AssistantMessage[],
   canUseTool: CanUseToolFn,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<MessageUpdate | ToolNotification, void> {
+): AsyncGenerator<MessageUpdate | ToolEvent, void> {
   let currentContext = toolUseContext
 
   for (const toolUse of toolUseMessages) {
@@ -161,7 +161,10 @@ async function* runToolsSerially(
         newContext: currentContext,
       }
     }
-    markToolUseAsComplete(toolUseContext, toolUse.id)
+    yield {
+      type: 'set_in_progress_tool_use_ids',
+      op: { action: 'remove', ids: [toolUse.id] },
+    }
   }
 }
 
@@ -170,7 +173,7 @@ async function* runToolsConcurrently(
   assistantMessages: AssistantMessage[],
   canUseTool: CanUseToolFn,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<MessageUpdateLazy | ToolNotification, void> {
+): AsyncGenerator<MessageUpdateLazy | ToolEvent, void> {
   yield* all(
     toolUseMessages.map(async function* (toolUse) {
       yield* runToolUse(
@@ -183,15 +186,11 @@ async function* runToolsConcurrently(
         canUseTool,
         toolUseContext,
       )
-      markToolUseAsComplete(toolUseContext, toolUse.id)
+      yield {
+        type: 'set_in_progress_tool_use_ids' as const,
+        op: { action: 'remove' as const, ids: [toolUse.id] },
+      }
     }),
     getMaxToolUseConcurrency(),
   )
-}
-
-function markToolUseAsComplete(
-  toolUseContext: ToolUseContext,
-  toolUseID: string,
-) {
-  toolUseContext.setInProgressToolUseIDs({ action: 'remove', ids: [toolUseID] })
 }

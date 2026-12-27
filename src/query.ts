@@ -53,7 +53,7 @@ import {
 import { ImageResizeError } from './utils/imageResizer.js'
 import {
   findToolByName,
-  type ToolNotification,
+  type ToolEvent,
   type ToolUseContext,
 } from './Tool.js'
 import { asSystemPrompt, type SystemPrompt } from './utils/systemPromptType.js'
@@ -365,7 +365,7 @@ export async function* query(
   | TombstoneMessage
   | ToolUseSummaryMessage
   | CompactEvent
-  | ToolNotification,
+  | ToolEvent,
   Terminal
 > {
   const consumedCommandUuids: string[] = []
@@ -415,7 +415,7 @@ async function* queryLoop(
   | TombstoneMessage
   | ToolUseSummaryMessage
   | CompactEvent
-  | ToolNotification,
+  | ToolEvent,
   Terminal
 > {
   // Immutable params — never reassigned during the query loop.

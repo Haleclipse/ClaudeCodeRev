@@ -34,7 +34,7 @@ import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import {
   findToolByName,
   type Tool,
-  type ToolNotification,
+  type ToolEvent,
   type ToolProgress,
   type ToolProgressData,
   type Tools,
@@ -366,7 +366,7 @@ function getNextImagePasteId(messages: Message[]): number {
  * Whether a tool execution update is an event passed through to the consumers
  * of the query stream rather than a result
  */
-export function isToolEvent(update: object): update is ToolNotification {
+export function isToolEvent(update: object): update is ToolEvent {
   return 'type' in update
 }
 
@@ -448,7 +448,7 @@ export async function* runToolUse(
   assistantMessage: AssistantMessage,
   canUseTool: CanUseToolFn,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<MessageUpdateLazy | ToolNotification, void> {
+): AsyncGenerator<MessageUpdateLazy | ToolEvent, void> {
   const toolName = toolUse.name
   // First try to find in the available tools (what the model sees)
   let tool = findToolByName(toolUseContext.options.tools, toolName)
@@ -672,13 +672,13 @@ function streamedCheckPermissionsAndCallTool(
   requestId: string | undefined,
   mcpServerType: McpServerType,
   mcpServerBaseUrl: ReturnType<typeof getLoggingSafeMcpBaseUrl>,
-): AsyncIterable<MessageUpdateLazy | ToolNotification> {
+): AsyncIterable<MessageUpdateLazy | ToolEvent> {
   // This is a bit of a hack to get progress events and final results
   // into a single async iterable.
   //
   // Ideally the progress reporting and tool call reporting would
   // be via separate mechanisms.
-  const stream = new Stream<MessageUpdateLazy | ToolNotification>()
+  const stream = new Stream<MessageUpdateLazy | ToolEvent>()
   checkPermissionsAndCallTool(
     tool,
     toolUseID,
@@ -691,7 +691,7 @@ function streamedCheckPermissionsAndCallTool(
     mcpServerType,
     mcpServerBaseUrl,
     progress => {
-      // A notification is passed into the query stream, not the transcript
+      // An event is passed into the query stream, not the transcript
       if (progress.type !== 'progress') {
         stream.enqueue(progress)
         return
@@ -1500,7 +1500,10 @@ async function checkPermissionsAndCallTool(
     callInput = processedInput
   }
   // In progress from here on: not while permission is being checked
-  toolUseContext.setInProgressToolUseIDs({ action: 'add', ids: [toolUseID] })
+  onToolProgress({
+    type: 'set_in_progress_tool_use_ids',
+    op: { action: 'add', ids: [toolUseID] },
+  })
   logForDebugging(
     `[Stall] tool_dispatch_start tool=${tool.name} toolUseId=${toolUseID} permissionDecisionMs=${permissionDurationMs}`,
     { level: 'info' },

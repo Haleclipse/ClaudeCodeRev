@@ -18,6 +18,7 @@ import {
   getTranscriptPath,
   saveAgentColor,
 } from '../../utils/sessionStorage.js'
+import { mergeStandaloneAgentContext } from '../../utils/standaloneAgent.js'
 import { isTeammate } from '../../utils/teammate.js'
 
 const RESET_ALIASES = ['default', 'reset', 'none', 'gray', 'grey'] as const
@@ -71,9 +72,7 @@ export async function performSetColor(
   await saveAgentColor(sessionId, savedColor, fullPath)
 
   // Update AppState for immediate effect
-  context.setStandaloneAgentContext({
-    color,
-  })
+  context.setAppState(prev => mergeStandaloneAgentContext(prev, { color }))
 
   // Record it on the background job, if this session has one
   void setJobColor(sessionId, color)

@@ -80,7 +80,7 @@ const brief = {
         // without the tool, emitting plain text the filter hides.
         setUserMsgOptIn(newState)
 
-        context.setIsBriefOnly(newState)
+        context.applyFlagSettings({ isBriefOnly: newState })
 
         logEvent('tengu_brief_mode_toggled', {
           enabled: newState,

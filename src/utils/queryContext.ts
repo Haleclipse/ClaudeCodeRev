@@ -25,12 +25,12 @@ import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type { Message } from '../types/message.js'
 import { createAbortController } from './abortController.js'
 import { createAgentLifecycle } from './agentLifecycle.js'
+import { applyFlagSettings } from './applyFlagSettings.js'
 import { createClassifierApprovalsSetter } from './classifierApprovals.js'
 import type { FileStateCache } from './fileStateCache.js'
 import type { CacheSafeParams } from './forkedAgent.js'
 import { createSessionHooksRegistry } from './hooks/sessionHooks.js'
 import { getMainLoopModel, getRuntimeMainLoopModel } from './model/model.js'
-import { mergeStandaloneAgentContext } from './standaloneAgent.js'
 import { createTeammateColors } from './swarm/teammateColors.js'
 import { asSystemPrompt } from './systemPromptType.js'
 import { createTaskRegistry } from './task/framework.js'
@@ -208,54 +208,7 @@ export async function buildSideQuestionFallbackParams({
     getMcp: () => getAppState().mcp,
     getWebBrowser: () => getAppState().webBrowser,
     getComputerUseMcpState: () => getAppState().computerUseMcpState,
-    setActiveGoal: goal =>
-      setAppState(prev =>
-        prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
-      ),
-    setCacheBreakerPhrase: phrase =>
-      setAppState(prev =>
-        prev.cacheBreakerPhrase === phrase
-          ? prev
-          : { ...prev, cacheBreakerPhrase: phrase },
-      ),
-    setEffortValue: value =>
-      setAppState(prev =>
-        prev.effortValue === value
-          ? prev
-          : { ...prev, effortValue: value },
-      ),
-    setAutoCompactWindow: window =>
-      setAppState(prev =>
-        prev.autoCompactWindow === window
-          ? prev
-          : { ...prev, autoCompactWindow: window },
-      ),
-    setBriefTranscript: brief =>
-      setAppState(prev =>
-        prev.briefTranscript === brief
-          ? prev
-          : { ...prev, briefTranscript: brief },
-      ),
-    setIsBriefOnly: briefOnly =>
-      setAppState(prev =>
-        prev.isBriefOnly === briefOnly
-          ? prev
-          : { ...prev, isBriefOnly: briefOnly },
-      ),
-    setExpandedView: view =>
-      setAppState(prev =>
-        prev.expandedView === view
-          ? prev
-          : { ...prev, expandedView: view },
-      ),
-    setPostTurnSummary: summary =>
-      setAppState(prev =>
-        prev.postTurnSummary === summary
-          ? prev
-          : { ...prev, postTurnSummary: summary },
-      ),
-    setStandaloneAgentContext: patch =>
-      setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
+    applyFlagSettings: flags => applyFlagSettings(flags, setAppState),
     setToolPermissionContext: update =>
       setAppState(prev => {
         const next =
@@ -277,7 +230,6 @@ export async function buildSideQuestionFallbackParams({
     teammateColors: createTeammateColors(getAppState, setAppState),
     messages: forkContextMessages,
     turnStartIndex: 0,
-    setInProgressToolUseIDs: () => {},
     addResponseLength: () => {},
     resetResponseLength: () => {},
     getFileHistoryState: () => undefined,

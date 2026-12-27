@@ -7,6 +7,7 @@ import type {
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
 import { wrapInSystemReminder } from '../../utils/messages.js'
+import { mergeStandaloneAgentContext } from '../../utils/standaloneAgent.js'
 import { isTeammate } from '../../utils/teammate.js'
 import { applySessionName } from './applySessionName.js'
 import { generateSessionName } from './generateSessionName.js'
@@ -50,7 +51,9 @@ export async function performRename(
 
   const sessionId = getSessionId() as UUID
   await applySessionName(newName, 'user')
-  context.setStandaloneAgentContext({ name: newName })
+  context.setAppState(prev =>
+    mergeStandaloneAgentContext(prev, { name: newName }),
+  )
 
   // Keep the background job name in step. The job records a generated name as
   // the user's too

@@ -30,7 +30,7 @@ const focus = {
             context.getAppState().briefTranscript ||
             getGlobalConfig().briefTranscript
           ) {
-            context.setBriefTranscript(false)
+            context.applyFlagSettings({ briefTranscript: false })
             if (getGlobalConfig().briefTranscript) {
               saveGlobalConfig(prev => ({ ...prev, briefTranscript: false }))
             }
@@ -46,7 +46,7 @@ const focus = {
         }
 
         const enabled = !context.getAppState().briefTranscript
-        context.setBriefTranscript(enabled)
+        context.applyFlagSettings({ briefTranscript: enabled })
         if (getGlobalConfig().briefTranscript !== enabled) {
           saveGlobalConfig(prev => ({ ...prev, briefTranscript: enabled }))
         }

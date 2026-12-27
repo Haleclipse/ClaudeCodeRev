@@ -7,7 +7,7 @@ import {
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import {
   findToolByName,
-  type ToolNotification,
+  type ToolEvent,
   type Tools,
   type ToolUseContext,
 } from '../../Tool.js'
@@ -38,7 +38,7 @@ type TrackedTool = {
   // Progress messages are stored separately and yielded immediately
   pendingProgress: Message[]
   // Events passed through to the query stream, yielded ahead of progress
-  pendingBridgeEvents: ToolNotification[]
+  pendingBridgeEvents: ToolEvent[]
   contextModifiers?: Array<(context: ToolUseContext) => ToolUseContext>
 }
 
@@ -439,7 +439,7 @@ export class StreamingToolExecutor {
    * Maintains order where necessary
    * Also yields any pending progress messages immediately
    */
-  *getCompletedResults(): Generator<MessageUpdate | ToolNotification, void> {
+  *getCompletedResults(): Generator<MessageUpdate | ToolEvent, void> {
     if (this.discarded) {
       return
     }
@@ -465,7 +465,10 @@ export class StreamingToolExecutor {
           yield { message, newContext: this.toolUseContext }
         }
 
-        markToolUseAsComplete(this.toolUseContext, tool.id)
+        yield {
+          type: 'set_in_progress_tool_use_ids',
+          op: { action: 'remove', ids: [tool.id] },
+        }
       } else if (tool.status === 'executing' && !tool.isConcurrencySafe) {
         break
       }
@@ -486,7 +489,7 @@ export class StreamingToolExecutor {
    * Also yields progress messages as they become available
    */
   async *getRemainingResults(): AsyncGenerator<
-    MessageUpdate | ToolNotification,
+    MessageUpdate | ToolEvent,
     void
   > {
     if (this.discarded) {
@@ -550,11 +553,4 @@ export class StreamingToolExecutor {
   getUpdatedContext(): ToolUseContext {
     return this.toolUseContext
   }
-}
-
-function markToolUseAsComplete(
-  toolUseContext: ToolUseContext,
-  toolUseID: string,
-) {
-  toolUseContext.setInProgressToolUseIDs({ action: 'remove', ids: [toolUseID] })
 }

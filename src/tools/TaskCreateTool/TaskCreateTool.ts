@@ -77,7 +77,13 @@ export const TaskCreateTool = buildTool({
   renderToolUseMessage() {
     return null
   },
-  async call({ subject, description, activeForm, metadata }, context) {
+  async call(
+    { subject, description, activeForm, metadata },
+    context,
+    _canUseTool,
+    _parentMessage,
+    onProgress,
+  ) {
     const taskId = await createTask(getTaskListId(), {
       subject,
       description,
@@ -113,7 +119,7 @@ export const TaskCreateTool = buildTool({
     }
 
     // Auto-expand task list when creating tasks
-    context.setExpandedView('tasks')
+    onProgress?.({ type: 'set_expanded_view', expandedView: 'tasks' })
 
     return {
       data: {

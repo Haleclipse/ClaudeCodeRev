@@ -8,6 +8,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import type { AppState } from '../../state/AppStateStore.js'
+import { applyFlagSettings } from '../../utils/applyFlagSettings.js'
 import {
   clearFastModeCooldown,
   getFastModeModel,
@@ -38,20 +39,18 @@ export function applyFastMode(
       })
       .catch(logError)
   }
-  setAppState(prev => {
+  applyFlagSettings({ fastMode: enable }, setAppState)
+  if (enable) {
     // Only switch model if current model doesn't support fast mode
-    const needsModelSwitch =
-      enable && !isFastModeSupportedByModel(prev.mainLoopModel)
-    if (!enable) return { ...prev, fastMode: false }
-    return {
-      ...prev,
-      ...(needsModelSwitch && {
+    setAppState(prev => {
+      if (isFastModeSupportedByModel(prev.mainLoopModel)) return prev
+      return {
+        ...prev,
         mainLoopModel: getFastModeModel(),
         mainLoopModelForSession: null,
-      }),
-      fastMode: true,
-    }
-  })
+      }
+    })
+  }
 }
 
 export async function handleFastModeShortcut(

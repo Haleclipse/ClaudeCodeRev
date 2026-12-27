@@ -309,7 +309,7 @@ export type SubagentContextOverrides = {
   /**
    * Explicit opt-in to share parent's setAppState callback.
    * Use for interactive subagents that need to update shared state.
-   * @default false (isolated no-op)
+   * @default false (only frameUrls / frameBannerHidden updates reach the parent)
    */
   shareSetAppState?: boolean
   /**
@@ -338,6 +338,13 @@ export type SubagentContextOverrides = {
   isolationLatch?: ToolUseContext['isolationLatch']
 }
 
+// The state keys an update from a subagent that doesn't share the app state
+// writes back to the parent's
+const SUBAGENT_WRITEBACK_STATE_KEYS = [
+  'frameUrls',
+  'frameBannerHidden',
+] as const
+
 /**
  * Creates an isolated ToolUseContext for subagents.
  *
@@ -346,7 +353,8 @@ export type SubagentContextOverrides = {
  * - abortController: new controller linked to parent (parent abort propagates)
  * - getAppState / getToolPermissionContext: wrapped to set
  *   shouldAvoidPermissionPrompts
- * - All mutation callbacks (setAppState, etc.): no-op
+ * - Mutation callbacks: no-op; setAppState only writes the frameUrls and
+ *   frameBannerHidden keys of an update back to the parent's state
  * - Fresh collections: nestedMemoryAttachmentTriggers, toolDecisions
  *
  * Callers can:
@@ -469,36 +477,25 @@ export function createSubagentContext(
     getEffortValue: overrides?.getEffortValue ?? parentContext.getEffortValue,
     setAppState: overrides?.shareSetAppState
       ? parentContext.setAppState
-      : () => {},
+      : updater =>
+          parentContext.setAppState(prev => {
+            const next = updater(prev)
+            if (next === prev) return prev
+            let changed = false
+            const merged = { ...prev }
+            for (const key of SUBAGENT_WRITEBACK_STATE_KEYS) {
+              if (next[key] !== prev[key]) {
+                Object.assign(merged, { [key]: next[key] })
+                changed = true
+              }
+            }
+            return changed ? merged : prev
+          }),
     setToolPermissionContext: overrides?.shareSetAppState
       ? parentContext.setToolPermissionContext
       : () => {},
-    setActiveGoal: overrides?.shareSetAppState
-      ? parentContext.setActiveGoal
-      : () => {},
-    setCacheBreakerPhrase: overrides?.shareSetAppState
-      ? parentContext.setCacheBreakerPhrase
-      : () => {},
-    setEffortValue: overrides?.shareSetAppState
-      ? parentContext.setEffortValue
-      : () => {},
-    setAutoCompactWindow: overrides?.shareSetAppState
-      ? parentContext.setAutoCompactWindow
-      : () => {},
-    setBriefTranscript: overrides?.shareSetAppState
-      ? parentContext.setBriefTranscript
-      : () => {},
-    setIsBriefOnly: overrides?.shareSetAppState
-      ? parentContext.setIsBriefOnly
-      : () => {},
-    setExpandedView: overrides?.shareSetAppState
-      ? parentContext.setExpandedView
-      : () => {},
-    setPostTurnSummary: overrides?.shareSetAppState
-      ? parentContext.setPostTurnSummary
-      : () => {},
-    setStandaloneAgentContext: overrides?.shareSetAppState
-      ? parentContext.setStandaloneAgentContext
+    applyFlagSettings: overrides?.shareSetAppState
+      ? parentContext.applyFlagSettings
       : () => {},
     getAutoCompactWindow: parentContext.getAutoCompactWindow,
     getFastMode: parentContext.getFastMode,
@@ -508,7 +505,7 @@ export function createSubagentContext(
     getComputerUseMcpState: parentContext.getComputerUseMcpState,
     isolationLatch: overrides?.isolationLatch ?? parentContext.isolationLatch,
     // Registries and slice setters are the parent's, so they reach the root
-    // store even when setAppState is a no-op — otherwise async agents'
+    // store even when setAppState is isolated — otherwise async agents'
     // background bash tasks are never registered and never killed (PPID=1
     // zombie).
     taskRegistry: parentContext.taskRegistry,
@@ -523,14 +520,13 @@ export function createSubagentContext(
     setComputerUseMcpState: overrides?.shareSetAppState
       ? parentContext.setComputerUseMcpState
       : undefined,
-    // Async subagents whose setAppState is a no-op need local denial tracking
+    // Async subagents whose setAppState is isolated need local denial tracking
     // so the denial counter actually accumulates across retries.
     localDenialTracking: overrides?.shareSetAppState
       ? parentContext.localDenialTracking
       : createDenialTrackingState(),
 
     // Mutation callbacks - no-op by default
-    setInProgressToolUseIDs: () => {},
     addResponseLength: overrides?.shareSetResponseLength
       ? parentContext.addResponseLength
       : () => {},
@@ -543,7 +539,7 @@ export function createSubagentContext(
     getFileHistoryState: () => undefined,
     applyFileHistoryOp: () => {},
     // Attribution updates are ops applied by the parent's reducer — safe to
-    // share even when setAppState is stubbed.
+    // share even when setAppState is isolated.
     applyAttributionOp: parentContext.applyAttributionOp,
 
     // UI callbacks - undefined for subagents (can't control parent UI)
@@ -690,7 +686,11 @@ export async function runForkedAgent({
       if (
         message.type === 'tombstone' ||
         message.type === 'tool_use_summary' ||
-        message.type === 'notification'
+        message.type === 'notification' ||
+        message.type === 'set_expanded_view' ||
+        message.type === 'post_turn_summary' ||
+        message.type === 'active_goal' ||
+        message.type === 'set_in_progress_tool_use_ids'
       ) {
         continue
       }

@@ -67,6 +67,7 @@ import type { InboundAttachment } from './bridge/inboundAttachments.js'
 import type { HookDeferredToolAttachment } from './utils/attachments.js'
 import { createAbortController } from './utils/abortController.js'
 import { createAgentLifecycle } from './utils/agentLifecycle.js'
+import { applyFlagSettings } from './utils/applyFlagSettings.js'
 import {
   type AttributionOp,
   applyAttributionOpToState,
@@ -103,10 +104,6 @@ import {
 import { fetchSystemPromptParts } from './utils/queryContext.js'
 import { setCwd } from './utils/Shell.js'
 import {
-  registerMemoryAttribution,
-  unregisterMemoryAttribution,
-} from './utils/sdkMemoryTelemetry.js'
-import {
   flushSessionStorage,
   isChainParticipant,
   isLoggableMessage,
@@ -114,7 +111,6 @@ import {
   transcriptCursorEnd,
 } from './utils/sessionStorage.js'
 import { getConfigSetting } from './utils/settings/configSettings.js'
-import { mergeStandaloneAgentContext } from './utils/standaloneAgent.js'
 import { profileCheckpoint } from './utils/startupProfiler.js'
 import { createTeammateColors } from './utils/swarm/teammateColors.js'
 import { asSystemPrompt } from './utils/systemPromptType.js'
@@ -275,9 +271,6 @@ export class QueryEngine {
   private tmuxSocket: TmuxSocket | undefined
   private isolationLatch: IsolationLatch
   private memorySelector = createMemorySelector()
-  // What this engine holds, as registered for the memory summary
-  private messagesAttributor: () => { entries: number }
-  private fileStateAttributor: () => { entries: number; bytes: number }
 
   constructor(config: QueryEngineConfig) {
     this.config = config
@@ -289,15 +282,6 @@ export class QueryEngine {
     this.tmuxSocket = config.tmuxSocket
     this.isolationLatch = config.isolationLatch ?? createIsolationLatch()
     this.totalUsage = EMPTY_USAGE
-    this.messagesAttributor = () => ({
-      entries: this.mutableMessages.length,
-    })
-    this.fileStateAttributor = () => ({
-      entries: this.readFileState.size,
-      bytes: this.readFileState.calculatedSize,
-    })
-    registerMemoryAttribution('messages', this.messagesAttributor)
-    registerMemoryAttribution('file_state_cache', this.fileStateAttributor)
   }
 
   async *submitMessage(
@@ -528,54 +512,7 @@ export class QueryEngine {
       getMcp: () => getAppState().mcp,
       getWebBrowser: () => getAppState().webBrowser,
       getComputerUseMcpState: () => getAppState().computerUseMcpState,
-      setActiveGoal: goal =>
-        setAppState(prev =>
-          prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
-        ),
-      setCacheBreakerPhrase: phrase =>
-        setAppState(prev =>
-          prev.cacheBreakerPhrase === phrase
-            ? prev
-            : { ...prev, cacheBreakerPhrase: phrase },
-        ),
-      setEffortValue: value =>
-        setAppState(prev =>
-          prev.effortValue === value
-            ? prev
-            : { ...prev, effortValue: value },
-        ),
-      setAutoCompactWindow: window =>
-        setAppState(prev =>
-          prev.autoCompactWindow === window
-            ? prev
-            : { ...prev, autoCompactWindow: window },
-        ),
-      setBriefTranscript: brief =>
-        setAppState(prev =>
-          prev.briefTranscript === brief
-            ? prev
-            : { ...prev, briefTranscript: brief },
-        ),
-      setIsBriefOnly: briefOnly =>
-        setAppState(prev =>
-          prev.isBriefOnly === briefOnly
-            ? prev
-            : { ...prev, isBriefOnly: briefOnly },
-        ),
-      setExpandedView: view =>
-        setAppState(prev =>
-          prev.expandedView === view
-            ? prev
-            : { ...prev, expandedView: view },
-        ),
-      setPostTurnSummary: summary =>
-        setAppState(prev =>
-          prev.postTurnSummary === summary
-            ? prev
-            : { ...prev, postTurnSummary: summary },
-        ),
-      setStandaloneAgentContext: patch =>
-        setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
+      applyFlagSettings: flags => applyFlagSettings(flags, setAppState),
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =
@@ -606,7 +543,6 @@ export class QueryEngine {
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       isolationLatch: this.isolationLatch,
-      setInProgressToolUseIDs: () => {},
       addResponseLength: () => {},
       resetResponseLength: () => {},
       getFileHistoryState: () => getAppState().fileHistory,
@@ -906,54 +842,7 @@ export class QueryEngine {
       getMcp: () => getAppState().mcp,
       getWebBrowser: () => getAppState().webBrowser,
       getComputerUseMcpState: () => getAppState().computerUseMcpState,
-      setActiveGoal: goal =>
-        setAppState(prev =>
-          prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
-        ),
-      setCacheBreakerPhrase: phrase =>
-        setAppState(prev =>
-          prev.cacheBreakerPhrase === phrase
-            ? prev
-            : { ...prev, cacheBreakerPhrase: phrase },
-        ),
-      setEffortValue: value =>
-        setAppState(prev =>
-          prev.effortValue === value
-            ? prev
-            : { ...prev, effortValue: value },
-        ),
-      setAutoCompactWindow: window =>
-        setAppState(prev =>
-          prev.autoCompactWindow === window
-            ? prev
-            : { ...prev, autoCompactWindow: window },
-        ),
-      setBriefTranscript: brief =>
-        setAppState(prev =>
-          prev.briefTranscript === brief
-            ? prev
-            : { ...prev, briefTranscript: brief },
-        ),
-      setIsBriefOnly: briefOnly =>
-        setAppState(prev =>
-          prev.isBriefOnly === briefOnly
-            ? prev
-            : { ...prev, isBriefOnly: briefOnly },
-        ),
-      setExpandedView: view =>
-        setAppState(prev =>
-          prev.expandedView === view
-            ? prev
-            : { ...prev, expandedView: view },
-        ),
-      setPostTurnSummary: summary =>
-        setAppState(prev =>
-          prev.postTurnSummary === summary
-            ? prev
-            : { ...prev, postTurnSummary: summary },
-        ),
-      setStandaloneAgentContext: patch =>
-        setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
+      applyFlagSettings: flags => applyFlagSettings(flags, setAppState),
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =
@@ -984,7 +873,6 @@ export class QueryEngine {
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       isolationLatch: this.isolationLatch,
-      setInProgressToolUseIDs: () => {},
       addResponseLength: () => {},
       resetResponseLength: () => {},
       getFileHistoryState: processUserInputContext.getFileHistoryState,
@@ -1484,6 +1372,24 @@ export class QueryEngine {
           }
           break
         }
+        case 'set_expanded_view':
+          break
+        case 'post_turn_summary':
+          this.config.setAppState(prev =>
+            prev.postTurnSummary === message.value
+              ? prev
+              : { ...prev, postTurnSummary: message.value },
+          )
+          break
+        case 'active_goal':
+          this.config.setAppState(prev =>
+            prev.activeGoal === message.value
+              ? prev
+              : { ...prev, activeGoal: message.value },
+          )
+          break
+        case 'set_in_progress_tool_use_ids':
+          break
         case 'system': {
           // Snip boundary: replay on our store to remove zombie messages and
           // stale markers. The yielded boundary is a signal, not data to push —
@@ -1851,9 +1757,23 @@ export class QueryEngine {
     this.config.userSpecifiedModel = model
   }
 
+  /** The counts and bytes of what this engine holds, for the memory summary. */
+  getMemoryAttribution(): {
+    messages: { entries: number }
+    file_state_cache: { entries: number; bytes: number }
+  } {
+    return {
+      messages: { entries: this.mutableMessages.length },
+      file_state_cache: {
+        entries: this.readFileState.size,
+        bytes: this.readFileState.calculatedSize,
+      },
+    }
+  }
+
   /**
    * Empty what the engine has collected, including the file state cache and
-   * session env vars it was given, and drop its memory attributors.
+   * session env vars it was given.
    */
   dispose(): void {
     this.mutableMessages.length = 0
@@ -1863,11 +1783,6 @@ export class QueryEngine {
     this.discoveredRemoteSkills.clear()
     this.loadedNestedMemoryPaths.clear()
     this.sessionEnvVars.clear()
-    unregisterMemoryAttribution('messages', this.messagesAttributor)
-    unregisterMemoryAttribution(
-      'file_state_cache',
-      this.fileStateAttributor,
-    )
   }
 }
 

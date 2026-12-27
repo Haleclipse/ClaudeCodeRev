@@ -90,7 +90,7 @@ export function applyAutoCompactWindow(
   const { window, source } = resolveAutoCompactWindow(model, effectiveSetting)
   const overridden = source === 'env' || effectiveSetting !== tokens
   const nextSetting = overridden ? effectiveSetting : tokens
-  context.setAutoCompactWindow(nextSetting)
+  context.applyFlagSettings({ autoCompactWindow: nextSetting ?? null })
   logEvent('tengu_autocompact_command', {
     action: (requested === 'auto'
       ? 'auto'

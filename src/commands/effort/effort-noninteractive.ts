@@ -39,7 +39,10 @@ export async function call(
   }
   const result = executeEffort(arg)
   if (result.effortUpdate) {
-    context.setEffortValue(result.effortUpdate.value)
+    const value = result.effortUpdate.value
+    context.setAppState(prev =>
+      prev.effortValue === value ? prev : { ...prev, effortValue: value },
+    )
   }
   return { type: 'text', value: result.message }
 }

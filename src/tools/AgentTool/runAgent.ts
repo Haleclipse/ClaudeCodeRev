@@ -31,7 +31,7 @@ import type {
 } from '../../services/mcp/types.js'
 import type {
   Tool,
-  ToolNotification,
+  ToolEvent,
   ToolPermissionContext,
   Tools,
   ToolUseContext,
@@ -263,7 +263,7 @@ type QueryMessage =
   | ToolUseSummaryMessage
   | TombstoneMessage
   | CompactEvent
-  | ToolNotification
+  | ToolEvent
 
 /**
  * Type guard to check if a message from query() is a recordable Message type.

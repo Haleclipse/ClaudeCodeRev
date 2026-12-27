@@ -142,7 +142,6 @@ When done, return your result using the ${SYNTHETIC_OUTPUT_TOOL_NAME} tool with:
           isNonInteractiveSession: true,
           thinkingConfig: { type: 'disabled' as const },
         },
-        setInProgressToolUseIDs: () => {},
         getToolPermissionContext: () => {
           const permissionContext = toolUseContext.getToolPermissionContext()
           return {

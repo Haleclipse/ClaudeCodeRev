@@ -2,7 +2,7 @@ import type { ContentBlockParam } from '@anthropic-ai/sdk/resources'
 import { randomUUID } from 'crypto'
 import * as React from 'react'
 import { BashModeProgress } from 'src/components/BashModeProgress.js'
-import type { SetToolJSXFn, ToolNotification } from 'src/Tool.js'
+import type { SetToolJSXFn, ToolEvent } from 'src/Tool.js'
 import { BashTool } from 'src/tools/BashTool/BashTool.js'
 import type {
   AttachmentMessage,
@@ -87,7 +87,7 @@ export async function processBashCommand(
 
     // Progress UI — shared across both shell backends (both emit ShellProgress)
     const onProgress = (
-      progress: { type: 'progress'; data: ShellProgress } | ToolNotification,
+      progress: { type: 'progress'; data: ShellProgress } | ToolEvent,
     ) => {
       if (progress.type !== 'progress') return
       emitToolProgress?.({

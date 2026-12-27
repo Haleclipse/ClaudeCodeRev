@@ -5,7 +5,7 @@ import { z } from 'zod/v4'
 import '../../services/analytics/index.js'
 import {
   buildTool,
-  type ToolNotification,
+  type ToolEvent,
   type ToolPermissionContext,
   type ToolUseContext,
   type Tools,
@@ -432,7 +432,7 @@ export const REPLTool = buildTool({
       ),
     )
     const handleToolProgress = (
-      progress: ReplProgress | ToolNotification,
+      progress: ReplProgress | ToolEvent,
     ) => {
       // Anything else goes to the caller unrecorded
       if (progress.type !== 'progress') {
