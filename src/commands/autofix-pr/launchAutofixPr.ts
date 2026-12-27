@@ -67,12 +67,16 @@ export type AutofixPrResult =
   | { kind: 'error'; message: string; code: string }
   | { kind: 'cancelled' }
 
+type RepoRef = { owner: string; repo: string; host: string }
+
 type AutofixPrInput = {
   prNumber?: number
   target?: string
   freeformPrompt?: string
   /** Repository directory; defaults to the current working directory */
   repoPath?: string
+  /** A PR of this repository, which need not be the one in repoPath */
+  repoRef?: RepoRef
   /** Named in the default prompt as custom autofix instructions */
   skills?: string[]
 }
@@ -109,17 +113,28 @@ async function launchAutofixPr(
     has_repo_path: String(
       input.repoPath !== undefined,
     ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    has_repo_ref: String(
+      input.repoRef !== undefined,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  const { prNumber, target, freeformPrompt, repoPath } = input,
+  const { prNumber, target, freeformPrompt, repoPath, repoRef } = input,
     skills = input.skills ?? []
   try {
-    const [branch, defaultBranch, eligibility, unpushed] = await Promise.all([
-      getBranch(repoPath),
-      getDefaultBranch(repoPath),
-      checkRemoteAgentEligibility({ cwd: repoPath }),
-      hasUnpushedCommits(repoPath),
-    ])
-    if (prNumber === undefined && branch === defaultBranch)
+    // With repoRef the local branch state is not read
+    const [branch, defaultBranch, eligibility, unpushed] = repoRef
+      ? [
+          undefined,
+          undefined,
+          await checkRemoteAgentEligibility({ cwd: repoPath }),
+          false,
+        ]
+      : await Promise.all([
+          getBranch(repoPath),
+          getDefaultBranch(repoPath),
+          checkRemoteAgentEligibility({ cwd: repoPath }),
+          hasUnpushedCommits(repoPath),
+        ])
+    if (prNumber === undefined && !repoRef && branch === defaultBranch)
       return autofixPrFailed(
         `cannot run on the default branch (${defaultBranch}). Check out a feature branch first.`,
         'on_default_branch',
@@ -134,12 +149,18 @@ async function launchAutofixPr(
 
     const mode = 'auto' as 'auto' | 'remote_control'
     let monitorLocally: boolean
-    monitorLocally =
-      (!repoPath || findGitRoot(repoPath) === findGitRoot(getCwd())) &&
-      mode === 'remote_control' &&
-      canMonitorLocally(eligibility)
+    if (repoRef) {
+      monitorLocally = false
+    } else {
+      monitorLocally =
+        (!repoPath || findGitRoot(repoPath) === findGitRoot(getCwd())) &&
+        mode === 'remote_control' &&
+        canMonitorLocally(eligibility)
+    }
 
     const ghArgs = ['pr', 'view']
+    if (prNumber !== undefined) ghArgs.push(String(prNumber))
+    if (repoRef) ghArgs.push('-R', formatRepoRef(repoRef))
     ghArgs.push('--json', 'number,state,url,headRefName')
     const {
       stdout,
@@ -162,7 +183,7 @@ async function launchAutofixPr(
         return autofixPrFailed(`gh pr view failed: ${ghError}`, 'gh_failed')
       return autofixPrFailed(
         prNumber !== undefined
-          ? `couldn't find PR #${prNumber} in this repo.`
+          ? `couldn't find PR #${prNumber}${repoRef ? ` in ${formatRepoRef(repoRef)}` : ' in this repo'}.`
           : `no open PR found for branch "${branch}"${repoPath ? ` in ${repoPath}` : ''}. Create a PR first, then retry.`,
         'no_open_pr',
       )
@@ -195,7 +216,8 @@ async function launchAutofixPr(
       owner = match[1]
       repo = match[2]
       prUrl = view.url
-      headBranch = prNumber !== undefined ? view.headRefName : branch
+      headBranch =
+        prNumber === undefined && branch ? branch : view.headRefName
     } catch {
       return autofixPrFailed(
         `no open PR found for branch "${branch}"${repoPath ? ` in ${repoPath}` : ''}. Create a PR first, then retry.`,
@@ -318,6 +340,9 @@ async function launchAutofixPr(
       signal,
       githubPr: { owner, repo, number },
       cwd: repoPath,
+      sourceUrl: repoRef
+        ? `https://${repoRef.host}/${repoRef.owner}/${repoRef.repo}`
+        : undefined,
       onBundleFail: msg => {
         createError = msg
       },
@@ -363,10 +388,12 @@ async function launchAutofixPr(
     const warnings: string[] = []
     if (!subscribed)
       warnings.push('WARNING: Failed to turn on autofix for this PR')
-    if (unpushed)
-      warnings.push(
-        'WARNING: You have unpushed local commits, run git push so the remote session sees them',
-      )
+    if (!repoRef) {
+      if (unpushed)
+        warnings.push(
+          'WARNING: You have unpushed local commits, run git push so the remote session sees them',
+        )
+    }
     const warningText =
       warnings.length > 0 ? '\n\n' + warnings.join('\n') : ''
     logEvent('tengu_autofix_pr_result', {
@@ -463,4 +490,10 @@ function startAutofixPrTeammate(
     standalone: true,
   })
   return { taskId, abortController }
+}
+
+function formatRepoRef({ owner, repo, host }: RepoRef): string {
+  return host === 'github.com'
+    ? `${owner}/${repo}`
+    : `${host}/${owner}/${repo}`
 }
