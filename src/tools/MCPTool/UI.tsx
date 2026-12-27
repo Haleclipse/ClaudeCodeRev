@@ -4,8 +4,7 @@ import figures from 'figures'
 import * as React from 'react'
 import type { z } from 'zod/v4'
 import { ProgressBar } from '../../components/design-system/ProgressBar.js'
-// Side-effect import; no visible usage.
-import '../../components/design-system/ThemeProvider.js'
+import { useTheme } from '../../components/design-system/ThemeProvider.js'
 // Side-effect import; no visible usage.
 import '../../components/MCPUnusedDiffView.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
@@ -239,6 +238,7 @@ function MCPTextOutput({
   content: string
   verbose: boolean
 }): React.ReactNode {
+  const [theme] = useTheme()
   const unwrapped = tryUnwrapTextPayload(content)
   if (unwrapped !== null) {
     return (
@@ -263,7 +263,7 @@ function MCPTextOutput({
           {flat.map(([key, value], i) => (
             <Text key={i}>
               <Text dimColor>{key.padEnd(maxKeyWidth)}: </Text>
-              <Ansi>{linkifyUrlsInText(value)}</Ansi>
+              <Ansi>{linkifyUrlsInText(value, theme)}</Ansi>
             </Text>
           ))}
         </Box>
