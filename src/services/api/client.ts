@@ -26,8 +26,10 @@ import {
   getProxyFetchOptions,
 } from 'src/utils/proxy.js'
 import {
+  getGatewayAuth,
   getIsNonInteractiveSession,
   getSessionId,
+  isGatewayAuthExpired,
 } from '../../bootstrap/state.js'
 import { getOauthConfig } from '../../constants/oauth.js'
 import {
@@ -43,6 +45,7 @@ import {
   isEnvDefinedFalsy,
   isEnvTruthy,
 } from '../../utils/envUtils.js'
+import { refreshGatewayAuthIfNeeded } from '../../utils/gatewayRefresh.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { textBefore } from '../../utils/stringUtils.js'
 import { logFeatureOk } from '../analytics/featureHealth.js'
@@ -163,7 +166,7 @@ export async function getAnthropicClient({
   await checkAndRefreshOAuthTokenIfNeeded()
   logForDebugging('[API:auth] OAuth token check complete')
 
-  if (!isClaudeAISubscriber()) {
+  if (!isClaudeAISubscriber() && !getGatewayAuth()) {
     await configureApiKeyHeaders(defaultHeaders, getIsNonInteractiveSession())
   }
 
@@ -186,6 +189,24 @@ export async function getAnthropicClient({
       fetch: resolvedFetch,
     }),
     ...NO_DEFAULT_CREDENTIALS,
+  }
+  if (provider === 'gateway') {
+    await refreshGatewayAuthIfNeeded()
+    const auth = getGatewayAuth()
+    if (!auth || isGatewayAuthExpired()) {
+      throw new Error(
+        'Cloud gateway session expired — run /login to reconnect.',
+      )
+    }
+    const { rest } = splitAuthorizationHeader(ARGS.defaultHeaders)
+    return new Anthropic({
+      ...ARGS,
+      defaultHeaders: { ...rest, Authorization: `Bearer ${auth.jwt}` },
+      apiKey: null,
+      baseURL: auth.url,
+      authToken: auth.jwt,
+      ...(isDebugToStdErr() && { logger: createStderrLogger() }),
+    })
   }
   if (provider === 'bedrock') {
     const { AnthropicBedrock } = await import('@anthropic-ai/bedrock-sdk')
