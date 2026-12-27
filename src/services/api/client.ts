@@ -590,12 +590,24 @@ export class StreamIdleTimeoutError extends Error {
   idleMs: number
   bytesReceived: number
   ttfbMs: number | undefined
-  constructor(idleMs: number, bytesReceived = 0, ttfbMs?: number) {
+  /** Whether a read of the response body was outstanding */
+  bodyReadPending: boolean
+  /** The cf-ray header of the response */
+  cfRay: string | undefined
+  constructor(
+    idleMs: number,
+    bytesReceived = 0,
+    ttfbMs?: number,
+    bodyReadPending = true,
+    cfRay?: string,
+  ) {
     super(`stream idle: no bytes for ${idleMs}ms`)
     this.name = 'StreamIdleTimeoutError'
     this.idleMs = idleMs
     this.bytesReceived = bytesReceived
     this.ttfbMs = ttfbMs
+    this.bodyReadPending = bodyReadPending
+    this.cfRay = cfRay
   }
 }
 
@@ -612,12 +624,15 @@ export function getStreamIdleTimeoutMs(): number {
 
 /**
  * Errors the stream with StreamIdleTimeoutError when no bytes arrive for
- * idleMs (the timer re-arms on every chunk). While bytes are missing it logs a
- * [Stall] line at each threshold.
+ * idleMs (the timer re-arms on every chunk) and cancels the source with the
+ * same error. While bytes are missing it logs a [Stall] line at each
+ * threshold. The timers are cleared when the source ends or fails and when the
+ * stream is cancelled.
  */
 function withStreamIdleTimeout(
   body: ReadableStream<Uint8Array>,
   idleMs: number,
+  cfRay: string | undefined,
 ): ReadableStream<Uint8Array> {
   let timer: ReturnType<typeof setTimeout> | null = null
   let stallTimer: ReturnType<typeof setTimeout> | null = null
@@ -626,6 +641,7 @@ function withStreamIdleTimeout(
   const streamStartedAt = performance.now()
   // When the first chunk that carries bytes arrived
   let firstByteAt: number | null = null
+  let bodyReadPending = false
   const stallThresholdsMs = [15000, 30000, 60000, 120000]
   const clearStallTimer = () => {
     if (stallTimer !== null) {
@@ -645,7 +661,7 @@ function withStreamIdleTimeout(
   }
   let armedAt = 0
   const armStallTimer = (
-    controller: TransformStreamDefaultController<Uint8Array>,
+    controller: ReadableStreamDefaultController<Uint8Array>,
   ) => {
     clearStallTimer()
     if (stallStage >= stallThresholdsMs.length) return
@@ -673,7 +689,7 @@ function withStreamIdleTimeout(
     )
     stallTimer.unref?.()
   }
-  const arm = (controller: TransformStreamDefaultController<Uint8Array>) => {
+  const arm = (controller: ReadableStreamDefaultController<Uint8Array>) => {
     clearAll()
     armedAt = performance.now()
     stallStage = 0
@@ -695,13 +711,14 @@ function withStreamIdleTimeout(
       }
       try {
         logForDebugging(
-          `[byte-watchdog] firing: idle=${idleMs}ms late=${lateMs}ms errored=${readableErrored}`,
+          `[byte-watchdog] firing: idle=${idleMs}ms late=${lateMs}ms errored=${readableErrored} bodyReadPending=${bodyReadPending}`,
           { level: 'warn' },
         )
         logForDiagnosticsNoPII('warn', 'cli_byte_watchdog_fired', {
           idle_ms: idleMs,
           late_ms: lateMs,
           readable_errored: readableErrored,
+          body_read_pending: bodyReadPending,
         })
         if (lateMs >= 1000) {
           logEvent('tengu_byte_watchdog_fired_late', {
@@ -711,34 +728,61 @@ function withStreamIdleTimeout(
           })
         }
       } catch {}
+      const error = new StreamIdleTimeoutError(
+        idleMs,
+        bytesTotal,
+        firstByteAt !== null
+          ? Math.round(firstByteAt - streamStartedAt)
+          : undefined,
+        bodyReadPending,
+        cfRay,
+      )
       try {
-        controller.error(
-          new StreamIdleTimeoutError(
-            idleMs,
-            bytesTotal,
-            firstByteAt !== null
-              ? Math.round(firstByteAt - streamStartedAt)
-              : undefined,
-          ),
-        )
+        controller.error(error)
       } catch {}
+      reader.cancel(error).catch(() => {})
     }, idleMs)
     timer.unref?.()
   }
-  return body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      start: arm,
-      transform(chunk, controller) {
-        if (firstByteAt === null && chunk.byteLength > 0) {
-          firstByteAt = performance.now()
-        }
-        bytesTotal += chunk.byteLength
-        arm(controller)
-        controller.enqueue(chunk)
-      },
-      flush: clearAll,
-    }),
-  )
+  const reader = body.getReader()
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      arm(controller)
+    },
+    async pull(controller) {
+      bodyReadPending = true
+      let result: Awaited<ReturnType<typeof reader.read>>
+      try {
+        result = await reader.read()
+      } catch (error) {
+        bodyReadPending = false
+        clearAll()
+        try {
+          controller.error(error)
+        } catch {}
+        return
+      }
+      bodyReadPending = false
+      if (result.done) {
+        clearAll()
+        try {
+          controller.close()
+        } catch {}
+        return
+      }
+      const chunk = result.value
+      if (firstByteAt === null && chunk.byteLength > 0) {
+        firstByteAt = performance.now()
+      }
+      bytesTotal += chunk.byteLength
+      arm(controller)
+      controller.enqueue(chunk)
+    },
+    cancel(reason) {
+      clearAll()
+      return reader.cancel(reason)
+    },
+  })
 }
 
 function isByteWatchdogEnabled(): boolean {
@@ -798,9 +842,10 @@ function buildFetch(
       isByteWatchdogEnabled()
     ) {
       const idleMs = getStreamIdleTimeoutMs()
+      const cfRay = response.headers.get('cf-ray') ?? undefined
       // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
       const wrapped = new Response(
-        withStreamIdleTimeout(response.body, idleMs),
+        withStreamIdleTimeout(response.body, idleMs, cfRay),
         response,
       )
       // keep the original response's url on the wrapped Response

@@ -2900,6 +2900,9 @@ async function* queryModel(
           tier: 'byte' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           bytes_received_before_stall: streamingError.bytesReceived,
           time_to_first_byte_ms: streamingError.ttfbMs,
+          body_read_pending: streamingError.bodyReadPending,
+          cf_ray:
+            streamingError.cfRay as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
       }
 
