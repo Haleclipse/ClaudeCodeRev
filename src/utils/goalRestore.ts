@@ -20,7 +20,9 @@ export function findGoalToRestore(
     ) {
       continue
     }
-    return message.attachment.met ? null : message.attachment.condition
+    return message.attachment.met
+      ? null
+      : (message.attachment.condition as string)
   }
   return null
 }

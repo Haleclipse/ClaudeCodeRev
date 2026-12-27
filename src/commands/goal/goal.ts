@@ -2,6 +2,7 @@ import { GOAL_ICON } from '../../constants/figures.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
+import type { Attachment } from '../../utils/attachments.js'
 import { formatDuration, formatRelativeTimeAgo } from '../../utils/format.js'
 import { plural } from '../../utils/stringUtils.js'
 import {
@@ -53,7 +54,10 @@ function findLastAchievedGoal(
     ) {
       continue
     }
-    const status = message.attachment
+    const status = message.attachment as Extract<
+      Attachment,
+      { type: 'goal_status' }
+    >
     if (!status.met || status.sentinel) continue
     const stats: string[] = []
     if (status.durationMs !== undefined) {
