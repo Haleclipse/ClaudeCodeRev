@@ -2189,6 +2189,44 @@ export const SDKElicitationCompleteMessageSchema = lazySchema(() =>
     ),
 )
 
+export const SDKPermissionDeniedMessageSchema = lazySchema(() =>
+  z
+    .object({
+      type: z.literal('system'),
+      subtype: z.literal('permission_denied'),
+      tool_name: z.string(),
+      tool_use_id: z.string(),
+      agent_id: z
+        .string()
+        .optional()
+        .describe(
+          'Subagent ID when the denied tool call originated inside a subagent. Mirrors can_use_tool for host-side routing.',
+        ),
+      decision_reason_type: z
+        .string()
+        .optional()
+        .describe(
+          "Discriminator from PermissionDecisionReason (e.g. 'classifier', 'asyncAgent', 'mode', 'rule').",
+        ),
+      decision_reason: z
+        .string()
+        .optional()
+        .describe(
+          'Human-readable reason from the deciding component, when available.',
+        ),
+      message: z
+        .string()
+        .describe(
+          'The rejection message returned to the model in the tool_result.',
+        ),
+      uuid: UUIDPlaceholder(),
+      session_id: z.string(),
+    })
+    .describe(
+      "Emitted when a tool call is auto-denied without an interactive permission prompt (e.g. auto-mode classifier, dontAsk mode, headless-agent auto-deny, or a deny rule). The 'ask' path surfaces via a can_use_tool control_request; this event covers the 'deny' short-circuit in canUseTool so SDK hosts can render the denial instead of only seeing an is_error tool_result. PreToolUse hook denies bypass canUseTool and are not covered here.",
+    ),
+)
+
 /** @internal */
 export const SDKPromptSuggestionMessageSchema = lazySchema(() =>
   z
@@ -2278,6 +2316,7 @@ export const SDKMessageSchema = lazySchema(() =>
     SDKMemoryRecallMessageSchema(),
     SDKRateLimitEventSchema(),
     SDKElicitationCompleteMessageSchema(),
+    SDKPermissionDeniedMessageSchema(),
     SDKPromptSuggestionMessageSchema(),
     SDKMirrorErrorMessageSchema(),
   ]),

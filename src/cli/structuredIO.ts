@@ -5,6 +5,7 @@ import type {
 } from '@modelcontextprotocol/sdk/types.js'
 import { randomUUID, type UUID } from 'crypto'
 import type { AssistantMessage } from 'src//types/message.js'
+import { getSessionId } from 'src/bootstrap/state.js'
 import type {
   HookInput,
   HookJSONOutput,
@@ -736,10 +737,24 @@ export class StructuredIO {
           toolUseID,
         ))
       // If the tool is allowed or denied, return the result
-      if (
-        mainPermissionResult.behavior === 'allow' ||
-        mainPermissionResult.behavior === 'deny'
-      ) {
+      if (mainPermissionResult.behavior === 'allow') {
+        return mainPermissionResult
+      }
+      if (mainPermissionResult.behavior === 'deny') {
+        // Tell the SDK host about the denial, which shows no permission prompt
+        const reason = mainPermissionResult.decisionReason
+        this.outbound.enqueue({
+          type: 'system',
+          subtype: 'permission_denied',
+          tool_name: tool.name,
+          tool_use_id: toolUseID,
+          agent_id: toolUseContext.agentId,
+          decision_reason_type: reason?.type,
+          decision_reason: serializeDecisionReason(reason),
+          message: mainPermissionResult.message,
+          uuid: randomUUID(),
+          session_id: getSessionId(),
+        })
         return mainPermissionResult
       }
 
