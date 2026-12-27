@@ -1,10 +1,7 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
 import { type ReactNode, useEffect, useState } from 'react'
-import {
-  type Notification,
-  useNotifications,
-} from 'src/context/notifications.js'
+import { useNotifications } from 'src/context/notifications.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import { useAppState } from 'src/state/appStoreContext.js'
 import {
@@ -35,6 +32,7 @@ import { setEnvHookNotifier } from '../../utils/hooks/fileChangedWatcher.js'
 import { toIDEDisplayName } from '../../utils/ide.js'
 import { AutoUpdaterWrapper } from '../AutoUpdaterWrapper.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
+import { CurrentNotification } from '../CurrentNotification.js'
 import { IdeStatusIndicator } from '../IdeStatusIndicator.js'
 import { MemoryUsageIndicator } from '../MemoryUsageIndicator.js'
 import { SentryErrorBoundary } from '../SentryErrorBoundary.js'
@@ -88,13 +86,9 @@ export function Notifications({
     getContextPressureForModel(tokenUsage, mainLoopModel, autoCompactWindow)
       .level !== 'ok'
   const suppressCompactWarning = useCompactWarningSuppression()
-  const isBriefOnly =
-    feature('KAIROS') || feature('KAIROS_BRIEF')
-      ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-        useAppState(s => s.isBriefOnly)
-      : false
+  const isBriefOnly = useAppState(s => s.isBriefOnly)
   const { status: ideStatus } = useIdeConnectionStatus(mcpClients)
-  const notifications = useAppState(s => s.notifications)
+  const hasNotification = useAppState(s => s.notifications.current !== null)
   const { addNotification, removeNotification } = useNotifications()
   const claudeAiLimits = useClaudeAiLimits()
 
@@ -208,7 +202,6 @@ export function Notifications({
           <NotificationContent
             ideSelection={ideSelection}
             mcpClients={mcpClients}
-            notifications={notifications}
             isInOverageMode={isInOverageMode ?? false}
             isTeamOrEnterprise={isTeamOrEnterprise}
             apiKeyStatus={apiKeyStatus}
@@ -223,7 +216,7 @@ export function Notifications({
         </Box>
         <GoalStatusIndicator
           withSeparator={Boolean(
-            notifications.current ||
+            hasNotification ||
               shouldShowIdeSelection ||
               (isInOverageMode && !isTeamOrEnterprise) ||
               apiKeyStatus === 'invalid' ||
@@ -241,7 +234,6 @@ export function Notifications({
 function NotificationContent({
   ideSelection,
   mcpClients,
-  notifications,
   isInOverageMode,
   isTeamOrEnterprise,
   apiKeyStatus,
@@ -255,10 +247,6 @@ function NotificationContent({
 }: {
   ideSelection: IDESelection | undefined
   mcpClients: MCPServerConnection[]
-  notifications: {
-    current: Notification | null
-    queue: Notification[]
-  }
   isInOverageMode: boolean
   isTeamOrEnterprise: boolean
   apiKeyStatus: VerificationStatus
@@ -401,20 +389,7 @@ function NotificationContent({
         : null}
       <MemoryUsageIndicator />
       {!getIsRemoteMode() && <SandboxPromptFooterHint />}
-      {notifications.current &&
-        ('jsx' in notifications.current ? (
-          <Text wrap="truncate" key={notifications.current.key}>
-            {notifications.current.jsx}
-          </Text>
-        ) : (
-          <Text
-            color={notifications.current.color}
-            dimColor={!notifications.current.color}
-            wrap="truncate"
-          >
-            {notifications.current.text}
-          </Text>
-        ))}
+      <CurrentNotification />
     </>
   )
 }
