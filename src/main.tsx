@@ -201,6 +201,7 @@ import {
   loadStartupToolsAndAgents,
 } from 'src/utils/startup/loadToolsAndAgents.js'
 import {
+  getGatewayAuth,
   getOriginalCwd,
   setAdditionalDirectoriesForClaudeMd,
   setIsRemoteMode,
@@ -311,6 +312,7 @@ import {
   parseUserSpecifiedModel,
 } from './utils/model/model.js'
 import { ensureModelStringsInitialized } from './utils/model/modelStrings.js'
+import { getAPIProvider } from './utils/model/providers.js'
 import { PERMISSION_MODES } from './utils/permissions/PermissionMode.js'
 import {
   checkAndDisableBypassPermissions,
@@ -1370,7 +1372,7 @@ async function run(): Promise<CommanderCommand> {
 
   // Use preAction hook to run initialization only when executing a command,
   // not when displaying help. This avoids the need for env variable signaling.
-  program.hook('preAction', async thisCommand => {
+  program.hook('preAction', async (thisCommand, actionCommand) => {
     profileCheckpoint('preAction_start')
     // Await async subprocess loads started at module evaluation (lines 12-20).
     // Nearly free — subprocesses complete during the ~135ms of imports above.
@@ -1431,16 +1433,29 @@ async function run(): Promise<CommanderCommand> {
     runMigrations()
     profileCheckpoint('preAction_after_migrations')
 
+    // The `claude auth` commands are how to sign in again, so they do not wait
+    // on settings that need the sign-in
+    const isAuthCommand = actionCommand.parent?.name() === 'auth'
+
     // Load remote managed settings for enterprise customers (non-blocking)
     // Fails open - if fetch fails, continues without remote settings
     // Settings are applied via hot-reload when they arrive
     // Must happen after init() to ensure config reading is allowed
-    if (getSettingsForSource('policySettings')?.forceRemoteSettingsRefresh) {
+    if (
+      getSettingsForSource('policySettings')?.forceRemoteSettingsRefresh &&
+      !isAuthCommand
+    ) {
       const remoteSettings = await validateRequiredRemoteManagedSettings(
         loadRemoteManagedSettings,
       )
       if (!remoteSettings.valid) {
         return cliError(remoteSettings.message)
+      }
+    } else if (getAPIProvider() === 'gateway' && !isAuthCommand) {
+      if (!(await loadRemoteManagedSettings())) {
+        return cliError(
+          `Couldn't load settings from Cloud gateway ${getGatewayAuth()?.url ?? ''}. Check your network connection, or run \`claude auth login\` to re-authenticate.`,
+        )
       }
     } else {
       void loadRemoteManagedSettings()
@@ -3462,6 +3477,13 @@ async function run(): Promise<CommanderCommand> {
             )
             if (!remoteSettings.valid) {
               return await exitWithError(root, remoteSettings.message)
+            }
+          } else if (getAPIProvider() === 'gateway') {
+            if (!(await refreshRemoteManagedSettings())) {
+              return await exitWithError(
+                root,
+                `Couldn't load settings from Cloud gateway ${getGatewayAuth()?.url ?? ''}. Check your network connection, or run \`claude auth login\` to re-authenticate.`,
+              )
             }
           } else {
             void refreshRemoteManagedSettings()
