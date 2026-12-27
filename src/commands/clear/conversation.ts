@@ -42,6 +42,8 @@ import {
   clearSessionMetadata,
   getAgentTranscriptPath,
   getCurrentSessionTitle,
+  getMaterializedSessionFile,
+  getTranscriptPath,
   resetSessionFilePointer,
   saveCustomTitle,
   saveIsolationLatch,
@@ -67,6 +69,7 @@ export async function clearConversation({
   setConversationId,
   isolationLatch,
   resetTerminalTitle,
+  clearedSessionTitle,
 }: {
   setMessages: (updater: (prev: Message[]) => Message[]) => void
   readFileState: FileStateCache
@@ -80,6 +83,7 @@ export async function clearConversation({
   setConversationId?: (id: UUID) => void
   isolationLatch?: IsolationLatch
   resetTerminalTitle?: () => void
+  clearedSessionTitle?: string
 }): Promise<void> {
   // Execute SessionEnd hooks before clearing (bounded by
   // getSessionEndHookTimeoutMs())
@@ -205,8 +209,13 @@ export async function clearConversation({
   clearAllPlanSlugs()
 
   // Keep the current title across the metadata clear below; it is written
-  // back to the new session after the new session ID is in place.
+  // back to the new session after the new session ID is in place. A name given
+  // to /clear goes to the cleared session instead, at its transcript path.
   const sessionTitle = getCurrentSessionTitle(getSessionId())
+  const clearedSessionId = getSessionId()
+  const clearedTranscriptPath = clearedSessionTitle
+    ? (getMaterializedSessionFile() ?? getTranscriptPath())
+    : undefined
 
   // Clear cached session metadata (title, tag, agent name/color)
   // so the new session doesn't inherit the previous session's identity
@@ -221,7 +230,14 @@ export async function clearConversation({
     process.env.CLAUDE_CODE_SESSION_ID = getSessionId()
   }
   await resetSessionFilePointer()
-  if (sessionTitle) {
+  if (clearedSessionTitle) {
+    await saveCustomTitle(
+      clearedSessionId as UUID,
+      clearedSessionTitle,
+      clearedTranscriptPath,
+      'user',
+    )
+  } else if (sessionTitle) {
     await saveCustomTitle(
       getSessionId() as UUID,
       sessionTitle,
