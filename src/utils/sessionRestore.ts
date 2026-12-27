@@ -9,6 +9,7 @@ import {
   setOriginalCwd,
   switchSession,
 } from '../bootstrap/state.js'
+import { isGoalEnabled } from '../commands/goal/index.js'
 import { clearSystemPromptSections } from '../constants/systemPromptSections.js'
 import { restoreCostStateForSession } from '../cost-tracker.js'
 import type { AppState } from '../state/AppStateStore.js'
@@ -113,6 +114,15 @@ export function restoreSessionStateFromLog(
     fileHistoryRestoreStateFromLog(result.fileHistorySnapshots, newState => {
       setAppState(prev => ({ ...prev, fileHistory: newState }))
     })
+  }
+
+  // Re-arm a /goal the session left open
+  if (isGoalEnabled()) {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    ;(
+      require('./goalRestore.js') as typeof import('./goalRestore.js')
+    ).restoreGoalFromTranscript(result.messages, setAppState)
+    /* eslint-enable @typescript-eslint/no-require-imports */
   }
 
   // Restore attribution state (ant-only feature)
@@ -629,7 +639,16 @@ export async function processResumedConversation(
     initialMessage = { message: result.turnInterruptionState.message }
   }
 
-  const initialState = context.initialState
+  let initialState = context.initialState
+  if (isGoalEnabled()) {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    ;(
+      require('./goalRestore.js') as typeof import('./goalRestore.js')
+    ).restoreGoalFromTranscript(result.messages, update => {
+      initialState = update(initialState)
+    })
+    /* eslint-enable @typescript-eslint/no-require-imports */
+  }
   return {
     messages: result.messages,
     fileHistorySnapshots: result.fileHistorySnapshots,
