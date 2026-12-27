@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef } from 'react'
 import { getSessionId } from '../../bootstrap/state.js'
 import type { Command } from '../../commands.js'
 import type { Tool } from '../../Tool.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+// Side-effect import; no visible usage.
+import '../analytics/growthbook.js'
 import {
   clearMcpAuthCache,
   clearServerCache,
@@ -842,11 +843,7 @@ export function useManageMCPConnections(
             (initialConnectRetriesRef.current.get(client.name) ?? 0) + 1
           if (
             isRetryableConnectionFailure(client) &&
-            retry <= MAX_INITIAL_CONNECT_RETRIES &&
-            getFeatureValue_CACHED_MAY_BE_STALE(
-              'tengu_mcp_retry_failed_remote',
-              true,
-            )
+            retry <= MAX_INITIAL_CONNECT_RETRIES
           ) {
             initialConnectRetriesRef.current.set(client.name, retry)
             const backoffMs = Math.min(

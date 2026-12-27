@@ -161,16 +161,9 @@ function connectMcpBatch(
       .catch(err => logForDebugging(`[MCP] ${label} connect error: ${err}`))
       .finally(() => {
         for (const resolve of markReady.values()) resolve()
-        if (
-          getFeatureValue_CACHED_MAY_BE_STALE(
-            'tengu_mcp_retry_failed_remote',
-            true,
-          )
-        ) {
-          retryFailedRemoteServers(configs, state).catch(err =>
-            logForDebugging(`[MCP] ${label} retry error: ${err}`),
-          )
-        }
+        retryFailedRemoteServers(configs, state).catch(err =>
+          logForDebugging(`[MCP] ${label} retry error: ${err}`),
+        )
       })
   if (defer) setImmediate(start)
   else start()
