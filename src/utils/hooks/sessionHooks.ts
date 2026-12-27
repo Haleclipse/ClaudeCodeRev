@@ -63,8 +63,8 @@ export type SessionStore = {
 export type SessionHooksState = Map<string, SessionStore>
 
 /**
- * Check if two hooks are equal (comparing only command/prompt/url content, or
- * server, tool and input for mcp_tool; not timeout)
+ * Check if two hooks are equal (comparing only command and args, prompt or url
+ * content, or server, tool and input for mcp_tool; not timeout)
  */
 export function isHookEqual(
   a: HookCommand | { type: 'function'; timeout?: number },
@@ -86,6 +86,7 @@ export function isHookEqual(
       return (
         b.type === 'command' &&
         a.command === b.command &&
+        jsonStringify(a.args ?? null) === jsonStringify(b.args ?? null) &&
         (a.shell ?? defaultShell) === (b.shell ?? defaultShell) &&
         sameIf(a, b)
       )
