@@ -1444,20 +1444,18 @@ export function parseMcpConfig(params: {
             server && typeof server === 'object' && 'type' in server
               ? server.type
               : undefined
-          if (
-            typeof type === 'string' &&
-            !new Set([
-              'stdio',
-              'sse',
-              'http',
-              'streamable-http',
-              'ws',
-              'sdk',
-              'sse-ide',
-              'ws-ide',
-              'claudeai-proxy',
-            ]).has(type)
-          ) {
+          const knownTypes = new Set([
+            'stdio',
+            'sse',
+            'http',
+            'streamable-http',
+            'ws',
+            'sdk',
+            'sse-ide',
+            'ws-ide',
+            'claudeai-proxy',
+          ])
+          if (typeof type === 'string' && !knownTypes.has(type)) {
             message = `Unknown MCP server type "${type}" for server "${serverName}"`
             suggestion =
               'Valid types are: stdio, sse, http (or streamable-http), ws, sdk'
@@ -1468,13 +1466,12 @@ export function parseMcpConfig(params: {
               errors => !errors.some(e => e.path[0] === 'type'),
             )
             const branches = typed.length > 0 ? typed : issue.errors
+            const closest = branches.reduce(
+              (best, errors) => (errors.length < best.length ? errors : best),
+              branches[0] ?? [],
+            )
             const details =
-              branches
-                .reduce(
-                  (best, errors) =>
-                    errors.length < best.length ? errors : best,
-                  branches[0] ?? [],
-                )
+              closest
                 .map(e => {
                   const text = e.message.replace(/^Invalid input: /, '')
                   return e.path.length ? `${e.path.join('.')}: ${text}` : text
