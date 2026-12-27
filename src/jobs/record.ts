@@ -346,7 +346,13 @@ export async function replyToJob(
 
 export type AttachResult =
   | { kind: 'detached'; msg?: string }
-  | { kind: 'error'; msg: string; orphaned?: boolean }
+  | {
+      kind: 'error'
+      msg: string
+      orphaned?: boolean
+      /** The job is over: nothing to reattach to or respawn from here. */
+      ended?: boolean
+    }
 
 /**
  * Attach the terminal to a job. Starts the daemon when it cannot be reached,
@@ -422,6 +428,7 @@ export async function attachToJob(
         logFeatureOk('job_attach')
         return {
           kind: 'error',
+          ended: true,
           msg: 'That session was removed — back to the list',
         }
       }
@@ -443,12 +450,22 @@ export async function attachToJob(
         logFeatureOk('job_attach')
         return {
           kind: 'error',
+          ended: true,
           msg:
             state.state === 'stopped'
               ? 'That session was stopped — back to the list'
               : state.state === 'blocked'
                 ? 'That session is blocked — back to the list'
                 : 'That session ended — back to the list',
+        }
+      }
+      // The session never got through startup: show why
+      if (state.state === 'failed' && state.detail.includes('before init')) {
+        logFeatureSad('job_attach', 'job_attach_pre_init_crash')
+        return {
+          kind: 'error',
+          ended: true,
+          msg: `Session can't start — ${state.detail.replace(/^.*?before init(?: — )?/, '').replace(/^Error:\s*/, '') || state.detail}`,
         }
       }
       logFeatureSad('job_attach', 'job_attach_crashed')
@@ -519,11 +536,17 @@ export async function attachToJob(
  * unless the worker is confirmed gone. A worktree with uncommitted changes is
  * kept and returned as `keptWorktree` unless `force` is set; one that git has on
  * another branch than the job's is left in place and returned too.
+ * `keptReason` says which of the two it was.
  */
 export async function deleteJob(
   short: string,
   options: { force?: boolean; internal?: boolean } = {},
-): Promise<{ removed: boolean; error?: string; keptWorktree?: string }> {
+): Promise<{
+  removed: boolean
+  error?: string
+  keptWorktree?: string
+  keptReason?: 'dirty' | 'branch_mismatch'
+}> {
   const state = await readJobState(getJobDir(short))
   const stopped = await stopJob(short, state ?? undefined).catch(error => ({
     confirmed: false,
@@ -538,8 +561,9 @@ export async function deleteJob(
     return { removed: false, error: stopped.error }
   }
   let keptWorktree: string | undefined
-  // Why the worktree was kept
-  let keptReason:
+  let keptReason: 'dirty' | 'branch_mismatch' | undefined
+  // The health code for a kept worktree
+  let keptCode:
     | 'worktree_kept_dirty'
     | 'worktree_kept_branch_mismatch'
     | undefined
@@ -549,7 +573,8 @@ export async function deleteJob(
       : await getAgentWorktreeChanges(state.worktreePath)
     if (dirty && !gitError) {
       keptWorktree = state.worktreePath
-      keptReason = 'worktree_kept_dirty'
+      keptReason = 'dirty'
+      keptCode = 'worktree_kept_dirty'
       logForDebugging(
         `deleteJob: worktree has uncommitted changes, kept ${state.worktreePath}`,
         { level: 'warn' },
@@ -578,7 +603,8 @@ export async function deleteJob(
       }
       if (registered && registered.worktreeBranch !== state.worktreeBranch) {
         keptWorktree = state.worktreePath
-        keptReason = 'worktree_kept_branch_mismatch'
+        keptReason = 'branch_mismatch'
+        keptCode = 'worktree_kept_branch_mismatch'
         logForDebugging(
           `deleteJob: ${state.worktreePath} is on branch ${registered.worktreeBranch ?? '(detached)'}, expected ${state.worktreeBranch} — not ours to remove`,
           { level: 'warn' },
@@ -597,8 +623,8 @@ export async function deleteJob(
   await rm(getJobDir(short), { recursive: true, force: true }).catch(() => {})
   invalidateJobState(getJobDir(short))
   if (!options.internal) {
-    if (keptReason) logFeatureSad('job_delete', keptReason)
+    if (keptCode) logFeatureSad('job_delete', keptCode)
     else logFeatureOk('job_delete')
   }
-  return { removed: true, keptWorktree }
+  return { removed: true, keptWorktree, keptReason }
 }

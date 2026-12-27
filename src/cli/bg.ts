@@ -833,7 +833,8 @@ export async function respawnHandler(
       process.stdout.write('no live jobs to respawn\n')
       return
     }
-    let succeeded = 0
+    let succeeded = 0,
+      stillAlive = 0
     for (const job of live) {
       const result = await respawnJob(job.id, {
         force: true,
@@ -844,14 +845,24 @@ export async function respawnHandler(
         process.stdout.write(
           `respawned ${job.id}${result.short !== job.id ? ` → ${result.short}` : ''}\n`,
         )
+      } else if (result.alive) {
+        stillAlive++
+        process.exitCode = 1
+        process.stderr.write(
+          `${job.id}: still running — couldn't confirm restart, retry in a moment\n`,
+        )
       } else {
         process.exitCode = 1
         process.stderr.write(`${job.id}: ${result.error}\n`)
       }
     }
     if (succeeded === live.length) logFeatureOk('cli_bg_respawn')
-    else if (succeeded > 0) logFeatureSad('cli_bg_respawn', 'partial')
-    else logFeatureBad('cli_bg_respawn', 'spawn_failed')
+    else if (succeeded > 0 || stillAlive > 0) {
+      logFeatureSad(
+        'cli_bg_respawn',
+        stillAlive > 0 ? 'still_alive' : 'partial',
+      )
+    } else logFeatureBad('cli_bg_respawn', 'spawn_failed')
     return
   }
   const entries = await readdir(getJobsDir()).catch(() => [])
@@ -873,6 +884,14 @@ export async function respawnHandler(
   }
   const short = matches[0]!
   const result = await respawnJob(short, { force: true })
+  if (!result.ok && result.alive) {
+    process.stderr.write(
+      `${short}: still running — couldn't confirm restart, retry in a moment\n`,
+    )
+    logFeatureSad('cli_bg_respawn', 'still_alive')
+    process.exitCode = 1
+    return
+  }
   if (!result.ok) {
     process.stderr.write(`${result.error}\n`)
     logFeatureBad('cli_bg_respawn', 'spawn_failed')
@@ -975,7 +994,7 @@ export async function rmHandler(id: string | undefined): Promise<void> {
   }
   const short = matches[0]!
   const state = await readJobState(getJobDir(short))
-  const { removed, error, keptWorktree } = await deleteJob(short)
+  const { removed, error, keptWorktree, keptReason } = await deleteJob(short)
   if (!removed) {
     logFeatureBad('cli_bg_rm', 'kill_unconfirmed')
     process.stderr.write(
@@ -996,7 +1015,7 @@ export async function rmHandler(id: string | undefined): Promise<void> {
   process.stdout.write(
     `removed ${short}` +
       (keptWorktree
-        ? `\n  worktree has uncommitted changes — kept at ${keptWorktree}`
+        ? `\n  worktree ${keptReason === 'branch_mismatch' ? 'is on a different branch' : 'has uncommitted changes'} — kept at ${keptWorktree}`
         : state?.worktreePath
           ? `\n  worktree: ${state.worktreePath}`
           : '') +

@@ -1308,7 +1308,10 @@ export class BgWorker {
     } else {
       this.fastCrashStreak = 0
     }
-    const crashLooping = this.fastCrashStreak >= 3
+    const crashLooping = this.fastCrashStreak >= 3,
+      // What a process that never connected printed last is quoted with the cause
+      output = this.workerReady ? undefined : this.preInitErrorTail(),
+      suffix = output ? ` — ${output}` : ''
     // The outcome this exit leads to, when it ends the worker
     let outcome: SettledOutcome | undefined
     if (this.phase.kind === 'retiring' && this.phase.reason === 'reap') {
@@ -1323,7 +1326,7 @@ export class BgWorker {
     } else if (code === 0) {
       outcome = 'done'
     } else if (
-      (!this.workerReady && this.attempt >= 2) ||
+      (!this.workerReady && (this.attempt >= 2 || output)) ||
       crashLooping ||
       this.attempt >= MAX_ATTEMPTS
     ) {
@@ -1362,12 +1365,10 @@ export class BgWorker {
       return
     }
     if (code === 0) return this.settle('done')
-    const cause = signal ? `${signal} (${code})` : `exit ${code}`,
-      // What a process that never connected printed last is quoted with the cause
-      output = this.workerReady ? undefined : this.preInitErrorTail(),
-      suffix = output ? ` — ${output}` : ''
-    // A restart that exits before the session connects is not tried again
-    if (!this.workerReady && this.attempt >= 2) {
+    const cause = signal ? `${signal} (${code})` : `exit ${code}`
+    // A process that exits before the session connects is not tried again when
+    // it printed anything, or when it was a restart
+    if (!this.workerReady && (this.attempt >= 2 || output)) {
       this.patch({ state: 'crashed', detail: `${cause} before init${suffix}` })
       return this.settle('crashed')
     }
