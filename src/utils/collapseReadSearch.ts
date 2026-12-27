@@ -819,7 +819,12 @@ export function collapseReadSearchGroups(
   for (const msg of messages) {
     if (isCollapsibleToolUse(msg, tools)) {
       // This is a collapsible tool use - type predicate narrows to CollapsibleMessage
-      const toolInfo = getCollapsibleToolInfo(msg, tools)!
+      const toolInfo = getCollapsibleToolInfo(msg, tools)
+      if (!toolInfo) {
+        flushGroup()
+        result.push(msg)
+        continue
+      }
 
       if (toolInfo.isMemoryWrite) {
         // Memory file write/edit — check if it's team memory
