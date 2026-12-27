@@ -13,7 +13,7 @@ import {
 } from './model/providers.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
-import { resolveEffortOption } from './cliOptionResolvers.js'
+import { resolveEffortOption } from '../cli/startupOptions.js'
 import { getTotalOutputTokens } from '../bootstrap/state.js'
 import { isWritableRemoteSession } from '../remote/remoteSessionHandle.js'
 import type { EffortLevel } from 'src/entrypoints/sdk/runtimeTypes.js'
