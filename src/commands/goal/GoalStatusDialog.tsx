@@ -34,14 +34,13 @@ export function GoalStatusDialog({ messages, onDone }: Props): React.ReactNode {
       mostSignificantOnly: true,
     })
     const tokens = formatTokens(getTotalOutputTokens() - goal.tokensAtStart)
-    const subtitle = [
+    const parts = [
       `running ${running}`,
       goal.iterations > 0 &&
         `${goal.iterations} ${plural(goal.iterations, 'turn')}`,
       `${tokens} tokens`,
-    ]
-      .filter(Boolean)
-      .join(' · ')
+    ].filter(Boolean)
+    const subtitle = parts.join(' · ')
     return (
       <Dialog
         title={`${GOAL_ICON} Goal active`}
