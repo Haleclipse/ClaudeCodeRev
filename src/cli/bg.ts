@@ -45,6 +45,8 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEventAsync,
 } from '../services/analytics/index.js'
+// Side-effect import; no visible usage.
+import '../services/policyLimits/index.js'
 import { getAgentDefinitionsWithOverrides } from '../tools/AgentTool/loadAgentsDir.js'
 import { eagerParseCliFlag } from '../utils/cliArgs.js'
 import { getGlobalConfig } from '../utils/config.js'
