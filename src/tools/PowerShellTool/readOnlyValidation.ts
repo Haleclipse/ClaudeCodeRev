@@ -926,15 +926,6 @@ const SHADOW_EXTENSION_RE =
   /\.(exe|bat|cmd|com|ps1|vbs|vbe|js|jse|wsf|wsh|msc|cpl)$/i
 
 /**
- * Windows PATHEXT extensions that PowerShell resolves via PATH lookup.
- * `git.exe`, `git.cmd`, `git.bat`, `git.com` all invoke git at runtime and
- * must resolve to the same canonical name so git-safety guards fire.
- * .ps1 is intentionally excluded — a script named git.ps1 is not the git
- * binary and does not trigger git's hook mechanism.
- */
-const WINDOWS_PATHEXT = /\.(exe|cmd|bat|com)$/
-
-/**
  * A command or file name as compared for cwd-first shadowing: unquoted, last
  * path segment, lower-cased, without trailing dots and spaces or an executable
  * extension.
@@ -969,6 +960,15 @@ function findShadowingFileInCwd(name: string): string | null {
   }
   return null
 }
+
+/**
+ * Windows PATHEXT extensions that PowerShell resolves via PATH lookup.
+ * `git.exe`, `git.cmd`, `git.bat`, `git.com` all invoke git at runtime and
+ * must resolve to the same canonical name so git-safety guards fire.
+ * .ps1 is intentionally excluded — a script named git.ps1 is not the git
+ * binary and does not trigger git's hook mechanism.
+ */
+const WINDOWS_PATHEXT = /\.(exe|cmd|bat|com)$/
 
 /**
  * Resolves a command name to its canonical cmdlet name using COMMON_ALIASES.
