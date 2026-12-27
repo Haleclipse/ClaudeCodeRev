@@ -2060,7 +2060,7 @@ export async function getOtelHeadersFromHelper(): Promise<
     }
   }
 
-  return (inFlightOtelHeaders = (async () => {
+  inFlightOtelHeaders = (async () => {
     try {
       const result = await execaShell(otelHeadersHelper, {
         timeout: 30000, // 30 seconds - allows for auth service latency
@@ -2112,7 +2112,8 @@ export async function getOtelHeadersFromHelper(): Promise<
     } finally {
       inFlightOtelHeaders = null
     }
-  })())
+  })()
+  return inFlightOtelHeaders
 }
 
 function isConsumerPlan(plan: SubscriptionType): plan is 'max' | 'pro' {
