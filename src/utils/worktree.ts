@@ -24,7 +24,10 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
-import { saveCurrentProjectConfig } from './config.js'
+import {
+  checkHasTrustDialogAccepted,
+  saveCurrentProjectConfig,
+} from './config.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { errorMessage, getErrnoCode, isENOENT } from './errors.js'
@@ -910,6 +913,12 @@ export async function createWorktreeForSession(
   tmuxSessionName?: string,
   options?: { prNumber?: number; fromHead?: boolean },
 ): Promise<WorktreeSession> {
+  if (!checkHasTrustDialogAccepted()) {
+    throw new Error(
+      'Workspace trust not yet accepted. Run `claude` once in this directory and accept the trust dialog, then retry with --worktree.',
+    )
+  }
+
   // Must run before the hook branch below — hooks receive the raw slug as an
   // argument, and the git branch builds a path from it via path.join.
   validateWorktreeSlug(slug)
@@ -1723,6 +1732,14 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
     return {
       handled: false,
       error: 'Error: --tmux is not supported on Windows',
+    }
+  }
+
+  if (!checkHasTrustDialogAccepted()) {
+    return {
+      handled: false,
+      error:
+        'Workspace trust not yet accepted. Run `claude` once in this directory and accept the trust dialog, then retry with --worktree.',
     }
   }
 
