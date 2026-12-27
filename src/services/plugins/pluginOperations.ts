@@ -417,7 +417,8 @@ export async function installPluginOp(
     let pluginInfo = await getPluginById(plugin)
     // A marketplace kept up to date on its own is refreshed before giving up
     if (!pluginInfo) {
-      const known = (await loadKnownMarketplacesConfig())[marketplaceName]
+      const knownMarketplaces = await loadKnownMarketplacesConfig()
+      const known = knownMarketplaces[marketplaceName]
       if (known && isSourceAllowedByPolicy(known.source)) {
         const declared =
           getDeclaredMarketplaces()[marketplaceName]?.autoUpdate
