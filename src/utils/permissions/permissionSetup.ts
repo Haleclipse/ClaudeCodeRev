@@ -1079,7 +1079,7 @@ export async function initializeToolPermissionContext({
       const categories = overlyBroad.map(info =>
         getOverlyBroadRuleCategory(info.ruleValue),
       )
-      // Never reassigned in this build
+      // Both stay false
       let yoloEquivEnabled = false
       let willStripEnabled = false
       logEvent('tengu_ant_overly_broad_bash_detected', {
