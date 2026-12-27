@@ -617,14 +617,13 @@ export function extractToolStats(log: LogOption): {
       if (isHumanMessage) {
         // Track message hour for time-of-day analysis and timestamp for multi-clauding
         if (msgTimestamp) {
-          try {
-            const msgDate = new Date(msgTimestamp)
+          const msgDate = new Date(msgTimestamp)
+          // Skip invalid timestamps
+          if (Number.isFinite(msgDate.getTime())) {
             const hour = msgDate.getHours() // Local hour 0-23
             messageHours.push(hour)
             // Collect timestamp for multi-clauding detection (matching Python)
             userMessageTimestamps.push(msgTimestamp)
-          } catch {
-            // Skip invalid timestamps
           }
         }
 
@@ -1087,12 +1086,10 @@ export function detectMultiClauding(
 
   for (const session of sessions) {
     for (const timestamp of session.user_message_timestamps) {
-      try {
-        const ts = new Date(timestamp).getTime()
-        allSessionMessages.push({ ts, sessionId: session.session_id })
-      } catch {
-        // Skip invalid timestamps
-      }
+      const ts = new Date(timestamp).getTime()
+      // Skip invalid timestamps
+      if (!Number.isFinite(ts)) continue
+      allSessionMessages.push({ ts, sessionId: session.session_id })
     }
   }
 
