@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useEffect, useRef } from 'react'
 import { useNotifications } from '../../context/notifications.js'
 import { Link, Text } from '../../ink.js'
+import { logEvent } from '../../services/analytics/index.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   acknowledgeClosedIssues,
@@ -59,6 +60,10 @@ export function ClosedIssueNotice(): null {
         const fresh = issues.filter(issue => !shownNumbers.has(issue.number))
         if (fresh.length === 0) return
         shown.push(...fresh)
+        logEvent('tengu_closed_issue_notice_shown', {
+          newClosedIssueCount: fresh.length,
+          totalClosedIssueCount: shown.length,
+        })
         addNotification({
           key: 'closed-issue-notice',
           jsx: closedIssuesMessage(shown),
