@@ -131,7 +131,10 @@ import {
 } from './marketplaceManager.js'
 import { installPluginDependencies } from './pluginDependencies.js'
 import { getPluginSeedDirs, getPluginsDirectory } from './pluginDirectories.js'
-import { parsePluginIdentifier } from './pluginIdentifier.js'
+import {
+  INLINE_MARKETPLACE_NAME,
+  parsePluginIdentifier,
+} from './pluginIdentifier.js'
 import { validatePathWithinBase } from './pluginInstallationHelpers.js'
 import {
   getBlockedMarketplaces,
@@ -221,9 +224,6 @@ export function getVersionedCachePath(
 ): string {
   return getVersionedCachePathIn(getPluginsDirectory(), pluginId, version)
 }
-
-/** Marketplace name of session-only plugins (--plugin-dir) */
-export const INLINE_MARKETPLACE_NAME = 'inline'
 
 // Entries that don't count as cached plugin content
 const NON_CONTENT_CACHE_ENTRIES = new Set([

@@ -1,5 +1,4 @@
 import figures from 'figures'
-import type { Dirent } from 'fs'
 import * as fs from 'fs/promises'
 import * as path from 'path'
 import * as React from 'react'
@@ -34,7 +33,6 @@ import {
   useKeybinding,
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
-import { getBuiltinPluginDefinition } from '../../plugins/builtinPlugins.js'
 import { useMcpToggleEnabled } from '../../services/mcp/MCPConnectionManager.js'
 import type {
   MCPServerConnection,
@@ -86,9 +84,10 @@ import {
   parsePluginIdentifier,
 } from '../../utils/plugins/pluginIdentifier.js'
 import {
-  INLINE_MARKETPLACE_NAME,
-  loadAllPlugins,
-} from '../../utils/plugins/pluginLoader.js'
+  getPluginInventory,
+  type PluginInventory,
+} from '../../utils/plugins/pluginInventory.js'
+import { loadAllPlugins } from '../../utils/plugins/pluginLoader.js'
 import {
   loadPluginOptions,
   type PluginOptionSchema,
@@ -195,81 +194,6 @@ function getScopeLabel(scope: string): string {
   }
 }
 
-/**
- * Get list of base file names (without .md extension) from a directory
- * @param dirPath The directory path to list files from
- * @returns Array of base file names without .md extension
- * @example
- * // Given directory contains: agent-sdk-verifier-py.md, agent-sdk-verifier-ts.md, README.txt
- * await getBaseFileNames('/path/to/agents')
- * // Returns: ['agent-sdk-verifier-py', 'agent-sdk-verifier-ts']
- */
-async function getBaseFileNames(dirPath: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(dirPath, { withFileTypes: true })
-    return entries
-      .filter((entry: Dirent) => entry.isFile() && entry.name.endsWith('.md'))
-      .map((entry: Dirent) => {
-        // Remove .md extension specifically
-        const baseName = path.basename(entry.name, '.md')
-        return baseName
-      })
-  } catch (error) {
-    const errorMsg = errorMessage(error)
-    logForDebugging(
-      `Failed to read plugin components from ${dirPath}: ${errorMsg}`,
-      { level: 'error' },
-    )
-    logError(toError(error))
-    // Return empty array to allow graceful degradation - plugin details can still be shown
-    return []
-  }
-}
-
-/**
- * Get list of skill directory names from a skills directory
- * Skills are directories containing a SKILL.md file
- * @param dirPath The skills directory path to scan
- * @returns Array of skill directory names that contain SKILL.md
- * @example
- * // Given directory contains: my-skill/SKILL.md, another-skill/SKILL.md, README.txt
- * await getSkillDirNames('/path/to/skills')
- * // Returns: ['my-skill', 'another-skill']
- */
-async function getSkillDirNames(dirPath: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(dirPath, { withFileTypes: true })
-    const skillNames: string[] = []
-
-    for (const entry of entries) {
-      // Check if it's a directory or symlink (symlinks may point to skill directories)
-      if (entry.isDirectory() || entry.isSymbolicLink()) {
-        // Check if this directory contains a SKILL.md file
-        const skillFilePath = path.join(dirPath, entry.name, 'SKILL.md')
-        try {
-          const st = await fs.stat(skillFilePath)
-          if (st.isFile()) {
-            skillNames.push(entry.name)
-          }
-        } catch {
-          // No SKILL.md file in this directory, skip it
-        }
-      }
-    }
-
-    return skillNames
-  } catch (error) {
-    const errorMsg = errorMessage(error)
-    logForDebugging(
-      `Failed to read skill directories from ${dirPath}: ${errorMsg}`,
-      { level: 'error' },
-    )
-    logError(toError(error))
-    // Return empty array to allow graceful degradation - plugin details can still be shown
-    return []
-  }
-}
-
 // Component to display installed plugin components
 function PluginComponentsDisplay({
   plugin,
@@ -278,166 +202,26 @@ function PluginComponentsDisplay({
   plugin: LoadedPlugin
   marketplace: string
 }): React.ReactNode {
-  const [components, setComponents] = useState<{
-    commands?: string | string[] | Record<string, unknown> | null
-    agents?: string | string[] | Record<string, unknown> | null
-    skills?: string | string[] | Record<string, unknown> | null
-    hooks?: unknown
-    mcpServers?: unknown
-  } | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [inventory, setInventory] = useState<PluginInventory | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    async function loadComponents() {
-      try {
-        // Built-in plugins don't have a marketplace entry — read from the
-        // registered definition directly.
-        if (marketplace === 'builtin') {
-          const builtinDef = getBuiltinPluginDefinition(plugin.name)
-          if (builtinDef) {
-            const skillNames = builtinDef.skills?.map(s => s.name) ?? []
-            const hookEvents = builtinDef.hooks
-              ? Object.keys(builtinDef.hooks)
-              : []
-            const mcpServerNames = builtinDef.mcpServers
-              ? Object.keys(builtinDef.mcpServers)
-              : []
-            setComponents({
-              commands: null,
-              agents: null,
-              skills: skillNames.length > 0 ? skillNames : null,
-              hooks: hookEvents.length > 0 ? hookEvents : null,
-              mcpServers: mcpServerNames.length > 0 ? mcpServerNames : null,
-            })
-          } else {
-            setError(`Built-in plugin ${plugin.name} not found`)
-          }
-          setLoading(false)
-          return
+    let cancelled = false
+    getPluginInventory(plugin, marketplace)
+      .then(result => {
+        if (!cancelled) setInventory(result)
+      })
+      .catch(err => {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : 'Failed to load components',
+          )
         }
-
-        // Session-only plugins (--plugin-dir) have no marketplace either: list
-        // the components from the plugin's own paths
-        const isInline = marketplace === INLINE_MARKETPLACE_NAME
-        // Find the plugin entry in the array
-        const pluginEntry = isInline
-          ? undefined
-          : (await getMarketplace(marketplace)).plugins.find(
-              p => p.name === plugin.name,
-            )
-        if (pluginEntry || isInline) {
-          // Combine commands from both sources
-          const commandPathList = []
-          if (plugin.commandsPath) {
-            commandPathList.push(plugin.commandsPath)
-          }
-          if (plugin.commandsPaths) {
-            commandPathList.push(...plugin.commandsPaths)
-          }
-
-          // Get base file names from all command paths
-          const commandList: string[] = []
-          for (const commandPath of commandPathList) {
-            if (typeof commandPath === 'string') {
-              // commandPath is already a full path
-              const baseNames = await getBaseFileNames(commandPath)
-              commandList.push(...baseNames)
-            }
-          }
-
-          // Combine agents from both sources
-          const agentPathList = []
-          if (plugin.agentsPath) {
-            agentPathList.push(plugin.agentsPath)
-          }
-          if (plugin.agentsPaths) {
-            agentPathList.push(...plugin.agentsPaths)
-          }
-
-          // Get base file names from all agent paths
-          const agentList: string[] = []
-          for (const agentPath of agentPathList) {
-            if (typeof agentPath === 'string') {
-              // agentPath is already a full path
-              const baseNames = await getBaseFileNames(agentPath)
-              agentList.push(...baseNames)
-            }
-          }
-
-          // Combine skills from both sources
-          const skillPathList = []
-          if (plugin.skillsPath) {
-            skillPathList.push(plugin.skillsPath)
-          }
-          if (plugin.skillsPaths) {
-            skillPathList.push(...plugin.skillsPaths)
-          }
-
-          // Get skill directory names from all skill paths
-          // Skills are directories containing SKILL.md files
-          const skillList: string[] = []
-          for (const skillPath of skillPathList) {
-            if (typeof skillPath === 'string') {
-              // skillPath is already a full path to a skills directory
-              const skillDirNames = await getSkillDirNames(skillPath)
-              skillList.push(...skillDirNames)
-            }
-          }
-
-          // Combine hooks from both sources
-          const hooksList = []
-          if (plugin.hooksConfig) {
-            hooksList.push(Object.keys(plugin.hooksConfig))
-          }
-          if (pluginEntry?.hooks) {
-            hooksList.push(pluginEntry.hooks)
-          }
-
-          // Combine MCP servers from both sources
-          const mcpServersList = []
-          if (plugin.mcpServers) {
-            mcpServersList.push(Object.keys(plugin.mcpServers))
-          }
-          if (pluginEntry?.mcpServers) {
-            mcpServersList.push(pluginEntry.mcpServers)
-          }
-
-          setComponents({
-            commands: commandList.length > 0 ? commandList : null,
-            agents: agentList.length > 0 ? agentList : null,
-            skills: skillList.length > 0 ? skillList : null,
-            hooks: hooksList.length > 0 ? hooksList : null,
-            mcpServers: mcpServersList.length > 0 ? mcpServersList : null,
-          })
-        } else {
-          setError(`Plugin ${plugin.name} not found in marketplace`)
-        }
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : 'Failed to load components',
-        )
-      } finally {
-        setLoading(false)
-      }
+      })
+    return () => {
+      cancelled = true
     }
-    void loadComponents()
-  }, [
-    plugin.name,
-    plugin.commandsPath,
-    plugin.commandsPaths,
-    plugin.agentsPath,
-    plugin.agentsPaths,
-    plugin.skillsPath,
-    plugin.skillsPaths,
-    plugin.hooksConfig,
-    plugin.mcpServers,
-    marketplace,
-  ])
-
-  if (loading) {
-    return null // Don't show loading state for cleaner UI
-  }
+  }, [plugin, marketplace])
 
   if (error) {
     return (
@@ -448,90 +232,33 @@ function PluginComponentsDisplay({
     )
   }
 
-  if (!components) {
-    return null // No components info available
+  if (!inventory) {
+    return null // Don't show loading state for cleaner UI
   }
 
-  const hasComponents =
-    components.commands ||
-    components.agents ||
-    components.skills ||
-    components.hooks ||
-    components.mcpServers
+  const groups: [string, string[]][] = [
+    ['Commands', inventory.commands.map(c => c.name)],
+    ['Agents', inventory.agents.map(a => a.name)],
+    ['Skills', inventory.skills.map(s => s.name)],
+    ['Hooks', inventory.hooks],
+    ['MCP Servers', inventory.mcpServers],
+  ]
+  const shownGroups = groups.filter(([, names]) => names.length > 0)
 
-  if (!hasComponents) {
+  if (shownGroups.length === 0) {
     return null // No components defined
   }
 
   return (
     <Box flexDirection="column" marginBottom={1}>
       <Text bold>Installed components:</Text>
-      {components.commands ? (
-        <BulletItem>
+      {shownGroups.map(([title, names]) => (
+        <BulletItem key={title}>
           <Text dimColor>
-            Commands:{' '}
-            {typeof components.commands === 'string'
-              ? components.commands
-              : Array.isArray(components.commands)
-                ? components.commands.join(', ')
-                : Object.keys(components.commands).join(', ')}
+            {title}: {names.join(', ')}
           </Text>
         </BulletItem>
-      ) : null}
-      {components.agents ? (
-        <BulletItem>
-          <Text dimColor>
-            Agents:{' '}
-            {typeof components.agents === 'string'
-              ? components.agents
-              : Array.isArray(components.agents)
-                ? components.agents.join(', ')
-                : Object.keys(components.agents).join(', ')}
-          </Text>
-        </BulletItem>
-      ) : null}
-      {components.skills ? (
-        <BulletItem>
-          <Text dimColor>
-            Skills:{' '}
-            {typeof components.skills === 'string'
-              ? components.skills
-              : Array.isArray(components.skills)
-                ? components.skills.join(', ')
-                : Object.keys(components.skills).join(', ')}
-          </Text>
-        </BulletItem>
-      ) : null}
-      {components.hooks ? (
-        <BulletItem>
-          <Text dimColor>
-            Hooks:{' '}
-            {typeof components.hooks === 'string'
-              ? components.hooks
-              : Array.isArray(components.hooks)
-                ? components.hooks.map(String).join(', ')
-                : typeof components.hooks === 'object' &&
-                    components.hooks !== null
-                  ? Object.keys(components.hooks).join(', ')
-                  : String(components.hooks)}
-          </Text>
-        </BulletItem>
-      ) : null}
-      {components.mcpServers ? (
-        <BulletItem>
-          <Text dimColor>
-            MCP Servers:{' '}
-            {typeof components.mcpServers === 'string'
-              ? components.mcpServers
-              : Array.isArray(components.mcpServers)
-                ? components.mcpServers.map(String).join(', ')
-                : typeof components.mcpServers === 'object' &&
-                    components.mcpServers !== null
-                  ? Object.keys(components.mcpServers).join(', ')
-                  : String(components.mcpServers)}
-          </Text>
-        </BulletItem>
-      ) : null}
+      ))}
     </Box>
   )
 }

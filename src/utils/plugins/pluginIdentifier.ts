@@ -19,6 +19,9 @@ export type ExtendedPluginScope = PluginScope | 'flag'
  */
 export type PersistablePluginScope = Exclude<ExtendedPluginScope, 'flag'>
 
+/** Marketplace name of session-only plugins (--plugin-dir, --plugin-url). */
+export const INLINE_MARKETPLACE_NAME = 'inline'
+
 /**
  * Map from SettingSource to plugin scope.
  * Note: flagSettings maps to 'flag' which is session-only and not persisted.
