@@ -463,6 +463,7 @@ import {
   createIsolationLatch,
   restoreIsolationLatch,
 } from '../services/tools/toolIsolationLatch.js'
+import { registerMemoryAttribution } from '../utils/sdkMemoryTelemetry.js'
 import { sleep } from '../utils/sleep.js'
 import type { TmuxSocket } from '../utils/tmuxSocket.js'
 import { isExtractModeActive } from '../memdir/paths.js'
@@ -1484,6 +1485,14 @@ function runHeadlessStreaming(
     cwd(),
     READ_FILE_STATE_CACHE_SIZE,
   )
+
+  registerMemoryAttribution('messages', () => ({
+    entries: mutableMessages.length,
+  }))
+  registerMemoryAttribution('file_state_cache', () => ({
+    entries: readFileState.size,
+    bytes: readFileState.calculatedSize,
+  }))
 
   // Session-scoped env vars for shell commands, shared across ask() calls
   // (ToolUseContext.sessionEnvVars)
