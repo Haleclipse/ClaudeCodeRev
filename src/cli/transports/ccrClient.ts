@@ -315,7 +315,8 @@ export class CCRClient {
   }>
 
   /**
-   * Called when the server returns 409 (a newer worker epoch superseded ours).
+   * Called when the server returns 409 (a newer worker epoch superseded ours),
+   * or 404 MAX_CONSECUTIVE_NOT_FOUND (3) times in a row (session gone).
    * Default: process.exit(1) — correct for spawn-mode children where the
    * parent bridge re-spawns. In-process callers (replBridge) MUST override
    * this to close gracefully instead; exit would kill the user's REPL.

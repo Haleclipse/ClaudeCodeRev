@@ -1673,8 +1673,8 @@ function walkCommand(
   //
   // Rebuild .text from argv. Shell-escape each arg: single-quote wrap with
   // `'\''` for embedded single quotes. Empty string, metacharacters other than
-  // glob characters, placeholders, and a command name containing `=` get
-  // quoted. Downstream shell-quote re-parse is correct.
+  // `* ? [ ] ~`, placeholders, and a command name containing `=` get quoted.
+  // Downstream shell-quote re-parse is correct.
   //
   // NOTE: The rebuilt .text does NOT include redirects — walkFileRedirect
   // rejects simple_expansion. Env-prefix assignments are kept in front of argv

@@ -998,7 +998,8 @@ export default class Ink {
         }
         this.displayCursor = target
         // Hide the cursor while the frame is written and moved, then show it
-        // at the declared position when the declaration is visible.
+        // at the declared position when the declaration is visible, and
+        // always in accessibility mode.
         if (this.options.nativeCursor) {
           const showCursor =
             (decl !== null && decl.visible) || this.accessibilityMode

@@ -836,8 +836,9 @@ function noteRateLimit(response: Response): void {
  * Query many PRs with one aliased GraphQL request per host and batch of
  * PR_BATCH_SIZE, PR_BATCH_CONCURRENCY batches at a time. A batch that fails, or
  * starts while rate-limited, records null for its PRs, so the caller keeps
- * what it knew; every PR is null with non-essential traffic off. Non-matching `/pull/<n>` URLs are returned in `unbatched` for
- * the caller to fetch one by one.
+ * what it knew; every PR is null with non-essential traffic off. Non-matching
+ * `/pull/<n>` URLs are returned in `unbatched` for the caller to fetch one by
+ * one.
  */
 export async function fetchPrStatusesBatch(urls: string[]): Promise<{
   statuses: Map<string, PrDetails | null>

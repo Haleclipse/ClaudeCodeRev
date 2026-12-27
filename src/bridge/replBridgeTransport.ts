@@ -294,8 +294,8 @@ export async function createV2ReplTransport(opts: {
       // A close without a status maps to 4092 so ws_closed telemetry can
       // distinguish it from HTTP-status closes (SSETransport passes
       // response.status). Stop CCRClient's heartbeat timer before notifying
-      // replBridge. (sse.close() doesn't
-      // invoke this, so the epoch-mismatch path above isn't double-firing.)
+      // replBridge. (sse.close() doesn't invoke this, so the epoch-mismatch
+      // path above isn't double-firing.)
       sse.setOnClose(code => {
         ccr.close()
         cb(code ?? 4092)

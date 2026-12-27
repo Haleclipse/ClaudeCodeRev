@@ -403,8 +403,8 @@ export type ToolUseContext = {
    * `override.replHydration` into the subagent context when given. The REPL
    * tool reads it when it creates a VM context. */
   replHydration?: ReplHydration
-  /** Local denial tracking state for async subagents whose setAppState is a
-   *  no-op. Without this, the denial counter never accumulates and the
+  /** Local denial tracking state for async subagents whose setAppState is
+   *  isolated. Without this, the denial counter never accumulates and the
    *  fallback-to-prompting threshold is never reached. Mutable — the
    *  permissions code updates it in place. */
   localDenialTracking?: DenialTrackingState

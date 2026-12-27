@@ -22,7 +22,8 @@ function sortKeysDeep(obj: unknown): unknown {
 /**
  * Compute checksum from settings content for HTTP caching
  * Must match server's Python: json.dumps(settings, sort_keys=True, separators=(",", ":"))
- * Exported for testing to verify compatibility with server-side implementation
+ * Exported for the remote managed settings module to use, and for testing to
+ * verify compatibility with server-side implementation
  */
 export function computeChecksumFromSettings(settings: SettingsJson): string {
   const sorted = sortKeysDeep(settings)

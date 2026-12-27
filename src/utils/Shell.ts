@@ -136,7 +136,7 @@ export async function findSuitableShell(): Promise<string> {
     supportedShells.unshift(env_shell)
   }
 
-  // The first candidate that runs
+  // The first candidate that is executable
   let shellPath: string | undefined
   for (const shell of supportedShells) {
     if (shell && (await isExecutable(shell))) {

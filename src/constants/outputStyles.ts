@@ -21,7 +21,8 @@ export type OutputStyleConfig = {
    * When multiple plugins have forced output styles, only one is chosen (logged via debug).
    */
   forceForPlugin?: boolean
-  /** Appended to the per-turn reminder that this output style is active */
+  /** Replaces the default second sentence of the per-turn reminder that this
+   * output style is active */
   turnReminder?: string
 }
 

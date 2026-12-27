@@ -1108,7 +1108,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
 
 /**
  * Persist denial tracking state. For async subagents with localDenialTracking,
- * mutate the local state in place (since setAppState is a no-op). Otherwise,
+ * mutate the local state in place (since setAppState is isolated). Otherwise,
  * write to appState as usual.
  */
 function persistDenialState(

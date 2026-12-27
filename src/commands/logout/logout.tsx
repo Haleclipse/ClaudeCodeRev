@@ -1,5 +1,4 @@
 import * as React from 'react'
-import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { setGatewayAuth, setOauthTokenFromFd } from '../../bootstrap/state.js'
 import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js'
 import { getUserContext } from '../../context.js'
@@ -13,6 +12,7 @@ import {
 import { clearPolicyLimitsCache } from '../../services/policyLimits/index.js'
 // flushTelemetry is loaded lazily to avoid pulling in ~1.1MB of OpenTelemetry at startup
 import { clearRemoteManagedSettingsCache } from '../../services/remoteManagedSettings/index.js'
+import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { getClaudeAIOAuthTokens, removeApiKey } from '../../utils/auth.js'
 import { clearBetasCaches } from '../../utils/betas.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'

@@ -5709,7 +5709,8 @@ export function REPL({
       logForDebugging('No CLAUDE.md/rules files found')
     }
     for (const file of memoryFiles) {
-      // The policy helper's instructions have no file on disk
+      // Synthetic memory entries (policy helper, managed-settings claudeMd)
+      // have no file on disk
       if (isSyntheticMemoryPath(file.path)) continue
       // When the injected content doesn't match disk (stripped HTML comments,
       // stripped frontmatter, MEMORY.md truncation), cache the RAW disk bytes
