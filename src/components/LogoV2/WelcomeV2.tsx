@@ -23,7 +23,7 @@ export function WelcomeV2(): React.ReactNode {
             <Text dimColor>v{MACRO.VERSION} </Text>
           </Text>
           <Text>
-            {'…………………………………………………………………………………………………………………………………………………………'}
+            {'..........................................................'}
           </Text>
           <Text>
             {'                                                          '}
@@ -75,9 +75,9 @@ export function WelcomeV2(): React.ReactNode {
             {'                          ░          ▒   '}
           </Text>
           <Text>
-            {'…………………'}
+            {'.......'}
             <Text color="clawd_body">{'█ █   █ █'}</Text>
-            {'……………………………………………………………………░…………………………▒…………'}
+            {'..........................░..........▒....'}
           </Text>
         </Text>
       </Box>
@@ -92,7 +92,7 @@ export function WelcomeV2(): React.ReactNode {
           <Text dimColor>v{MACRO.VERSION} </Text>
         </Text>
         <Text>
-          {'…………………………………………………………………………………………………………………………………………………………'}
+          {'..........................................................'}
         </Text>
         <Text>
           {'                                                          '}
@@ -146,9 +146,9 @@ export function WelcomeV2(): React.ReactNode {
           {'     *                                   '}
         </Text>
         <Text>
-          {'…………………'}
+          {'.......'}
           <Text color="clawd_body">{'█ █   █ █'}</Text>
-          {'………………………………………………………………………………………………………………'}
+          {'..........................................'}
         </Text>
       </Text>
     </Box>
@@ -177,7 +177,7 @@ function AppleTerminalWelcomeV2({
             <Text dimColor>v{MACRO.VERSION} </Text>
           </Text>
           <Text>
-            {'…………………………………………………………………………………………………………………………………………………………'}
+            {'..........................................................'}
           </Text>
           <Text>
             {'                                                          '}
@@ -230,7 +230,7 @@ function AppleTerminalWelcomeV2({
             {'                           ░          ▒   '}
           </Text>
           <Text>
-            {'…………………'}
+            {'.......'}
             <Text backgroundColor="clawd_body"> </Text>
             <Text> </Text>
             <Text backgroundColor="clawd_body"> </Text>
@@ -238,7 +238,7 @@ function AppleTerminalWelcomeV2({
             <Text backgroundColor="clawd_body"> </Text>
             <Text> </Text>
             <Text backgroundColor="clawd_body"> </Text>
-            {'……………………………………………………………………░…………………………▒…………'}
+            {'..........................░..........▒....'}
           </Text>
         </Text>
       </Box>
@@ -253,7 +253,7 @@ function AppleTerminalWelcomeV2({
           <Text dimColor>v{MACRO.VERSION} </Text>
         </Text>
         <Text>
-          {'…………………………………………………………………………………………………………………………………………………………'}
+          {'..........................................................'}
         </Text>
         <Text>
           {'                                                          '}
@@ -310,7 +310,7 @@ function AppleTerminalWelcomeV2({
           {'      *                                   '}
         </Text>
         <Text>
-          {'…………………'}
+          {'.......'}
           <Text backgroundColor="clawd_body"> </Text>
           <Text> </Text>
           <Text backgroundColor="clawd_body"> </Text>
@@ -318,7 +318,7 @@ function AppleTerminalWelcomeV2({
           <Text backgroundColor="clawd_body"> </Text>
           <Text> </Text>
           <Text backgroundColor="clawd_body"> </Text>
-          {'………………………………………………………………………………………………………………'}
+          {'..........................................'}
         </Text>
       </Text>
     </Box>
