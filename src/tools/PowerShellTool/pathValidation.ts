@@ -43,7 +43,7 @@ import {
   isPowerShellParameter,
 } from '../../utils/powershell/parser.js'
 import { COMMON_SWITCHES, COMMON_VALUE_PARAMS } from './commonParameters.js'
-import { resolveToCanonical } from './readOnlyValidation.js'
+import { resolveToCanonical, trimSegmentTail } from './readOnlyValidation.js'
 import {
   stripLeadingBlockComments,
   stripSurroundingQuotes,
@@ -804,14 +804,7 @@ function stripSegmentTails(filePath: string): string {
     .map((part, i) => {
       // Odd entries are the separators
       if (i % 2 !== 0) return part
-      let segment = part
-      for (;;) {
-        const trimmed = segment.replace(/ +$/, '')
-        if (trimmed === '.' || trimmed === '..') return trimmed
-        const stripped = trimmed.replace(/\.+$/, '')
-        if (stripped === segment) return stripped
-        segment = stripped
-      }
+      return trimSegmentTail(part)
     })
     .join('')
 }

@@ -63,6 +63,18 @@ type CommandConfig = {
   ) => boolean
 }
 
+/** A path segment without its trailing spaces and dots; `.` and `..` are kept */
+export function trimSegmentTail(segment: string): string {
+  let current = segment
+  for (;;) {
+    const trimmed = current.replace(/ +$/, '')
+    if (trimmed === '.' || trimmed === '..') return trimmed
+    const stripped = trimmed.replace(/\.+$/, '')
+    if (stripped === current) return stripped
+    current = stripped
+  }
+}
+
 /**
  * Shared callback for cmdlets that print or coerce their args to stdout/
  * stderr. `Write-Output $env:SECRET` prints it directly; `Start-Sleep
@@ -926,21 +938,27 @@ const SHADOW_EXTENSION_RE =
   /\.(exe|bat|cmd|com|ps1|vbs|vbe|js|jse|wsf|wsh|msc|cpl)$/i
 
 /**
- * A command or file name as compared for cwd-first shadowing: unquoted, last
- * path segment, lower-cased, without trailing dots and spaces or an executable
- * extension.
+ * A command or file name as compared for cwd-first shadowing: unquoted and
+ * without a drive-relative `X:` prefix, each path segment cut at `:` (an NTFS
+ * stream) and stripped of trailing dots and spaces, `.` and `..` resolved; then
+ * the last segment, lower-cased, without an executable extension.
  */
 export function normalizeShadowName(value: string): string {
   const unquoted = stripSurroundingQuotes(value)
-  const lastSeparator = Math.max(
-    unquoted.lastIndexOf('\\'),
-    unquoted.lastIndexOf('/'),
-  )
-  return unquoted
-    .slice(lastSeparator + 1)
-    .toLowerCase()
-    .replace(/[. ]+$/, '')
-    .replace(SHADOW_EXTENSION_RE, '')
+  const name = unquoted.replace(/^[A-Za-z]:(?![\\/])/, '')
+  const segments: string[] = []
+  for (const part of name.split(/[\\/]+/)) {
+    const segment = trimSegmentTail(part.replace(/:.*$/, ''))
+    if (segment === '.' || segment === '') continue
+    if (segment === '..') {
+      if (segments.length > 0 && segments.at(-1) !== '..') segments.pop()
+      else segments.push('..')
+      continue
+    }
+    segments.push(segment)
+  }
+  const last = segments.at(-1) ?? ''
+  return last.toLowerCase().replace(SHADOW_EXTENSION_RE, '')
 }
 
 /**
@@ -1464,12 +1482,19 @@ export function isAllowlistedCommand(
 
   if (getPlatform() === 'windows') {
     // Windows PowerShell 5.1 re-quotes arguments for native executables by
-    // its own rules: an argument containing both `"` and whitespace can be
-    // split differently than it was validated here, smuggling extra args past
-    // the allowlist. Don't auto-allow those for anything but cmdlets.
+    // its own rules: an argument containing `"`, or one containing whitespace
+    // and ending in an odd number of backslashes, can be split differently than
+    // it was validated here, smuggling extra args past the allowlist. Don't
+    // auto-allow those for anything but cmdlets.
     if (isNonCmdletElement || isExternalTool) {
       for (const arg of cmd.args) {
-        if (arg.includes('"') && /\s/.test(arg)) return false
+        if (
+          arg.includes('"') ||
+          (/[\s\u0085]/.test(arg) &&
+            (arg.match(/\\+$/)?.[0].length ?? 0) % 2 === 1)
+        ) {
+          return false
+        }
       }
     }
     // A same-named file in the current directory would run instead
@@ -1723,26 +1748,18 @@ function isGitSafe(args: string[]): boolean {
 
   const flagArgs = args.slice(idx + subcommandTokens)
 
-  // git ls-remote URL rejection — ported from BashTool's inline guard
-  // (src/tools/BashTool/readOnlyValidation.ts:~962). ls-remote with a URL
-  // is a data-exfiltration vector (encode secrets in hostname → DNS/HTTP).
-  // Reject URL-like positionals: `://` (http/git protocols), `@` + `:` (SSH
-  // git@host:path), and `$` (variable refs — $env:URL reaches here as the
-  // literal string '$env:URL' when the arg's elementType is Variable; the
-  // security-flag checks don't gate bare Variable positionals passed to
-  // external commands).
+  // git ls-remote: reject every positional argument, which could name a URL.
+  // ls-remote with a URL is a data-exfiltration vector (encode secrets in
+  // hostname → DNS/HTTP). Same rule as BashTool's inline guard
+  // (src/tools/BashTool/readOnlyValidation.ts).
   if (first === 'ls-remote') {
+    let optionsEnded = false
     for (const arg of flagArgs) {
-      if (!arg.startsWith('-')) {
-        if (
-          arg.includes('://') ||
-          arg.includes('@') ||
-          arg.includes(':') ||
-          arg.includes('$')
-        ) {
-          return false
-        }
+      if (!optionsEnded && arg === '--') {
+        optionsEnded = true
+        continue
       }
+      if (optionsEnded || arg === '-' || !arg.startsWith('-')) return false
     }
   }
 
