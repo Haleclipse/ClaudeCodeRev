@@ -19,9 +19,11 @@ import {
   isFirstPartyProvider,
 } from 'src/utils/model/providers.js'
 import {
+  type GatewayAuth,
   getIsNonInteractiveSession,
   getSdkOAuthTokenRefreshCallback,
   preferThirdPartyAuthentication,
+  setGatewayAuth,
   setOauthTokenFromFd,
 } from '../bootstrap/state.js'
 import {
@@ -72,6 +74,7 @@ import {
 } from './envUtils.js'
 import { errorMessage } from './errors.js'
 import { execSyncWithDefaults_DEPRECATED } from './execFileNoThrow.js'
+import { fetchTlsFingerprint } from './gatewayTls.js'
 import * as lockfile from './lockfile.js'
 import { logError } from './log.js'
 import { memoizeWithTTLAsync } from './memoize.js'
@@ -149,6 +152,66 @@ export function shouldUseWIFAuth(): boolean {
     return false
   }
   return true
+}
+
+/**
+ * Makes the Cloud gateway credential kept in secure storage the current one.
+ * The gateway's TLS certificate is compared with the fingerprint pinned for its
+ * host; a probe that itself fails is only logged. Gives up, telling an
+ * interactive session to run /login, when the host is not trusted, the session
+ * has expired without a refresh token, or the certificate has changed.
+ */
+export async function restoreGatewayAuth(): Promise<void> {
+  try {
+    const data = await getSecureStorage().readAsync()
+    const auth = data?.enterpriseGateway as GatewayAuth | undefined
+    if (!auth) return
+
+    const hostname = new URL(auth.url).hostname
+    const pinned = (
+      data?.gatewayTrust as Record<string, string> | undefined
+    )?.[hostname]
+    if (!pinned) {
+      if (!getIsNonInteractiveSession()) {
+        process.stderr.write(
+          `Cloud gateway ${hostname} is not trusted on this machine — run /login to reconnect.\n`,
+        )
+      }
+      return
+    }
+    if (auth.expiresAt <= Date.now() && !auth.idpRefreshToken) {
+      if (!getIsNonInteractiveSession()) {
+        process.stderr.write(
+          `Cloud gateway session expired — run /login to reconnect.\n`,
+        )
+      }
+      return
+    }
+
+    try {
+      const live = await fetchTlsFingerprint(auth.url, 3000)
+      if (live.fingerprint !== pinned) {
+        if (!getIsNonInteractiveSession()) {
+          process.stderr.write(
+            `Cloud gateway ${hostname} TLS certificate changed since you connected — run /login to verify and reconnect.\n`,
+          )
+        }
+        logForDebugging(
+          `[gateway] TLS fingerprint mismatch on restore for ${hostname}: pinned ${pinned}, live ${live.fingerprint}`,
+          { level: 'warn' },
+        )
+        return
+      }
+    } catch (error) {
+      logForDebugging(
+        `[gateway] TLS fingerprint probe failed on restore for ${hostname} (${errorMessage(error)}); proceeding without re-verify`,
+      )
+    }
+
+    setGatewayAuth(auth)
+  } catch (error) {
+    logError(error)
+  }
 }
 
 /** Whether we are supporting direct 1P auth. */
