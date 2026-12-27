@@ -15,6 +15,7 @@ import {
   CANCEL_MESSAGE,
   INTERRUPT_MESSAGE_FOR_TOOL_USE,
   REJECT_MESSAGE,
+  REJECT_MESSAGE_WITH_REASON_PREFIX,
 } from '../../../utils/messages.js'
 import {
   RateMessageContext,
@@ -71,7 +72,11 @@ export function UserToolResultMessage({
     content = <UserToolCanceledMessage />
   } else if (
     (typeof param.content === 'string' &&
-      param.content.startsWith(REJECT_MESSAGE)) ||
+      (param.content.startsWith(REJECT_MESSAGE) ||
+        // A rejection that carries a reason is drawn by the tool too, when it
+        // has its own rejected view
+        (param.content.startsWith(REJECT_MESSAGE_WITH_REASON_PREFIX) &&
+          toolUse.tool?.renderToolUseRejectedMessage !== undefined))) ||
     param.content === INTERRUPT_MESSAGE_FOR_TOOL_USE
   ) {
     content = (

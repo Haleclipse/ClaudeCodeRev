@@ -112,9 +112,20 @@ const UNIQUENESS_REFINE = {
     'Question texts must be unique, option labels must be unique within each question',
 } as const
 
+// An array of strings (a multi-select answer) is joined into one string
+const answerValueSchema = lazySchema(() =>
+  z.preprocess(
+    value =>
+      Array.isArray(value) && value.every(item => typeof item === 'string')
+        ? value.join(', ')
+        : value,
+    z.string(),
+  ),
+)
+
 const commonFields = lazySchema(() => ({
   answers: z
-    .record(z.string(), z.string())
+    .record(z.string(), answerValueSchema())
     .optional()
     .describe('User answers collected by the permission component'),
   annotations: annotationsSchema(),
@@ -285,11 +296,22 @@ export const AskUserQuestionTool: Tool<InputSchema, Output> = buildTool({
   renderToolResultMessage({ answers }, _toolUseID) {
     return <AskUserQuestionResultMessage answers={answers} />
   },
-  renderToolUseRejectedMessage() {
+  renderToolUseRejectedMessage({ questions }) {
     return (
-      <Box flexDirection="row" marginTop={1}>
-        <Text color={getModeColor('default')}>{BLACK_CIRCLE}&nbsp;</Text>
-        <Text>User declined to answer questions</Text>
+      <Box flexDirection="column" marginTop={1}>
+        <Box flexDirection="row">
+          <Text color={getModeColor('default')}>{BLACK_CIRCLE}&nbsp;</Text>
+          <Text>User declined to answer questions</Text>
+        </Box>
+        <MessageResponse>
+          <Box flexDirection="column">
+            {questions.map(q => (
+              <Text key={q.question} color="inactive">
+                · {q.question} ({q.options.map(o => o.label).join(' / ')})
+              </Text>
+            ))}
+          </Box>
+        </MessageResponse>
       </Box>
     )
   },
