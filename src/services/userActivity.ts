@@ -5,6 +5,7 @@
  */
 
 import { updateLastInteractionTime } from '../bootstrap/state.js'
+import type { SDKControlRequest } from '../entrypoints/sdk/controlTypes.js'
 
 /** Control request subtypes sent for a user action */
 const USER_ACTION_REQUEST_SUBTYPES = new Set([
@@ -45,8 +46,8 @@ export function isUserActionMessage(message: {
 }
 
 /** Whether the answer to a sent control request is a user action */
-export function isUserDialogRequest(request: {
-  request: { subtype: string }
-}): boolean {
-  return USER_DIALOG_REQUEST_SUBTYPES.has(request.request.subtype)
+export function isUserDialogRequest(request: SDKControlRequest): boolean {
+  return USER_DIALOG_REQUEST_SUBTYPES.has(
+    (request.request as { subtype: string }).subtype,
+  )
 }
