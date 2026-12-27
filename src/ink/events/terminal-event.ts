@@ -10,8 +10,8 @@ type TerminalEventInit = {
 /**
  * Base class for all terminal events with DOM-style propagation.
  *
- * Extends Event so existing event types (ClickEvent, InputEvent,
- * TerminalFocusEvent) share a common ancestor and can migrate later.
+ * Extends Event so existing event types (ClickEvent, TerminalFocusEvent)
+ * share a common ancestor and can migrate later.
  *
  * Mirrors the browser's Event API: target, currentTarget, eventPhase,
  * stopPropagation(), preventDefault(), timeStamp.

@@ -19,8 +19,6 @@ export type Props = {
    */
   readonly isRawModeSupported: boolean
 
-  readonly internal_exitOnCtrlC: boolean
-
   readonly internal_eventEmitter: EventEmitter
 
   /** Query the terminal and await responses (DECRQM, OSC 11, etc.).
@@ -39,7 +37,6 @@ const StdinContext = createContext<Props>({
   setRawMode() {},
   isRawModeSupported: false,
 
-  internal_exitOnCtrlC: true,
   internal_querier: null,
 })
 

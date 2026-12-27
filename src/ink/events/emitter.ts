@@ -7,7 +7,7 @@ export class EventEmitter extends NodeEventEmitter {
   constructor() {
     super()
     // Disable the default maxListeners warning. In React, many components
-    // can legitimately listen to the same event (e.g., useInput hooks).
+    // can legitimately listen to the same event.
     // The default limit of 10 causes spurious warnings.
     this.setMaxListeners(0)
   }

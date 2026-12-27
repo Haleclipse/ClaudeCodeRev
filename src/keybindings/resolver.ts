@@ -98,7 +98,7 @@ function buildKeystroke(input: string, key: Key): ParsedKeystroke | null {
   const keyName = getKeyName(input, key)
   if (!keyName) return null
 
-  // QUIRK: Ink sets key.meta=true when escape is pressed (see input-event.ts).
+  // QUIRK: Ink sets key.meta=true when escape is pressed (see eventToInput.ts).
   // This is legacy terminal behavior - we should NOT record this as a modifier
   // for the escape key itself, otherwise chord matching will fail.
   const effectiveMeta = key.escape ? false : key.meta

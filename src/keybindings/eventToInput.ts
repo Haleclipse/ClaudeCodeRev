@@ -1,4 +1,4 @@
-import type { Key } from '../ink/events/input-event.js'
+import type { Key } from '../ink/events/key.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 
 /** KeyboardEvent.name values → the Key flag they set */
@@ -21,8 +21,8 @@ const KEY_FLAG_BY_NAME: Record<string, string> = {
 }
 
 /**
- * Convert a DOM-style keydown event into the legacy useInput (input, key)
- * pair, so the same chord resolution can run on both paths.
+ * Convert a DOM-style keydown event into the (input, key) pair that chord
+ * resolution takes.
  */
 export function eventToInput(event: KeyboardEvent): {
   input: string

@@ -440,21 +440,6 @@ const keyName: Record<string, string> = {
   '[Z': 'tab',
 }
 
-export const nonAlphanumericKeys = [
-  // Filter out single-character values (digits, operators from numpad) since
-  // those are printable characters that should produce input
-  ...Object.values(keyName).filter(v => v.length > 1),
-  // escape and backspace are assigned directly in parseKeypress (not via the
-  // keyName map), so the spread above misses them. Without these, ctrl+escape
-  // via Kitty/modifyOtherKeys leaks the literal word "escape" as input text
-  // (input-event.ts:58 assigns keypress.name when ctrl is set).
-  'escape',
-  'backspace',
-  'wheelup',
-  'wheeldown',
-  'mouse',
-]
-
 const isShiftKey = (code: string): boolean => {
   return [
     '[a',

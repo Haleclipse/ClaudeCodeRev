@@ -8,7 +8,7 @@ import TerminalFocusContext, {
  *
  * Uses DECSET 1004 focus reporting - the terminal sends escape sequences
  * when it gains or loses focus. These are handled automatically
- * by Ink and filtered from useInput.
+ * by Ink and never reach key handlers.
  *
  * @returns true if the terminal is focused (or focus state is unknown)
  */

@@ -8,7 +8,6 @@ import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { logError } from '../../utils/log.js'
 import { safeSetRawMode } from '../../utils/setRawMode.js'
 import { EventEmitter } from '../events/emitter.js'
-import { InputEvent } from '../events/input-event.js'
 import { TerminalFocusEvent } from '../events/terminal-focus-event.js'
 import {
   createJediTermState,
@@ -246,8 +245,6 @@ export default class App extends PureComponent<Props, State> {
               setRawMode: this.handleSetRawMode,
               isRawModeSupported: this.isRawModeSupported(),
 
-              internal_exitOnCtrlC: this.props.exitOnCtrlC,
-
               internal_eventEmitter: this.internal_eventEmitter,
               internal_querier: this.querier,
             }}
@@ -424,8 +421,8 @@ export default class App extends PureComponent<Props, State> {
     // Process ALL keys in a SINGLE discreteUpdates call to prevent
     // "Maximum update depth exceeded" error when many keys arrive at once
     // (e.g., from paste operations or holding keys rapidly).
-    // This batches all state updates from handleInput and all useInput
-    // listeners together within one high-priority update context.
+    // This batches all state updates from handleInput and the DOM key
+    // handlers together within one high-priority update context.
     if (keys.length > 0) {
       reconciler.discreteUpdates(
         processKeysInBatch,
@@ -732,8 +729,6 @@ function processKeysInBatch(
 
     // Pasted text skips the Ctrl+C exit check.
     if (!item.isPasted) app.handleInput(sequence)
-    const event = new InputEvent(item)
-    app.internal_eventEmitter.emit('input', event)
 
     if (item.isPasted) {
       // Pasted text is dispatched through the DOM tree as a paste event
@@ -745,8 +740,8 @@ function processKeysInBatch(
       item.name === 'mouse'
     ) {
       if (item.name !== 'mouse') app.props.dispatchWheelEvent(item)
-    } else if (!event.didStopImmediatePropagation()) {
-      // Also dispatch through the DOM tree so onKeyDown handlers fire.
+    } else {
+      // Dispatch through the DOM tree so onKeyDown handlers fire.
       app.props.dispatchKeyboardEvent(item)
     }
   }
