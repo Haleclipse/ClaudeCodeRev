@@ -68,7 +68,7 @@ import type { BorderTextOptions } from '../../ink/render-border.js'
 import { type SelectionState, selectionBounds } from '../../ink/selection.js'
 import { stripAnsi } from '../../ink/stripAnsi.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
-import { Box, type ClickEvent, Text } from '../../ink.js'
+import { Box, type ClickEvent, Text, useClock } from '../../ink.js'
 import { useOptionalKeybindingContext } from '../../keybindings/KeybindingContext.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import {
@@ -430,6 +430,12 @@ function PromptInput({
   }>({ show: false })
   const [leftArrowPending, setLeftArrowPending] = useState(false)
   const [cursorOffset, setCursorOffset] = useState<number>(input.length)
+  // insertTextAtCursor reads these, so that several inserts made before the
+  // next render chain onto each other
+  const cursorOffsetRef = useRef(cursorOffset)
+  cursorOffsetRef.current = cursorOffset
+  const pastedContentsRef = useRef(pastedContents)
+  pastedContentsRef.current = pastedContents
   // Track the last input value set via internal handlers so we can detect
   // external input changes (e.g. speech-to-text injection) and move cursor to end.
   const lastInternalInputRef = useRef(input)
@@ -660,11 +666,12 @@ function PromptInput({
   ])
   const [isPasting, setIsPasting] = useState(false)
   const [showExpandPasteHint, setShowExpandPasteHint] = useState(false)
-  const expandPasteHintTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const clock = useClock()
+  const expandPasteHintTimeoutRef = useRef<(() => void) | null>(null)
   useEffect(
     () => () => {
       if (expandPasteHintTimeoutRef.current) {
-        clearTimeout(expandPasteHintTimeoutRef.current)
+        expandPasteHintTimeoutRef.current()
       }
     },
     [],
@@ -679,12 +686,12 @@ function PromptInput({
   const [showAutoModeOptIn, setShowAutoModeOptIn] = useState(false)
   const [previousModeBeforeAuto, setPreviousModeBeforeAuto] =
     useState<PermissionMode | null>(null)
-  const autoModeOptInTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const autoModeOptInTimeoutRef = useRef<(() => void) | null>(null)
   // Clear a pending auto-mode opt-in timer on unmount
   useEffect(() => {
     return () => {
       if (autoModeOptInTimeoutRef.current) {
-        clearTimeout(autoModeOptInTimeoutRef.current)
+        autoModeOptInTimeoutRef.current()
         autoModeOptInTimeoutRef.current = null
       }
     }
@@ -1416,7 +1423,7 @@ function PromptInput({
       // A submit before the auto mode opt-in debounce fires opens the dialog
       // right away instead of submitting
       if (autoModeOptInTimeoutRef.current !== null) {
-        clearTimeout(autoModeOptInTimeoutRef.current)
+        autoModeOptInTimeoutRef.current()
         autoModeOptInTimeoutRef.current = null
         setShowAutoModeOptIn(true)
         logForDebugging(
@@ -1825,6 +1832,10 @@ function PromptInput({
 
     // Update UI
     setPastedContents(prev => ({ ...prev, [pasteId]: newContent }))
+    pastedContentsRef.current = {
+      ...pastedContentsRef.current,
+      [pasteId]: newContent,
+    }
     // Multi-image paste calls onImagePaste in a loop. If the ref is already
     // armed, the previous pill's lazy space fires now (before this pill)
     // rather than being lost.
@@ -1868,7 +1879,7 @@ function PromptInput({
       return rest
     })
     if (expandPasteHintTimeoutRef.current) {
-      clearTimeout(expandPasteHintTimeoutRef.current)
+      expandPasteHintTimeoutRef.current()
       expandPasteHintTimeoutRef.current = null
     }
     setShowExpandPasteHint(false)
@@ -1925,17 +1936,12 @@ function PromptInput({
       if (text.length <= MAX_EXPANDABLE_PASTE_LENGTH) {
         setShowExpandPasteHint(true)
         if (expandPasteHintTimeoutRef.current) {
-          clearTimeout(expandPasteHintTimeoutRef.current)
+          expandPasteHintTimeoutRef.current()
         }
-        expandPasteHintTimeoutRef.current = setTimeout(
-          (setShowHint, timeoutRef) => {
-            setShowHint(false)
-            timeoutRef.current = null
-          },
-          8000,
-          setShowExpandPasteHint,
-          expandPasteHintTimeoutRef,
-        )
+        expandPasteHintTimeoutRef.current = clock.setTimeout(() => {
+          setShowExpandPasteHint(false)
+          expandPasteHintTimeoutRef.current = null
+        }, 8000)
       }
     } else {
       // For shorter pastes, just insert the text normally
@@ -1955,13 +1961,18 @@ function PromptInput({
   )
 
   function insertTextAtCursor(text: string) {
+    const currentInput = lastInternalInputRef.current
+    const currentCursor = cursorOffsetRef.current
     // Push current state to buffer before inserting
-    pushToBuffer(input, cursorOffset, pastedContents)
+    pushToBuffer(currentInput, currentCursor, pastedContentsRef.current)
 
     const newInput =
-      input.slice(0, cursorOffset) + text + input.slice(cursorOffset)
+      currentInput.slice(0, currentCursor) +
+      text +
+      currentInput.slice(currentCursor)
     trackAndSetInput(newInput)
-    setCursorOffset(cursorOffset + text.length)
+    cursorOffsetRef.current = currentCursor + text.length
+    setCursorOffset(currentCursor + text.length)
   }
 
   const doublePressEscFromEmpty = useDoublePress(
@@ -2239,7 +2250,7 @@ function PromptInput({
   // Handler for chat:cycleMode - cycle through permission modes
   const handleCycleMode = useCallback(() => {
     if (expandPasteHintTimeoutRef.current) {
-      clearTimeout(expandPasteHintTimeoutRef.current)
+      expandPasteHintTimeoutRef.current()
       expandPasteHintTimeoutRef.current = null
     }
     setShowExpandPasteHint(false)
@@ -2331,17 +2342,12 @@ function PromptInput({
 
         // Show opt-in dialog after 800ms debounce
         if (autoModeOptInTimeoutRef.current) {
-          clearTimeout(autoModeOptInTimeoutRef.current)
+          autoModeOptInTimeoutRef.current()
         }
-        autoModeOptInTimeoutRef.current = setTimeout(
-          (setShowAutoModeOptIn, autoModeOptInTimeoutRef) => {
-            setShowAutoModeOptIn(true)
-            autoModeOptInTimeoutRef.current = null
-          },
-          800,
-          setShowAutoModeOptIn,
-          autoModeOptInTimeoutRef,
-        )
+        autoModeOptInTimeoutRef.current = clock.setTimeout(() => {
+          setShowAutoModeOptIn(true)
+          autoModeOptInTimeoutRef.current = null
+        }, 800)
         logFeatureOk('mode_switch')
 
         if (helpOpen) {
@@ -2363,7 +2369,7 @@ function PromptInput({
         }
         setShowAutoModeOptIn(false)
         if (autoModeOptInTimeoutRef.current) {
-          clearTimeout(autoModeOptInTimeoutRef.current)
+          autoModeOptInTimeoutRef.current()
           autoModeOptInTimeoutRef.current = null
         }
         setPreviousModeBeforeAuto(null)
@@ -2459,6 +2465,7 @@ function PromptInput({
     helpOpen,
     showAutoModeOptIn,
     addNotification,
+    clock,
   ])
 
   // Handler for auto mode opt-in dialog acceptance
@@ -2527,7 +2534,7 @@ function PromptInput({
         logFeatureOk('mode_auto_opt_in_decline')
         setShowAutoModeOptIn(false)
         if (autoModeOptInTimeoutRef.current) {
-          clearTimeout(autoModeOptInTimeoutRef.current)
+          autoModeOptInTimeoutRef.current()
           autoModeOptInTimeoutRef.current = null
         }
 
