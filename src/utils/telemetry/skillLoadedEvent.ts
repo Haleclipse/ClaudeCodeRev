@@ -16,9 +16,10 @@ import {
 export async function logSkillsLoaded(
   cwd: string,
   contextWindowTokens: number,
+  bytesPerToken: number,
 ): Promise<void> {
   const skills = await getSkillToolCommands(cwd)
-  const skillBudget = getCharBudget(contextWindowTokens)
+  const skillBudget = getCharBudget(contextWindowTokens, bytesPerToken)
 
   for (const skill of skills) {
     if (skill.type !== 'prompt') continue

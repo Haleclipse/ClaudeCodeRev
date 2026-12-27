@@ -2,10 +2,17 @@ import * as React from 'react'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import { SkillsMenu } from '../../components/skills/SkillsMenu.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
+import { bytesPerTokenForModel } from '../../utils/model/model.js'
 
 export async function call(
   onDone: LocalJSXCommandOnDone,
   context: LocalJSXCommandContext,
 ): Promise<React.ReactNode> {
-  return <SkillsMenu onExit={onDone} commands={context.options.commands} />
+  return (
+    <SkillsMenu
+      onExit={onDone}
+      commands={context.options.commands}
+      bytesPerToken={bytesPerTokenForModel(context.options.mainLoopModel)}
+    />
+  )
 }

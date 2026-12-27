@@ -2,7 +2,6 @@ import * as React from 'react'
 import { Box, Text } from '../ink.js'
 import { useAppState } from '../state/appStoreContext.js'
 import {
-  CHARS_PER_TOKEN,
   getSkillListingBudgetFraction,
   getSkillListingMaxDescChars,
 } from '../tools/SkillTool/listingBudget.js'
@@ -38,7 +37,7 @@ export function SkillListingDoctorSection(): React.ReactNode {
   const overBudget = stats.budgetMode !== 'fits'
   if (cappedCount === 0 && !overBudget) return null
   const budgetTruncatedCount = stats.budgetTruncatedSkills.length
-  const rawTokens = Math.round(stats.rawTotalChars / CHARS_PER_TOKEN)
+  const rawTokens = Math.round(stats.rawTotalChars / stats.bytesPerToken)
   const fraction = getSkillListingBudgetFraction()
   const usage = stats.budgetFromEnv
     ? `${formatCount(stats.totalChars)}/${formatCount(stats.budget)} chars`

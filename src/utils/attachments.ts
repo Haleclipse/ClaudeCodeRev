@@ -82,14 +82,15 @@ import type {
 } from '@anthropic-ai/sdk/resources/messages.mjs'
 import { maybeResizeAndDownsampleImageBlock } from './imageResizer.js'
 import { getImageLimits } from './model/imageLimits.js'
-import { isLeanPromptEnabled } from './model/leanPrompt.js'
-import type { PastedContent } from './config.js'
-import { getGlobalConfig } from './config.js'
 import {
+  bytesPerTokenForModel,
   getDefaultSonnetModel,
   getDefaultHaikuModel,
   getDefaultOpusModel,
 } from './model/model.js'
+import { isLeanPromptEnabled } from './model/leanPrompt.js'
+import type { PastedContent } from './config.js'
+import { getGlobalConfig } from './config.js'
 import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js'
 import {
   filterSkillsByAllowlist,
@@ -2938,6 +2939,7 @@ export async function getSkillListingAttachments(
     newSkills,
     contextWindowTokens,
     cmd => getSkillUsageScore(cmd.name),
+    bytesPerTokenForModel(toolUseContext.options.mainLoopModel),
   )
 
   return [

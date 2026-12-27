@@ -20,7 +20,7 @@ import { Box, Text, useTerminalFocus } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import { estimateSkillFrontmatterTokens } from '../../skills/loadSkillsDir.js'
-import { formatTokens } from '../../utils/format.js'
+import { formatTokenEstimate } from '../../utils/format.js'
 import { getSettingSourceName } from '../../utils/settings/constants.js'
 import {
   getSettingsForSource,
@@ -77,6 +77,8 @@ type Props = {
     options?: { display?: CommandResultDisplay; nextInput?: string },
   ) => void
   commands: Command[]
+  /** For the token estimate shown per skill (main loop model) */
+  bytesPerToken: number
 }
 
 /**
@@ -120,7 +122,11 @@ function getSourceLabel(source: SkillCommand['source']): string {
   }
 }
 
-export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
+export function SkillsMenu({
+  onExit,
+  commands,
+  bytesPerToken,
+}: Props): React.ReactNode {
   'use no memo'
 
   const [sortByTokens, setSortByTokens] = useState(false)
@@ -426,6 +432,7 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
                     draftStates[skill.name] ??
                     'on'
                   }
+                  bytesPerToken={bytesPerToken}
                 />
               </ScrollableList.Item>
             ))}
@@ -445,14 +452,16 @@ function SkillRow({
   skill,
   lock,
   state,
+  bytesPerToken,
 }: {
   skill: SkillCommand
   lock: LockedOverride | undefined
   state: SkillOverrideState
+  bytesPerToken: number
 }): React.ReactNode {
   const isFocused = useIsListItemFocused()
   const display = STATE_DISPLAY[state]
-  const tokens = `~${formatTokens(estimateSkillFrontmatterTokens(skill))} tok`
+  const tokens = `${formatTokenEstimate(estimateSkillFrontmatterTokens(skill, bytesPerToken))} tok`
 
   return (
     <Box>

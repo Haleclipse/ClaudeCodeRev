@@ -58,7 +58,10 @@ import { isEnvTruthy } from './envUtils.js'
 import { errorMessage, toError } from './errors.js'
 import { logError } from './log.js'
 import { normalizeMessagesForAPI } from './messages.js'
-import { getRuntimeMainLoopModel } from './model/model.js'
+import {
+  bytesPerTokenForModel,
+  getRuntimeMainLoopModel,
+} from './model/model.js'
 import type { SettingSource } from './settings/constants.js'
 import { jsonStringify } from './slowOperations.js'
 import { buildEffectiveSystemPrompt } from './systemPrompt.js'
@@ -172,7 +175,9 @@ interface SlashCommandInfo {
 /** Individual skill detail for context display */
 interface SkillFrontmatter {
   name: string
-  source: SettingSource | 'plugin'
+  source: SettingSource | 'plugin' | 'built-in'
+  /** The plugin of a plugin skill */
+  pluginName?: string
   tokens: number
 }
 
@@ -592,6 +597,7 @@ async function countSkillTokens(
   tools: Tools,
   getToolPermissionContext: () => Promise<ToolPermissionContext>,
   agentInfo: AgentDefinitionsResult | null,
+  model: string,
 ): Promise<{
   skillTokens: number
   skillInfo: {
@@ -623,13 +629,22 @@ async function countSkillTokens(
 
     // Calculate per-skill token estimates based on frontmatter only
     // (name, description, whenToUse) since full content is only loaded on invocation
-    const skillFrontmatter: SkillFrontmatter[] = skills.map(skill => ({
-      name: getCommandName(skill),
-      source: (skill.type === 'prompt' ? skill.source : 'plugin') as
-        | SettingSource
-        | 'plugin',
-      tokens: estimateSkillFrontmatterTokens(skill),
-    }))
+    const bytesPerToken = bytesPerTokenForModel(model)
+    const skillFrontmatter: SkillFrontmatter[] = skills.map(skill => {
+      const source = skill.type === 'prompt' ? skill.source : 'plugin'
+      // Built-in and bundled skills show under one source
+      const listedSource =
+        source === 'builtin' || source === 'bundled' ? 'built-in' : source
+      return {
+        name: getCommandName(skill),
+        source: listedSource as SkillFrontmatter['source'],
+        pluginName:
+          skill.type === 'prompt'
+            ? skill.pluginInfo?.pluginManifest.name
+            : undefined,
+        tokens: estimateSkillFrontmatterTokens(skill, bytesPerToken),
+      }
+    })
     // Every skill, including those the session's skills allowlist leaves out
     const totalSkills = (await getSkillToolCommands(getCwd())).length
 
@@ -1043,6 +1058,7 @@ export async function analyzeContextUsage(
     tools,
     getToolPermissionContext,
     agentDefinitions,
+    runtimeModel,
   )
   const skillInfo = skillResult.skillInfo
   // Use sum of individual skill token estimates (matches what's shown in details)

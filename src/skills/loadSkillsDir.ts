@@ -123,15 +123,25 @@ export function getSkillsPath(
   }
 }
 
+/** The frontmatter of a skill that a listing shows: name, description, whenToUse. */
+export function getSkillFrontmatterText(skill: Command): string {
+  return [skill.name, skill.description, skill.whenToUse]
+    .filter(Boolean)
+    .join(' ')
+}
+
 /**
  * Estimates token count for a skill based on frontmatter only
  * (name, description, whenToUse) since full content is only loaded on invocation.
  */
-export function estimateSkillFrontmatterTokens(skill: Command): number {
-  const frontmatterText = [skill.name, skill.description, skill.whenToUse]
-    .filter(Boolean)
-    .join(' ')
-  return roughTokenCountEstimation(frontmatterText)
+export function estimateSkillFrontmatterTokens(
+  skill: Command,
+  bytesPerToken?: number,
+): number {
+  return roughTokenCountEstimation(
+    getSkillFrontmatterText(skill),
+    bytesPerToken,
+  )
 }
 
 /**

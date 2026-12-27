@@ -5,7 +5,6 @@ import { getInitialSettings } from '../../utils/settings/settings.js'
 // characters); 1% by default
 export const SKILL_BUDGET_CONTEXT_PERCENT = 0.01
 export const CHARS_PER_TOKEN = 4
-export const DEFAULT_CHAR_BUDGET = 8_000 // Fallback: 1% of 200k × 4
 
 // Default per-entry hard cap (skillListingMaxDescChars). The listing is for
 // discovery only — the Skill tool loads full content on invoke, so verbose
@@ -26,14 +25,15 @@ export function getSkillListingBudgetFraction(): number {
   )
 }
 
-export function getCharBudget(contextWindowTokens?: number): number {
+export function getCharBudget(
+  contextWindowTokens?: number,
+  bytesPerToken: number = CHARS_PER_TOKEN,
+): number {
   if (Number(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET)) {
     return Number(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET)
   }
   const fraction = getSkillListingBudgetFraction()
-  const budget = contextWindowTokens
-    ? contextWindowTokens * CHARS_PER_TOKEN * fraction
-    : DEFAULT_CHAR_BUDGET * (fraction / SKILL_BUDGET_CONTEXT_PERCENT)
+  const budget = (contextWindowTokens ?? 200_000) * bytesPerToken * fraction
   return Math.max(1, Math.floor(budget))
 }
 
@@ -63,6 +63,7 @@ export type SkillListingBudgetStats = {
   rawTotalChars: number
   budget: number
   budgetFromEnv: boolean
+  bytesPerToken: number
 }
 
 export function computeSkillListingBudget(
@@ -70,8 +71,9 @@ export function computeSkillListingBudget(
   contextWindowTokens?: number,
   nameOnlyNames?: Set<string>,
   usageScore?: (cmd: Command) => number,
+  bytesPerToken: number = CHARS_PER_TOKEN,
 ): SkillListingBudgetStats {
-  const budget = getCharBudget(contextWindowTokens)
+  const budget = getCharBudget(contextWindowTokens, bytesPerToken)
   const budgetFromEnv = Number(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET) > 0
   const maxDescChars = getSkillListingMaxDescChars()
   const capped: Array<{ name: string; rawLen: number }> = []
@@ -104,6 +106,7 @@ export function computeSkillListingBudget(
       rawTotalChars,
       budget,
       budgetFromEnv,
+      bytesPerToken,
     }
   }
   const isProtected = (e: (typeof entries)[number]) =>
@@ -141,6 +144,7 @@ export function computeSkillListingBudget(
       rawTotalChars,
       budget,
       budgetFromEnv,
+      bytesPerToken,
     }
   }
   const truncatableNameChars =
@@ -168,5 +172,6 @@ export function computeSkillListingBudget(
     rawTotalChars,
     budget,
     budgetFromEnv,
+    bytesPerToken,
   }
 }

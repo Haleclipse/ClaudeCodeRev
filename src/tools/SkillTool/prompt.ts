@@ -52,10 +52,11 @@ export function formatCommandsWithinBudget(
   commands: Command[],
   contextWindowTokens?: number,
   usageScore?: (cmd: Command) => number,
+  bytesPerToken?: number,
 ): string {
   if (commands.length === 0) return ''
 
-  const budget = getCharBudget(contextWindowTokens)
+  const budget = getCharBudget(contextWindowTokens, bytesPerToken)
 
   // Try full descriptions first; skills overridden to 'name-only' list just
   // their name and, like bundled skills, are left out of truncation.

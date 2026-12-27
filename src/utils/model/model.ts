@@ -324,6 +324,39 @@ export function getCanonicalName(fullModelName: ModelName): ModelShortName {
   return firstPartyNameToCanonical(resolved)
 }
 
+// Models counted at 4 bytes per token; the others are counted at 3
+const FOUR_BYTES_PER_TOKEN_MODELS: ReadonlySet<string> = new Set([
+  'claude-3-opus',
+  'claude-3-sonnet',
+  'claude-3-haiku',
+  'claude-3-5-sonnet',
+  'claude-3-5-haiku',
+  'claude-3-7-sonnet',
+  'claude-opus-4-0',
+  'claude-opus-4-1',
+  'claude-opus-4-5',
+  'claude-opus-4-6',
+  'claude-sonnet-4-0',
+  'claude-sonnet-4-5',
+  'claude-sonnet-4-6',
+  'claude-haiku-4-5',
+])
+
+/**
+ * Bytes per token to assume when estimating token counts for `model`: 4 for
+ * the models above and when no model is given, 3 for any other model.
+ */
+export function bytesPerTokenForModel(
+  model: string | null | undefined,
+): number {
+  if (!model) return 4
+  const resolved = parseUserSpecifiedModel(model)
+  const name = getCanonicalName(resolved)
+    .replace(/\[1m\]$/, '')
+    .replace(/[._]/g, '-')
+  return FOUR_BYTES_PER_TOKEN_MODELS.has(name) ? 4 : 3
+}
+
 // @[MODEL LAUNCH]: Update the default model description strings shown to users.
 export function getClaudeAiUserDefaultModelDescription(
   fastMode = false,

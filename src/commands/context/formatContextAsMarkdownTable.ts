@@ -1,6 +1,6 @@
 import { feature } from 'bun:bundle'
 import type { ContextData } from '../../utils/analyzeContext.js'
-import { formatTokens } from '../../utils/format.js'
+import { formatTokenEstimate, formatTokens } from '../../utils/format.js'
 import { getSourceDisplayName } from '../../utils/settings/constants.js'
 import { plural } from '../../utils/stringUtils.js'
 
@@ -204,7 +204,10 @@ export function formatContextAsMarkdownTable(
     output += `| Skill | Source | Tokens |\n`
     output += `|-------|--------|--------|\n`
     for (const skill of skills.skillFrontmatter) {
-      output += `| ${skill.name} | ${getSourceDisplayName(skill.source)} | ${formatTokens(skill.tokens)} |\n`
+      const source =
+        getSourceDisplayName(skill.source) +
+        (skill.pluginName ? ` (${skill.pluginName})` : '')
+      output += `| ${skill.name} | ${source} | ${formatTokenEstimate(skill.tokens)} |\n`
     }
     output += `\n`
   }

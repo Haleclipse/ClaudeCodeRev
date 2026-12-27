@@ -8,11 +8,16 @@ import { computeSkillListingBudget } from '../../tools/SkillTool/listingBudget.j
 import '../../tools/skillToolsEnabled.js'
 import { getContextWindowForModel } from '../../utils/context.js'
 import { logError } from '../../utils/log.js'
+import {
+  bytesPerTokenForModel,
+  getDefaultMainLoopModelSetting,
+  parseUserSpecifiedModel,
+} from '../../utils/model/model.js'
 import { getSkillUsageScore } from '../../utils/suggestions/skillUsageTracking.js'
 
 /**
  * Keeps AppState.skillTruncationStats in step with the main loop model, whose
- * context window sets the skill listing budget.
+ * context window and bytes per token set the skill listing budget.
  */
 export function useSkillListingNotification(): void {
   const setAppState = useSetAppState()
@@ -27,13 +32,15 @@ export function useSkillListingNotification(): void {
             .filter(skill => getSkillOverride(skill) === 'name-only')
             .map(skill => skill.name),
         )
+        const model = parseUserSpecifiedModel(
+          mainLoopModel ?? getDefaultMainLoopModelSetting(),
+        )
         const stats = computeSkillListingBudget(
           skills,
-          mainLoopModel
-            ? getContextWindowForModel(mainLoopModel, getSdkBetas())
-            : undefined,
+          getContextWindowForModel(model, getSdkBetas()),
           nameOnlyNames,
           skill => getSkillUsageScore(skill.name),
+          bytesPerTokenForModel(model),
         )
         setAppState(prev =>
           isEqual(prev.skillTruncationStats, stats)

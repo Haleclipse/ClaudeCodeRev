@@ -141,6 +141,15 @@ type RelativeTimeOptions = {
   numeric?: 'always' | 'auto'
 }
 
+/**
+ * An estimated token count for display: "< 20" for small estimates, otherwise
+ * "~" and the count rounded to the nearest 10.
+ */
+export function formatTokenEstimate(tokens: number): string {
+  if (tokens < 20) return '< 20'
+  return `~${formatTokens(Math.round(tokens / 10) * 10)}`
+}
+
 export function formatRelativeTime(
   date: Date,
   options: RelativeTimeOptions & { now?: Date } = {},
