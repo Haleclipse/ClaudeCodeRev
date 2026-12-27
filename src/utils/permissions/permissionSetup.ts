@@ -156,7 +156,16 @@ function matchesDangerousBashPattern(
 
     // Check for patterns like "python -*" which would match "python -c 'code'"
     if (content.startsWith(`${lowerPattern} -`) && content.endsWith('*')) {
-      return true
+      // Except `python -m <dotted.module>:*`, whose flags name one module
+      const flags = content.slice(lowerPattern.length + 1, -1)
+      if (
+        !(
+          /^python[\d.]*$/.test(lowerPattern) &&
+          /^-m\s+[\w]+\.[\w.]+\s*:$/.test(flags)
+        )
+      ) {
+        return true
+      }
     }
   }
 
