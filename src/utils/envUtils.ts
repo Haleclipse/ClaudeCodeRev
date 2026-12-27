@@ -19,6 +19,11 @@ export function getTeamsDir(): string {
   return join(getClaudeConfigHomeDir(), 'teams')
 }
 
+/** Whether CLAUDE_CODE_SUPERVISED is set. */
+export const isSupervisedMode = memoize(() =>
+  isEnvTruthy(process.env.CLAUDE_CODE_SUPERVISED),
+)
+
 /**
  * Check if NODE_OPTIONS contains a specific flag.
  * Splits on whitespace and checks for exact match to avoid false positives.
