@@ -3429,7 +3429,7 @@
         "src/utils/hooks/events/stop.ts:14",
         "src/utils/hooks/execPromptHook.ts:13",
         "src/utils/hooks/postSamplingHooks.ts:3",
-        "src/utils/hooks/sessionHooks.ts:3",
+        "src/utils/hooks/sessionHooks.ts:4",
         "src/utils/mcpInstructionsDelta.ts:6",
         "src/utils/messageOps.ts:1",
         "src/utils/messagePredicates.ts:1",
