@@ -2705,6 +2705,8 @@ async function* queryModel(
               options.model,
               options.querySource,
               effortLevel,
+              options.spawnedBySkill,
+              options.activeSkill,
             )
 
             const refusalMessage = getErrorMessageIfRefusal(
@@ -3433,6 +3435,8 @@ async function* queryModel(
         options.model,
         options.querySource,
         effortLevel,
+        options.spawnedBySkill,
+        options.activeSkill,
       )
     }
   }
