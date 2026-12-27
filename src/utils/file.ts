@@ -294,46 +294,64 @@ export async function suggestPathUnderCwd(
 }
 
 /**
- * Adds cat -n style line numbers to the content.
+ * Adds cat -n style line numbers to the content. The number is followed by a
+ * tab, or with tabAwareSeparator by `:` when any line starts with a tab.
  */
 export function addLineNumbers({
   content,
   // 1-indexed
   startLine,
+  tabAwareSeparator = false,
 }: {
   content: string
   startLine: number
+  tabAwareSeparator?: boolean
 }): string {
   if (!content) {
     return ''
   }
 
+  const separator =
+    tabAwareSeparator && (content.startsWith('\t') || content.includes('\n\t'))
+      ? ':'
+      : '\t'
   const numbered: string[] = []
   let lineNumber = startLine
   let lineStart = 0
   let newlinePos = content.indexOf('\n')
   while (newlinePos !== -1) {
     numbered.push(
-      formatNumberedLine(content.slice(lineStart, newlinePos), lineNumber++),
+      formatNumberedLine(
+        content.slice(lineStart, newlinePos),
+        lineNumber++,
+        separator,
+      ),
     )
     lineStart = newlinePos + 1
     newlinePos = content.indexOf('\n', lineStart)
   }
-  numbered.push(formatNumberedLine(content.slice(lineStart), lineNumber))
+  numbered.push(
+    formatNumberedLine(content.slice(lineStart), lineNumber, separator),
+  )
   return numbered.join('\n')
 }
 
-function formatNumberedLine(line: string, lineNumber: number): string {
+function formatNumberedLine(
+  line: string,
+  lineNumber: number,
+  separator: string,
+): string {
   const text = line.endsWith('\r') ? line.slice(0, -1) : line
-  return `${lineNumber}\t${text}`
+  return `${lineNumber}${separator}${text}`
 }
 
 /**
- * Inverse of addLineNumbers — strips the `N→` or `N\t` prefix from a single
- * line. Co-located so format changes here and in addLineNumbers stay in sync.
+ * Inverse of addLineNumbers — strips the `N→`, `N\t` or `N:` prefix from a
+ * single line. Co-located so format changes here and in addLineNumbers stay in
+ * sync.
  */
 export function stripLineNumberPrefix(line: string): string {
-  const match = line.match(/^\s*\d+[\u2192\t](.*)$/)
+  const match = line.match(/^\s*\d+[\u2192\t:](.*)$/)
   return match?.[1] ?? line
 }
 

@@ -90,3 +90,11 @@ export const getDefaultFileReadingLimits = memoize((): FileReadingLimits => {
     targetedRangeNudge,
   }
 })
+
+/**
+ * Whether line numbers may be followed by `:` instead of a tab (see
+ * addLineNumbers). Memoized, like the limits above.
+ */
+export const isTabReadSeparatorEnabled = memoize((): boolean => {
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_tab_read_sep', false)
+})

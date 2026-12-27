@@ -37,6 +37,8 @@ export const DESCRIPTION = 'Read a file from the local filesystem.'
 export const LINE_FORMAT_INSTRUCTION =
   '- Results are returned using cat -n format, with line numbers starting at 1'
 
+export const LINE_FORMAT_INSTRUCTION_TAB_AWARE = `${LINE_FORMAT_INSTRUCTION}. Each line is the line number, a single separator (a tab or \`:\`), then the verbatim file content (including any leading whitespace).`
+
 export const OFFSET_INSTRUCTION_DEFAULT =
   "- You can optionally specify a line offset and limit (especially handy for long files), but it's recommended to read the whole file by not providing these parameters"
 

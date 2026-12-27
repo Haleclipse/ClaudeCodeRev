@@ -13,6 +13,7 @@ import {
   convertLeadingTabsToSpaces,
 } from '../../utils/file.js'
 import { readFileSyncCached } from '../../utils/fileReadCache.js'
+import { isTabReadSeparatorEnabled } from '../FileReadTool/limits.js'
 import type { EditInput, FileEdit } from './types.js'
 
 // Claude can't output curly quotes, so we define them as constants here for Claude to use
@@ -481,6 +482,7 @@ export function getSnippetForTwoFileDiff(
     return ''
   }
 
+  const tabAwareSeparator = isTabReadSeparatorEnabled()
   const full = patch.hunks
     .map(_ => ({
       startLine: _.oldStart,
@@ -489,6 +491,7 @@ export function getSnippetForTwoFileDiff(
         .filter(_ => !_.startsWith('-') && !_.startsWith('\\'))
         .map(_ => _.slice(1))
         .join('\n'),
+      tabAwareSeparator,
     }))
     .map(addLineNumbers)
     .join('\n...\n')

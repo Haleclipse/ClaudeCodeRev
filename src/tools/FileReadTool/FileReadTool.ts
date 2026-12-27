@@ -80,12 +80,16 @@ import { jsonStringify } from '../../utils/slowOperations.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import { POWERSHELL_TOOL_NAME } from '../PowerShellTool/toolName.js'
 import { getImageProcessor } from './imageProcessor.js'
-import { getDefaultFileReadingLimits } from './limits.js'
+import {
+  getDefaultFileReadingLimits,
+  isTabReadSeparatorEnabled,
+} from './limits.js'
 import {
   DESCRIPTION,
   FILE_READ_TOOL_NAME,
   getFileUnchangedStub,
   LINE_FORMAT_INSTRUCTION,
+  LINE_FORMAT_INSTRUCTION_TAB_AWARE,
   OFFSET_INSTRUCTION_DEFAULT,
   OFFSET_INSTRUCTION_TARGETED,
   renderPromptTemplate,
@@ -737,12 +741,17 @@ export const FileReadTool = buildTool({
 } satisfies ToolDef<InputSchema, Output>)
 
 function pickLineFormatInstruction(): string {
-  return LINE_FORMAT_INSTRUCTION
+  return isTabReadSeparatorEnabled()
+    ? LINE_FORMAT_INSTRUCTION_TAB_AWARE
+    : LINE_FORMAT_INSTRUCTION
 }
 
 /** Format file content with line numbers. */
 function formatFileLines(file: { content: string; startLine: number }): string {
-  return addLineNumbers(file)
+  return addLineNumbers({
+    ...file,
+    tabAwareSeparator: isTabReadSeparatorEnabled(),
+  })
 }
 
 /**
