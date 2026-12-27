@@ -314,6 +314,7 @@ export function DaemonHub({
   return (
     <Dialog title="Claude Daemon" onCancel={() => onDone()} hideInputGuide>
       <Tabs
+        title={null}
         color="permission"
         selectedTab={selectedTab}
         onTabChange={id => setSelectedTab(id)}

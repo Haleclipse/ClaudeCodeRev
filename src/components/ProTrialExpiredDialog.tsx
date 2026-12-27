@@ -44,8 +44,8 @@ export function ProTrialExpiredDialog({
   ]
 
   return (
-    <Box flexDirection="column" gap={1}>
-      <Box paddingX={1}>
+    <Box flexDirection="column">
+      <Box paddingX={2}>
         <Text color="error">Your Claude Code trial has ended.</Text>
       </Box>
       <Dialog title="What do you want to do?" onCancel={() => onDone()}>

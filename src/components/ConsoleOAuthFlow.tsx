@@ -22,7 +22,6 @@ import { logError } from '../utils/log.js'
 import { getSettings_DEPRECATED } from '../utils/settings/settings.js'
 import { BedrockSetupWizard } from './BedrockSetup/BedrockSetupWizard.js'
 import { Select } from './CustomSelect/select.js'
-import { useIsInsideDialog } from './design-system/Dialog.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { MODAL_PADDING_X } from './design-system/Pane.js'
 import { Spinner } from './Spinner.js'
@@ -70,8 +69,6 @@ export function ConsoleOAuthFlow({
   urlOutdent = 0,
 }: Props): React.ReactNode {
   const insideModal = useIsInsideModal()
-  // No extra padding inside a Dialog
-  const insideDialog = useIsInsideDialog()
   const urlMarginX = (insideModal ? MODAL_PADDING_X : 0) + urlOutdent
   const settings = getSettings_DEPRECATED() || {}
   const forceLoginMethod = forceLoginMethodProp ?? settings.forceLoginMethod
@@ -369,7 +366,7 @@ export function ConsoleOAuthFlow({
     <Box flexDirection="column" gap={1}>
       {oauthStatus.state === 'waiting_for_login' && showPastePrompt && (
         <Box flexDirection="column" key="urlToCopy" gap={1} paddingBottom={1}>
-          <Box paddingX={insideDialog ? undefined : 1}>
+          <Box>
             <Text dimColor>
               Browser didn&apos;t open? Use the url below to sign in{' '}
             </Text>
@@ -409,11 +406,7 @@ export function ConsoleOAuthFlow({
             </Box>
           </Box>
         )}
-      <Box
-        paddingLeft={insideDialog ? undefined : 1}
-        flexDirection="column"
-        gap={1}
-      >
+      <Box flexDirection="column" gap={1}>
         <OAuthStatusMessage
           oauthStatus={oauthStatus}
           mode={mode}
@@ -465,12 +458,10 @@ function OAuthStatusMessage({
   setOAuthStatus,
   setLoginWithClaudeAi,
 }: OAuthStatusMessageProps): React.ReactNode {
-  // No extra top margin inside a Dialog
-  const topMargin = useIsInsideDialog() ? undefined : 1
   switch (oauthStatus.state) {
     case 'idle':
       return (
-        <Box flexDirection="column" gap={1} marginTop={topMargin}>
+        <Box flexDirection="column" gap={1}>
           <Text bold>
             {startingMessage
               ? startingMessage
@@ -498,7 +489,6 @@ function OAuthStatusMessage({
                           </Text>
                         </Text>
                       )}
-                      {'\n'}
                     </Text>
                   ),
                   value: 'claudeai',
@@ -508,7 +498,6 @@ function OAuthStatusMessage({
                     <Text>
                       Anthropic Console account ·{' '}
                       <Text dimColor>API usage billing</Text>
-                      {'\n'}
                     </Text>
                   ),
                   value: 'console',
@@ -520,7 +509,6 @@ function OAuthStatusMessage({
                       <Text dimColor>
                         Amazon Bedrock, Microsoft Foundry, or Vertex AI
                       </Text>
-                      {'\n'}
                     </Text>
                   ),
                   value: 'platform',
@@ -548,7 +536,7 @@ function OAuthStatusMessage({
 
     case 'platform_setup':
       return (
-        <Box flexDirection="column" gap={1} marginTop={topMargin}>
+        <Box flexDirection="column" gap={1}>
           <Text bold>Using 3rd-party platforms</Text>
           <Select
             options={[
@@ -628,7 +616,7 @@ function OAuthStatusMessage({
     case 'bedrock_done':
     case 'vertex_done':
       return (
-        <Box flexDirection="column" gap={1} marginTop={topMargin}>
+        <Box flexDirection="column" gap={1}>
           <Text color="success">{oauthStatus.message}</Text>
           <Text dimColor>
             Press <Text bold>Enter</Text> to restart Claude Code.

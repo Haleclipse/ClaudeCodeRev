@@ -27,7 +27,7 @@ import { Badge } from './Badge.js'
 
 type TabsProps = {
   children: Array<React.ReactElement<TabProps>>
-  title?: string
+  title?: string | null
   color?: keyof Theme
   defaultTab?: string
   hidden?: boolean

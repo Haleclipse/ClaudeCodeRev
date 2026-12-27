@@ -30,7 +30,6 @@ export function LessonListFooter(): React.ReactNode {
       <Byline>
         <KeyboardShortcutHint
           chord={['up', 'down']}
-          format={{ arrowSep: '' }}
           action="select"
         />
         <KeyboardShortcutHint chord="enter" action="open" />

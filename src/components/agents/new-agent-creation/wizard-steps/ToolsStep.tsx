@@ -33,7 +33,6 @@ export function ToolsStep({ tools }: Props): ReactNode {
           <KeyboardShortcutHint chord="enter" action="toggle selection" />
           <KeyboardShortcutHint
             chord={['up', 'down']}
-            format={{ arrowSep: '' }}
             action="navigate"
           />
           <ConfigurableShortcutHint

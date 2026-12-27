@@ -32,7 +32,7 @@ export function SandboxDependenciesTab({ depCheck }: Props): React.ReactNode {
   const rgInstallHint = isMac ? 'brew install ripgrep' : 'apt install ripgrep'
 
   return (
-    <Box flexDirection="column" paddingY={1} gap={1}>
+    <Box flexDirection="column" gap={1}>
       {isMac && (
         <Box flexDirection="column">
           <Text>

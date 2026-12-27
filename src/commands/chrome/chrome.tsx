@@ -144,7 +144,7 @@ function ClaudeInChromeMenu({
 
   return (
     <Dialog
-      title="Claude in Chrome (Beta)"
+      title="Claude in Chrome (beta)"
       onCancel={() => onDone()}
       color="chromeYellow"
     >

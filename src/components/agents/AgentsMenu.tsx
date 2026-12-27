@@ -67,13 +67,8 @@ export function AgentsMenu({
   // Footer under the agent menu and editor screens
   const navigationHint = (
     <ExitHint>
-      Press{' '}
       <Byline>
-        <KeyboardShortcutHint
-          chord={['up', 'down']}
-          format={{ arrowSep: '' }}
-          action="navigate"
-        />
+        <KeyboardShortcutHint chord={['up', 'down']} action="navigate" />
         <KeyboardShortcutHint chord="enter" action="select" />
         <KeyboardShortcutHint chord="escape" action="go back" />
       </Byline>
@@ -276,7 +271,7 @@ export function AgentsMenu({
               <Text dimColor>
                 {exitState.pending
                   ? `Press ${exitState.keyName} again to exit`
-                  : `${LEFT_ARROW}/${RIGHT_ARROW} switch tabs · ${UP_ARROW}${DOWN_ARROW} navigate · Enter select · Esc close`}
+                  : `${LEFT_ARROW}/${RIGHT_ARROW} to switch · ${UP_ARROW}/${DOWN_ARROW} to navigate · Enter to select · Esc to close`}
               </Text>
             </Box>
           </Pane>
@@ -442,7 +437,14 @@ export function AgentsMenu({
             />
           </Dialog>
           <Box marginLeft={2} marginTop={1}>
-            <ExitHint>Press Enter or Esc to go back</ExitHint>
+            <ExitHint>
+              <Byline>
+                <KeyboardShortcutHint
+                  chord={['enter', 'escape']}
+                  action="go back"
+                />
+              </Byline>
+            </ExitHint>
           </Box>
         </>
       )
@@ -474,16 +476,14 @@ export function AgentsMenu({
           </Dialog>
           <Box marginLeft={2} marginTop={1}>
             <ExitHint>
-              Press{' '}
-              <KeyboardShortcutHint
-                chord={['up', 'down']}
-                format={{ arrowSep: '' }}
-                action="navigate"
-              />
-              {', '}
-              <KeyboardShortcutHint chord="enter" action="select" />
-              {', '}
-              <KeyboardShortcutHint chord="escape" action="cancel" />
+              <Byline>
+                <KeyboardShortcutHint
+                  chord={['up', 'down']}
+                  action="navigate"
+                />
+                <KeyboardShortcutHint chord="enter" action="select" />
+                <KeyboardShortcutHint chord="escape" action="cancel" />
+              </Byline>
             </ExitHint>
           </Box>
         </>

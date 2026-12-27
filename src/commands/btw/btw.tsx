@@ -269,7 +269,7 @@ function BtwSideQuestion({
               {history.length > 0 && (
                 <KeyboardShortcutHint chord="x" action="clear history" />
               )}
-              <KeyboardShortcutHint chord="escape" action="dismiss" />
+              <KeyboardShortcutHint chord="escape" action="close" />
             </Byline>
           </Text>
         )}

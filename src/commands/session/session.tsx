@@ -44,12 +44,17 @@ function SessionInfo({ onDone }: Props): React.ReactNode {
   if (!remoteSessionUrl) {
     return (
       <Pane>
+        <Box marginBottom={1}>
+          <Text bold>Remote session</Text>
+        </Box>
         <Text color="warning">
           Not in remote mode. Start with `claude --remote` to use this command.
         </Text>
-        <ExitHint>
-          <KeyboardShortcutHint chord="escape" action="cancel" parens />
-        </ExitHint>
+        <Box marginTop={1}>
+          <ExitHint>
+            <KeyboardShortcutHint chord="escape" action="close" />
+          </ExitHint>
+        </Box>
       </Pane>
     )
   }

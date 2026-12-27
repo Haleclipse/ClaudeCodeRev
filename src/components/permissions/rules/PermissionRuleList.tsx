@@ -766,7 +766,7 @@ export function PermissionRuleList({
             </Box>
           </Tab>
         </Tabs>
-        <Box marginTop={1} paddingLeft={1}>
+        <Box marginTop={1}>
           <ExitHint>
             {headerFocused ? (
               <>←/→ to switch · ↓ to select · Esc to cancel</>
@@ -774,11 +774,11 @@ export function PermissionRuleList({
               <>Type to filter · Enter/↓ to select · ↑ to tabs · Esc to clear</>
             ) : hasDenials && defaultTab === 'recent' ? (
               <>
-                Enter to approve · r to retry · ↑↓ to navigate · Esc to cancel
+                Enter to approve · r to retry · ↑/↓ to navigate · Esc to cancel
               </>
             ) : (
               <>
-                ↑↓ to navigate · Enter to select · ←/→ to switch · Esc to cancel
+                ↑/↓ to navigate · Enter to select · ←/→ to switch · Esc to cancel
               </>
             )}
           </ExitHint>

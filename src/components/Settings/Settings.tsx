@@ -69,8 +69,7 @@ export function Settings({
     if (tabsHidden) {
       return
     }
-    // TODO: Update to "Settings" dialog once we define '/settings'.
-    onClose('Status dialog dismissed', { display: 'system' })
+    onClose('Settings dialog dismissed', { display: 'system' })
   }
 
   // Disable when submenu is open so the submenu's Dialog can handle ESC,
@@ -122,6 +121,7 @@ export function Settings({
   return (
     <Pane color="permission">
       <Tabs
+        title="Settings"
         color="permission"
         selectedTab={selectedTab}
         onTabChange={setSelectedTab}

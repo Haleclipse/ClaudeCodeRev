@@ -122,7 +122,7 @@ export function ThinkingToggle({
               action="confirm:no"
               context="Confirmation"
               fallback="Esc"
-              description="exit"
+              description="cancel"
             />
           </Byline>
         )}

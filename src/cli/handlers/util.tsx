@@ -55,13 +55,16 @@ export async function setupTokenHandler(root: Root): Promise<void> {
                 </Text>
               </Box>
             )}
-            <ConsoleOAuthFlow
-              onDone={() => {
-                void resolve()
-              }}
-              mode="setup-token"
-              startingMessage="This will guide you through long-lived (1-year) auth token setup for your Claude account. Claude subscription required."
-            />
+            <Box paddingLeft={1}>
+              <ConsoleOAuthFlow
+                onDone={() => {
+                  void resolve()
+                }}
+                mode="setup-token"
+                startingMessage="This will guide you through long-lived (1-year) auth token setup for your Claude account. Claude subscription required."
+                urlOutdent={1}
+              />
+            </Box>
           </Box>
         </KeybindingSetup>
       </AppStateProvider>,

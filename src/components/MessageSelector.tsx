@@ -459,7 +459,7 @@ export function MessageSelector({
           {!error && hasMessagesToSelect && (
             <KeyboardShortcutHint chord="enter" action="continue" />
           )}
-          <KeyboardShortcutHint chord="escape" action="exit" />
+          <KeyboardShortcutHint chord="escape" action="cancel" />
         </Byline>
       }
     >

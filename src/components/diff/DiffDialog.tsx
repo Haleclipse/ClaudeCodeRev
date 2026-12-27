@@ -278,6 +278,7 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
       }
     >
       <Tabs
+        title={null}
         hidden={sources.length <= 1}
         selectedTab={String(sourceIndex)}
         onTabChange={id => setSourceIndex(Number(id))}

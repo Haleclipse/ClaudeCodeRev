@@ -1002,7 +1002,6 @@ function ElicitationFormDialog({
           />
           <KeyboardShortcutHint
             chord={['up', 'down']}
-            format={{ arrowSep: '' }}
             action="navigate"
           />
           {currentField && (

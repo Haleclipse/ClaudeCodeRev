@@ -1,5 +1,5 @@
 import React from 'react'
-import { Box, color, Text, useTheme } from '../../ink.js'
+import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { CommandResultDisplay } from '../../types/command.js'
 import type { SandboxDependencyCheck } from '../../utils/sandbox/sandbox-adapter.js'
@@ -7,6 +7,7 @@ import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
 import { Select } from '../CustomSelect/select.js'
 import { DocsLink } from '../design-system/DocsLink.js'
+import { ExitHint } from '../design-system/ExitHint.js'
 import { StatusRow } from '../design-system/StatusRow.js'
 import { Pane } from '../design-system/Pane.js'
 import { Tab, Tabs, useTabHeaderFocus } from '../design-system/Tabs.js'
@@ -28,7 +29,6 @@ export function SandboxSettings({
   onComplete,
   depCheck,
 }: Props): React.ReactNode {
-  const [theme] = useTheme()
   const currentEnabled = SandboxManager.isSandboxingEnabled()
   const currentAutoAllow = SandboxManager.isAutoAllowBashIfSandboxedEnabled()
   const hasWarnings = depCheck.warnings.length > 0
@@ -45,30 +45,14 @@ export function SandboxSettings({
   }
 
   const currentMode = getCurrentMode()
-  const currentIndicator = color('success', theme)(`(current)`)
 
   const options = [
+    { label: 'Sandbox BashTool, with auto-allow', value: 'auto-allow' },
     {
-      label:
-        currentMode === 'auto-allow'
-          ? `Sandbox BashTool, with auto-allow ${currentIndicator}`
-          : 'Sandbox BashTool, with auto-allow',
-      value: 'auto-allow',
-    },
-    {
-      label:
-        currentMode === 'regular'
-          ? `Sandbox BashTool, with regular permissions ${currentIndicator}`
-          : 'Sandbox BashTool, with regular permissions',
+      label: 'Sandbox BashTool, with regular permissions',
       value: 'regular',
     },
-    {
-      label:
-        currentMode === 'disabled'
-          ? `No Sandbox ${currentIndicator}`
-          : 'No Sandbox',
-      value: 'disabled',
-    },
+    { label: 'No Sandbox', value: 'disabled' },
   ]
 
   async function handleSelect(value: string) {
@@ -111,6 +95,7 @@ export function SandboxSettings({
       <SandboxModeTab
         showSocketWarning={showSocketWarning}
         options={options}
+        currentMode={currentMode}
         onSelect={handleSelect}
         onComplete={onComplete}
       />
@@ -157,6 +142,11 @@ export function SandboxSettings({
       <Tabs title="Sandbox" color="permission" defaultTab="Mode">
         {tabs}
       </Tabs>
+      <Box marginTop={1}>
+        <ExitHint>
+          ←/→ to switch · ↑/↓ to navigate · Enter to select · Esc to close
+        </ExitHint>
+      </Box>
     </Pane>
   )
 }
@@ -164,17 +154,19 @@ export function SandboxSettings({
 function SandboxModeTab({
   showSocketWarning,
   options,
+  currentMode,
   onSelect,
   onComplete,
 }: {
   showSocketWarning: boolean
   options: Array<{ label: string; value: string }>
+  currentMode: SandboxMode
   onSelect: (value: string) => void
   onComplete: Props['onComplete']
 }): React.ReactNode {
   const { headerFocused, focusHeader } = useTabHeaderFocus()
   return (
-    <Box flexDirection="column" paddingY={1}>
+    <Box flexDirection="column">
       {showSocketWarning && (
         <Box marginBottom={1}>
           <StatusRow status="warning">
@@ -187,6 +179,8 @@ function SandboxModeTab({
       </Box>
       <Select
         options={options}
+        defaultValue={currentMode}
+        defaultFocusValue={currentMode}
         onChange={onSelect}
         onCancel={() => onComplete(undefined, { display: 'skip' })}
         onUpFromFirstItem={focusHeader}

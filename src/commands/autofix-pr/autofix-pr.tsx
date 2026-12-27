@@ -97,16 +97,17 @@ function AutofixPrDialog({
       title="Autofix PR"
       subtitle="Monitor and autofix any issues with the current PR"
       onCancel={handleCancel}
-      hideInputGuide
+      inputGuide={
+        error ? (
+          <KeyboardShortcutHint chord={['escape', 'enter']} action="close" />
+        ) : (
+          <KeyboardShortcutHint chord="escape" action="cancel" />
+        )
+      }
     >
-      <Box flexDirection="column" gap={1} marginBottom={1}>
+      <Box flexDirection="column" gap={1}>
         {error ? (
-          <>
-            <ErrorText error={error} />
-            <Text dimColor>
-              <KeyboardShortcutHint chord={['escape', 'enter']} action="close" />
-            </Text>
-          </>
+          <ErrorText error={error} />
         ) : (
           <>
             <LoadingState message={PHASE_MESSAGES[phase]} />
@@ -115,9 +116,6 @@ function AutofixPrDialog({
                 PR: <Link url={foundPr.url}>{foundPr.ref}</Link>
               </Text>
             )}
-            <Text dimColor>
-              <KeyboardShortcutHint chord="escape" action="cancel" />
-            </Text>
           </>
         )}
       </Box>

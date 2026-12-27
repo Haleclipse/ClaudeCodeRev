@@ -113,7 +113,7 @@ function VersionDialog({
           )}
         </Box>
         <ExitHint>
-          <KeyboardShortcutHint chord="escape" action="dismiss" />
+          <KeyboardShortcutHint chord="escape" action="close" />
         </ExitHint>
       </Box>
     </Pane>

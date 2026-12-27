@@ -22,7 +22,7 @@ export function SandboxOverridesTab({ onComplete }: Props): React.ReactNode {
 
   if (!isEnabled) {
     return (
-      <Box flexDirection="column" paddingY={1}>
+      <Box flexDirection="column">
         <Text color="subtle">
           Sandbox is not enabled. Enable sandbox to configure override settings.
         </Text>
@@ -32,7 +32,7 @@ export function SandboxOverridesTab({ onComplete }: Props): React.ReactNode {
 
   if (isLocked) {
     return (
-      <Box flexDirection="column" paddingY={1}>
+      <Box flexDirection="column">
         <Text color="subtle">
           Override settings are managed by a higher-priority configuration and
           cannot be changed locally.
@@ -101,7 +101,7 @@ function OverridesSelect({
   }
 
   return (
-    <Box flexDirection="column" paddingY={1}>
+    <Box flexDirection="column">
       <Box marginBottom={1}>
         <Text bold>Configure overrides</Text>
       </Box>

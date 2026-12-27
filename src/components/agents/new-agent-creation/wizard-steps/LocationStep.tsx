@@ -30,7 +30,6 @@ export function LocationStep(): ReactNode {
         <Byline>
           <KeyboardShortcutHint
             chord={['up', 'down']}
-            format={{ arrowSep: '' }}
             action="navigate"
           />
           <KeyboardShortcutHint chord="enter" action="select" />

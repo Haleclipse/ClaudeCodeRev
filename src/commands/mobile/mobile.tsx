@@ -70,7 +70,7 @@ function MobileQRCode({ onDone }: Props): React.ReactNode {
   return (
     <Pane>
       <Box flexDirection="column" onKeyDown={handleKeyDown}>
-        <Tabs>
+        <Tabs title="Mobile">
           <Tab title="iOS" id="ios">
             <PlatformQRCode qrCode={qrCodes.ios} url={PLATFORMS.ios.url} />
           </Tab>
@@ -85,8 +85,8 @@ function MobileQRCode({ onDone }: Props): React.ReactNode {
         {/* Controls */}
         <ExitHint>
           <Byline>
-            <KeyboardShortcutHint chord="tab" action="switch" />
-            <KeyboardShortcutHint chord="escape" action="cancel" />
+            <KeyboardShortcutHint chord={['left', 'right']} action="switch" />
+            <KeyboardShortcutHint chord="escape" action="close" />
           </Byline>
         </ExitHint>
       </Box>

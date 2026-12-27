@@ -26,7 +26,7 @@ export function ClaudeInChromeOnboarding({ onDone }: Props): React.ReactNode {
 
   return (
     <Dialog
-      title="Claude in Chrome (Beta)"
+      title="Claude in Chrome (beta)"
       onCancel={onDone}
       color="chromeYellow"
     >

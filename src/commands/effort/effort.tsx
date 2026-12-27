@@ -1,9 +1,12 @@
+// biome-ignore-all assist/source/organizeImports: import order sets the module init order
 import * as React from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { CacheMissWarningDialog } from '../../components/CacheMissWarningDialog.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { Heading } from '../../components/design-system/Heading.js'
 import { ExitHint } from '../../components/design-system/ExitHint.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
+import { Pane } from '../../components/design-system/Pane.js'
 import { COMMON_HELP_ARGS } from '../../constants/xml.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
@@ -25,16 +28,25 @@ import {
   getEffortEnvOverride,
   getEffortValueDescription,
   isEffortLevel,
+  MAX_EFFORT_MODELS,
   persistEffortLevel,
   shouldConfirmEffortChange,
   toPersistableEffort,
+  XHIGH_EFFORT_MODELS,
 } from '../../utils/effort.js'
 import { logError } from '../../utils/log.js'
 import type { Theme } from '../../utils/theme.js'
 import { getRainbowColor } from '../../utils/thinking.js'
 
-export const EFFORT_HELP_TEXT =
-  'Usage: /effort [low|medium|high|xhigh|max|auto]\n\nEffort levels:\n- low: Quick, straightforward implementation\n- medium: Balanced approach with standard testing\n- high: Comprehensive implementation with extensive testing\n- xhigh: Extended reasoning with thorough analysis (Opus 4.7 only)\n- max: Maximum capability with deepest reasoning (Opus 4.6/4.7 only)\n- auto: Use the default effort level for your model'
+export const EFFORT_HELP_TEXT = `Usage: /effort [low|medium|high|xhigh|max|auto]
+
+Effort levels:
+- low: Quick, straightforward implementation
+- medium: Balanced approach with standard testing
+- high: Comprehensive implementation with extensive testing
+- xhigh: Extended reasoning with thorough analysis (${XHIGH_EFFORT_MODELS})
+- max: Maximum capability with deepest reasoning (${MAX_EFFORT_MODELS})
+- auto: Use the default effort level for your model`
 
 type EffortCommandResult = {
   message: string
@@ -404,45 +416,63 @@ function EffortSlider({
   const labelGap = (i: number) => ' '.repeat(LABEL_GAPS[i]!)
 
   return (
-    <Box
-      flexDirection="column"
-      tabIndex={0}
-      autoFocus
-      onKeyDown={handleKeyDown}
-    >
-      <Box height={1} />
-      <Box flexDirection="column" alignItems="center" width="100%">
-        <Box>
-          <Text>Speed</Text>
-          <Text>{titleGap}</Text>
-          <Text>Intelligence</Text>
+    <Pane>
+      <Box
+        flexDirection="column"
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleKeyDown}
+      >
+        <Heading>Effort</Heading>
+        <Box height={1} />
+        <Box flexDirection="column" alignItems="center" width="100%">
+          <Box>
+            <Text>Speed</Text>
+            <Text>{titleGap}</Text>
+            <Text>Intelligence</Text>
+          </Box>
+          <Box>
+            <Text dimColor>{trackBefore}</Text>
+            <Text bold>▲</Text>
+            <Text dimColor>{trackAfter}</Text>
+          </Box>
+          <Box>
+            <SliderLevelLabel
+              level={SLIDER_LEVELS[0]!}
+              selected={index === 0}
+            />
+            <Text>{labelGap(0)}</Text>
+            <SliderLevelLabel
+              level={SLIDER_LEVELS[1]!}
+              selected={index === 1}
+            />
+            <Text>{labelGap(1)}</Text>
+            <SliderLevelLabel
+              level={SLIDER_LEVELS[2]!}
+              selected={index === 2}
+            />
+            <Text>{labelGap(2)}</Text>
+            <SliderLevelLabel
+              level={SLIDER_LEVELS[3]!}
+              selected={index === 3}
+            />
+            <Text>{labelGap(3)}</Text>
+            <SliderLevelLabel
+              level={SLIDER_LEVELS[4]!}
+              selected={index === 4}
+            />
+          </Box>
         </Box>
-        <Box>
-          <Text dimColor>{trackBefore}</Text>
-          <Text bold>▲</Text>
-          <Text dimColor>{trackAfter}</Text>
-        </Box>
-        <Box>
-          <SliderLevelLabel level={SLIDER_LEVELS[0]!} selected={index === 0} />
-          <Text>{labelGap(0)}</Text>
-          <SliderLevelLabel level={SLIDER_LEVELS[1]!} selected={index === 1} />
-          <Text>{labelGap(1)}</Text>
-          <SliderLevelLabel level={SLIDER_LEVELS[2]!} selected={index === 2} />
-          <Text>{labelGap(2)}</Text>
-          <SliderLevelLabel level={SLIDER_LEVELS[3]!} selected={index === 3} />
-          <Text>{labelGap(3)}</Text>
-          <SliderLevelLabel level={SLIDER_LEVELS[4]!} selected={index === 4} />
-        </Box>
+        <Box height={1} />
+        <ExitHint>
+          <Byline>
+            <KeyboardShortcutHint chord={['left', 'right']} action="adjust" />
+            <KeyboardShortcutHint chord="enter" action="confirm" />
+            <KeyboardShortcutHint chord="escape" action="cancel" />
+          </Byline>
+        </ExitHint>
       </Box>
-      <Box height={2} />
-      <ExitHint>
-        <Byline>
-          <KeyboardShortcutHint chord={['left', 'right']} action="adjust" />
-          <KeyboardShortcutHint chord="enter" action="confirm" />
-          <KeyboardShortcutHint chord="escape" action="cancel" />
-        </Byline>
-      </ExitHint>
-    </Box>
+    </Pane>
   )
 }
 

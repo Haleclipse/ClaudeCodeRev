@@ -32,7 +32,6 @@ const inputGuide = (
   <Byline>
     <KeyboardShortcutHint
       chord={['up', 'down']}
-      format={{ arrowSep: '' }}
       action="navigate"
     />
     <KeyboardShortcutHint chord="space" action="toggle" />

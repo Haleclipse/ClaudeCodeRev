@@ -168,7 +168,7 @@ function SessionCost({
   const suffix = isThinClient ? ' (remote)' : ''
 
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" gap={1}>
       <Heading>Session{suffix}</Heading>
       <Text dimColor>{isThinClient ? remoteCost : localCost}</Text>
     </Box>

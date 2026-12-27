@@ -239,7 +239,7 @@ function StatsContent({
       <Box flexDirection="row" gap={1} marginBottom={1}>
         <Tabs
           initialHeaderFocused
-          title=""
+          title={null}
           color="claude"
           selectedTab={activeTab}
           onTabChange={tab => setActiveTab(tab as 'Overview' | 'Models')}
@@ -764,7 +764,6 @@ function ModelsTab({
             <KeyboardShortcutHint
               chord={['up', 'down']}
               action="scroll"
-              format={{ arrowSep: '' }}
               parens
             />
           </Text>

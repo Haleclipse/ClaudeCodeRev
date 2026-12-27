@@ -27,6 +27,7 @@ import {
   updateSettingsForSource,
 } from '../../utils/settings/settings.js'
 import { plural } from '../../utils/stringUtils.js'
+import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { EmptyState } from '../design-system/EmptyState.js'
 import {
@@ -355,7 +356,14 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
       <Dialog
         title="Skills"
         onCancel={() => onExit('Skills dialog dismissed', { display: 'system' })}
-        hideInputGuide
+        inputGuide={
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Confirmation"
+            fallback="Esc"
+            description="close"
+          />
+        }
       >
         <EmptyState hint="Create skills in .claude/skills/ or ~/.claude/skills/">
           No skills found

@@ -61,7 +61,7 @@ function PermissionDescription(): React.ReactNode {
 
 function DirectoryDisplay({ path }: { path: string }): React.ReactNode {
   return (
-    <Box flexDirection="column" paddingX={2} gap={1}>
+    <Box flexDirection="column" gap={1}>
       <Text color="permission">{path}</Text>
       <PermissionDescription />
     </Box>
@@ -86,7 +86,7 @@ function DirectoryInput({
   return (
     <Box flexDirection="column">
       <Text>Enter the path to the directory:</Text>
-      <Box borderDimColor borderStyle="round" marginY={1} paddingLeft={1}>
+      <Box borderDimColor borderStyle="round" marginTop={1} paddingLeft={1}>
         <TextInput
           showCursor
           placeholder={`Directory path${figures.ellipsis}`}
@@ -271,7 +271,7 @@ export function AddWorkspaceDirectory({
             />
           </Box>
         ) : (
-          <Box flexDirection="column" gap={1} marginX={2}>
+          <Box flexDirection="column" gap={1}>
             <PermissionDescription />
             <DirectoryInput
               value={directoryInput}

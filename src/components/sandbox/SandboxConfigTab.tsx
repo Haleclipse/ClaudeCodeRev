@@ -23,7 +23,7 @@ export function SandboxConfigTab(): React.ReactNode {
 
   if (!isEnabled) {
     return (
-      <Box flexDirection="column" paddingY={1}>
+      <Box flexDirection="column">
         <Text color="subtle">Sandbox is not enabled</Text>
         {warningsNote}
       </Box>
@@ -38,7 +38,7 @@ export function SandboxConfigTab(): React.ReactNode {
   const globPatternWarnings = SandboxManager.getLinuxGlobPatternWarnings()
 
   return (
-    <Box flexDirection="column" paddingY={1}>
+    <Box flexDirection="column">
       {/* Excluded Commands */}
       <Box flexDirection="column">
         <Text bold color="permission">

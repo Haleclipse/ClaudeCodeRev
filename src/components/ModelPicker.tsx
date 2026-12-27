@@ -312,7 +312,6 @@ export function ModelPicker({
                 <KeyboardShortcutHint
                   chord={['left', 'right']}
                   action="adjust"
-                  format={{ arrowSep: ' ' }}
                 />
               </Text>
             </Text>

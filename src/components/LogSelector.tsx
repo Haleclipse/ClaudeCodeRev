@@ -1189,7 +1189,7 @@ export function LogSelector({
       <Pane color="suggestion">
         <Box flexShrink={0}>
           <Text bold color="suggestion">
-            Resume Session
+            Resume session
             {viewMode === 'list' && displayedLogs.length > visibleCount && (
               <Text dimColor>
                 {' '}
