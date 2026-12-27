@@ -11,6 +11,10 @@ const PROTECTED_PATH_SEGMENTS = new Set([
   'config',
   'objects',
   'refs',
+  '.claude',
+  'skills',
+  'commands',
+  'agents',
 ])
 
 /** Case-insensitive substring match of the model against any of the patterns */
