@@ -112,7 +112,7 @@ import type {
   SkillHookMatcher,
   PromptHook,
 } from './settings/types.js'
-import { getHookDisplayText } from './hooks/hooksSettings.js'
+import { getHookDisplayText, getHookLabel } from './hooks/hooksSettings.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { firstLineOf } from './stringUtils.js'
@@ -873,11 +873,13 @@ function processHookJSONOutput({
 }
 
 /**
- * Execute a command-based hook using bash or PowerShell.
+ * Execute a command-based hook using bash or PowerShell, or, when the hook has
+ * `args` (exec form), by spawning the command directly.
  *
  * Shell resolution: hook.shell → getDefaultShell(). PowerShell hooks spawn pwsh
  * with -NoProfile -NonInteractive -Command and skip bash-specific prep
  * (POSIX path conversion, .sh auto-prepend, CLAUDE_CODE_SHELL_PREFIX).
+ * Exec form skips the same prep and involves no shell.
  * See docs/design/ps-shell-selection.md §5.1.
  */
 async function execCommandHook(
@@ -927,6 +929,15 @@ async function execCommandHook(
 
   const isPowerShell = shellType === 'powershell'
 
+  // Exec form (`args` set): the command is spawned directly, without a shell
+  const isExecForm = hook.args !== undefined
+  if (isExecForm && /\s/.test(hook.command) && !/[\\/]/.test(hook.command)) {
+    logForDebugging(
+      `Hook command "${hook.command}" has both "args" and whitespace in "command". Exec form treats "command" as a single executable name; move the rest into "args". Example: { "command": "node", "args": ["script.js"] }.`,
+      { level: 'warn' },
+    )
+  }
+
   // --
   // Windows bash path: hooks run via Git Bash (Cygwin), NOT cmd.exe.
   //
@@ -938,11 +949,11 @@ async function execCommandHook(
   // C:\Users\foo -> /c/Users/foo, UNC preserved, slashes flipped. Memoized
   // (LRU-500) so repeated calls are cheap.
   //
-  // PowerShell path: use native paths — skip the conversion entirely.
-  // PowerShell expects Windows paths on Windows (and native paths on
+  // PowerShell path and exec form: use native paths — skip the conversion
+  // entirely. PowerShell expects Windows paths on Windows (and native paths on
   // Unix where pwsh is also available).
   const toHookPath =
-    isWindows && !isPowerShell
+    isWindows && !isPowerShell && !isExecForm
       ? (p: string) => windowsPathToPosixPath(p)
       : (p: string) => p
 
@@ -951,23 +962,34 @@ async function execCommandHook(
   // reference $CLAUDE_PROJECT_DIR always resolve relative to the real repo root.
   const projectDir = getProjectRoot()
 
-  // Substitute ${CLAUDE_PLUGIN_ROOT} and ${user_config.X} in the command string.
-  // Order matches MCP/LSP (plugin vars FIRST, then user config) so a user-
-  // entered value containing the literal text ${CLAUDE_PLUGIN_ROOT} is treated
-  // as opaque — not re-interpreted as a template.
+  // Substitute placeholders in the command string of a shell-form plugin hook:
+  // the plugin path variables for PowerShell only (bash hooks get them from the
+  // environment), ${user_config.X} for both. Order matches MCP/LSP (plugin vars
+  // FIRST, then user config) so a user-entered value containing the literal text
+  // ${CLAUDE_PLUGIN_ROOT} is treated as opaque — not re-interpreted as a
+  // template.
   let command = hook.command
   let pluginOpts: ReturnType<typeof loadPluginOptions> | undefined
-  // Fail clearly when the command references a plugin variable that has no
-  // value here (skill hooks only get CLAUDE_PLUGIN_ROOT, the skill root).
+  // Fail clearly when the command or an argument references a plugin variable
+  // that has no value here (skill hooks only get CLAUDE_PLUGIN_ROOT, the skill
+  // root).
   for (const [variable, value] of [
     ['CLAUDE_PLUGIN_ROOT', pluginRoot || skillRoot],
     ['CLAUDE_PLUGIN_DATA', pluginRoot],
   ] as const) {
-    if (value || !command.includes('${' + variable + '}')) continue
+    if (value) continue
+    const placeholder = '${' + variable + '}'
+    if (
+      !hook.command.includes(placeholder) &&
+      !hook.args?.some(arg => arg.includes(placeholder))
+    ) {
+      continue
+    }
+    const text = getHookDisplayText(hook)
     throw new Error(
       skillRoot
-        ? `Hook command references \${${variable}} but only \${CLAUDE_PLUGIN_ROOT} is available for skill hooks (\${CLAUDE_PLUGIN_DATA} is plugin-only). Command: ${command}`
-        : `Hook command references \${${variable}} but the hook is not associated with a plugin. This variable is only available in hooks defined in a plugin's hooks/hooks.json file, not in settings.json. Command: ${command}`,
+        ? `Hook command references \${${variable}} but only \${CLAUDE_PLUGIN_ROOT} is available for skill hooks (\${CLAUDE_PLUGIN_DATA} is plugin-only). Command: ${text}`
+        : `Hook command references \${${variable}} but the hook is not associated with a plugin. This variable is only available in hooks defined in a plugin's hooks/hooks.json file, not in settings.json. Command: ${text}`,
     )
   }
   if (pluginRoot) {
@@ -983,32 +1005,71 @@ async function execCommandHook(
           (pluginId ? ` (${pluginId} — run /plugin to reinstall)` : ''),
       )
     }
-    // Inline both ROOT and DATA substitution instead of calling
-    // substitutePluginVariables(). That helper normalizes \ → / on Windows
-    // unconditionally — correct for bash (toHookPath already produced /c/...
-    // so it's a no-op) but wrong for PS where toHookPath is identity and we
-    // want native C:\... backslashes. Inlining also lets us use the function-
-    // form .replace() so paths containing $ aren't mangled by $-pattern
-    // interpretation (rare but possible: \\server\c$\plugin).
-    const rootPath = toHookPath(pluginRoot)
-    command = command.replaceAll('${CLAUDE_PLUGIN_ROOT}', () => rootPath)
-    if (pluginId) {
-      const dataPath = toHookPath(getPluginDataDir(pluginId))
-      command = command.replaceAll('${CLAUDE_PLUGIN_DATA}', () => dataPath)
-    }
     if (pluginId) {
       pluginOpts = loadPluginOptions(pluginId)
+    }
+    if (!isExecForm) {
+      if (isPowerShell) {
+        // Inline the path substitutions instead of calling
+        // substitutePluginVariables(). That helper normalizes \ → / on Windows
+        // unconditionally — wrong for PS where toHookPath is identity and we
+        // want native C:\... backslashes. Inlining also lets us use the
+        // function-form .replace() so paths containing $ aren't mangled by
+        // $-pattern interpretation (rare but possible: \\server\c$\plugin).
+        const rootPath = toHookPath(pluginRoot)
+        command = command.replaceAll('${CLAUDE_PLUGIN_ROOT}', () => rootPath)
+        const projectPath = toHookPath(projectDir)
+        command = command.replaceAll('${CLAUDE_PROJECT_DIR}', () => projectPath)
+        if (pluginId) {
+          const dataPath = toHookPath(getPluginDataDir(pluginId))
+          command = command.replaceAll('${CLAUDE_PLUGIN_DATA}', () => dataPath)
+        }
+      }
       // Throws if a referenced key is missing — that means the hook uses a key
       // that's either not declared in manifest.userConfig or not yet configured.
       // Caught upstream like any other hook exec failure.
-      command = substituteUserConfigVariables(command, pluginOpts)
+      if (pluginOpts) {
+        command = substituteUserConfigVariables(command, pluginOpts)
+      }
     }
   }
+
+  // Exec form: the argv for spawn(). Placeholders are replaced as plain text in
+  // the command and in each argument, so no value reaches a shell parser.
+  let execArgv: [string, string[]] | undefined
+  if (hook.args !== undefined) {
+    const root = pluginRoot ?? skillRoot
+    const dataPluginId = pluginRoot && pluginId ? pluginId : undefined
+    const substitute = (value: string): string => {
+      if (!value.includes('${')) return value
+      value = value.replaceAll('${CLAUDE_PROJECT_DIR}', () => projectDir)
+      if (root) {
+        value = value.replaceAll('${CLAUDE_PLUGIN_ROOT}', () => root)
+      }
+      if (dataPluginId) {
+        value = value.replaceAll('${CLAUDE_PLUGIN_DATA}', () =>
+          getPluginDataDir(dataPluginId),
+        )
+      }
+      if (pluginOpts) {
+        value = substituteUserConfigVariables(value, pluginOpts)
+      }
+      return value
+    }
+    execArgv = [substitute(hook.command), hook.args.map(substitute)]
+  }
+
+  const displayCommand = getHookDisplayText(hook)
 
   // On Windows (bash only), auto-prepend `bash` for .sh scripts so they
   // execute instead of opening in the default file handler. PowerShell
   // runs .ps1 files natively — no prepend needed.
-  if (isWindows && !isPowerShell && command.trim().match(/\.sh(\s|$|")/)) {
+  if (
+    isWindows &&
+    !isPowerShell &&
+    !isExecForm &&
+    command.trim().match(/\.sh(\s|$|")/)
+  ) {
     if (!command.trim().startsWith('bash ')) {
       command = `bash ${command}`
     }
@@ -1018,8 +1079,9 @@ async function execCommandHook(
   // (formatShellPrefixCommand uses shell-quote). This makes no sense for
   // PowerShell — see design §8.1. For now PS hooks ignore the prefix;
   // a CLAUDE_CODE_PS_SHELL_PREFIX (or shell-aware prefix) is a follow-up.
+  // Exec form has no command line to wrap.
   const finalCommand =
-    !isPowerShell && process.env.CLAUDE_CODE_SHELL_PREFIX
+    !isPowerShell && !isExecForm && process.env.CLAUDE_CODE_SHELL_PREFIX
       ? formatShellPrefixCommand(process.env.CLAUDE_CODE_SHELL_PREFIX, command)
       : command
 
@@ -1097,7 +1159,9 @@ async function execCommandHook(
   }
 
   // --
-  // Spawn. Two completely separate paths:
+  // Spawn. Three completely separate paths:
+  //
+  //   Exec form: spawn(command, args) — no shell option, nothing is parsed.
   //
   //   Bash: spawn(cmd, [], { shell: <gitBashPath | true> }) — the shell
   //   option makes Node pass the whole string to the shell for parsing.
@@ -1109,8 +1173,18 @@ async function execCommandHook(
   //
   // findGitBashPath() returns null when Git Bash is not installed; bash hooks
   // then throw. PowerShell hooks never call it.
+  //
+  // Off Windows the two shell forms are detached: the child starts a new
+  // session, without a controlling terminal.
+  const detached = !isWindows
   let child: ChildProcessWithoutNullStreams
-  if (shellType === 'powershell') {
+  if (execArgv) {
+    child = spawn(execArgv[0], execArgv[1], {
+      env: envVars,
+      cwd: safeCwd,
+      windowsHide: true,
+    }) as ChildProcessWithoutNullStreams
+  } else if (shellType === 'powershell') {
     const pwshPath = await getCachedPowerShellPath()
     if (!pwshPath) {
       throw new Error(
@@ -1122,6 +1196,7 @@ async function execCommandHook(
     child = spawn(pwshPath, buildPowerShellArgs(finalCommand), {
       env: envVars,
       cwd: safeCwd,
+      detached,
       // Prevent visible console window on Windows (no-op on other platforms)
       windowsHide: true,
     }) as ChildProcessWithoutNullStreams
@@ -1138,6 +1213,7 @@ async function execCommandHook(
       env: envVars,
       cwd: safeCwd,
       shell: isWindows ? gitBashPath! : true,
+      detached,
       // Prevent visible console window on Windows (no-op on other platforms)
       windowsHide: true,
     }) as ChildProcessWithoutNullStreams
@@ -1181,7 +1257,7 @@ async function execCommandHook(
       asyncResponse: { async: true, asyncTimeout: hookTimeoutMs },
       hookEvent,
       hookName,
-      command: hook.command,
+      command: displayCommand,
       asyncRewake: hook.asyncRewake,
       rewakeMessage: hook.rewakeMessage,
       rewakeSummary: hook.rewakeSummary,
@@ -1306,7 +1382,7 @@ async function execCommandHook(
             asyncResponse: parsed,
             hookEvent,
             hookName,
-            command: hook.command,
+            command: displayCommand,
             pluginId,
           })
           if (backgrounded) {
@@ -1961,7 +2037,7 @@ export async function getMatchingHooks(
           .map(m => [
             hookDedupKey(
               m,
-              `${m.hook.shell ?? getDefaultShell()}\0${m.hook.command}\0${getIfCondition(m.hook)}`,
+              `${m.hook.shell ?? getDefaultShell()}\0${m.hook.command}\0${jsonStringify(m.hook.args ?? null)}\0${getIfCondition(m.hook)}`,
             ),
             m,
           ]),
@@ -2342,7 +2418,7 @@ export async function* executeHooks({
           type: 'hook_progress',
           hookEvent,
           hookName,
-          command: getHookDisplayText(hook),
+          command: getHookLabel(hook),
           ...(hook.type === 'prompt' && { promptText: hook.prompt }),
           ...('statusMessage' in hook &&
             hook.statusMessage != null && {
@@ -2442,7 +2518,9 @@ export async function* executeHooks({
     })
     const hookId = randomUUID()
     const hookStartMs = Date.now()
-    const hookCommand = getHookDisplayText(hook)
+    const hookCommand = getHookLabel(hook)
+    // Without the statusMessage override: names the command in blocking errors
+    const hookDisplayText = getHookDisplayText(hook)
 
     try {
       const jsonInputRes = getJsonInput(pluginId)
@@ -3011,8 +3089,8 @@ export async function* executeHooks({
         // produced a blocking decision.
         if (result.status === 2 && !processed.blockingError) {
           processed.blockingError = {
-            blockingError: `[${hook.command}]: ${result.stderr || 'No stderr output'}`,
-            command: hook.command,
+            blockingError: `[${hookDisplayText}]: ${result.stderr || 'No stderr output'}`,
+            command: hookDisplayText,
           }
         }
         emitHookResponse({
@@ -3085,8 +3163,8 @@ export async function* executeHooks({
         })
         yield {
           blockingError: {
-            blockingError: `[${hook.command}]: ${result.stderr || 'No stderr output'}`,
-            command: hook.command,
+            blockingError: `[${hookDisplayText}]: ${result.stderr || 'No stderr output'}`,
+            command: hookDisplayText,
           },
           outcome: 'blocking' as const,
           hook,
@@ -3216,7 +3294,7 @@ export async function* executeHooks({
     // also stops the turn
     if (result.updatedToolOutput !== undefined) {
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) replaced tool output`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) replaced tool output`,
       )
       yield {
         updatedToolOutput: result.updatedToolOutput,
@@ -3228,7 +3306,7 @@ export async function* executeHooks({
       result.updatedToolOutput === undefined
     ) {
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) replaced tool output (updatedMCPToolOutput)`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) replaced tool output (updatedMCPToolOutput)`,
       )
       yield {
         updatedMCPToolOutput: result.updatedMCPToolOutput,
@@ -3238,7 +3316,7 @@ export async function* executeHooks({
     // Check for preventContinuation early
     if (result.preventContinuation) {
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) requested preventContinuation`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) requested preventContinuation`,
       )
       yield {
         preventContinuation: true,
@@ -3301,7 +3379,7 @@ export async function* executeHooks({
         result.additionalContext.length,
       )
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) provided additionalContext (${result.additionalContext.length} chars)`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) provided additionalContext (${result.additionalContext.length} chars)`,
       )
       yield {
         additionalContexts: [
@@ -3322,7 +3400,7 @@ export async function* executeHooks({
         result.initialUserMessage.length,
       )
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) provided initialUserMessage (${result.initialUserMessage.length} chars)`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) provided initialUserMessage (${result.initialUserMessage.length} chars)`,
       )
       yield {
         initialUserMessage: await persistHookOutput(
@@ -3335,7 +3413,7 @@ export async function* executeHooks({
 
     if (result.watchPaths && result.watchPaths.length > 0) {
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) provided ${result.watchPaths.length} watchPaths`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) provided ${result.watchPaths.length} watchPaths`,
       )
       yield {
         watchPaths: result.watchPaths,
@@ -3344,7 +3422,7 @@ export async function* executeHooks({
 
     if (result.sessionTitle) {
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) provided sessionTitle (${[...result.sessionTitle].length} chars)`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) provided sessionTitle (${[...result.sessionTitle].length} chars)`,
       )
       yield {
         sessionTitle: result.sessionTitle,
@@ -3354,7 +3432,7 @@ export async function* executeHooks({
     // Check for permission behavior with precedence: deny > defer > ask > allow
     if (result.permissionBehavior) {
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) returned permissionDecision: ${result.permissionBehavior}${result.hookPermissionDecisionReason ? ` (reason: ${result.hookPermissionDecisionReason})` : ''}`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) returned permissionDecision: ${result.permissionBehavior}${result.hookPermissionDecisionReason ? ` (reason: ${result.hookPermissionDecisionReason})` : ''}`,
       )
       // Apply precedence rules
       switch (result.permissionBehavior) {
@@ -3400,7 +3478,7 @@ export async function* executeHooks({
           : undefined
       if (updatedInput) {
         logForDebugging(
-          `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) modified tool input keys: [${Object.keys(updatedInput).join(', ')}]`,
+          `Hook ${hookEvent} (${getHookLabel(result.hook)}) modified tool input keys: [${Object.keys(updatedInput).join(', ')}]`,
         )
       }
       yield {
@@ -3416,7 +3494,7 @@ export async function* executeHooks({
     // Note: Check result.permissionBehavior (this hook's behavior), not the aggregated permissionBehavior
     if (result.updatedInput && result.permissionBehavior === undefined) {
       logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) modified tool input keys: [${Object.keys(result.updatedInput).join(', ')}]`,
+        `Hook ${hookEvent} (${getHookLabel(result.hook)}) modified tool input keys: [${Object.keys(result.updatedInput).join(', ')}]`,
       )
       yield {
         updatedInput: result.updatedInput,
@@ -3919,6 +3997,7 @@ export async function executeHooksOutsideREPL({
 
       // Handle command hooks
       const commandTimeoutMs = hook.timeout ? hook.timeout * 1000 : timeoutMs
+      const displayCommand = getHookDisplayText(hook)
       const { signal: abortSignal, cleanup } = createCombinedAbortSignal(
         signal,
         { timeoutMs: commandTimeoutMs },
@@ -3941,10 +4020,10 @@ export async function executeHooksOutsideREPL({
         cleanup?.()
 
         if (result.aborted) {
-          logForDebugging(`${hookName} [${hook.command}] cancelled`)
+          logForDebugging(`${hookName} [${displayCommand}] cancelled`)
           failureCode ??= 'hook_cancelled'
           return {
-            command: hook.command,
+            command: displayCommand,
             succeeded: false,
             output: 'Hook cancelled',
             blocked: false,
@@ -3952,7 +4031,7 @@ export async function executeHooksOutsideREPL({
         }
 
         logForDebugging(
-          `${hookName} [${hook.command}] completed with status ${result.status}`,
+          `${hookName} [${displayCommand}] completed with status ${result.status}`,
         )
 
         // Parse JSON for any messages to print out.
@@ -3999,7 +4078,7 @@ export async function executeHooksOutsideREPL({
         }
 
         return {
-          command: hook.command,
+          command: displayCommand,
           succeeded: result.status === 0,
           output,
           blocked,
@@ -4013,12 +4092,12 @@ export async function executeHooksOutsideREPL({
         const errorMessage =
           error instanceof Error ? error.message : String(error)
         logForDebugging(
-          `${hookName} [${hook.command}] failed to run: ${errorMessage}`,
+          `${hookName} [${displayCommand}] failed to run: ${errorMessage}`,
           { level: 'error' },
         )
         failureCode ??= 'hook_exec_failed'
         return {
-          command: hook.command,
+          command: displayCommand,
           succeeded: false,
           output: errorMessage,
           blocked: false,
@@ -4538,7 +4617,7 @@ function getHookDefinitionsForTelemetry(
 ): Array<{ type: string; command?: string; prompt?: string; name?: string }> {
   return matchedHooks.map(({ hook }) => {
     if (hook.type === 'command') {
-      return { type: 'command', command: hook.command }
+      return { type: 'command', command: getHookDisplayText(hook) }
     } else if (hook.type === 'prompt') {
       return { type: 'prompt', prompt: hook.prompt }
     } else if (hook.type === 'http') {

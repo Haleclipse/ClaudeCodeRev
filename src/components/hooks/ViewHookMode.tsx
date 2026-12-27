@@ -7,6 +7,7 @@
 import * as React from 'react'
 import { Box, Text } from '../../ink.js'
 import {
+  getHookDisplayText,
   hookSourceDescriptionDisplayString,
   type IndividualHookConfig,
 } from '../../utils/hooks/hooksSettings.js'
@@ -75,7 +76,7 @@ export function ViewHookMode({
             paddingLeft={1}
             paddingRight={1}
           >
-            <Text>{getContentFieldValue(selectedHook.config)}</Text>
+            <Text>{getHookDisplayText(selectedHook.config)}</Text>
           </Box>
         </Box>
         <Text dimColor>
@@ -103,24 +104,5 @@ function getContentFieldLabel(config: IndividualHookConfig['config']): string {
       return 'URL'
     case 'mcp_tool':
       return 'MCP tool'
-  }
-}
-
-/**
- * Get the actual content value for a hook's primary field, bypassing
- * statusMessage so the detail view always shows the real command/prompt/URL/tool.
- */
-function getContentFieldValue(config: IndividualHookConfig['config']): string {
-  switch (config.type) {
-    case 'command':
-      return config.command
-    case 'prompt':
-      return config.prompt
-    case 'agent':
-      return config.prompt
-    case 'http':
-      return config.url
-    case 'mcp_tool':
-      return `${config.server}/${config.tool}`
   }
 }

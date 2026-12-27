@@ -27,18 +27,16 @@ export interface IndividualHookConfig {
   pluginName?: string
 }
 
-/** Get the display text for a hook */
+/**
+ * The hook's own content: the command (with `args`, the command and its
+ * arguments joined by spaces), prompt, URL or tool.
+ */
 export function getHookDisplayText(
   hook: HookCommand | { type: 'callback' | 'function'; statusMessage?: string },
 ): string {
-  // Return custom status message if provided
-  if ('statusMessage' in hook && hook.statusMessage) {
-    return hook.statusMessage
-  }
-
   switch (hook.type) {
     case 'command':
-      return hook.command
+      return hook.args ? [hook.command, ...hook.args].join(' ') : hook.command
     case 'prompt':
       return hook.prompt
     case 'agent':
@@ -52,6 +50,16 @@ export function getHookDisplayText(
     case 'function':
       return 'function'
   }
+}
+
+/** Label for a hook: its custom status message, else its display text */
+export function getHookLabel(
+  hook: HookCommand | { type: 'callback' | 'function'; statusMessage?: string },
+): string {
+  if ('statusMessage' in hook && hook.statusMessage) {
+    return hook.statusMessage
+  }
+  return getHookDisplayText(hook)
 }
 
 export function getAllHooks(appState: AppState): IndividualHookConfig[] {

@@ -10,7 +10,7 @@ import type { HookEvent } from 'src/entrypoints/agentSdkTypes.js'
 import type { HookEventMetadata } from 'src/utils/hooks/hooksConfigManager.js'
 import { Box } from '../../ink.js'
 import {
-  getHookDisplayText,
+  getHookLabel,
   hookSourceHeaderDisplayString,
   type IndividualHookConfig,
 } from '../../utils/hooks/hooksSettings.js'
@@ -65,7 +65,7 @@ export function SelectHookMode({
       <Box flexDirection="column">
         <Select
           options={hooksForSelectedMatcher.map((hook, index) => ({
-            label: `[${hook.config.type}] ${getHookDisplayText(hook.config)}`,
+            label: `[${hook.config.type}] ${getHookLabel(hook.config)}`,
             value: index.toString(),
             description:
               hook.source === 'pluginHook' && hook.pluginName
