@@ -102,8 +102,8 @@ export const call: LocalJSXCommandCall = async (onDone, context) => {
       return
     }
     // A new stop-hook loop becomes the session goal, replacing any goal
-    setGoal(loop.condition, context)
-    onDone('Stop hook set', { display: 'system' })
+    const error = setGoal(loop.condition, context)
+    onDone(error ?? 'Stop hook set', { display: 'system' })
   }
 
   return (

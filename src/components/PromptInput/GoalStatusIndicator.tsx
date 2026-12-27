@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useInterval } from 'usehooks-ts'
 import { GOAL_ICON } from '../../constants/figures.js'
 import { Box, Text } from '../../ink.js'
@@ -25,9 +25,17 @@ export function GoalStatusIndicator({
   const setAt = useAppState(s => s.activeGoal?.setAt)
   const active = setAt !== undefined
 
-  // Re-render once a minute for the elapsed time
-  const [, setTick] = useState(0)
-  useInterval(() => setTick(n => n + 1), active ? 60_000 : null)
+  // Re-render on each whole second of the elapsed time in the first minute,
+  // then on each whole minute
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (setAt === undefined) return
+    const elapsed = Date.now() - setAt
+    const step = elapsed < 60_000 ? 1000 : 60_000
+    const delay = step - (elapsed % step)
+    const timer = setTimeout(set => set(n => n + 1), delay, setTick)
+    return () => clearTimeout(timer)
+  }, [setAt, tick])
 
   // The permission color breathing, when the terminal can show the shades
   const theme = useResolvedTheme()
@@ -56,10 +64,10 @@ export function GoalStatusIndicator({
 
   if (!active) return null
 
-  // Shown from the first minute on
+  // Shown from the first second on
   const elapsedMs = Date.now() - setAt
   const elapsed =
-    elapsedMs < 60_000
+    elapsedMs < 1000
       ? ''
       : ` (${formatDuration(elapsedMs, { mostSignificantOnly: true })})`
 

@@ -1,3 +1,4 @@
+import { logFeatureSad } from '../../services/analytics/featureHealth.js'
 import type { LocalCommandCall } from '../../types/command.js'
 import { plural } from '../../utils/stringUtils.js'
 import {
@@ -19,7 +20,10 @@ export const call: LocalCommandCall = async (args, context) => {
         value: 'No goal set. Usage: `/goal <condition>`',
       }
     }
-    const progress = `${goal.iterations} ${plural(goal.iterations, 'iteration')}`,
+    const progress =
+        goal.iterations === 0
+          ? 'not yet evaluated'
+          : `${goal.iterations} ${plural(goal.iterations, 'turn')}`,
       lastCheck = goal.lastReason ? `\n${formatLastCheck(goal.lastReason)}` : ''
     return {
       type: 'text',
@@ -34,12 +38,16 @@ export const call: LocalCommandCall = async (args, context) => {
     }
   }
   if (condition.length > GOAL_CONDITION_MAX_LENGTH) {
+    logFeatureSad('goal_set', 'too_long')
     return {
       type: 'text',
       value: `Goal condition is limited to ${GOAL_CONDITION_MAX_LENGTH} characters (got ${condition.length})`,
     }
   }
-  setGoal(condition, context)
+  const error = setGoal(condition, context)
+  if (error !== null) {
+    return { type: 'text', value: error }
+  }
   // The goal is sent as a query, so work on it starts right away
   return {
     type: 'query',

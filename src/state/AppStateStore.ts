@@ -384,6 +384,8 @@ export type AppState = DeepImmutable<{
     setAt: number
     /** Why the latest evaluation found the condition unmet */
     lastReason?: string
+    /** Total output tokens when the goal was set or restored */
+    tokensAtStart: number
   }
   inbox: {
     messages: Array<{

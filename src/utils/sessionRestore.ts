@@ -9,7 +9,6 @@ import {
   setOriginalCwd,
   switchSession,
 } from '../bootstrap/state.js'
-import { isGoalEnabled } from '../commands/goal/index.js'
 import { clearSystemPromptSections } from '../constants/systemPromptSections.js'
 import { restoreCostStateForSession } from '../cost-tracker.js'
 import type { AppState } from '../state/AppStateStore.js'
@@ -117,13 +116,11 @@ export function restoreSessionStateFromLog(
   }
 
   // Re-arm a /goal the session left open
-  if (isGoalEnabled()) {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    ;(
-      require('./goalRestore.js') as typeof import('./goalRestore.js')
-    ).restoreGoalFromTranscript(result.messages, setAppState)
-    /* eslint-enable @typescript-eslint/no-require-imports */
-  }
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  ;(
+    require('./goalRestore.js') as typeof import('./goalRestore.js')
+  ).restoreGoalFromTranscript(result.messages, setAppState)
+  /* eslint-enable @typescript-eslint/no-require-imports */
 
   // Restore attribution state (ant-only feature)
   if (
@@ -640,15 +637,13 @@ export async function processResumedConversation(
   }
 
   let initialState = context.initialState
-  if (isGoalEnabled()) {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    ;(
-      require('./goalRestore.js') as typeof import('./goalRestore.js')
-    ).restoreGoalFromTranscript(result.messages, update => {
-      initialState = update(initialState)
-    })
-    /* eslint-enable @typescript-eslint/no-require-imports */
-  }
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  ;(
+    require('./goalRestore.js') as typeof import('./goalRestore.js')
+  ).restoreGoalFromTranscript(result.messages, update => {
+    initialState = update(initialState)
+  })
+  /* eslint-enable @typescript-eslint/no-require-imports */
   return {
     messages: result.messages,
     fileHistorySnapshots: result.fileHistorySnapshots,

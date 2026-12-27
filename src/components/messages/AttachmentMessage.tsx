@@ -3,7 +3,11 @@ import { basename, sep } from 'path'
 import React from 'react'
 import type { Attachment } from 'src/utils/attachments.js'
 import { getDisplayPath } from 'src/utils/file.js'
-import { formatDuration, formatFileSize } from 'src/utils/format.js'
+import {
+  formatDuration,
+  formatFileSize,
+  formatTokens,
+} from 'src/utils/format.js'
 import { getContentText } from 'src/utils/messages.js'
 import type { Theme } from 'src/utils/theme.js'
 import { BLACK_CIRCLE } from '../../constants/figures.js'
@@ -454,36 +458,58 @@ export function AttachmentMessage({
       )
     case 'goal_status': {
       if (attachment.sentinel) return null
-      // An achieved goal also tells how long and how many turns it took
-      const summary =
-        attachment.met &&
-        attachment.durationMs !== undefined &&
-        attachment.iterations !== undefined
-          ? ` (${formatDuration(attachment.durationMs, { mostSignificantOnly: true })} · ${attachment.iterations} ${attachment.iterations === 1 ? 'turn' : 'turns'})`
-          : ''
+      // An achieved goal also tells how long, how many turns and how many
+      // tokens it took, as far as the attachment records them
+      const stats: string[] = []
+      if (attachment.met) {
+        if (attachment.durationMs !== undefined) {
+          stats.push(
+            formatDuration(attachment.durationMs, {
+              mostSignificantOnly: true,
+            }),
+          )
+        }
+        if (attachment.iterations !== undefined) {
+          stats.push(
+            `${attachment.iterations} ${plural(attachment.iterations, 'turn')}`,
+          )
+        }
+        if (attachment.tokens !== undefined) {
+          stats.push(`${formatTokens(attachment.tokens)} tokens`)
+        }
+      }
+      const summary = stats.length > 0 ? ` (${stats.join(' · ')})` : ''
       return (
         <Box flexDirection="column" marginTop={1}>
-          <Box flexDirection="row">
+          <Text>
             <StatusIcon
               status={attachment.met ? 'success' : 'pending'}
               withSpace
             />
             <Text dimColor={!attachment.met}>
-              {attachment.met ? 'Goal achieved' : 'Goal not yet met'} —{' '}
-              {attachment.condition}
+              {attachment.met
+                ? 'Goal achieved'
+                : 'Goal not yet met… continuing'}
             </Text>
             {summary ? <Text dimColor>{summary}</Text> : null}
-            {!verbose && attachment.reason ? (
+            {!verbose ? (
               <Text>
                 {' '}
                 <CtrlOToExpand />
               </Text>
             ) : null}
-          </Box>
+          </Text>
+          {verbose ? (
+            <Box paddingLeft={2}>
+              <Text dimColor wrap="wrap">
+                Goal: {attachment.condition}
+              </Text>
+            </Box>
+          ) : null}
           {verbose && attachment.reason ? (
             <Box paddingLeft={2}>
               <Text dimColor wrap="wrap">
-                {attachment.reason}
+                Reason: {attachment.reason}
               </Text>
             </Box>
           ) : null}
