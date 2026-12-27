@@ -23,11 +23,12 @@ export type ScrollWheelConfig = {
 
 let cachedConfig: ScrollWheelConfig | undefined
 
-/** Cached until the XTVERSION name, the wheel-flood verdict or the JetBrains
- *  verdict changes: the probe reply arrives asynchronously, and a background
- *  session follows the terminal of the client attached to it. Windows Terminal
- *  (WT_SESSION) gets the decay curve as xterm.js does. Wheel-flood terminals
- *  get neither the curve nor the adaptive drain. */
+/** Cached until the XTVERSION name, the wheel-flood, JetBrains, Windows
+ *  Terminal or xterm.js verdict changes: the probe reply arrives
+ *  asynchronously, and a background session follows the terminal of the client
+ *  attached to it. Windows Terminal (WT_SESSION) gets the decay curve as
+ *  xterm.js does. Wheel-flood terminals get no curve; xterm.js ones keep the
+ *  adaptive drain. */
 export function getScrollWheelConfig(): ScrollWheelConfig {
   const xtversion = getXtversionName()
   const attacherCaps = getAttacherCaps()
@@ -35,23 +36,25 @@ export function getScrollWheelConfig(): ScrollWheelConfig {
   const jediTerm = attacherCaps
     ? JETBRAINS_IDES.includes(attacherCaps.terminal ?? '')
     : terminalCapabilities.isJetBrainsIdeTerminal()
+  const wtSession = attacherCaps?.wtSession ?? !!process.env.WT_SESSION
+  const xtermJs = isXtermJs()
   if (
     cachedConfig &&
     cachedConfig.xtversion === (xtversion ?? '(no reply)') &&
     cachedConfig.wheelFlood === wheelFlood &&
-    cachedConfig.jediTerm === jediTerm
+    cachedConfig.jediTerm === jediTerm &&
+    cachedConfig.wtSession === wtSession &&
+    cachedConfig.xtermJs === xtermJs
   ) {
     return cachedConfig
   }
-  const xtermJs = isXtermJs()
-  const wtSession = !!process.env.WT_SESSION
   const platform = process.platform
   cachedConfig = {
     useDecayCurve:
       !wheelFlood && (xtermJs || platform === 'win32' || wtSession),
-    useAdaptiveDrain: xtermJs && !wheelFlood,
+    useAdaptiveDrain: xtermJs,
     // JetBrains terminals: base 2, CLAUDE_CODE_SCROLL_SPEED is not read
-    base: jediTerm ? 2 : readScrollSpeedBase(xtermJs, wheelFlood),
+    base: jediTerm ? 2 : readScrollSpeedBase(xtermJs, wheelFlood, wtSession),
     xtermJs,
     wheelFlood,
     jediTerm,
@@ -65,17 +68,19 @@ export function getScrollWheelConfig(): ScrollWheelConfig {
   return cachedConfig
 }
 
-// Cursor, and the integrated terminal of VS Code 1.92 through 1.104
+// Cursor, the integrated terminal of VS Code 1.92 through 1.104, and a
+// terminal that XTVERSION names xterm.js unless it is VS Code with a readable
+// version
 export function isWheelFloodTerminal(): boolean {
   if (process.env.CURSOR_TRACE_ID !== undefined) return true
   if (process.env.VSCODE_GIT_ASKPASS_MAIN?.includes('cursor')) return true
   if (process.env.TERM_PROGRAM === 'vscode') {
     const version = parseVersion(process.env.TERM_PROGRAM_VERSION)
-    if (version !== null && version >= 1_092_000 && version < 1_105_000) {
-      return true
+    if (version !== null) {
+      return version >= 1_092_000 && version < 1_105_000
     }
   }
-  return false
+  return getXtversionName()?.startsWith('xterm.js') ?? false
 }
 
 // "1.92.0" → 1092000; null when the string is not x.y.z
@@ -86,8 +91,21 @@ function parseVersion(version: string | undefined): number | null {
   return +match[1]! * 1e6 + +match[2]! * 1000 + +match[3]!
 }
 
-/** Read CLAUDE_CODE_SCROLL_SPEED, default 1 (3 in xterm.js terminals, on win32
- *  and in Windows Terminal; 1 in wheel-flood terminals), clamp (0, 20].
+/** Rows per event when CLAUDE_CODE_SCROLL_SPEED is not set: 3 in xterm.js
+ *  terminals, on win32 and in Windows Terminal, 1 in wheel-flood terminals
+ *  and elsewhere */
+export function getDefaultScrollSpeedBase(
+  xtermJs: boolean,
+  wheelFlood: boolean,
+  wtSession: boolean,
+): number {
+  return !wheelFlood && (xtermJs || process.platform === 'win32' || wtSession)
+    ? 3
+    : 1
+}
+
+/** Read CLAUDE_CODE_SCROLL_SPEED, default getDefaultScrollSpeedBase, clamp
+ *  (0, 20].
  *  Some terminals pre-multiply wheel events (ghostty discrete=3, iTerm2
  *  "faster scroll") — base=1 is correct there. Others send 1 event/notch —
  *  set CLAUDE_CODE_SCROLL_SPEED=3 to match vim/nvim/opencode. We can't
@@ -96,12 +114,9 @@ function parseVersion(version: string | undefined): number | null {
 export function readScrollSpeedBase(
   xtermJs: boolean,
   wheelFlood: boolean,
+  wtSession: boolean,
 ): number {
-  const defaultBase =
-    !wheelFlood &&
-    (xtermJs || process.platform === 'win32' || process.env.WT_SESSION)
-      ? 3
-      : 1
+  const defaultBase = getDefaultScrollSpeedBase(xtermJs, wheelFlood, wtSession)
   const raw = process.env.CLAUDE_CODE_SCROLL_SPEED
   if (!raw) return defaultBase
   const n = parseFloat(raw)

@@ -470,5 +470,7 @@ function localTerminalCaps(): AttacherCaps {
     wheelFlood: isWheelFloodTerminal(),
     hyperlinks: supportsHyperlinks(),
     progressReporting: isProgressReportingAvailable(),
+    wtSession: !!process.env.WT_SESSION,
+    isVscodeTerm: process.env.TERM_PROGRAM === 'vscode',
   }
 }

@@ -194,8 +194,10 @@ export function getXtversionName(): string | undefined {
  *  integrated terminals). Combines TERM_PROGRAM env check (fast, sync, but
  *  not forwarded over SSH) with the XTVERSION probe result (async, survives
  *  SSH — query/reply goes through the pty). Early calls may miss the probe
- *  reply — call lazily (e.g. in an event handler) if SSH detection matters. */
+ *  reply — call lazily (e.g. in an event handler) if SSH detection matters.
+ *  Also true in a background session attached from a VS Code terminal. */
 export function isXtermJs(): boolean {
+  if (getAttacherCaps()?.isVscodeTerm) return true
   if (process.env.TERM_PROGRAM === 'vscode') return true
   return xtversionName?.startsWith('xterm.js') ?? false
 }

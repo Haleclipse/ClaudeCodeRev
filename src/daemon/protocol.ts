@@ -224,6 +224,8 @@ export const controlRequestSchema = lazySchema(() => {
           wheelFlood: z.boolean().optional(),
           hyperlinks: z.boolean().optional(),
           progressReporting: z.boolean().optional(),
+          wtSession: z.boolean().optional(),
+          isVscodeTerm: z.boolean().optional(),
         })
         .optional(),
       // The client keeps the last frame on screen while it reconnects
