@@ -1,7 +1,7 @@
 import type { ZodError } from 'zod/v4'
 import { AbortError, ShellError } from './errors.js'
 import { INTERRUPT_MESSAGE_FOR_TOOL_USE } from './messages.js'
-import { tailSurrogateSafe, truncateByCodePoints } from './stringUtils.js'
+import { headSurrogateSafe, tailSurrogateSafe } from './stringUtils.js'
 
 export function formatError(error: unknown): string {
   if (error instanceof AbortError) {
@@ -17,7 +17,7 @@ export function formatError(error: unknown): string {
     return fullMessage
   }
   const halfLength = 5000
-  const start = truncateByCodePoints(fullMessage, halfLength)
+  const start = headSurrogateSafe(fullMessage, halfLength)
   const end = tailSurrogateSafe(fullMessage, halfLength)
   const truncated = fullMessage.length - start.length - end.length
   return `${start}\n\n... [${truncated} characters truncated] ...\n\n${end}`

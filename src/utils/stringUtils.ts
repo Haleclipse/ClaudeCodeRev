@@ -52,6 +52,17 @@ export function truncateByCodePoints(str: string, max: number): string {
 }
 
 /**
+ * The first `max` UTF-16 units of `str`, dropping a trailing high surrogate
+ * left by the cut.
+ */
+export function headSurrogateSafe(str: string, max: number): string {
+  if (str.length <= max) return str
+  const head = str.slice(0, max)
+  const last = head.charCodeAt(max - 1)
+  return last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head
+}
+
+/**
  * The last `max` UTF-16 units of `str`, dropping a leading low surrogate left
  * by the cut.
  */
