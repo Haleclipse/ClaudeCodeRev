@@ -43,17 +43,15 @@ function findFiredRoutines(
   watermark: string,
 ): { fired: RoutineTrigger[]; nextWatermark: string } {
   let newest = watermark
-  return {
-    fired: triggers.filter(routine => {
-      if (!routine.run_once_at || !routine.last_fired_at) return false
-      if (!isAfter(routine.last_fired_at, watermark)) return false
-      if (isAfter(routine.last_fired_at, newest)) {
-        newest = routine.last_fired_at
-      }
-      return true
-    }),
-    nextWatermark: newest,
-  }
+  const fired = triggers.filter(routine => {
+    if (!routine.run_once_at || !routine.last_fired_at) return false
+    if (!isAfter(routine.last_fired_at, watermark)) return false
+    if (isAfter(routine.last_fired_at, newest)) {
+      newest = routine.last_fired_at
+    }
+    return true
+  })
+  return { fired, nextWatermark: newest }
 }
 
 function formatRoutineNotification(fired: RoutineTrigger[]): {
