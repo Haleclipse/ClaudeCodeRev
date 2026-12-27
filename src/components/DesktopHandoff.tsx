@@ -46,9 +46,20 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
   const [error, setError] = useState<string | null>(null)
   const [downloadMessage, setDownloadMessage] = useState<string>('')
 
-  // Handle keyboard input for error and prompt-download states: raw keys for
-  // "any key" dismiss and the y/n prompt
+  // Handle keyboard input for error and prompt-download states: Esc or Ctrl+C/D
+  // cancel, then raw keys for "any key" dismiss and the y/n prompt
   function handleKeyDown(e: KeyboardEvent): void {
+    if (
+      e.key === 'escape' ||
+      ((e.ctrl || e.meta) && (e.key === 'c' || e.key === 'd'))
+    ) {
+      e.preventDefault()
+      onDone(
+        `Cancelled. Learn more about Claude Desktop at ${DESKTOP_DOCS_URL}`,
+        { display: 'system' },
+      )
+      return
+    }
     if (e.ctrl || e.meta) return
     if (state === 'error') {
       e.preventDefault()
@@ -56,14 +67,14 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
       return
     }
     if (state === 'prompt-download') {
-      if ((e.key === 'y' || e.key === 'Y') && !e.ctrl && !e.meta) {
+      if (e.key === 'y' || e.key === 'Y') {
         e.preventDefault()
         openBrowser(getDownloadUrl()).catch(() => {})
         onDone(
           `Starting download. Re-run /desktop once you\u2019ve installed the app.\nLearn more at ${DESKTOP_DOCS_URL}`,
           { display: 'system' },
         )
-      } else if ((e.key === 'n' || e.key === 'N') && !e.ctrl && !e.meta) {
+      } else if (e.key === 'n' || e.key === 'N') {
         e.preventDefault()
         onDone(
           `The desktop app is required for /desktop. Learn more at ${DESKTOP_DOCS_URL}`,
@@ -169,5 +180,9 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
     success: 'Opening in Claude Desktop…',
   }
 
-  return <LoadingState message={messages[state]} />
+  return (
+    <Box paddingX={2}>
+      <LoadingState message={messages[state]} />
+    </Box>
+  )
 }
