@@ -1,5 +1,6 @@
 import figures from 'figures'
 import * as React from 'react'
+import { getGatewayAuth } from '../bootstrap/state.js'
 import { color, Text } from '../ink.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
 import { getWIFStatusLine } from '../services/wif/wifDetect.js'
@@ -374,6 +375,7 @@ export function buildAPIProviderProperties(): Property[] {
     foundry: 'Microsoft Foundry',
     anthropicAws: 'Claude Platform on AWS',
     mantle: 'Amazon Bedrock (Mantle)',
+    gateway: 'Cloud gateway',
   }
 
   if (apiProvider !== 'firstParty') {
@@ -500,6 +502,14 @@ export function buildAPIProviderProperties(): Property[] {
     if (isEnvTruthy(process.env.CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH)) {
       properties.push({
         value: 'Claude Platform on AWS auth skipped',
+      })
+    }
+  } else if (apiProvider === 'gateway') {
+    const gatewayAuth = getGatewayAuth()
+    if (gatewayAuth) {
+      properties.push({
+        label: 'Gateway URL',
+        value: gatewayAuth.url,
       })
     }
   }
