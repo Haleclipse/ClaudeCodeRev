@@ -2635,8 +2635,11 @@ export async function bashToolHasPermission(
 
   // git together with a write to a git-internal path (HEAD, objects/, refs/,
   // hooks/) in the same command
+  const hasGitCommand = subcommands.some(cmd =>
+    isNormalizedGitCommand(cmd.trim()),
+  )
   if (
-    subcommands.some(cmd => isNormalizedGitCommand(cmd.trim())) &&
+    hasGitCommand &&
     (parsedCommandsWriteToGitInternalPaths(astCommandsByIdx, effectiveCwd) ||
       commandWritesToGitInternalPaths(input.command))
   ) {

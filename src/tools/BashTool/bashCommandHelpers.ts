@@ -110,12 +110,12 @@ async function segmentedCommandPermissionResult(
     }
     // git together with a write to a git-internal path (HEAD, objects/, refs/,
     // hooks/) anywhere in the command
-    if (
+    const writesGitInternalWithGit =
       hasGit &&
       (astCommands
         ? parsedCommandsWriteToGitInternalPaths(astCommands, getCwd())
         : commandWritesToGitInternalPaths(input.command))
-    ) {
+    if (writesGitInternalWithGit) {
       const decisionReason = {
         type: 'other' as const,
         reason:

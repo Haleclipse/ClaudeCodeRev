@@ -2153,9 +2153,8 @@ export function commandWritesToGitInternalPaths(command: string): boolean {
 
     // Check write paths from path-based commands (mkdir, touch, cp, mv)
     const writePaths = extractWritePathsFromSubcommand(trimmed)
-    const baseCmd = stripWrappersFromArgv(
-        parseCommandArgv(trimmed),
-      )[0]?.replace(/[\\'"]/g, ''),
+    const argv = stripWrappersFromArgv(parseCommandArgv(trimmed))
+    const baseCmd = argv[0]?.replace(/[\\'"]/g, ''),
       isCopyOrMove = baseCmd === 'cp' || baseCmd === 'mv',
       destination = writePaths.at(-1),
       intoCwd =
@@ -2205,7 +2204,8 @@ function isGitInternalWriteTarget(target: string, cwd: string): boolean {
   }
 
   if (matchesUnder(cwd)) return true
-  if (!relative(cwd, resolved).startsWith('..' + sep)) return false
+  const fromCwd = relative(cwd, resolved)
+  if (!fromCwd.startsWith('..' + sep)) return false
   const originalCwd = getOriginalCwd(),
     fromOriginalCwd = relative(originalCwd, resolved)
   if (
