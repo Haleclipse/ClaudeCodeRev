@@ -1,4 +1,4 @@
-import * as React from 'react'
+import React from 'react'
 import { Link, Text } from '../ink.js'
 
 // http(s) URLs, up to whitespace, quotes, angle brackets, a backslash, an
