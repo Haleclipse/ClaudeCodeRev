@@ -966,10 +966,11 @@ export function getProjectMcpConfigsFromCwd(): {
   const mcpJsonPath = join(getCwd(), '.mcp.json')
 
   // Reserved names stay, so that rewriting the file doesn't drop entries and
-  // they can still be removed
+  // they can still be removed, and `${VAR}` references stay unexpanded so that
+  // rewriting keeps them
   const { config, errors } = parseMcpConfigFromFilePath({
     filePath: mcpJsonPath,
-    expandVars: true,
+    expandVars: false,
     scope: 'project',
     filterReservedNames: false,
   })
