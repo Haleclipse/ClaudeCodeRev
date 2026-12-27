@@ -617,7 +617,7 @@ const WebBrowserPanelModule = feature('WEB_BROWSER_TOOL')
 /* eslint-enable @typescript-eslint/no-require-imports */
 // Side-effect import; no visible usage.
 import '../components/UnusedPlaceholder.js'
-import '../utils/unusedIssueGate.js'
+import '../utils/footerUnusedGate.js'
 import { IssueFlagBanner } from '../components/PromptInput/IssueFlagBanner.js'
 import { useIssueFlagBanner } from '../hooks/useIssueFlagBanner.js'
 import { DevBar } from '../components/DevBar.js'
