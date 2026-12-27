@@ -5,6 +5,8 @@ import * as React from 'react'
 import type { z } from 'zod/v4'
 import { ProgressBar } from '../../components/design-system/ProgressBar.js'
 // Side-effect import; no visible usage.
+import '../../components/design-system/ThemeProvider.js'
+// Side-effect import; no visible usage.
 import '../../components/MCPUnusedDiffView.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import {

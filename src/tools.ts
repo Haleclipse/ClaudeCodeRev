@@ -113,6 +113,8 @@ const TerminalCaptureTool = feature('TERMINAL_PANEL')
   ? require('./tools/TerminalCaptureTool/TerminalCaptureTool.js')
       .TerminalCaptureTool
   : null
+// Gated; contents not visible.
+const GatedToolAfterTerminalCapture: Tool | null = null
 const WebBrowserTool = feature('WEB_BROWSER_TOOL')
   ? require('./tools/WebBrowserTool/WebBrowserTool.js').WebBrowserTool
   : null
@@ -231,6 +233,7 @@ export function getAllBaseTools(): Tools {
     ...(OverflowTestTool ? [OverflowTestTool] : []),
     ...(CtxInspectTool ? [CtxInspectTool] : []),
     ...(TerminalCaptureTool ? [TerminalCaptureTool] : []),
+    ...(GatedToolAfterTerminalCapture ? [GatedToolAfterTerminalCapture] : []),
     ...(isEnvTruthy(process.env.ENABLE_LSP_TOOL) ? [LSPTool] : []),
     ...(GatedToolAfterLSP ? [GatedToolAfterLSP] : []),
     ...(GatedToolBeforeWorktreeA ? [GatedToolBeforeWorktreeA] : []),

@@ -22,7 +22,11 @@ import {
   isEligibleForRemoteManagedSettings,
   waitForRemoteManagedSettingsToLoad,
 } from '../services/remoteManagedSettings/index.js'
+// Side-effect import; no visible usage.
+import '../services/remoteManagedSettings/syncCache.js'
 import { preconnectAnthropicApi } from '../utils/apiPreconnect.js'
+// Side-effect import; no visible usage.
+import '../utils/auth.js'
 import { applyExtraCACertsFromConfig } from '../utils/caCertsConfig.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { enableConfigs, recordFirstStartTime } from '../utils/config.js'
