@@ -51,6 +51,8 @@ export function createHyperlink(
   // RGB colors (like theme colors) are NOT preserved by wrapAnsi with OSC 8.
   // Blue on light themes, bright blue otherwise (also with no theme name)
   const isLight = options?.themeName ? isLightTheme(options.themeName) : false
-  const coloredText = (isLight ? chalk.blue : chalk.blueBright)(content ?? url)
+  const color = isLight ? chalk.blue : chalk.blueBright
+  const displayText = content ?? url
+  const coloredText = color(displayText)
   return `${OSC8_START}${url}${OSC8_END}${coloredText}${OSC8_START}${OSC8_END}`
 }
