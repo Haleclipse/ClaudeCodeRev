@@ -1794,6 +1794,9 @@ export const connectToServer = memoize(
         connectionDurationMs,
         transportType: (serverRef.type ??
           'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        scope:
+          serverRef.scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        isPlugin: serverRef.pluginSource !== undefined,
         totalServers: serverStats?.totalServers,
         stdioCount: serverStats?.stdioCount,
         sseCount: serverStats?.sseCount,
@@ -1853,6 +1856,9 @@ export const connectToServer = memoize(
           serverStats?.wsIdeCount || (serverRef.type === 'ws-ide' ? 1 : 0),
         transportType: (serverRef.type ??
           'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        scope:
+          serverRef.scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        isPlugin: serverRef.pluginSource !== undefined,
         ...mcpBaseUrlAnalytics(serverRef),
       })
       logMCPDebug(
