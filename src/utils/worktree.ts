@@ -72,7 +72,9 @@ import {
  * Set the current worktree session and persist it as the project config's
  * activeWorktreeSession (null clears both).
  */
-function setActiveWorktreeSession(session: WorktreeSession | null): void {
+export function setActiveWorktreeSession(
+  session: WorktreeSession | null,
+): void {
   setCurrentWorktreeSession(session)
   saveCurrentProjectConfig(current => ({
     ...current,
