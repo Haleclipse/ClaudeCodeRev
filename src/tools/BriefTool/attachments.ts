@@ -115,11 +115,13 @@ export async function resolveAttachments(
   // REPL does, at main.tsx init). CLAUDE_CODE_BRIEF_UPLOAD lets a host that
   // runs the CLI as a subprocess opt in — e.g. the cowork desktop bridge,
   // which already passes CLAUDE_CODE_OAUTH_TOKEN for auth. Sessions in a
-  // remote environment (CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE set) upload too.
+  // remote environment (CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE set, or
+  // CLAUDE_CODE_REMOTE truthy) upload too.
   const shouldUpload =
     uploadCtx.replBridgeEnabled ||
     isEnvTruthy(process.env.CLAUDE_CODE_BRIEF_UPLOAD) ||
-    !!process.env.CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE
+    !!process.env.CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE ||
+    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
   const { uploadBriefAttachment } = await import('./upload.js')
   const uuids = await Promise.all(
     toUpload.map(index =>
