@@ -211,34 +211,13 @@ export function modelSupportsTemperature(model: string): boolean {
   return false
 }
 
-// @[MODEL LAUNCH]: Add the new model if it supports auto mode (specifically PI probes) — ask in #proj-claude-code-safety-research.
+// @[MODEL LAUNCH]: Add the new model to the denylist below if it does not support auto mode (specifically PI probes) — ask in #proj-claude-code-safety-research.
 export function modelSupportsAutoMode(model: string): boolean {
   if (feature('TRANSCRIPT_CLASSIFIER')) {
     const m = getCanonicalName(model)
-    // GrowthBook override: tengu_auto_mode_config.allowModels force-enables
-    // auto mode for listed models, bypassing the provider check and the
-    // denylist/allowlist below.
-    // Exact model IDs (e.g. "claude-strudel-v6-p") match only that model;
-    // canonical names (e.g. "claude-strudel") match the whole family; "*"
-    // matches every model.
-    const config = getFeatureValue_CACHED_MAY_BE_STALE<{
-      allowModels?: string[]
-    }>('tengu_auto_mode_config', {})
-    const rawLower = model.toLowerCase()
-    if (
-      config?.allowModels?.some(
-        am =>
-          am === '*' ||
-          am.toLowerCase() === rawLower ||
-          am.toLowerCase() === m,
-      )
-    ) {
-      return true
-    }
     const provider = getAPIProvider()
     // External: firstParty / Claude Platform on AWS only (PI probes not wired
-    // for Bedrock/Vertex/Foundry yet). Checked after allowModels, so the GB
-    // override can enable auto mode on other providers.
+    // for Bedrock/Vertex/Foundry yet).
     if (
       process.env.USER_TYPE !== 'ant' &&
       provider !== 'firstParty' &&
@@ -253,9 +232,26 @@ export function modelSupportsAutoMode(model: string): boolean {
       if (/claude-(opus|sonnet|haiku)-4(?!-[6-9])/.test(m)) return false
       return true
     }
-    // External allowlist (firstParty already checked above).
-    if (isMaxSubscriber()) return /^claude-opus-4-7/.test(m)
-    return /^claude-(opus|sonnet)-4-6/.test(m) || /^claude-opus-4-7/.test(m)
+    // External denylist (firstParty already checked above): any other model,
+    // known or not, is supported
+    if (
+      m.includes('claude-3-') ||
+      m === 'claude-opus-4-0' ||
+      m === 'claude-opus-4-1' ||
+      m === 'claude-opus-4-5' ||
+      m === 'claude-sonnet-4-0' ||
+      m === 'claude-sonnet-4-5' ||
+      m === 'claude-haiku-4-5'
+    ) {
+      return false
+    }
+    if (
+      isMaxSubscriber() &&
+      (m === 'claude-opus-4-6' || m === 'claude-sonnet-4-6')
+    ) {
+      return false
+    }
+    return true
   }
   return false
 }
