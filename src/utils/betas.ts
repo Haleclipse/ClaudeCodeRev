@@ -169,9 +169,10 @@ export function modelSupportsContextManagement(model: string): boolean {
 // @[MODEL LAUNCH]: Exclude the new model ID here if it lacks structured outputs.
 export function modelSupportsStructuredOutputs(model: string): boolean {
   const canonical = getCanonicalName(model)
+  const provider = getAPIProviderForModel(model)
   // Structured outputs only supported on firstParty, Claude Platform on AWS,
-  // Foundry and Mantle (not Bedrock/Vertex yet)
-  if (!isFirstPartyFeatureProvider(getAPIProviderForModel(model))) {
+  // Foundry and Mantle (not Bedrock, Vertex or the gateway yet)
+  if (!isFirstPartyFeatureProvider(provider) || provider === 'gateway') {
     return false
   }
   if (
