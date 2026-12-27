@@ -10,6 +10,7 @@ import {
   getSessionId,
   isSessionPersistenceDisabled,
 } from '../bootstrap/state.js'
+import { EXIT_CODE_SUPERVISED_ERROR } from '../daemon/exitCodes.js'
 import { writeExitCause } from '../daemon/workerExitCause.js'
 import instances from '../ink/instances.js'
 import { resetTerminalModes } from '../ink/resetTerminalModes.js'
@@ -27,7 +28,7 @@ import { runCleanupFunctions } from './cleanupRegistry.js'
 import { isBgSession } from './concurrentSessions.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
-import { isEnvTruthy } from './envUtils.js'
+import { isEnvTruthy, isSupervisedMode } from './envUtils.js'
 import { getErrorFingerprintFields } from './errorFingerprint.js'
 import { isFullscreenEnvEnabled } from './fullscreen.js'
 import { registerProcessOutputErrorHandlers } from './process.js'
@@ -296,6 +297,19 @@ export const setupGracefulShutdown = memoize(() => {
         error.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...fingerprint,
     })
+    // Under a supervisor the first uncaught exception ends the process
+    if (isSupervisedMode()) {
+      uncaughtBreakerTripped = true
+      logForDebugging(
+        `Uncaught exception under CLAUDE_CODE_SUPERVISED — exiting ${EXIT_CODE_SUPERVISED_ERROR}: ${error.name}`,
+        { level: 'error' },
+      )
+      if (isBgSession() && !isShuttingDown()) {
+        writeExitCause('uncaught:' + error.name)
+      }
+      void gracefulShutdown(EXIT_CODE_SUPERVISED_ERROR)
+      return
+    }
     const tripped = recordUncaughtAndCheckBreaker(Date.now())
     if (uncaughtReports.length < UNCAUGHT_REPORT_LIMIT || tripped) {
       uncaughtReports.push({
@@ -361,6 +375,18 @@ export const setupGracefulShutdown = memoize(() => {
         errorName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...getErrorFingerprintFields(reason),
     })
+    if (isSupervisedMode()) {
+      uncaughtBreakerTripped = true
+      logForDebugging(
+        `Unhandled rejection under CLAUDE_CODE_SUPERVISED — exiting ${EXIT_CODE_SUPERVISED_ERROR}: ${errorName}`,
+        { level: 'error' },
+      )
+      if (isBgSession() && !isShuttingDown()) {
+        writeExitCause('unhandled:' + errorName)
+      }
+      void gracefulShutdown(EXIT_CODE_SUPERVISED_ERROR)
+      return
+    }
     if (isBgSession() && !isShuttingDown()) {
       writeExitCause('unhandled:' + errorName)
       void gracefulShutdown(1)
