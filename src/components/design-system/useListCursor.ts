@@ -41,7 +41,8 @@ export function useListCursor({
 
   function move(delta: number) {
     setRawCursor(index => {
-      const next = clamp(index, 0, lastIndex) + delta
+      const current = clamp(index, 0, lastIndex)
+      const next = current + delta
       if (edge === 'wrap' && count > 0) return ((next % count) + count) % count
       return clamp(next, 0, lastIndex)
     })
