@@ -6,6 +6,8 @@ export type Clock = {
   subscribe: (onChange: () => void, keepAlive: boolean) => () => void
   now: () => number
   setTickInterval: (ms: number) => void
+  /** setTimeout that returns its own cancel function. */
+  setTimeout: (fn: () => void, ms: number) => () => void
 }
 
 export function createClock(tickIntervalMs: number): Clock {
@@ -71,7 +73,18 @@ export function createClock(tickIntervalMs: number): Clock {
       currentTickIntervalMs = ms
       updateInterval()
     },
+
+    setTimeout(fn, ms) {
+      const timer = setTimeout(fn, ms)
+      return () => clearTimeout(timer)
+    },
   }
+}
+
+/** Same shape as `Clock.setTimeout`, for hooks rendered without a clock. */
+export const setCancellableTimeout: Clock['setTimeout'] = (fn, ms) => {
+  const timer = setTimeout(fn, ms)
+  return () => clearTimeout(timer)
 }
 
 export const ClockContext = createContext<Clock | null>(null)

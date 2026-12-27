@@ -22,6 +22,7 @@ export class FocusManager {
   private dispatchFocusEvent: (target: DOMElement, event: FocusEvent) => boolean
   private enabled = true
   private focusStack: DOMElement[] = []
+  private autoFocusStack: DOMElement[] = []
   private listeners = new Set<() => void>()
 
   constructor(
@@ -70,11 +71,15 @@ export class FocusManager {
   /**
    * Called by the reconciler when a node is removed from the tree.
    * Handles both the exact node and any focused descendant within
-   * the removed subtree. Dispatches blur and restores focus from stack.
+   * the removed subtree. Dispatches blur and restores focus from stack,
+   * falling back to the most recent auto-focused node.
    */
   handleNodeRemoved(node: DOMElement, root: DOMElement): void {
-    // Remove the node and any descendants from the stack
+    // Remove the node and any descendants from the stacks
     this.focusStack = this.focusStack.filter(
+      n => n !== node && isInTree(n, root),
+    )
+    this.autoFocusStack = this.autoFocusStack.filter(
       n => n !== node && isInTree(n, root),
     )
 
@@ -98,10 +103,20 @@ export class FocusManager {
         return
       }
     }
+
+    const autoFocused = this.autoFocusStack.at(-1)
+    if (autoFocused) {
+      this.activeElement = autoFocused
+      this.dispatchFocusEvent(autoFocused, new FocusEvent('focus', removed))
+    }
     this.notify()
   }
 
   handleAutoFocus(node: DOMElement): void {
+    const idx = this.autoFocusStack.indexOf(node)
+    if (idx !== -1) this.autoFocusStack.splice(idx, 1)
+    this.autoFocusStack.push(node)
+    if (this.autoFocusStack.length > MAX_FOCUS_STACK) this.autoFocusStack.shift()
     this.focus(node)
   }
 

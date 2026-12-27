@@ -36,9 +36,9 @@ export function useAnimationTimer(intervalMs: number): number {
 /**
  * Interval hook backed by the shared Clock.
  *
- * Unlike `useInterval` from `usehooks-ts` (which creates its own setInterval),
- * this piggybacks on the single shared clock so all timers consolidate into
- * one wake-up. Pass `null` for intervalMs to pause.
+ * Unlike `useInterval` from `usehooks-ts`, this schedules each tick through
+ * the clock's `setTimeout`, re-arming after the callback returns (or throws).
+ * Pass `null` for intervalMs to pause.
  */
 export function useInterval(
   callback: () => void,
@@ -52,16 +52,15 @@ export function useInterval(
   useEffect(() => {
     if (!clock || intervalMs === null) return
 
-    let lastUpdate = clock.now()
-
-    const onChange = (): void => {
-      const now = clock.now()
-      if (now - lastUpdate >= intervalMs) {
-        lastUpdate = now
+    let cancel: () => void
+    const tick = (): void => {
+      try {
         callbackRef.current()
+      } finally {
+        cancel = clock.setTimeout(tick, intervalMs)
       }
     }
-
-    return clock.subscribe(onChange, false)
+    cancel = clock.setTimeout(tick, intervalMs)
+    return () => cancel()
   }, [clock, intervalMs])
 }

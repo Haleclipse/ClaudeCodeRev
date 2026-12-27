@@ -6,16 +6,13 @@ import {
   useContext,
   useEffect,
   useRef,
-  useState,
 } from 'react'
 import { DOWN_ARROW, UP_ARROW } from '../../constants/figures.js'
 import type { DOMElement } from '../../ink/dom.js'
-import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { useKeepFocus } from '../../ink/hooks/use-keep-focus.js'
-import { clamp } from '../../ink/layout/geometry.js'
 import { Box, Text } from '../../ink.js'
-import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import { ListItem } from './ListItem.js'
+import { useListCursor } from './useListCursor.js'
 
 const FocusContext = createContext(false)
 
@@ -49,51 +46,25 @@ function List({
   emptyMessage,
 }: ListProps): React.ReactNode {
   'use no memo'
-  const [focusedIndex, setFocusedIndex] = useState(0)
   const ref = useRef<DOMElement>(null)
   const items = Children.toArray(children)
   const count = items.length
-  const lastIndex = count - 1
-  const move = (delta: number) => {
-    setFocusedIndex(index => {
-      const next = index + delta
-      if (wrap) return ((next % count) + count) % count
-      return clamp(next, 0, lastIndex)
-    })
-  }
-
-  useKeybindings(
-    {
-      'select:next': () => move(1),
-      'select:previous': () => move(-1),
-      'select:pageDown': () => move(visibleCount),
-      'select:pageUp': () => move(-visibleCount),
-      'select:first': () => setFocusedIndex(0),
-      'select:last': () => setFocusedIndex(lastIndex),
-    },
-    { context: 'Select', isActive: !isDisabled && count > 0 },
-  )
-
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (isDisabled || count === 0) return
-    if (event.key === 'return' && onSelect) {
-      onSelect(focusedIndex)
-      event.preventDefault()
-      event.stopImmediatePropagation()
-    }
-  }
-
-  useKeepFocus(ref, !isDisabled)
-
-  useEffect(() => {
-    setFocusedIndex(index => clamp(index, 0, Math.max(0, count - 1)))
-  }, [count])
+  const list = useListCursor({
+    count,
+    visibleCount,
+    containerRef: ref,
+    isDisabled,
+    edge: wrap ? 'wrap' : 'clamp',
+    onAccept: onSelect,
+  })
 
   const onFocusRef = useRef(onFocus)
   onFocusRef.current = onFocus
   useEffect(() => {
-    if (count > 0) onFocusRef.current?.(focusedIndex)
-  }, [focusedIndex, count])
+    if (count > 0) onFocusRef.current?.(list.cursor)
+  }, [list.cursor, count])
+
+  useKeepFocus(ref, !isDisabled)
 
   if (count === 0) {
     return (
@@ -106,34 +77,22 @@ function List({
   // A one-item window has no room for both arrows.
   const hintStyle =
     overflowHint === 'glyph' && visibleCount === 1 ? 'count' : overflowHint
-  const offset = clamp(
-    focusedIndex - visibleCount + 1,
-    0,
-    Math.max(0, count - visibleCount),
-  )
-  const visible = items.slice(offset, offset + visibleCount)
-  const above = offset
-  const below = count - (offset + visible.length)
+  const visible = items.slice(list.windowStart, list.windowEnd)
 
   return (
-    <Box
-      ref={ref}
-      flexDirection="column"
-      tabIndex={0}
-      onKeyDown={handleKeyDown}
-    >
-      {hintStyle === 'count' && above > 0 && (
+    <Box ref={ref} flexDirection="column" {...list.bind}>
+      {hintStyle === 'count' && list.moreAbove > 0 && (
         <Box paddingLeft={2}>
           <Text dimColor>
-            {UP_ARROW} {above} more above
+            {UP_ARROW} {list.moreAbove} more above
           </Text>
         </Box>
       )}
       {visible.map((child, i) => {
-        const index = offset + i
-        const isFocused = index === focusedIndex
-        const isFirstWithMore = i === 0 && above > 0
-        const isLastWithMore = i === visible.length - 1 && below > 0
+        const index = list.windowStart + i
+        const isFocused = list.isCursor(index)
+        const isFirstWithMore = i === 0 && list.moreAbove > 0
+        const isLastWithMore = i === visible.length - 1 && list.moreBelow > 0
         return (
           <FocusContext.Provider
             key={isValidElement(child) ? (child.key ?? index) : index}
@@ -150,10 +109,10 @@ function List({
           </FocusContext.Provider>
         )
       })}
-      {hintStyle === 'count' && below > 0 && (
+      {hintStyle === 'count' && list.moreBelow > 0 && (
         <Box paddingLeft={2}>
           <Text dimColor>
-            {DOWN_ARROW} {below} more below
+            {DOWN_ARROW} {list.moreBelow} more below
           </Text>
         </Box>
       )}
