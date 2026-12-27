@@ -12,6 +12,7 @@ const clear = {
   name: 'clear',
   description:
     'Start a new session with empty context; previous session stays on disk (resumable with /resume)',
+  argumentHint: '[name]',
   aliases: ['reset', 'new'],
   supportsNonInteractive: true,
   thinClientDispatch: 'post-text',
