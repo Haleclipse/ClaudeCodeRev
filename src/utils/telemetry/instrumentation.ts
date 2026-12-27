@@ -31,7 +31,9 @@ import {
   SEMRESATTRS_HOST_ARCH,
 } from '@opentelemetry/semantic-conventions'
 import { HttpsProxyAgent } from 'https-proxy-agent'
+import omitBy from 'lodash-es/omitBy.js'
 import {
+  getGatewayAuth,
   getLoggerProvider,
   getMeterProvider,
   getTracerProvider,
@@ -53,6 +55,8 @@ import { registerCleanup } from '../cleanupRegistry.js'
 import { getHasFormattedOutput, logForDebugging } from '../debug.js'
 import { isEnvTruthy, parseIntEnv } from '../envUtils.js'
 import { errorMessage } from '../errors.js'
+import { getGatewayIdentityAttributes } from '../gatewayIdentity.js'
+import { refreshGatewayAuthIfNeeded } from '../gatewayRefresh.js'
 import { getMTLSConfig } from '../mtls.js'
 import { isTelemetryDisabled } from '../privacyLevel.js'
 import { getProxyUrl, shouldBypassProxy } from '../proxy.js'
@@ -136,6 +140,10 @@ async function getOtlpReaders() {
     DEFAULT_METRICS_EXPORT_INTERVAL_MS,
   )
 
+  logForDebugging(
+    `[3P telemetry] getOtlpReaders: types=${jsonStringify(exporterTypes)}, interval=${exportInterval}, protocol=${process.env.OTEL_EXPORTER_OTLP_PROTOCOL}, endpoint=${process.env.OTEL_EXPORTER_OTLP_ENDPOINT}`,
+  )
+
   const exporters = []
   for (const exporterType of exporterTypes) {
     if (exporterType === 'console') {
@@ -162,7 +170,7 @@ async function getOtlpReaders() {
         process.env.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL?.trim() ||
         process.env.OTEL_EXPORTER_OTLP_PROTOCOL?.trim()
 
-      const httpConfig = getOTLPExporterConfig()
+      const httpConfig = getOTLPExporterConfig('metrics')
 
       switch (protocol) {
         case 'grpc': {
@@ -233,7 +241,7 @@ export async function getOtlpLogExporters() {
     if (exporterType === 'console') {
       exporters.push(new ConsoleLogRecordExporter())
     } else if (exporterType === 'otlp') {
-      const httpConfig = getOTLPExporterConfig()
+      const httpConfig = getOTLPExporterConfig('logs')
 
       switch (protocol) {
         case 'grpc': {
@@ -284,7 +292,7 @@ async function getOtlpTraceExporters() {
         process.env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL?.trim() ||
         process.env.OTEL_EXPORTER_OTLP_PROTOCOL?.trim()
 
-      const httpConfig = getOTLPExporterConfig()
+      const httpConfig = getOTLPExporterConfig('traces')
 
       switch (protocol) {
         case 'grpc': {
@@ -504,8 +512,19 @@ export async function initializeTelemetry() {
     : {}
   const hostArchResource = resourceFromAttributes(hostArchAttributes)
 
+  // With a gateway identity, user.* and identity.* from the environment are
+  // dropped
+  const gatewayIdentity = getGatewayIdentityAttributes()
+  const hasGatewayIdentity = Object.keys(gatewayIdentity).length > 0
+  const envAttributes = envDetector.detect().attributes || {}
   const envResource = resourceFromAttributes(
-    envDetector.detect().attributes || {},
+    hasGatewayIdentity
+      ? omitBy(
+          envAttributes,
+          (_value, key) =>
+            key.startsWith('user.') || key.startsWith('identity.'),
+        )
+      : envAttributes,
   )
 
   // Merge resources - later resources take precedence
@@ -513,6 +532,7 @@ export async function initializeTelemetry() {
     .merge(osResource)
     .merge(hostArchResource)
     .merge(envResource)
+    .merge(resourceFromAttributes(gatewayIdentity))
 
   // Check if beta tracing is enabled - this is a separate code path
   // Available to all users who set ENABLE_BETA_TRACING_DETAILED=1 and BETA_TRACING_ENDPOINT
@@ -776,14 +796,29 @@ export function parseOtelHeadersEnvVar(): Record<string, string> {
  * Get configuration for OTLP exporters including:
  * - HTTP agent options (proxy, mTLS)
  * - Dynamic headers via otelHeadersHelper or static headers from env var
+ * With a Cloud gateway connection the signal goes to the gateway with its JWT
+ * instead of the configured endpoint and headers.
  */
-export function getOTLPExporterConfig() {
-  const proxyUrl = getProxyUrl()
-  const mtlsConfig = getMTLSConfig()
+export function getOTLPExporterConfig(signal: 'logs' | 'metrics' | 'traces') {
   const settings = getSettings_DEPRECATED()
 
   // Build base config
   const config: Record<string, unknown> = {}
+
+  const gatewayAuth = getGatewayAuth()
+  if (gatewayAuth) {
+    const gatewayUrl = gatewayAuth.url
+    config.url = `${gatewayUrl}/v1/${signal}`
+    config.headers = async (): Promise<Record<string, string>> => {
+      await refreshGatewayAuthIfNeeded()
+      const auth = getGatewayAuth()
+      if (!auth || auth.url !== gatewayUrl) return {}
+      return { Authorization: `Bearer ${auth.jwt}` }
+    }
+    const agentOptions = getOTLPAgentOptions(gatewayUrl)
+    if (agentOptions) config.httpAgentOptions = agentOptions
+    return config
+  }
 
   // Parse static headers from env var once (doesn't change at runtime)
   const staticHeaders = parseOtelHeadersEnvVar()
@@ -792,46 +827,35 @@ export function getOTLPExporterConfig() {
   // Otherwise just return static headers if any exist
   if (settings?.otelHeadersHelper) {
     config.headers = async (): Promise<Record<string, string>> => {
-      const dynamicHeaders = getOtelHeadersFromHelper()
+      const dynamicHeaders = await getOtelHeadersFromHelper()
       return { ...staticHeaders, ...dynamicHeaders }
     }
   } else if (Object.keys(staticHeaders).length > 0) {
     config.headers = async (): Promise<Record<string, string>> => staticHeaders
   }
 
-  // Check if we should bypass proxy for OTEL endpoint
-  const otelEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT
-  if (!proxyUrl || (otelEndpoint && shouldBypassProxy(otelEndpoint))) {
-    // No proxy configured or OTEL endpoint should bypass proxy
-    const caCerts = getCACertificates()
-    if (mtlsConfig || caCerts) {
-      config.httpAgentOptions = {
-        ...mtlsConfig,
-        ...(caCerts && { ca: caCerts }),
-      }
-    }
-    return config
-  }
-
-  // Return an HttpAgentFactory function that creates our proxy agent
-  const caCerts = getCACertificates()
-  const agentFactory = (_protocol: string) => {
-    // Create and return the proxy agent with mTLS and CA cert config
-    const proxyAgent =
-      mtlsConfig || caCerts
-        ? new HttpsProxyAgent(proxyUrl, {
-            ...(mtlsConfig && {
-              cert: mtlsConfig.cert,
-              key: mtlsConfig.key,
-              passphrase: mtlsConfig.passphrase,
-            }),
-            ...(caCerts && { ca: caCerts }),
-          })
-        : new HttpsProxyAgent(proxyUrl)
-
-    return proxyAgent
-  }
-
-  config.httpAgentOptions = agentFactory
+  const agentOptions = getOTLPAgentOptions(
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
+  )
+  if (agentOptions) config.httpAgentOptions = agentOptions
   return config
+}
+
+// Agent options for an endpoint: an agent factory when it is reached through a
+// proxy, otherwise the mTLS and CA options, or null without either
+function getOTLPAgentOptions(endpoint: string | undefined) {
+  const proxyUrl = getProxyUrl()
+  const mtlsConfig = getMTLSConfig()
+  const caCerts = getCACertificates()
+  const tlsOptions = {
+    ...mtlsConfig,
+    ...(caCerts && { ca: caCerts }),
+  }
+
+  // Check if we should bypass proxy for this endpoint
+  if (proxyUrl && !(endpoint && shouldBypassProxy(endpoint))) {
+    // Return an HttpAgentFactory function that creates our proxy agent
+    return (_protocol: string) => new HttpsProxyAgent(proxyUrl, tlsOptions)
+  }
+  return mtlsConfig || caCerts ? tlsOptions : null
 }
