@@ -35,8 +35,8 @@ export default function TextInput(props: Props): React.ReactNode {
   // Show hint when terminal regains focus and clipboard has an image
   useClipboardImageHint(isTerminalFocused, !!props.onImagePaste)
 
-  // Cursor invert function: mini waveform during voice recording,
-  // SGR inverse otherwise. No warmup pulse — the ~120ms
+  // Cursor invert function: mini waveform during voice recording, no-op with
+  // the native cursor, SGR inverse otherwise. No warmup pulse — the ~120ms
   // warmup window is too short for a 1s-period pulse to register, and
   // driving TextInput re-renders at 50ms during warmup (while spaces
   // are simultaneously arriving every 30-80ms) causes visible stutter.

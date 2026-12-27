@@ -39,8 +39,9 @@ type UseKeybindingsHook = (
  * @param isActive - Whether the keybinding is active (default true). Set false
  *                   while an embedded TextInput is focused — TextInput's own
  *                   ctrl+c/d handlers will manage cancel/exit, and Dialog's
- *                   handler would otherwise double-fire (child useInput runs
- *                   before parent useKeybindings, so both see every keypress).
+ *                   handler would otherwise consume those keys first
+ *                   (keybindings are dispatched in the capture phase, before
+ *                   the input's onKeyDown).
  */
 export function useExitOnCtrlCD(
   useKeybindingsHook: UseKeybindingsHook,

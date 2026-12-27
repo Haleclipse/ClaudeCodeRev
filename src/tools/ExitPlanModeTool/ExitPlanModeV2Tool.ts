@@ -352,7 +352,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
       }
     }
     if (gateFallbackNotification) {
-      // The tool execution layer shows it and sends it to SDK consumers
+      // The notification is passed into the query stream
       onProgress?.({
         type: 'notification',
         notification: {

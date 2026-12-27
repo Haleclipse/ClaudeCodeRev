@@ -1925,7 +1925,8 @@ export function Config({
       setting.id === 'language'
     ) {
       // managedEnum items open a submenu — isDirty is set by the submenu's
-      // completion callback, not here (submenu may be cancelled).
+      // completion callback, not here (submenu may be cancelled). The language
+      // submenu's callback does not set it.
       switch (setting.id) {
         case 'theme':
           setShowSubmenu('Theme')

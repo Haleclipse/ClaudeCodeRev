@@ -554,7 +554,8 @@ async function updateLatest(
   const { executable: executablePath } = getBaseDirectories()
   const isChannel = !/^v?\d+\.\d+\.\d+(-\S+)?$/.test(channelOrVersion)
   const { maxVersion, forceDowngradeEnabled } = await getMaxVersionPolicy()
-  // A forced downgrade installs maxVersion for a channel target, unless forced
+  // A forced downgrade installs maxVersion for a channel target, unless
+  // forceReinstall is set
   const forcedDowngrade =
     forceDowngradeEnabled &&
     !forceReinstall &&

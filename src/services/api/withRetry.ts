@@ -408,8 +408,9 @@ export async function* withRetry<T>(
         continue
       }
 
-      // Non-foreground sources bail immediately on 529 — no retry amplification
-      // during capacity cascades. User never sees these fail.
+      // Non-foreground sources bail immediately on 529, unless persistent retry
+      // is enabled — no retry amplification during capacity cascades. User never
+      // sees these fail.
       if (
         is529Error(error) &&
         !shouldRetry529(options.querySource) &&

@@ -583,7 +583,8 @@ export type GlobalConfig = {
   // Used with tengu_cicada_nap_ms to throttle API calls
   startupPrefetchedAt?: number
 
-  // Latest last_fired_at of the one-shot routines already notified about
+  // Latest last_fired_at of the one-shot routines already notified about; the
+  // first check writes the current time
   routineFiredWatermark?: string
 
   // Run Remote Control at startup (requires BRIDGE_MODE)

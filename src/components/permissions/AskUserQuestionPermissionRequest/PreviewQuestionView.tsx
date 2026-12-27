@@ -161,10 +161,8 @@ export function PreviewQuestionView({
   )
 
   // Handle left/right arrow and tab for question navigation.
-  // This must be in the child component (not just the parent) because child useInput
-  // handlers register first on the event emitter and fire before parent handlers.
-  // Without this, the parent's useKeybindings may not fire reliably depending on
-  // listener ordering in the event emitter.
+  // The parent component registers the same actions; the first registered
+  // handler of an action that does not return false consumes the key.
   useKeybindings(
     {
       'tabs:previous': onTabPrev,

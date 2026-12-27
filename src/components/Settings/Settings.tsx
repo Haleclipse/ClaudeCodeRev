@@ -73,7 +73,7 @@ export function Settings({
   }
 
   // Disable when submenu is open so the submenu's Dialog can handle ESC,
-  // and when Config's search mode is active so its useInput handler
+  // and when Config's search mode is active so its onKeyDown handler
   // (clear query → exit search) processes Escape first. Stats binds its own
   // Esc (closing with "Stats dialog dismissed").
   useKeybinding('confirm:no', handleEscape, {

@@ -2,10 +2,10 @@
  * Provides ripgrep glob exclusion patterns for orphaned plugin versions.
  *
  * When plugin versions are updated, old versions are marked with a
- * `.orphaned_at` file but kept on disk for 7 days (since concurrent
- * sessions might still reference them). During this window, Grep/Glob
- * could return files from orphaned versions, causing Claude to use
- * outdated plugin code.
+ * `.orphaned_at` file but kept on disk for 14 days (since concurrent
+ * sessions might still reference them), and a version in use by a live
+ * session is not cleaned up. During this window, Grep/Glob could return
+ * files from orphaned versions, causing Claude to use outdated plugin code.
  *
  * We find `.orphaned_at` markers via a single ripgrep call and generate
  * `--glob '!<dir>/**'` patterns for their parent directories. The cache

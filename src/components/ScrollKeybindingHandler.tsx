@@ -989,7 +989,8 @@ export function jumpBy(
 
 // Wheel-down past maxScroll re-enables sticky (with auto-scroll on) so
 // wheeling at the bottom naturally re-pins (matches typical chat-app
-// behavior). Returns the resulting sticky state so callers can propagate it.
+// behavior). Returns true on reaching the end; with auto-scroll off the box
+// is not made sticky then.
 function scrollDown(s: ScrollBoxHandle, amount: number): boolean {
   const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
   // Include pendingDelta: scrollBy accumulates into pendingScrollDelta

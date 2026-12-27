@@ -6548,7 +6548,7 @@ export function REPL({
         {transcriptScrollRef ? (
           // ScrollKeybindingHandler must mount before CancelRequestHandler so
           // ctrl+c-with-selection copies instead of cancelling the active task.
-          // Its raw useInput handler only stops propagation when a selection
+          // Its pre-dispatch handler only stops propagation when a selection
           // exists — without one, ctrl+c falls through to CancelRequestHandler.
           <ScrollKeybindingHandler
             scrollRef={scrollRef}
@@ -6743,7 +6743,7 @@ export function REPL({
       />
       {/* ScrollKeybindingHandler must mount before CancelRequestHandler so
           ctrl+c-with-selection copies instead of cancelling the active task.
-          Its raw useInput handler only stops propagation when a selection
+          Its pre-dispatch handler only stops propagation when a selection
           exists — without one, ctrl+c falls through to CancelRequestHandler.
           While a modal is showing, PgUp/PgDn/wheel scroll its ScrollBox, and
           onScroll stays suppressed so scroll doesn't stamp divider/pill

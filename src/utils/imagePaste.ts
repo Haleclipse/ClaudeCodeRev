@@ -52,9 +52,9 @@ function getClipboardCommands() {
   const openScreenshotFile = `set fp to open for access POSIX file ${appleScriptPath} with write permission`
   const powerShellPath = `'${screenshotPath.replace(/'/g, "''")}'`
 
-  // Under WSL, extra commands go after the Linux checkImage and saveImage; the
-  // additions are empty here. powerShellExe is Windows PowerShell, found on the
-  // PATH or at its mount path
+  // wslCheckImage and wslSaveImage are WSL only and empty here; contents not
+  // visible. powerShellExe is Windows PowerShell, found on the PATH or at its
+  // mount path
   const isWsl = process.platform === 'linux' && getPlatform() === 'wsl'
   const powerShellExe =
     '"$(command -v powershell.exe 2>/dev/null || echo /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe)"'

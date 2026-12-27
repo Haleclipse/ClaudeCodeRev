@@ -691,7 +691,7 @@ function streamedCheckPermissionsAndCallTool(
     mcpServerType,
     mcpServerBaseUrl,
     progress => {
-      // A notification goes to the host and SDK stream, not the transcript
+      // A notification is passed into the query stream, not the transcript
       if (progress.type !== 'progress') {
         stream.enqueue(progress)
         return

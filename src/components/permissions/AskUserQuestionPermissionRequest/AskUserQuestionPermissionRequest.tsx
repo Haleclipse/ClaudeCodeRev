@@ -452,8 +452,9 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
   }, [currentQuestionIndex, maxIndex, nextQuestion])
 
   // Use keybindings system for question navigation (left/right arrows, tab/shift+tab)
-  // Raw useInput doesn't work because the keybinding system resolves left/right arrows
-  // to tabs:next/tabs:previous and may stopImmediatePropagation before useInput fires.
+  // A raw onKeyDown handler doesn't work because the keybinding system resolves
+  // left/right arrows to tabs:next/tabs:previous and may
+  // stopImmediatePropagation before it fires.
   // Child components (e.g., PreviewQuestionView) also register their own tabs:next/tabs:previous
   // keybindings to ensure reliable handling regardless of listener ordering.
   useKeybindings(

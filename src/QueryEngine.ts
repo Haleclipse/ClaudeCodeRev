@@ -1462,7 +1462,7 @@ export class QueryEngine {
           }
           break
         case 'notification': {
-          // Only text notifications travel as events
+          // The current senders only send text notifications
           const notification = message.notification as Extract<
             typeof message.notification,
             { text: string }

@@ -1,6 +1,8 @@
 /**
  * Startup options resolved from the command line, the environment and settings.
- * Each resolver reads only what it is given.
+ * The permission mode resolver also reads cached GrowthBook values and can
+ * log an event; the fallback model resolver reads the default main loop model
+ * when given `default`.
  */
 
 import { feature } from 'bun:bundle'
