@@ -404,7 +404,8 @@ export async function generateSuggestion(
     const textBlock = msg.message.content.find(b => b.type === 'text')
     if (textBlock?.type === 'text') {
       // Unwrap a single outer <suggestion>/<response>/... tag the model may
-      // add, unless the inner text closes the same tag again.
+      // add, unless the inner text closes the same tag again, then drop a
+      // leading "Suggestion:" / "Response:" style label.
       const suggestion = textBlock.text
         .trim()
         .replace(
@@ -414,6 +415,10 @@ export async function generateSuggestion(
             inner.includes(`</${tag.toUpperCase()}>`)
               ? match
               : inner,
+        )
+        .replace(
+          /^\s*(suggested\s+(response|reply|input|prompt)|suggestion|response|reply|answer|output|result)\s*:\s*/i,
+          '',
         )
         .trim()
       if (suggestion) {

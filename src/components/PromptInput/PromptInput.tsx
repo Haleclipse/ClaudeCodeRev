@@ -1430,13 +1430,12 @@ function PromptInput({
         c => c.type === 'image',
       )
 
-      // If input is empty OR matches the suggestion, submit it
+      // If input matches the suggestion exactly, accept it
       // But if there are images attached, don't auto-accept the suggestion -
       // the user wants to submit just the image(s).
       // Only in leader view — promptSuggestion is leader-context, not teammate.
       const suggestionText = promptSuggestionState.text
-      const inputMatchesSuggestion =
-        inputParam.trim() === '' || inputParam === suggestionText
+      const inputMatchesSuggestion = inputParam === suggestionText
       if (
         inputMatchesSuggestion &&
         suggestionText &&
@@ -1475,7 +1474,6 @@ function PromptInput({
         // Regular suggestion acceptance (requires shownAt > 0)
         if (promptSuggestionState.shownAt > 0) {
           markAccepted()
-          inputParam = suggestionText
         }
       }
 
@@ -1906,7 +1904,7 @@ function PromptInput({
     // the entire terminal.
     // The actual required height is dependent on the content, this
     // is just an estimate.
-    const maxLines = Math.min(rows - 10, 2)
+    const maxLines = Math.max(0, Math.min(rows - 10, 2))
 
     // Use special handling for long pasted text (>PASTE_THRESHOLD chars)
     // or if it exceeds the number of lines we want to show
