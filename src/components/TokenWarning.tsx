@@ -140,23 +140,23 @@ export function TokenWarning({ tokenUsage, model }: Props): React.ReactNode {
     ? `${100 - displayPercentLeft}% context used`
     : `${displayPercentLeft}% until auto-compact`
 
+  if (showAutoCompactWarning) {
+    return (
+      <Text dimColor wrap="truncate">
+        {upgradeMessage
+          ? `${autocompactLabel} \u00b7 ${upgradeMessage}`
+          : autocompactLabel}
+      </Text>
+    )
+  }
+
   return (
-    <Box flexDirection="row">
-      {showAutoCompactWarning ? (
-        <Text dimColor wrap="truncate">
-          {upgradeMessage
-            ? `${autocompactLabel} \u00b7 ${upgradeMessage}`
-            : autocompactLabel}
-        </Text>
-      ) : (
-        <Text color="error" wrap="truncate">
-          {upgradeMessage
-            ? `Context low (${percentLeft}% remaining) \u00b7 ${upgradeMessage}`
-            : isEnvTruthy(process.env.DISABLE_COMPACT)
-              ? `Context low (${percentLeft}% remaining)`
-              : `Context low (${percentLeft}% remaining) \u00b7 Run /compact to compact & continue`}
-        </Text>
-      )}
-    </Box>
+    <Text color="error" wrap="truncate">
+      {upgradeMessage
+        ? `Context low (${percentLeft}% remaining) \u00b7 ${upgradeMessage}`
+        : isEnvTruthy(process.env.DISABLE_COMPACT)
+          ? `Context low (${percentLeft}% remaining)`
+          : `Context low (${percentLeft}% remaining) \u00b7 Run /compact to compact & continue`}
+    </Text>
   )
 }
