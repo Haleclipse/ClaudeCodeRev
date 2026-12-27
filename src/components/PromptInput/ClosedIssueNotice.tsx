@@ -2,8 +2,8 @@ import * as React from 'react'
 import { useEffect, useRef } from 'react'
 import { useNotifications } from '../../context/notifications.js'
 import { Link, Text } from '../../ink.js'
-import { logEvent } from '../../services/analytics/index.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import { logEvent } from '../../services/analytics/index.js'
 import {
   acknowledgeClosedIssues,
   type ClosedIssue,
