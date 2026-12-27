@@ -2449,7 +2449,19 @@ export function normalizeMessagesForAPI(
 
         if (!merged) {
           flushSystemText()
-          result.push(normalizedMessage)
+          const blocks = normalizedMessage.message.content
+          const reordered = moveToolUseBlocksToEnd(blocks)
+          result.push(
+            reordered === blocks
+              ? normalizedMessage
+              : {
+                  ...normalizedMessage,
+                  message: {
+                    ...normalizedMessage.message,
+                    content: reordered,
+                  },
+                },
+          )
         }
         continue
       }
