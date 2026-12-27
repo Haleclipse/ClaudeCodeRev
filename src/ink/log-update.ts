@@ -23,6 +23,7 @@ import {
 import { stringWidth } from './stringWidth.js'
 import {
   CURSOR_HOME,
+  eraseToEndOfLine,
   scrollDown as csiScrollDown,
   scrollUp as csiScrollUp,
   RESET_SCROLL_REGION,
@@ -41,6 +42,10 @@ type Options = {
 
 const CARRIAGE_RETURN = { type: 'carriageReturn' } as const
 const NEWLINE = { type: 'stdout', content: '\n' } as const
+const ERASE_TO_END_OF_LINE = {
+  type: 'stdout',
+  content: eraseToEndOfLine(),
+} as const
 
 export class LogUpdate {
   private state: State
@@ -318,6 +323,12 @@ export class LogUpdate {
     let currentHyperlink: Hyperlink = undefined
     // Row of the last cell visited
     let lastRow = -1
+    // Per-row state for erasing a row's blank tail with one CSI K: the last
+    // non-empty column of the new screen (found on the first blanked cell),
+    // and whether the erase has been sent
+    let lastContentX = -1
+    let rowScanned = false
+    let rowCleared = false
 
     // First pass: render changes to existing rows (rows < prev.screen.height)
     let needsFullReset = false
@@ -378,6 +389,42 @@ export class LogUpdate {
           undefined,
         )
         lastRow = y
+        lastContentX = -1
+        rowScanned = false
+        rowCleared = false
+      }
+
+      // Past the new row's last content, erase to the end of the line once
+      // instead of writing spaces
+      if (removed && isEmptyCellAt(next.screen, x, y)) {
+        if (!rowScanned) {
+          rowScanned = true
+          if (y < next.screen.height) {
+            for (let col = next.screen.width - 1; col > x; col--) {
+              if (!isEmptyCellAt(next.screen, col, y)) {
+                lastContentX = col
+                break
+              }
+            }
+          }
+        }
+        if (x > lastContentX) {
+          if (rowCleared) return
+          rowCleared = true
+          moveCursorTo(screen, x, y)
+          const styleIdToReset = currentStyleId
+          const hyperlinkToReset = currentHyperlink
+          currentStyleId = stylePool.none
+          currentHyperlink = undefined
+          screen.txn(() => {
+            const patches: Diff = []
+            transitionStyle(patches, stylePool, styleIdToReset, stylePool.none)
+            transitionHyperlink(patches, hyperlinkToReset, undefined)
+            patches.push(ERASE_TO_END_OF_LINE)
+            return [patches, { dx: 0, dy: 0 }]
+          })
+          return
+        }
       }
 
       moveCursorTo(screen, x, y)
