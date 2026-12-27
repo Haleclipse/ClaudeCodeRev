@@ -733,7 +733,7 @@ export type RemoteSessionSource =
   | 'remote'
   | 'autofix_pr'
 
-function logSessionLinkEvent(
+export function logCcrSessionLink(
   sessionId: string,
   source: RemoteSessionSource | undefined,
 ): void {
@@ -1391,7 +1391,7 @@ export async function teleportToRemote(options: {
         )
         return null
       }
-      logSessionLinkEvent(sessionData.id, options.source)
+      logCcrSessionLink(sessionData.id, options.source)
       return {
         id: sessionData.id,
         title: sessionData.title || requestBody.title,
@@ -1770,7 +1770,7 @@ export async function teleportToRemote(options: {
     }
 
     logForDebugging(`Successfully created remote session: ${sessionData.id}`)
-    logSessionLinkEvent(sessionData.id, options.source)
+    logCcrSessionLink(sessionData.id, options.source)
     return {
       id: sessionData.id,
       title: sessionData.title || requestBody.title,
