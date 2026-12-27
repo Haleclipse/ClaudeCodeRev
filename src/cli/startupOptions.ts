@@ -28,12 +28,14 @@ const NO_CACHED_AUTO_MODE_CONFIG: unique symbol = Symbol(
 )
 
 export function resolveEffortOption(input: {
-  cli: { effort: string | undefined }
+  cli: { effort: unknown }
   env: NodeJS.ProcessEnv
   settings: SettingsJson
 }): EffortValue | undefined {
   const parsed = parseEffortValue(input.cli.effort)
   if (parsed !== undefined) return parsed
+  // toPersistableEffort filters 'max' for non-ants on read, so a manually
+  // edited settings.json doesn't leak session-scoped max into a fresh session.
   return toPersistableEffort(input.settings.effortLevel)
 }
 
