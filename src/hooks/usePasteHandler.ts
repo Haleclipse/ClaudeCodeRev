@@ -8,6 +8,7 @@ import { logError } from 'src/utils/log.js'
 import { useDebounceCallback } from 'usehooks-ts'
 import { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../ink/events/paste-event.js'
+import { useClock } from '../ink.js'
 import {
   getImageFromClipboard,
   isImageFilePath,
@@ -47,6 +48,7 @@ export function usePasteHandler({
   handlePaste: (e: PasteEvent) => void
   isPasting: boolean
 } {
+  const clock = useClock()
   const [isPasting, setIsPasting] = useState(false)
   const isMountedRef = useRef(true)
   // Set while a paste is being processed; a return keydown in that window is
@@ -128,35 +130,28 @@ export function usePasteHandler({
   // return that arrived in between.
   function finishPaste(): void {
     setIsPasting(false)
-    setTimeout(
-      (isMountedRef, pastePendingRef, returnPendingRef, handleKeyDownRef) => {
-        if (!isMountedRef.current) return
-        pastePendingRef.current = false
-        if (returnPendingRef.current) {
-          returnPendingRef.current = false
-          handleKeyDownRef.current(
-            new KeyboardEvent({
-              kind: 'key',
-              name: 'return',
-              sequence: '\r',
-              raw: '\r',
-              ctrl: false,
-              meta: false,
-              shift: false,
-              option: false,
-              super: false,
-              fn: false,
-              isPasted: false,
-            }),
-          )
-        }
-      },
-      0,
-      isMountedRef,
-      pastePendingRef,
-      returnPendingRef,
-      handleKeyDownRef,
-    )
+    clock.setTimeout(() => {
+      if (!isMountedRef.current) return
+      pastePendingRef.current = false
+      if (returnPendingRef.current) {
+        returnPendingRef.current = false
+        handleKeyDownRef.current(
+          new KeyboardEvent({
+            kind: 'key',
+            name: 'return',
+            sequence: '\r',
+            raw: '\r',
+            ctrl: false,
+            meta: false,
+            shift: false,
+            option: false,
+            super: false,
+            fn: false,
+            isPasted: false,
+          }),
+        )
+      }
+    }, 0)
   }
 
   function processPastedText(text: string): void {

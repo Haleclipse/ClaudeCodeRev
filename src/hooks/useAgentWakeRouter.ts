@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useClock } from '../ink.js'
 import { useAppStateStore } from '../state/appStoreContext.js'
 import type { AgentId } from '../types/ids.js'
 import type { QueuedCommand } from '../types/textInputTypes.js'
@@ -25,6 +26,7 @@ export function useAgentWakeRouter(
   dispatch: (agentId: AgentId, prompt: string) => Promise<unknown>,
 ): void {
   const store = useAppStateStore()
+  const clock = useClock()
   const queue = useSyncExternalStore(
     subscribeToCommandQueue,
     getCommandQueueSnapshot,
@@ -46,18 +48,18 @@ export function useAgentWakeRouter(
     if (consumed.length > 0) remove(consumed)
     const inFlight = inFlightRef.current
     for (const group of claimed) {
-      const timer = setTimeout(releaseStuckDispatch, DISPATCH_TIMEOUT_MS, {
-        agentId: group.agentId,
-        inFlight,
-      })
+      const cancel = clock.setTimeout(
+        () => releaseStuckDispatch({ agentId: group.agentId, inFlight }),
+        DISPATCH_TIMEOUT_MS,
+      )
       void dispatch(group.agentId, group.prompt)
         .catch(logError)
         .finally(() => {
-          clearTimeout(timer)
+          cancel()
           inFlight.delete(group.agentId)
         })
     }
-  }, [queue, store, dispatch])
+  }, [queue, store, dispatch, clock])
 }
 
 // Frees the agent's in-flight slot; the resume itself keeps running

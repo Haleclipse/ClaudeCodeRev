@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { normalizeLanguageForSTT } from 'src/utils/primitives/index.js'
 import { useSetVoiceState } from '../context/voice.js'
 import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
+import { useClock } from '../ink.js'
 import {
   logFeatureBad,
   logFeatureOk,
@@ -137,27 +138,23 @@ export function useVoice({
   const accumulatedRef = useRef('')
   const onTranscriptRef = useRef(onTranscript)
   const onErrorRef = useRef(onError)
-  const cleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cleanupTimerRef = useRef<(() => void) | null>(null)
+  const releaseTimerRef = useRef<(() => void) | null>(null)
   // True once we've seen a second keypress (auto-repeat) while recording.
   // The OS key repeat delay (~500ms on macOS) means the first keypress is
   // solo — arming the release timer before auto-repeat starts would cause
   // a false release.
   const seenRepeatRef = useRef(false)
-  const repeatFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  )
+  const repeatFallbackTimerRef = useRef<(() => void) | null>(null)
   // True when the current recording session was started by terminal focus
   // (not by a keypress). Focus-driven sessions end on blur, not key release.
   const focusTriggeredRef = useRef(false)
   // Tap-mode session state.
   const tapActiveRef = useRef(false)
   // Timer that tears down the session after prolonged silence in focus mode.
-  const focusSilenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  )
-  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const tapStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const focusSilenceTimerRef = useRef<(() => void) | null>(null)
+  const tapTimerRef = useRef<(() => void) | null>(null)
+  const tapStopTimerRef = useRef<(() => void) | null>(null)
   // Set when a focus-mode session is torn down due to silence. Prevents
   // the focus effect from immediately restarting. Cleared on blur so the
   // next focus cycle re-arms recording.
@@ -200,6 +197,7 @@ export function useVoice({
   const audioLevelsRef = useRef<number[]>([])
   const isFocused = useTerminalFocus()
   const setVoiceState = useSetVoiceState()
+  const clock = useClock()
 
   // Keep callback refs current without triggering re-renders
   onTranscriptRef.current = onTranscript
@@ -221,27 +219,27 @@ export function useVoice({
     // accumulate transcript, and inject it after voice was torn down.
     sessionGenRef.current++
     if (cleanupTimerRef.current) {
-      clearTimeout(cleanupTimerRef.current)
+      cleanupTimerRef.current()
       cleanupTimerRef.current = null
     }
     if (releaseTimerRef.current) {
-      clearTimeout(releaseTimerRef.current)
+      releaseTimerRef.current()
       releaseTimerRef.current = null
     }
     if (repeatFallbackTimerRef.current) {
-      clearTimeout(repeatFallbackTimerRef.current)
+      repeatFallbackTimerRef.current()
       repeatFallbackTimerRef.current = null
     }
     if (focusSilenceTimerRef.current) {
-      clearTimeout(focusSilenceTimerRef.current)
+      focusSilenceTimerRef.current()
       focusSilenceTimerRef.current = null
     }
     if (tapTimerRef.current) {
-      clearTimeout(tapTimerRef.current)
+      tapTimerRef.current()
       tapTimerRef.current = null
     }
     if (tapStopTimerRef.current) {
-      clearTimeout(tapStopTimerRef.current)
+      tapStopTimerRef.current()
       tapStopTimerRef.current = null
     }
     silenceTimedOutRef.current = false
@@ -278,11 +276,11 @@ export function useVoice({
     focusTriggeredRef.current = false
     tapActiveRef.current = false
     if (tapTimerRef.current) {
-      clearTimeout(tapTimerRef.current)
+      tapTimerRef.current()
       tapTimerRef.current = null
     }
     if (tapStopTimerRef.current) {
-      clearTimeout(tapStopTimerRef.current)
+      tapStopTimerRef.current()
       tapStopTimerRef.current = null
     }
     updateState('processing')
@@ -509,32 +507,16 @@ export function useVoice({
   // starts and after each flushed transcript.
   function armFocusSilenceTimer(): void {
     if (focusSilenceTimerRef.current) {
-      clearTimeout(focusSilenceTimerRef.current)
+      focusSilenceTimerRef.current()
     }
-    focusSilenceTimerRef.current = setTimeout(
-      (
-        focusSilenceTimerRef,
-        stateRef,
-        focusTriggeredRef,
-        silenceTimedOutRef,
-        finishRecording,
-      ) => {
-        focusSilenceTimerRef.current = null
-        if (stateRef.current === 'recording' && focusTriggeredRef.current) {
-          logForDebugging(
-            '[voice] Focus silence timeout — tearing down session',
-          )
-          silenceTimedOutRef.current = true
-          finishRecording()
-        }
-      },
-      FOCUS_SILENCE_TIMEOUT_MS,
-      focusSilenceTimerRef,
-      stateRef,
-      focusTriggeredRef,
-      silenceTimedOutRef,
-      finishRecording,
-    )
+    focusSilenceTimerRef.current = clock.setTimeout(() => {
+      focusSilenceTimerRef.current = null
+      if (stateRef.current === 'recording' && focusTriggeredRef.current) {
+        logForDebugging('[voice] Focus silence timeout — tearing down session')
+        silenceTimedOutRef.current = true
+        finishRecording()
+      }
+    }, FOCUS_SILENCE_TIMEOUT_MS)
   }
 
   // ── Tap-mode timers ────────────────────────────────────────────────
@@ -542,42 +524,28 @@ export function useVoice({
   // transcript resets it. armTapStopTimer caps the length of the session.
   function armTapTimer(): void {
     if (tapTimerRef.current) {
-      clearTimeout(tapTimerRef.current)
+      tapTimerRef.current()
     }
-    tapTimerRef.current = setTimeout(
-      (tapTimerRef, stateRef, tapActiveRef, finishRecording) => {
-        tapTimerRef.current = null
-        if (stateRef.current === 'recording' && tapActiveRef.current) {
-          logForDebugging('[voice] Toggle silence timeout — auto-finishing')
-          finishRecording()
-        }
-      },
-      TAP_SILENCE_TIMEOUT_MS,
-      tapTimerRef,
-      stateRef,
-      tapActiveRef,
-      finishRecording,
-    )
+    tapTimerRef.current = clock.setTimeout(() => {
+      tapTimerRef.current = null
+      if (stateRef.current === 'recording' && tapActiveRef.current) {
+        logForDebugging('[voice] Toggle silence timeout — auto-finishing')
+        finishRecording()
+      }
+    }, TAP_SILENCE_TIMEOUT_MS)
   }
 
   function armTapStopTimer(): void {
     if (tapStopTimerRef.current) {
-      clearTimeout(tapStopTimerRef.current)
+      tapStopTimerRef.current()
     }
-    tapStopTimerRef.current = setTimeout(
-      (tapStopTimerRef, stateRef, tapActiveRef, finishRecording) => {
-        tapStopTimerRef.current = null
-        if (stateRef.current === 'recording' && tapActiveRef.current) {
-          logForDebugging('[voice] Toggle max-duration cap — auto-finishing')
-          finishRecording()
-        }
-      },
-      TAP_MAX_DURATION_MS,
-      tapStopTimerRef,
-      stateRef,
-      tapActiveRef,
-      finishRecording,
-    )
+    tapStopTimerRef.current = clock.setTimeout(() => {
+      tapStopTimerRef.current = null
+      if (stateRef.current === 'recording' && tapActiveRef.current) {
+        logForDebugging('[voice] Toggle max-duration cap — auto-finishing')
+        finishRecording()
+      }
+    }, TAP_MAX_DURATION_MS)
   }
 
   // ── Focus-driven recording ──────────────────────────────────────────
@@ -926,17 +894,11 @@ export function useVoice({
                 logEvent('tengu_voice_stream_early_retry', {})
                 connectionRef.current = null
                 attemptGenRef.current++
-                setTimeout(
-                  (stateRef, attemptConnect, keyterms) => {
-                    if (stateRef.current === 'recording') {
-                      attemptConnect(keyterms)
-                    }
-                  },
-                  250,
-                  stateRef,
-                  attemptConnect,
-                  keyterms,
-                )
+                clock.setTimeout(() => {
+                  if (stateRef.current === 'recording') {
+                    attemptConnect(keyterms)
+                  }
+                }, 250)
                 return
               }
             }
@@ -1012,21 +974,15 @@ export function useVoice({
             // key repeat delay (~500ms) hasn't elapsed yet and the timer
             // would fire prematurely.
             if (releaseTimerRef.current) {
-              clearTimeout(releaseTimerRef.current)
+              releaseTimerRef.current()
             }
             if (seenRepeatRef.current) {
-              releaseTimerRef.current = setTimeout(
-                (releaseTimerRef, stateRef, finishRecording) => {
-                  releaseTimerRef.current = null
-                  if (stateRef.current === 'recording') {
-                    finishRecording()
-                  }
-                },
-                RELEASE_TIMEOUT_MS,
-                releaseTimerRef,
-                stateRef,
-                finishRecording,
-              )
+              releaseTimerRef.current = clock.setTimeout(() => {
+                releaseTimerRef.current = null
+                if (stateRef.current === 'recording') {
+                  finishRecording()
+                }
+              }, RELEASE_TIMEOUT_MS)
             }
           },
         },
@@ -1129,76 +1085,50 @@ export function useVoice({
         // Fallback: if no auto-repeat arrives within REPEAT_FALLBACK_MS,
         // arm the release timer anyway (the user likely tapped and released).
         if (repeatFallbackTimerRef.current) {
-          clearTimeout(repeatFallbackTimerRef.current)
+          repeatFallbackTimerRef.current()
         }
-        repeatFallbackTimerRef.current = setTimeout(
-          (
-            repeatFallbackTimerRef,
-            stateRef,
-            seenRepeatRef,
-            releaseTimerRef,
-            finishRecording,
-          ) => {
-            repeatFallbackTimerRef.current = null
-            if (stateRef.current === 'recording' && !seenRepeatRef.current) {
-              logForDebugging(
-                '[voice] No auto-repeat seen, arming release timer via fallback',
-              )
-              seenRepeatRef.current = true
-              releaseTimerRef.current = setTimeout(
-                (releaseTimerRef, stateRef, finishRecording) => {
-                  releaseTimerRef.current = null
-                  if (stateRef.current === 'recording') {
-                    finishRecording()
-                  }
-                },
-                RELEASE_TIMEOUT_MS,
-                releaseTimerRef,
-                stateRef,
-                finishRecording,
-              )
-            }
-          },
-          fallbackMs,
-          repeatFallbackTimerRef,
-          stateRef,
-          seenRepeatRef,
-          releaseTimerRef,
-          finishRecording,
-        )
+        repeatFallbackTimerRef.current = clock.setTimeout(() => {
+          repeatFallbackTimerRef.current = null
+          if (stateRef.current === 'recording' && !seenRepeatRef.current) {
+            logForDebugging(
+              '[voice] No auto-repeat seen, arming release timer via fallback',
+            )
+            seenRepeatRef.current = true
+            releaseTimerRef.current = clock.setTimeout(() => {
+              releaseTimerRef.current = null
+              if (stateRef.current === 'recording') {
+                finishRecording()
+              }
+            }, RELEASE_TIMEOUT_MS)
+          }
+        }, fallbackMs)
       } else if (currentState === 'recording') {
         // Second+ keypress while recording — auto-repeat has started.
         seenRepeatRef.current = true
         if (repeatFallbackTimerRef.current) {
-          clearTimeout(repeatFallbackTimerRef.current)
+          repeatFallbackTimerRef.current()
           repeatFallbackTimerRef.current = null
         }
       }
 
       // Reset the release timer on every keypress (including auto-repeats)
       if (releaseTimerRef.current) {
-        clearTimeout(releaseTimerRef.current)
+        releaseTimerRef.current()
       }
 
       // Only arm the release timer once auto-repeat has been seen.
       // The OS key repeat delay is ~500ms on macOS; without this gate
       // the 200ms timer fires before repeat starts, causing a false release.
       if (stateRef.current === 'recording' && seenRepeatRef.current) {
-        releaseTimerRef.current = setTimeout(
-          (releaseTimerRef, stateRef, finishRecording) => {
-            releaseTimerRef.current = null
-            if (stateRef.current === 'recording') {
-              finishRecording()
-            }
-          },
-          RELEASE_TIMEOUT_MS,
-          releaseTimerRef,
-          stateRef,
-          finishRecording,
-        )
+        releaseTimerRef.current = clock.setTimeout(() => {
+          releaseTimerRef.current = null
+          if (stateRef.current === 'recording') {
+            finishRecording()
+          }
+        }, RELEASE_TIMEOUT_MS)
       }
     },
-    [enabled, focusMode, mode, cleanup],
+    [enabled, focusMode, mode, cleanup, clock],
   )
 
   // Cleanup only when disabled or unmounted - NOT on state changes

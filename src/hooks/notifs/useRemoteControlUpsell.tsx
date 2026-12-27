@@ -2,7 +2,7 @@ import * as React from 'react'
 import { useEffect, useRef } from 'react'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { useNotifications } from '../../context/notifications.js'
-import { Text } from '../../ink.js'
+import { Text, useClock } from '../../ink.js'
 import { logEvent } from '../../services/analytics/index.js'
 import {
   isPushNotifUpsellEligible,
@@ -34,6 +34,7 @@ export function useIdleUpsellNotification(
   const replBridgeActiveRef = useRef(replBridgeActive)
   replBridgeActiveRef.current = replBridgeActive
   const hasShownRef = useRef(false)
+  const clock = useClock()
 
   useEffect(() => {
     if (
@@ -54,66 +55,65 @@ export function useIdleUpsellNotification(
     if (upsell === null) return
     const idleMs = Date.now() - lastQueryCompletionTime
     const remainingMs = REMOTE_CONTROL_UPSELL_IDLE_MINUTES * 60_000 - idleMs
-    const timer = setTimeout(
-      (
-        completionTime,
-        notify: typeof addNotification,
-        shownRef: typeof hasShownRef,
-        bridgeActiveRef: typeof replBridgeActiveRef,
-        kind: typeof upsell,
-      ) => {
-        if (shownRef.current) return
-        const idleMinutes = Math.round((Date.now() - completionTime) / 60_000)
-        if (kind === 'rc') {
-          if (bridgeActiveRef.current || !isRemoteControlUpsellEligible()) return
-          shownRef.current = true
-          recordRemoteControlUpsellSeen()
-          notify({
-            key: NOTIFICATION_KEY,
-            jsx: (
-              <>
-                <Text dimColor>control this session from your phone · </Text>
-                <Text color="suggestion">/remote-control</Text>
-              </>
-            ),
-            priority: 'medium',
-            timeoutMs: 2147483647,
-          })
-          logEvent('tengu_rc_upsell_notification_shown', { idleMinutes })
-        } else {
-          if (!isPushNotifUpsellEligible()) return
-          shownRef.current = true
-          recordPushNotifUpsellSeen()
-          notify({
-            key: PUSH_NOTIFICATION_KEY,
-            jsx: (
-              <>
-                <Text dimColor>
-                  get pinged when Claude finishes · enable push notifications
-                  in{' '}
-                </Text>
-                <Text color="suggestion">/config</Text>
-              </>
-            ),
-            priority: 'medium',
-            timeoutMs: 2147483647,
-          })
-          logEvent('tengu_push_notif_upsell_notification_shown', {
-            idleMinutes,
-          })
+    const cancel = clock.setTimeout(() => {
+      if (hasShownRef.current) return
+      const idleMinutes = Math.round(
+        (Date.now() - lastQueryCompletionTime) / 60_000,
+      )
+      if (upsell === 'rc') {
+        if (
+          replBridgeActiveRef.current ||
+          !isRemoteControlUpsellEligible()
+        ) {
+          return
         }
-      },
-      Math.max(0, remainingMs),
-      lastQueryCompletionTime,
-      addNotification,
-      hasShownRef,
-      replBridgeActiveRef,
-      upsell,
-    )
+        hasShownRef.current = true
+        recordRemoteControlUpsellSeen()
+        addNotification({
+          key: NOTIFICATION_KEY,
+          jsx: (
+            <>
+              <Text dimColor>control this session from your phone · </Text>
+              <Text color="suggestion">/remote-control</Text>
+            </>
+          ),
+          priority: 'medium',
+          timeoutMs: 2147483647,
+        })
+        logEvent('tengu_rc_upsell_notification_shown', { idleMinutes })
+      } else {
+        if (!isPushNotifUpsellEligible()) return
+        hasShownRef.current = true
+        recordPushNotifUpsellSeen()
+        addNotification({
+          key: PUSH_NOTIFICATION_KEY,
+          jsx: (
+            <>
+              <Text dimColor>
+                get pinged when Claude finishes · enable push notifications
+                in{' '}
+              </Text>
+              <Text color="suggestion">/config</Text>
+            </>
+          ),
+          priority: 'medium',
+          timeoutMs: 2147483647,
+        })
+        logEvent('tengu_push_notif_upsell_notification_shown', {
+          idleMinutes,
+        })
+      }
+    }, Math.max(0, remainingMs))
     return () => {
-      clearTimeout(timer)
+      cancel()
       removeNotification(NOTIFICATION_KEY)
       removeNotification(PUSH_NOTIFICATION_KEY)
     }
-  }, [lastQueryCompletionTime, isLoading, addNotification, removeNotification])
+  }, [
+    lastQueryCompletionTime,
+    isLoading,
+    addNotification,
+    removeNotification,
+    clock,
+  ])
 }

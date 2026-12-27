@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { getVisibleAgentTasks } from '../components/CoordinatorAgentStatus.js'
 import { useTerminalSize } from './useTerminalSize.js'
+import { useClock } from '../ink.js'
 import {
   useAppState,
   useAppStateStore,
@@ -43,6 +44,7 @@ export function useSubagentStatusLine(): void {
     hasCommand ? getVisibleAgentTasks(s.tasks).length : 0,
   )
   const { columns } = useTerminalSize()
+  const clock = useClock()
   const runningRef = useRef(false)
   const tokenSamplesRef = useRef(new Map<string, number[]>())
 
@@ -116,12 +118,18 @@ export function useSubagentStatusLine(): void {
       tick()
       return
     }
-    const firstTimer = setTimeout(tick, FIRST_TICK_DELAY_MS)
-    const interval = setInterval(tick, REFRESH_INTERVAL_MS)
+    const cancelFirstTick = clock.setTimeout(tick, FIRST_TICK_DELAY_MS)
+    let cancelRefresh = clock.setTimeout(function refresh() {
+      try {
+        tick()
+      } finally {
+        cancelRefresh = clock.setTimeout(refresh, REFRESH_INTERVAL_MS)
+      }
+    }, REFRESH_INTERVAL_MS)
     return () => {
       cancelled = true
-      clearTimeout(firstTimer)
-      clearInterval(interval)
+      cancelFirstTick()
+      cancelRefresh()
     }
-  }, [hasCommand, visibleTaskCount, columns, store, setAppState])
+  }, [hasCommand, visibleTaskCount, columns, store, setAppState, clock])
 }

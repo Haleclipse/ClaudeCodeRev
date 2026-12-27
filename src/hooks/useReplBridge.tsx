@@ -36,7 +36,7 @@ import type {
   SDKMessage,
 } from '../entrypoints/agentSdkTypes.js'
 import type { SDKControlResponse } from '../entrypoints/sdk/controlTypes.js'
-import { Text } from '../ink.js'
+import { Text, useClock } from '../ink.js'
 import {
   readJobState,
   setJobColor,
@@ -157,12 +157,11 @@ export function useReplBridge(
     commandName: string,
   ) => void,
 ): { sendBridgeResult: () => void } {
+  const clock = useClock()
   const handleRef = useRef<ReplBridgeHandle | null>(null)
   const teardownPromiseRef = useRef<Promise<void> | undefined>(undefined)
   const lastWrittenIndexRef = useRef(0)
-  const failureTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  )
+  const failureTimeoutRef = useRef<(() => void) | undefined>(undefined)
   // Persists across effect re-runs (unlike the effect's local state). Reset
   // only on successful init. Hits MAX_CONSECUTIVE_INIT_FAILURES → fuse blown
   // for the session, regardless of replBridgeEnabled re-toggling.
@@ -360,7 +359,7 @@ export function useReplBridge(
 
     // Auto-disable after timeout so the hook stops retrying.
     function scheduleFailureDismiss(): void {
-      failureTimeoutRef.current = setTimeout(() => {
+      failureTimeoutRef.current = clock.setTimeout(() => {
         if (cancelled) return
         failureTimeoutRef.current = undefined
         lastFailureDetailRef.current = undefined
@@ -491,7 +490,7 @@ export function useReplBridge(
           break
         case 'failed':
           // Clear any previous failure dismiss timer
-          clearTimeout(failureTimeoutRef.current)
+          failureTimeoutRef.current?.()
           notifyBridgeFailed(detail, handle !== null)
           setAppState(prev => ({
             ...prev,
@@ -778,7 +777,7 @@ export function useReplBridge(
           logForDebugging(
             `[bridge:repl] Init returned null (precondition or session creation failed); consecutive failures: ${consecutiveFailuresRef.current}`,
           )
-          clearTimeout(failureTimeoutRef.current)
+          failureTimeoutRef.current?.()
           setAppState(prev => ({
             ...prev,
             replBridgeError:
@@ -884,7 +883,7 @@ export function useReplBridge(
         logForDebugging(
           `[bridge:repl] Init failed: ${errMsg}; consecutive failures: ${consecutiveFailuresRef.current}`,
         )
-        clearTimeout(failureTimeoutRef.current)
+        failureTimeoutRef.current?.()
         notifyBridgeFailed(errMsg)
         setAppState(prev => ({
           ...prev,
@@ -896,7 +895,7 @@ export function useReplBridge(
 
     return () => {
       cancelled = true
-      clearTimeout(failureTimeoutRef.current)
+      failureTimeoutRef.current?.()
       failureTimeoutRef.current = undefined
       if (handleRef.current) {
         // Set by /update: tear down without archiving the remote session
@@ -944,6 +943,7 @@ export function useReplBridge(
     setMessages,
     addNotification,
     sendSystemInit,
+    clock,
   ])
 
   // Write new messages as they appear.

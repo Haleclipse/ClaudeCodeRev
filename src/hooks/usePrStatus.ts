@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getLastInteractionTime } from '../bootstrap/state.js'
 import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
+import { useClock } from '../ink.js'
 import { logFeatureSad } from '../services/analytics/featureHealth.js'
 import {
   fetchBranchPrStatus,
@@ -48,11 +49,12 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
   const [prStatus, setPrStatus] = useState<PrStatusState>(INITIAL_STATE)
   // Bumped to restart the loop when focus returns
   const [refreshNonce, setRefreshNonce] = useState(0)
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const timeoutRef = useRef<(() => void) | null>(null)
   const disabledRef = useRef(false)
   const lastFetchRef = useRef(0)
   // Fetches in a row that found no PR; 1 while a login is needed
   const emptyStreakRef = useRef(0)
+  const clock = useClock()
   const isFocused = useTerminalFocus()
   const focusedRef = useRef(isFocused)
   focusedRef.current = isFocused
@@ -130,7 +132,7 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
       }
 
       if (!cancelled) {
-        timeoutRef.current = setTimeout(poll, nextDelay(false))
+        timeoutRef.current = clock.setTimeout(poll, nextDelay(false))
       }
     }
 
@@ -139,17 +141,17 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
     if (elapsed >= delay) {
       void poll()
     } else {
-      timeoutRef.current = setTimeout(poll, delay - elapsed)
+      timeoutRef.current = clock.setTimeout(poll, delay - elapsed)
     }
 
     return () => {
       cancelled = true
       if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current)
+        timeoutRef.current()
         timeoutRef.current = null
       }
     }
-  }, [isLoading, enabled, refreshNonce])
+  }, [isLoading, enabled, refreshNonce, clock])
 
   return prStatus
 }

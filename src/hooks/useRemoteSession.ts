@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { setCwdState } from '../bootstrap/state.js'
 import { BoundedUUIDSet } from '../bridge/bridgeMessaging.js'
+import { useClock } from '../ink.js'
 import type { SDKSystemMessage } from '../entrypoints/agentSdkTypes.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import type { SpinnerMode } from '../components/Spinner/types.js'
@@ -104,6 +105,7 @@ export function useRemoteSession({
 }: UseRemoteSessionProps): UseRemoteSessionResult {
   const isRemoteMode = !!config
 
+  const clock = useClock()
   const setAppState = useSetAppState()
   const setConnStatus = useCallback(
     (s: AppState['remoteConnectionStatus']) =>
@@ -129,7 +131,7 @@ export function useRemoteSession({
   }, [setAppState])
 
   // Timer for detecting stuck sessions
-  const responseTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const responseTimeoutRef = useRef<(() => void) | null>(null)
 
   // Identifies this client in presence reports
   const clientIdRef = useRef(randomUUID())
@@ -231,7 +233,7 @@ export function useRemoteSession({
         // BEFORE the echo filter, or slow-to-stream agents (compaction, cold
         // start) spuriously trip the 60s unresponsive warning + reconnect.
         if (responseTimeoutRef.current) {
-          clearTimeout(responseTimeoutRef.current)
+          responseTimeoutRef.current()
           responseTimeoutRef.current = null
         }
 
@@ -499,17 +501,19 @@ export function useRemoteSession({
 
     // Report this client's presence, refreshed as often as the server asks
     const clientId = clientIdRef.current
-    let presenceInterval: NodeJS.Timeout | null = null
+    let cancelPresence: (() => void) | null = null
     void reportClientPresence(config.sessionId, clientId).then(
       refreshSeconds => {
         if (managerRef.current !== manager || refreshSeconds == null) return
-        presenceInterval = setInterval(
-          (sessionId: string, id: string) =>
-            void reportClientPresence(sessionId, id),
-          refreshSeconds * 1000,
-          config.sessionId,
-          clientId,
-        )
+        const intervalMs = refreshSeconds * 1000
+        const refresh = () => {
+          try {
+            void reportClientPresence(config.sessionId, clientId)
+          } finally {
+            cancelPresence = clock.setTimeout(refresh, intervalMs)
+          }
+        }
+        cancelPresence = clock.setTimeout(refresh, intervalMs)
       },
     )
 
@@ -533,12 +537,12 @@ export function useRemoteSession({
       logForDebugging('[useRemoteSession] Cleanup - disconnecting')
       // Clear any pending timeout
       if (responseTimeoutRef.current) {
-        clearTimeout(responseTimeoutRef.current)
+        responseTimeoutRef.current()
         responseTimeoutRef.current = null
       }
-      if (presenceInterval) {
-        clearInterval(presenceInterval)
-        presenceInterval = null
+      if (cancelPresence) {
+        cancelPresence()
+        cancelPresence = null
       }
       void reportClientPresence(config.sessionId, clientId, true)
       void markSessionRead(config.sessionId)
@@ -557,6 +561,7 @@ export function useRemoteSession({
     setConnStatus,
     writeTaskCount,
     recordApiMetricsEvent,
+    clock,
   ])
 
   // Send a user message to the remote session
@@ -572,9 +577,7 @@ export function useRemoteSession({
       }
 
       // Clear any existing timeout
-      if (responseTimeoutRef.current) {
-        clearTimeout(responseTimeoutRef.current)
-      }
+      responseTimeoutRef.current?.()
 
       setIsLoading(true)
 
@@ -639,37 +642,32 @@ export function useRemoteSession({
         const timeoutMs = isCompactingRef.current
           ? COMPACTION_TIMEOUT_MS
           : RESPONSE_TIMEOUT_MS
-        responseTimeoutRef.current = setTimeout(
-          (setMessages, manager) => {
-            logForDebugging(
-              '[useRemoteSession] Response timeout - attempting reconnect',
-            )
-            // Add a warning message to the conversation
-            const warningMessage = createSystemMessage(
-              'Remote session may be unresponsive. Attempting to reconnect…',
-              'warning',
-            )
-            setMessages(prev => [...prev, warningMessage])
+        responseTimeoutRef.current = clock.setTimeout(() => {
+          logForDebugging(
+            '[useRemoteSession] Response timeout - attempting reconnect',
+          )
+          // Add a warning message to the conversation
+          const warningMessage = createSystemMessage(
+            'Remote session may be unresponsive. Attempting to reconnect…',
+            'warning',
+          )
+          setMessages(prev => [...prev, warningMessage])
 
-            // Attempt to reconnect the stream - the subscription may have become stale
-            manager.reconnect()
-          },
-          timeoutMs,
-          setMessages,
-          manager,
-        )
+          // Attempt to reconnect the stream - the subscription may have become stale
+          manager.reconnect()
+        }, timeoutMs)
       }
 
       return true
     },
-    [config, setIsLoading, setMessages],
+    [config, setIsLoading, setMessages, clock],
   )
 
   // Cancel the current request on the remote session
   const cancelRequest = useCallback(() => {
     // Clear any pending timeout
     if (responseTimeoutRef.current) {
-      clearTimeout(responseTimeoutRef.current)
+      responseTimeoutRef.current()
       responseTimeoutRef.current = null
     }
 
@@ -699,7 +697,7 @@ export function useRemoteSession({
   const disconnect = useCallback(() => {
     // Clear any pending timeout
     if (responseTimeoutRef.current) {
-      clearTimeout(responseTimeoutRef.current)
+      responseTimeoutRef.current()
       responseTimeoutRef.current = null
     }
     managerRef.current?.disconnect()

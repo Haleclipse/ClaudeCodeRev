@@ -2,6 +2,7 @@
 // function on the second call within a certain timeout
 
 import { useCallback, useEffect, useRef } from 'react'
+import { useClock } from '../ink.js'
 
 export const DOUBLE_PRESS_TIMEOUT_MS = 800
 
@@ -11,12 +12,13 @@ export function useDoublePress(
   onFirstPress?: () => void,
   timeoutMs: number = DOUBLE_PRESS_TIMEOUT_MS,
 ): () => void {
+  const clock = useClock()
   const lastPressRef = useRef<number>(0)
-  const timeoutRef = useRef<NodeJS.Timeout | undefined>(undefined)
+  const timeoutRef = useRef<(() => void) | undefined>(undefined)
 
   const clearTimeoutSafe = useCallback(() => {
     if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current)
+      timeoutRef.current()
       timeoutRef.current = undefined
     }
   }, [])
@@ -46,17 +48,19 @@ export function useDoublePress(
 
       // Clear any existing timeout and set new one
       clearTimeoutSafe()
-      timeoutRef.current = setTimeout(
-        (setPending, timeoutRef) => {
-          setPending(false)
-          timeoutRef.current = undefined
-        },
-        timeoutMs,
-        setPending,
-        timeoutRef,
-      )
+      timeoutRef.current = clock.setTimeout(() => {
+        setPending(false)
+        timeoutRef.current = undefined
+      }, timeoutMs)
     }
 
     lastPressRef.current = now
-  }, [setPending, onDoublePress, onFirstPress, clearTimeoutSafe, timeoutMs])
+  }, [
+    setPending,
+    onDoublePress,
+    onFirstPress,
+    clearTimeoutSafe,
+    clock,
+    timeoutMs,
+  ])
 }

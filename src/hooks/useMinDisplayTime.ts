@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useClock } from '../ink.js'
 
 /**
  * Throttles a value so each distinct value stays visible for at least `minMs`.
@@ -8,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
  * each value gets its minimum screen time before being replaced.
  */
 export function useMinDisplayTime<T>(value: T, minMs: number): T {
+  const clock = useClock()
   const [displayed, setDisplayed] = useState(value)
   const lastShownAtRef = useRef(0)
 
@@ -18,18 +20,11 @@ export function useMinDisplayTime<T>(value: T, minMs: number): T {
       setDisplayed(value)
       return
     }
-    const timer = setTimeout(
-      (shownAtRef, setFn, v) => {
-        shownAtRef.current = Date.now()
-        setFn(v)
-      },
-      minMs - elapsed,
-      lastShownAtRef,
-      setDisplayed,
-      value,
-    )
-    return () => clearTimeout(timer)
-  }, [value, minMs])
+    return clock.setTimeout(() => {
+      lastShownAtRef.current = Date.now()
+      setDisplayed(value)
+    }, minMs - elapsed)
+  }, [value, minMs, clock])
 
   return displayed
 }

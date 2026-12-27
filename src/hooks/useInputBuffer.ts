@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { useClock } from '../ink.js'
 import type { PastedContent } from '../utils/config.js'
 
 export type BufferEntry = {
@@ -28,10 +29,11 @@ export function useInputBuffer({
   maxBufferSize,
   debounceMs,
 }: UseInputBufferProps): UseInputBufferResult {
+  const clock = useClock()
   const [buffer, setBuffer] = useState<BufferEntry[]>([])
   const [currentIndex, setCurrentIndex] = useState(-1)
   const lastPushTime = useRef<number>(0)
-  const pendingPush = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingPush = useRef<(() => void) | null>(null)
 
   const pushToBuffer = useCallback(
     (
@@ -43,18 +45,15 @@ export function useInputBuffer({
 
       // Clear any pending push
       if (pendingPush.current) {
-        clearTimeout(pendingPush.current)
+        pendingPush.current()
         pendingPush.current = null
       }
 
       // Debounce rapid changes
       if (now - lastPushTime.current < debounceMs) {
-        pendingPush.current = setTimeout(
-          pushToBuffer,
+        pendingPush.current = clock.setTimeout(
+          () => pushToBuffer(text, cursorOffset, pastedContents),
           debounceMs,
-          text,
-          cursorOffset,
-          pastedContents,
         )
         return
       }
@@ -82,13 +81,13 @@ export function useInputBuffer({
       // Update current index to point to the new entry
       setCurrentIndex(prev => Math.min(prev + 1, maxBufferSize - 1))
     },
-    [debounceMs, maxBufferSize, currentIndex, buffer],
+    [debounceMs, maxBufferSize, currentIndex, buffer, clock],
   )
 
   const undo = useCallback((): BufferEntry | undefined => {
     // Cancel any pending push
     if (pendingPush.current) {
-      clearTimeout(pendingPush.current)
+      pendingPush.current()
       pendingPush.current = null
     }
 
@@ -104,7 +103,7 @@ export function useInputBuffer({
     setCurrentIndex(-1)
     lastPushTime.current = 0
     if (pendingPush.current) {
-      clearTimeout(pendingPush.current)
+      pendingPush.current()
       pendingPush.current = null
     }
   }, [lastPushTime, pendingPush])

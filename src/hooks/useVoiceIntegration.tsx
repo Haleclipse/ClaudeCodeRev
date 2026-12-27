@@ -9,6 +9,7 @@ import {
   useVoiceState,
 } from '../context/voice.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import { useClock } from '../ink.js'
 import { useOptionalKeybindingContext } from '../keybindings/KeybindingContext.js'
 import { keystrokesEqual } from '../keybindings/resolver.js'
 import type { ParsedKeystroke } from '../keybindings/types.js'
@@ -451,6 +452,7 @@ export function useVoiceKeybindingHandler({
     ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
       useAppState(s => s.settings.voice?.mode ?? 'hold')
     : 'hold'
+  const clock = useClock()
 
   // Find the configured key for voice:pushToTalk from keybinding context.
   // Forward iteration with last-wins (matching the resolver): if a later
@@ -515,7 +517,7 @@ export function useVoiceKeybindingHandler({
   // True when the current recording was started by key-hold (not focus).
   // Used to avoid swallowing keypresses during focus-mode recording.
   const isHoldActiveRef = useRef(false)
-  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const resetTimerRef = useRef<(() => void) | null>(null)
 
   // Reset hold state as soon as we leave 'recording'. The physical hold
   // ends when key-repeat stops (state → 'processing'); keeping the ref
@@ -603,17 +605,12 @@ export function useVoiceKeybindingHandler({
       const firstPress = rapidCountRef.current === 0
       rapidCountRef.current += repeatCount
       if (resetTimerRef.current) {
-        clearTimeout(resetTimerRef.current)
+        resetTimerRef.current()
       }
-      resetTimerRef.current = setTimeout(
-        (resetTimerRef, rapidCountRef) => {
-          resetTimerRef.current = null
-          rapidCountRef.current = 0
-        },
-        RAPID_KEY_GAP_MS,
-        resetTimerRef,
-        rapidCountRef,
-      )
+      resetTimerRef.current = clock.setTimeout(() => {
+        resetTimerRef.current = null
+        rapidCountRef.current = 0
+      }, RAPID_KEY_GAP_MS)
       if (!firstPress) {
         // Repeats only need the chars that leaked into the input removed.
         if (bareChar !== null) {
@@ -698,7 +695,7 @@ export function useVoiceKeybindingHandler({
     ) {
       e.stopImmediatePropagation()
       if (resetTimerRef.current) {
-        clearTimeout(resetTimerRef.current)
+        resetTimerRef.current()
         resetTimerRef.current = null
       }
       rapidCountRef.current = 0
@@ -772,24 +769,17 @@ export function useVoiceKeybindingHandler({
     }
 
     if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current)
+      resetTimerRef.current()
     }
-    resetTimerRef.current = setTimeout(
-      (resetTimerRef, rapidCountRef, charsInInputRef, setVoiceState) => {
-        resetTimerRef.current = null
-        rapidCountRef.current = 0
-        charsInInputRef.current = 0
-        setVoiceState(prev => {
-          if (!prev.voiceWarmingUp) return prev
-          return { ...prev, voiceWarmingUp: false }
-        })
-      },
-      RAPID_KEY_GAP_MS,
-      resetTimerRef,
-      rapidCountRef,
-      charsInInputRef,
-      setVoiceState,
-    )
+    resetTimerRef.current = clock.setTimeout(() => {
+      resetTimerRef.current = null
+      rapidCountRef.current = 0
+      charsInInputRef.current = 0
+      setVoiceState(prev => {
+        if (!prev.voiceWarmingUp) return prev
+        return { ...prev, voiceWarmingUp: false }
+      })
+    }, RAPID_KEY_GAP_MS)
   }
 
   return { handleKeyDown }

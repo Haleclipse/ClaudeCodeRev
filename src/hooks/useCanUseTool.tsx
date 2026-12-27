@@ -12,7 +12,7 @@ import {
   type AutoModeDenial,
   useAutoModeDenials,
 } from '../context/autoModeDenials.js'
-import { Text } from '../ink.js'
+import { Text, useClock } from '../ink.js'
 import type {
   ToolPermissionContext,
   Tool as ToolType,
@@ -73,6 +73,7 @@ function useCanUseTool(
   >,
   setToolPermissionContext: (context: ToolPermissionContext) => void,
 ): CanUseToolFn {
+  const clock = useClock()
   const { recordDenial, getDenials, removeDenial } = useAutoModeDenials()
   return useCallback<CanUseToolFn>(
     async (
@@ -286,8 +287,10 @@ function useCanUseTool(
                         result: r,
                       })),
                       new Promise<{ type: 'timeout' }>(res =>
-                        // eslint-disable-next-line no-restricted-syntax -- resolves with a value, not void
-                        setTimeout(res, 2000, { type: 'timeout' as const }),
+                        clock.setTimeout(
+                          () => res({ type: 'timeout' as const }),
+                          2000,
+                        ),
                       ),
                     ])
 
@@ -402,6 +405,7 @@ function useCanUseTool(
       recordDenial,
       getDenials,
       removeDenial,
+      clock,
     ],
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useNotifications } from '../context/notifications.js'
+import { useClock } from '../ink.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { hasImageInClipboard } from '../utils/imagePaste.js'
 
@@ -23,7 +24,8 @@ export function useClipboardImageHint(
   const { addNotification } = useNotifications()
   const lastFocusedRef = useRef(isFocused)
   const lastHintTimeRef = useRef(0)
-  const checkTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const checkTimeoutRef = useRef<(() => void) | null>(null)
+  const clock = useClock()
 
   useEffect(() => {
     // Only trigger on focus regain (was unfocused, now focused)
@@ -36,42 +38,36 @@ export function useClipboardImageHint(
 
     // Clear any pending check
     if (checkTimeoutRef.current) {
-      clearTimeout(checkTimeoutRef.current)
+      checkTimeoutRef.current()
     }
 
     // Small debounce to batch rapid focus changes
-    checkTimeoutRef.current = setTimeout(
-      async (checkTimeoutRef, lastHintTimeRef, addNotification) => {
-        checkTimeoutRef.current = null
+    checkTimeoutRef.current = clock.setTimeout(async () => {
+      checkTimeoutRef.current = null
 
-        // Check cooldown to avoid spamming the user
-        const now = Date.now()
-        if (now - lastHintTimeRef.current < HINT_COOLDOWN_MS) {
-          return
-        }
+      // Check cooldown to avoid spamming the user
+      const now = Date.now()
+      if (now - lastHintTimeRef.current < HINT_COOLDOWN_MS) {
+        return
+      }
 
-        // Check if clipboard has an image (async osascript call)
-        if (await hasImageInClipboard()) {
-          lastHintTimeRef.current = now
-          addNotification({
-            key: NOTIFICATION_KEY,
-            text: `Image in clipboard · ${getShortcutDisplay('chat:imagePaste', 'Chat', 'ctrl+v')} to paste`,
-            priority: 'immediate',
-            timeoutMs: 8000,
-          })
-        }
-      },
-      FOCUS_CHECK_DEBOUNCE_MS,
-      checkTimeoutRef,
-      lastHintTimeRef,
-      addNotification,
-    )
+      // Check if clipboard has an image (async osascript call)
+      if (await hasImageInClipboard()) {
+        lastHintTimeRef.current = now
+        addNotification({
+          key: NOTIFICATION_KEY,
+          text: `Image in clipboard · ${getShortcutDisplay('chat:imagePaste', 'Chat', 'ctrl+v')} to paste`,
+          priority: 'immediate',
+          timeoutMs: 8000,
+        })
+      }
+    }, FOCUS_CHECK_DEBOUNCE_MS)
 
     return () => {
       if (checkTimeoutRef.current) {
-        clearTimeout(checkTimeoutRef.current)
+        checkTimeoutRef.current()
         checkTimeoutRef.current = null
       }
     }
-  }, [isFocused, enabled, addNotification])
+  }, [isFocused, enabled, addNotification, clock])
 }

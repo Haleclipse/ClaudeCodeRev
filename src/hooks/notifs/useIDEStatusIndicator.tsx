@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { useNotifications } from 'src/context/notifications.js'
-import { Text } from 'src/ink.js'
+import { Text, useClock } from 'src/ink.js'
 import type { MCPServerConnection } from 'src/services/mcp/types.js'
 import { getGlobalConfig, saveGlobalConfig } from 'src/utils/config.js'
 import {
@@ -29,6 +29,7 @@ export function useIDEStatusIndicator({
   const { addNotification, removeNotification } = useNotifications()
   const { status: ideStatus, ideName } = useIdeConnectionStatus(mcpClients)
   const hasShownHintRef = useRef(false)
+  const clock = useClock()
 
   const isJetBrains = ideInstallationStatus
     ? isJetBrainsIde(ideInstallationStatus?.ideType)
@@ -72,34 +73,34 @@ export function useIDEStatusIndicator({
     ) {
       return
     }
-    const timeoutId = setTimeout(
-      (hasShownHintRef, addNotification) => {
-        void detectIDEs(true).then(infos => {
-          const ideName = infos[0]?.name
-          if (ideName && !hasShownHintRef.current) {
-            hasShownHintRef.current = true
-            saveGlobalConfig(current => ({
-              ...current,
-              ideHintShownCount: (current.ideHintShownCount ?? 0) + 1,
-            }))
-            addNotification({
-              key: 'ide-status-hint',
-              jsx: (
-                <Text dimColor>
-                  /ide for <Text color="ide">{ideName}</Text>
-                </Text>
-              ),
-              priority: 'low',
-            })
-          }
-        })
-      },
-      3000,
-      hasShownHintRef,
-      addNotification,
-    )
-    return () => clearTimeout(timeoutId)
-  }, [addNotification, removeNotification, ideStatus, showJetBrainsInfo])
+    return clock.setTimeout(() => {
+      void detectIDEs(true).then(infos => {
+        const ideName = infos[0]?.name
+        if (ideName && !hasShownHintRef.current) {
+          hasShownHintRef.current = true
+          saveGlobalConfig(current => ({
+            ...current,
+            ideHintShownCount: (current.ideHintShownCount ?? 0) + 1,
+          }))
+          addNotification({
+            key: 'ide-status-hint',
+            jsx: (
+              <Text dimColor>
+                /ide for <Text color="ide">{ideName}</Text>
+              </Text>
+            ),
+            priority: 'low',
+          })
+        }
+      })
+    }, 3000)
+  }, [
+    addNotification,
+    removeNotification,
+    ideStatus,
+    showJetBrainsInfo,
+    clock,
+  ])
 
   // Show IDE disconnected/failed notification when status is disconnected
   useEffect(() => {

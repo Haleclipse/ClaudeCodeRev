@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import { useClock } from '../ink.js'
 import { formatDuration } from '../utils/format.js'
 
 /**
@@ -21,16 +22,26 @@ export function useElapsedTime(
   pausedMs: number = 0,
   endTime?: number,
 ): string {
+  const clock = useClock()
   const get = () =>
     formatDuration(Math.max(0, (endTime ?? Date.now()) - startTime - pausedMs))
 
   const subscribe = useCallback(
     (notify: () => void) => {
       if (!isRunning) return () => {}
-      const interval = setInterval(notify, ms)
-      return () => clearInterval(interval)
+      // Re-armed after each notify, also when it throws
+      let timer: () => void
+      const tick = () => {
+        try {
+          notify()
+        } finally {
+          timer = clock.setTimeout(tick, ms)
+        }
+      }
+      timer = clock.setTimeout(tick, ms)
+      return () => timer()
     },
-    [isRunning, ms],
+    [isRunning, ms, clock],
   )
 
   return useSyncExternalStore(subscribe, get, get)

@@ -8,6 +8,7 @@ import {
   getTerminalFocusState,
   subscribeTerminalFocus,
 } from '../ink/terminal-focus-state.js'
+import { useClock } from '../ink.js'
 import { RECAP_TRIGGER_FILE } from '../jobs/record.js'
 import {
   logFeatureBad,
@@ -111,6 +112,7 @@ export function useAwaySummary(
   lastScrollAtRef: RefObject<number>,
   isSupported = true,
 ): void {
+  const clock = useClock()
   const abortRef = useRef<AbortController | null>(null)
   const recapCountRef = useRef(0)
   const messagesRef = useRef(messages)
@@ -264,18 +266,12 @@ export function useAwaySummary(
     const cacheTtlMs = cacheTtlMsRef.current ?? 3_600_000
     const delayMs = Math.min(delayMsRef.current, cacheTtlMs * 0.8)
     const remainingMs = Math.max(0, delayMs - (Date.now() - turnEndedAt))
-    const timer = setTimeout(
-      (generateRef, isLoadingRef) => {
-        if (getTerminalFocusState() === 'blurred' && !isLoadingRef.current) {
-          void generateRef.current?.()
-        }
-      },
-      remainingMs,
-      generateRef,
-      isLoadingRef,
-    )
-    return () => clearTimeout(timer)
-  }, [isLoading, enabled])
+    return clock.setTimeout(() => {
+      if (getTerminalFocusState() === 'blurred' && !isLoadingRef.current) {
+        void generateRef.current?.()
+      }
+    }, remainingMs)
+  }, [isLoading, enabled, clock])
 
   // First real user message after returning → tengu_return_to_session
   useEffect(() => {
@@ -307,14 +303,14 @@ export function useAwaySummary(
       const jobDir = process.env.CLAUDE_JOB_DIR
       if (!jobDir) return
       const triggerPath = join(jobDir, RECAP_TRIGGER_FILE)
-      const timer = setInterval(
-        consumeRecapTrigger,
-        RECAP_TRIGGER_POLL_MS,
-        triggerPath,
-        isLoadingRef,
-        generateRef,
-      )
-      return () => clearInterval(timer)
+      let cancel = clock.setTimeout(function poll() {
+        try {
+          consumeRecapTrigger(triggerPath, isLoadingRef, generateRef)
+        } finally {
+          cancel = clock.setTimeout(poll, RECAP_TRIGGER_POLL_MS)
+        }
+      }, RECAP_TRIGGER_POLL_MS)
+      return () => cancel()
     }
-  }, [enabled])
+  }, [enabled, clock])
 }
