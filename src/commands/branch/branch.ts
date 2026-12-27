@@ -57,7 +57,8 @@ export function deriveFirstPrompt(
         )?.text
   if (!raw) return 'Branched conversation'
   return (
-    raw.replace(/\s+/g, ' ').trim().slice(0, 100) || 'Branched conversation'
+    raw.replace(/\s+/g, ' ').trim().slice(0, 100).trimEnd() ||
+    'Branched conversation'
   )
 }
 
@@ -358,11 +359,13 @@ export async function branchAndResume(
       serializedMessages.find(m => m.type === 'user'),
     )
 
-    // Save custom title - use a provided title as is, else firstPrompt
-    // This ensures /status and /resume show the same session name
+    // Save custom title - use a provided title (whitespace runs collapsed), else
+    // firstPrompt. This ensures /status and /resume show the same session name
     // A title taken from the prompt gets a " (Branch)" suffix to make it clear
     // this is a branched session, numbered on collisions (e.g., " (Branch 2)")
-    const effectiveTitle = title ?? (await getUniqueForkName(firstPrompt))
+    const effectiveTitle =
+      title?.replace(/\s+/g, ' ').trim() ??
+      (await getUniqueForkName(firstPrompt))
     const titleSource = title ? 'user' : 'auto'
     await saveCustomTitle(sessionId, effectiveTitle, forkPath, titleSource)
     // The branch's agent name follows its title
