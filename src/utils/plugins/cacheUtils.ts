@@ -8,6 +8,7 @@ import { resetSentSkillNames } from '../attachments.js'
 import { logForDebugging } from '../debug.js'
 import { getErrnoCode } from '../errors.js'
 import { logError } from '../log.js'
+import { hasLiveInUseMarker } from './inUseMarkers.js'
 import { loadInstalledPluginsFromDisk } from './installedPluginsManager.js'
 import { clearPluginAgentCache } from './loadPluginAgents.js'
 import { clearPluginCommandCache } from './loadPluginCommands.js'
@@ -24,7 +25,7 @@ import { isPluginZipCacheEnabled } from './zipCache.js'
 const clearGatedPluginCache = null as (() => void) | null
 
 const ORPHANED_AT_FILENAME = '.orphaned_at'
-const CLEANUP_AGE_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+const CLEANUP_AGE_MS = 14 * 24 * 60 * 60 * 1000 // 14 days
 
 export function clearAllPluginCaches(): void {
   clearPluginCache()
@@ -68,12 +69,14 @@ export async function markPluginVersionOrphaned(
 }
 
 /**
- * Clean up orphaned plugin versions that have been orphaned for more than 7 days.
+ * Clean up orphaned plugin versions that have been orphaned for more than 14 days
+ * and are not in use by a live session.
  *
  * Pass 1: Remove .orphaned_at from installed versions (clears stale markers)
  * Pass 2: For each cached version not in installed_plugins.json:
  *   - If no .orphaned_at exists: create it (handles old CC versions, manual edits)
- *   - If .orphaned_at exists and > 7 days old: delete the version
+ *   - If .orphaned_at exists and > 14 days old: delete the version, unless a
+ *     .in_use marker names a live session
  */
 export async function cleanupOrphanedPluginVersionsInBackground(): Promise<void> {
   // Zip cache mode stores plugins as .zip files, not directories. readSubdirs
@@ -170,6 +173,19 @@ async function processOrphanedPluginVersion(
   }
 
   if (now - orphanedAt > CLEANUP_AGE_MS) {
+    try {
+      if (await hasLiveInUseMarker(versionPath)) {
+        logForDebugging(
+          `Skipping orphan cleanup, in use by live session: ${versionPath}`,
+        )
+        return
+      }
+    } catch (error) {
+      logForDebugging(
+        `Failed to check ${versionPath} for live users, skipping cleanup: ${error}`,
+      )
+      return
+    }
     try {
       await rm(versionPath, { recursive: true, force: true })
     } catch (error) {

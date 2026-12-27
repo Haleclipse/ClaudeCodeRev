@@ -189,6 +189,13 @@ export function getCurrentProcessStartToken(): string | undefined {
   return (currentProcessStartToken ??= getProcessStartTokenSync(process.pid))
 }
 
+/** Asynchronous counterpart of getCurrentProcessStartToken(). */
+export async function getCurrentProcessStartTokenAsync(): Promise<
+  string | undefined
+> {
+  return (currentProcessStartToken ??= await getProcessStartTime(process.pid))
+}
+
 /**
  * Gets the start time of a process as printed by `ps -o lstart=` (C locale,
  * UTC)

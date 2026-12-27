@@ -45,7 +45,15 @@ import {
   symlink,
 } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
-import { basename, dirname, join, relative, resolve, sep } from 'path'
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import {
@@ -113,6 +121,7 @@ import {
   getInMemoryInstalledPlugins,
   isInstallationRelevantToCurrentProject,
 } from './installedPluginsManager.js'
+import { IN_USE_DIR_NAME, writeInUseMarker } from './inUseMarkers.js'
 import { getManagedPluginNames } from './managedPlugins.js'
 import { formatSourceForDisplay } from './marketplaceHelpers.js'
 import {
@@ -217,7 +226,11 @@ export function getVersionedCachePath(
 export const INLINE_MARKETPLACE_NAME = 'inline'
 
 // Entries that don't count as cached plugin content
-const NON_CONTENT_CACHE_ENTRIES = new Set(['node_modules', '.orphaned_at'])
+const NON_CONTENT_CACHE_ENTRIES = new Set([
+  'node_modules',
+  '.orphaned_at',
+  IN_USE_DIR_NAME,
+])
 
 /**
  * Whether a cache directory holds anything besides NON_CONTENT_CACHE_ENTRIES.
@@ -3823,6 +3836,9 @@ async function assemblePluginLoadResult(
     `Found ${allPlugins.length} plugins (${enabledPlugins.length} enabled, ${allPlugins.length - enabledPlugins.length} disabled)`,
   )
 
+  // Mark the cached versions in use; not awaited
+  void markPluginVersionsInUse(enabledPlugins)
+
   // 3. Cache plugin settings for synchronous access by the settings cascade
   cachePluginSettings(enabledPlugins)
 
@@ -3839,6 +3855,28 @@ async function assemblePluginLoadResult(
     disabled: allPlugins.filter(p => !p.enabled),
     errors: allErrors,
   }
+}
+
+// Writes .in_use markers for plugins loaded from the version cache (not zips)
+async function markPluginVersionsInUse(
+  plugins: LoadedPlugin[],
+): Promise<void> {
+  const cachePath = getPluginCachePath()
+  await Promise.all(
+    plugins.map(plugin => {
+      if (!plugin.path || plugin.path.endsWith('.zip')) return
+      const rel = relative(cachePath, plugin.path)
+      if (
+        !rel ||
+        rel.startsWith(`..${sep}`) ||
+        rel === '..' ||
+        isAbsolute(rel)
+      ) {
+        return
+      }
+      return writeInUseMarker(plugin.path)
+    }),
+  )
 }
 
 /**
