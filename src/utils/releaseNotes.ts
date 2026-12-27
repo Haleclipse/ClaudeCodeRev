@@ -370,7 +370,8 @@ export function checkForReleaseNotesSync(
 function isChangelogBehind(changelog: string, version: string): boolean {
   const current = coerce(version)
   if (!current) return false
-  return !Object.keys(parseChangelog(changelog)).some(entry => {
+  const entries = Object.keys(parseChangelog(changelog))
+  return !entries.some(entry => {
     try {
       return gte(entry, current.version)
     } catch {
