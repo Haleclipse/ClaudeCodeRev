@@ -341,9 +341,9 @@ export function addToTotalSessionCost(
     querySource,
     getMessageAttributionSafe(querySource, spawnedBySkill, activeSkill),
   )
-  const agentName = attribution.attributionAgent
-  const skillName = attribution.attributionSkill
-  const pluginName = attribution.attributionPlugin
+  const agentName = attribution.attributionAgent as string | undefined
+  const skillName = attribution.attributionSkill as string | undefined
+  const pluginName = attribution.attributionPlugin as string | undefined
   const marketplaceName = pluginName
     ? getAttributablePluginMarketplace(pluginName)
     : undefined
