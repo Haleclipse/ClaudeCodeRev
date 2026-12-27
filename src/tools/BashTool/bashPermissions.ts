@@ -2635,24 +2635,26 @@ export async function bashToolHasPermission(
 
   // git together with a write to a git-internal path (HEAD, objects/, refs/,
   // hooks/) in the same command
-  const hasGitCommand = subcommands.some(cmd =>
-    isNormalizedGitCommand(cmd.trim()),
-  )
-  if (
-    hasGitCommand &&
-    (parsedCommandsWriteToGitInternalPaths(astCommandsByIdx, effectiveCwd) ||
-      commandWritesToGitInternalPaths(input.command))
-  ) {
-    const decisionReason = {
-      type: 'other' as const,
-      reason:
-        'This command creates git repository structure files (HEAD/objects/refs/hooks) and then runs git, which can execute hooks/fsmonitor from the created files.',
-      bashMissKind: 'cd-git-compound',
-    }
-    return {
-      behavior: 'ask',
-      decisionReason,
-      message: createPermissionRequestMessage(BashTool.name, decisionReason),
+  {
+    const hasGitCommand = subcommands.some(cmd =>
+      isNormalizedGitCommand(cmd.trim()),
+    )
+    if (
+      hasGitCommand &&
+      (parsedCommandsWriteToGitInternalPaths(astCommandsByIdx, effectiveCwd) ||
+        commandWritesToGitInternalPaths(input.command))
+    ) {
+      const decisionReason = {
+        type: 'other' as const,
+        reason:
+          'This command creates git repository structure files (HEAD/objects/refs/hooks) and then runs git, which can execute hooks/fsmonitor from the created files.',
+        bashMissKind: 'cd-git-compound',
+      }
+      return {
+        behavior: 'ask',
+        decisionReason,
+        message: createPermissionRequestMessage(BashTool.name, decisionReason),
+      }
     }
   }
 
