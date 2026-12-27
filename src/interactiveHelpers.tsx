@@ -129,6 +129,11 @@ export async function exitWithMessage(
   )
   root.unmount()
   await options?.beforeExit?.()
+  // A background job records why it failed (only with CLAUDE_JOB_DIR)
+  if (exitCode !== 0) {
+    const { setBgExitCause } = await import('./daemon/workerExitCause.js')
+    setBgExitCause('exit_with_message')
+  }
   // eslint-disable-next-line custom-rules/no-process-exit -- exit after Ink unmount
   process.exit(exitCode)
 }
