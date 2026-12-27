@@ -17,8 +17,12 @@ import { count } from '../utils/array.js'
 import { dirname, join } from 'path'
 import { getUserTempDir } from '../utils/tempfile.js'
 import figures from 'figures'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- / n N Esc [ v are bare letters in transcript modal context, same class as g/G/j/k in ScrollKeybindingHandler
+// eslint-disable-next-line custom-rules/prefer-use-keybindings -- / n N Esc [ v ? { } are bare letters in transcript modal context, same class as g/G/j/k in ScrollKeybindingHandler
 import { useKeepFocus } from '../ink/hooks/use-keep-focus.js'
+import {
+  isScrollProbeActive,
+  subscribeScrollProbe,
+} from '../ink/scrollProbe.js'
 import { useSearchInput } from '../hooks/useSearchInput.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { useSearchHighlight } from '../ink/hooks/use-search-highlight.js'
@@ -6556,6 +6560,13 @@ export function REPL({
   // Auto-exit viewing mode when teammate completes or errors
   useTeammateViewAutoExit()
 
+  // While /scroll-speed probes the wheel, it keeps scrolling the transcript
+  // rather than the modal
+  const scrollProbeActive = useSyncExternalStore(
+    subscribeScrollProbe,
+    isScrollProbeActive,
+  )
+
   if (screen === 'transcript') {
     // Virtual scroll replaces the 30-message cap: everything is scrollable
     // and memory is bounded by the viewport. Without it, wrapping transcript
@@ -6795,6 +6806,7 @@ export function REPL({
   const toolJsxCentered =
     isFullscreenEnvEnabled() && toolJSX?.isLocalJSXCommand === true
   const centeredModal: React.ReactNode = toolJsxCentered ? toolJSX!.jsx : null
+  const scrollsModal = centeredModal != null && !scrollProbeActive
 
   // <AlternateScreen> at the root: everything below is inside its
   // <Box height={rows}>. Handlers/contexts are zero-height so ScrollBox's
@@ -6822,7 +6834,7 @@ export function REPL({
           onScroll stays suppressed so scroll doesn't stamp divider/pill
           state. */}
       <ScrollKeybindingHandler
-        scrollRef={centeredModal != null ? modalScrollRef : scrollRef}
+        scrollRef={scrollsModal ? modalScrollRef : scrollRef}
         isActive={
           isFullscreenEnvEnabled() &&
           (centeredModal != null ||
