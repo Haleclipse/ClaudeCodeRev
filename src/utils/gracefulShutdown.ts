@@ -617,10 +617,8 @@ export async function gracefulShutdown(
         import('../services/analytics/firstPartyEventLogger.js'),
         import('../services/analytics/datadog.js'),
       ])
-    await Promise.race([
-      Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
-      sleep(500),
-    ])
+    const flushes = [shutdown1PEventLogging(), shutdownDatadog()]
+    await Promise.race([Promise.all(flushes), sleep(500)])
   } catch {
     // Ignore analytics shutdown errors
   }

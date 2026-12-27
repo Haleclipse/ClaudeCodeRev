@@ -21,6 +21,10 @@ import {
   isSafeOutputCommand,
   resolveToCanonical,
 } from './readOnlyValidation.js'
+import {
+  stripLeadingBlockComments,
+  stripSurroundingQuotes,
+} from './stringUtils.js'
 
 /**
  * Filesystem-modifying cmdlets that are auto-allowed in acceptEdits mode.
@@ -109,15 +113,11 @@ export function isSymlinkCreatingCommand(cmd: {
     // Strip backtick escapes from colon-bound value: -it:Sym`bolicLink → symboliclink
     // Mirrors the param-name strip at L103. Space-separated args use .value
     // (backtick-resolved by .NET parser), but colon-bound uses .text (raw source).
-    let val = rawVal.replace(/`/g, '').replace(/^[\s\u0085]+/, '')
-    // Skip <# … #> block comments in front of the value
-    while (val.startsWith('<#')) {
-      const end = val.indexOf('#>', 2)
-      if (end < 0) break
-      val = val.slice(end + 2).replace(/^[\s\u0085]+/, '')
-    }
-    // Strip surrounding quotes: -it:'SymbolicLink' or -it:"Junction" (bug #6)
-    val = val.replace(/^['"\u2018-\u201F]|['"\u2018-\u201F]$/g, '')
+    // Then skip <# … #> block comments in front of the value and strip
+    // surrounding quotes: -it:'SymbolicLink' or -it:"Junction" (bug #6)
+    const val = stripSurroundingQuotes(
+      stripLeadingBlockComments(rawVal.replace(/`/g, '')),
+    )
     // A value with ? * [ ] ( or $ counts as a link type
     if (/[?*[\]($]/.test(val)) return true
     // So does any non-empty prefix of one

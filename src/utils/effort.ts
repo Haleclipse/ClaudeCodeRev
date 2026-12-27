@@ -391,11 +391,15 @@ export function getEffortLevelDescription(level: EffortLevel): string {
     case 'high':
       return 'Comprehensive implementation with extensive testing and documentation'
     case 'xhigh':
-      return 'Deeper reasoning than high, just below maximum (Opus 4.7 only)'
+      return `Deeper reasoning than high, just below maximum (${XHIGH_EFFORT_MODELS})`
     case 'max':
       return 'Maximum capability with deepest reasoning'
   }
 }
+
+/** Models named in the descriptions of the xhigh and max levels. */
+export const XHIGH_EFFORT_MODELS = 'Opus 4.7 only'
+export const MAX_EFFORT_MODELS = 'Opus 4.6/4.7, Sonnet 4.6'
 
 /**
  * Get user-facing description for effort values (both string and numeric)

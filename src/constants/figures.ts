@@ -1,7 +1,7 @@
-import { env } from '../utils/env.js'
+import { getPlatform } from '../utils/platform.js'
 
 // The former is better vertically aligned, but isn't usually supported on Windows/Linux
-export const BLACK_CIRCLE = env.platform === 'darwin' ? '⏺' : '●'
+export const BLACK_CIRCLE = getPlatform() === 'macos' ? '⏺' : '●'
 export const BULLET_OPERATOR = '∙'
 export const SEARCH_ICON = '\u2315' // ⌕ - default SearchBox prefix
 export const TEARDROP_ASTERISK = '✻'

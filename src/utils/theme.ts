@@ -1,4 +1,5 @@
 import chalk, { Chalk } from 'chalk'
+import { THEME_NAMES, THEME_SETTINGS } from './configConstants.js'
 import { env } from './env.js'
 
 export type Theme = {
@@ -86,14 +87,7 @@ export type Theme = {
   rainbow_violet_shimmer: string
 }
 
-export const THEME_NAMES = [
-  'dark',
-  'light',
-  'light-daltonized',
-  'dark-daltonized',
-  'light-ansi',
-  'dark-ansi',
-] as const
+export { THEME_NAMES, THEME_SETTINGS }
 
 /** A renderable theme. Always resolvable to a concrete color palette. */
 export type ThemeName = (typeof THEME_NAMES)[number]
@@ -104,8 +98,6 @@ export function isThemeName(value: unknown): value is ThemeName {
     (THEME_NAMES as readonly string[]).includes(value)
   )
 }
-
-export const THEME_SETTINGS = ['auto', ...THEME_NAMES] as const
 
 /**
  * A theme preference as stored in user config. `'auto'` follows the system

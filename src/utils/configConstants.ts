@@ -16,3 +16,16 @@ export const EDITOR_MODES = ['normal', 'vim'] as const
 
 // Valid ways for spawned teammates to execute
 export const TEAMMATE_MODES = ['auto', 'tmux', 'in-process'] as const
+
+// Built-in color themes
+export const THEME_NAMES = [
+  'dark',
+  'light',
+  'light-daltonized',
+  'dark-daltonized',
+  'light-ansi',
+  'dark-ansi',
+] as const
+
+// Theme preferences: a built-in theme, or 'auto' to follow the system
+export const THEME_SETTINGS = ['auto', ...THEME_NAMES] as const
