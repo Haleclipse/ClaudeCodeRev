@@ -284,6 +284,7 @@ import {
   isBareMode,
   isEnvTruthy,
   isInProtectedNamespace,
+  resolveMaxTurns,
 } from './utils/envUtils.js'
 import { refreshExampleCommands } from './utils/exampleCommands.js'
 import { findClosestCommand } from './utils/findClosestCommand.js'
@@ -1992,6 +1993,14 @@ async function run(): Promise<CommanderCommand> {
       // dir-walk). Must be set before setup() / any of the gated work runs.
       if ((options as { bare?: boolean }).bare) {
         process.env.CLAUDE_CODE_SIMPLE = '1'
+      }
+
+      // --max-turns, else CLAUDE_CODE_MAX_TURNS
+      let maxTurns: number | undefined
+      try {
+        maxTurns = resolveMaxTurns(options.maxTurns)
+      } catch (error) {
+        return cliError(errorMessage(error))
       }
 
       // Ignore "code" as a prompt - treat it the same as no prompt
@@ -4042,7 +4051,7 @@ async function run(): Promise<CommanderCommand> {
             permissionPromptToolName: options.permissionPromptTool,
             allowedTools,
             thinkingConfig,
-            maxTurns: options.maxTurns,
+            maxTurns,
             maxBudgetUsd: options.maxBudgetUsd,
             taskBudget: options.taskBudget
               ? { total: options.taskBudget }
