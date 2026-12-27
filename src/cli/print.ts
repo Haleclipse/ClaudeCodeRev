@@ -4756,7 +4756,7 @@ function runHeadlessStreaming(
         } else if (message.request.subtype === 'background_tasks') {
           try {
             const taskRegistry = createTaskRegistry(getAppState, setAppState)
-            const { tool_use_id: toolUseId } = message.request
+            const toolUseId = message.request.tool_use_id
             if (toolUseId) {
               const backgrounded = backgroundTaskByToolUseId(
                 toolUseId,
