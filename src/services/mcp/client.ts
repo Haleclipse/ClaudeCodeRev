@@ -46,7 +46,11 @@ import mapValues from 'lodash-es/mapValues.js'
 import memoize from 'lodash-es/memoize.js'
 import zipObject from 'lodash-es/zipObject.js'
 import pMap from 'p-map'
-import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
+import {
+  getOriginalCwd,
+  getProjectRoot,
+  getSessionId,
+} from '../../bootstrap/state.js'
 import type { Command } from '../../commands.js'
 import {
   DEFAULT_IMAGE_LIMITS,
@@ -106,9 +110,11 @@ import {
 } from '../../utils/mcpValidation.js'
 import { WebSocketTransport } from '../../utils/mcpWebSocketTransport.js'
 import { memoizeWithLRU } from '../../utils/memoize.js'
+import { THIRD_PARTY_NAME } from '../../utils/messageAttribution.js'
 import { getImageLimits } from '../../utils/model/imageLimits.js'
 import { isFirstPartyProvider } from '../../utils/model/providers.js'
 import { getWebSocketTLSOptions } from '../../utils/mtls.js'
+import { parsePluginIdentifier } from '../../utils/plugins/pluginIdentifier.js'
 import {
   getProxyFetchOptions,
   getWebSocketProxyUrl,
@@ -122,6 +128,11 @@ import {
   egressGatewayEnv,
 } from '../../utils/subprocessEnv.js'
 import { logOTelEvent } from '../../utils/telemetry/events.js'
+import {
+  getTelemetryPluginScope,
+  hashPluginId,
+  isAnthropicControlledScope,
+} from '../../utils/telemetry/pluginTelemetry.js'
 import {
   isPersistError,
   persistToolResult,
@@ -469,7 +480,9 @@ function mcpBaseUrlAnalytics(serverRef: ScopedMcpServerConfig): {
 
 /**
  * OTel event for connection lifecycle changes. The server name and error
- * message are only included when tool detail logging is enabled.
+ * message are only included when tool detail logging is enabled. A plugin
+ * server is identified by a hash; its plugin name is sent for Anthropic
+ * controlled sources or with tool detail logging, else as third-party.
  */
 function logMcpServerConnection(
   name: string,
@@ -481,13 +494,28 @@ function logMcpServerConnection(
     error?: string
   },
 ): void {
+  const logDetails = isToolDetailsLoggingEnabled()
+  const plugin = serverRef.pluginSource
+    ? parsePluginIdentifier(serverRef.pluginSource)
+    : undefined
+  const reportPluginName =
+    plugin &&
+    (isAnthropicControlledScope(
+      getTelemetryPluginScope(plugin.name, plugin.marketplace, null),
+    ) ||
+      logDetails)
   void logOTelEvent('mcp_server_connection', {
     status: event.status,
     transport_type: serverRef.type ?? 'stdio',
     server_scope: serverRef.scope,
     duration_ms: String(Math.round(event.durationMs)),
+    is_plugin: plugin !== undefined,
+    ...(plugin && {
+      plugin_id_hash: hashPluginId(plugin.name, plugin.marketplace),
+      'plugin.name': reportPluginName ? plugin.name : THIRD_PARTY_NAME,
+    }),
     ...(event.errorCode && { error_code: event.errorCode }),
-    ...(isToolDetailsLoggingEnabled() && {
+    ...(logDetails && {
       server_name: name,
       ...(event.error && { error: event.error }),
     }),
@@ -1109,6 +1137,7 @@ export const connectToServer = memoize(
           args: finalArgs,
           env: {
             ...baseEnv,
+            CLAUDE_PROJECT_DIR: getProjectRoot(),
             ...serverRef.env,
           } as Record<string, string>,
           stderr: 'pipe', // prevents error output from the MCP server from printing to the UI
