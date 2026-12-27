@@ -52,6 +52,7 @@ const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
       foundry: null,
       anthropicAws: null,
       mantle: null,
+      gateway: null,
     },
     remappedTo: 'the latest Opus',
   },
@@ -64,6 +65,7 @@ const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
       foundry: null,
       anthropicAws: null,
       mantle: null,
+      gateway: null,
     },
     remappedTo: 'the latest Opus',
   },
@@ -76,6 +78,7 @@ const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
       foundry: null,
       anthropicAws: null,
       mantle: null,
+      gateway: null,
     },
   },
   'claude-3-opus': {
@@ -87,6 +90,7 @@ const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
       foundry: 'January 5, 2026',
       anthropicAws: null,
       mantle: null,
+      gateway: null,
     },
   },
   'claude-3-7-sonnet': {
@@ -98,6 +102,7 @@ const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
       foundry: 'February 19, 2026',
       anthropicAws: null,
       mantle: null,
+      gateway: null,
     },
   },
   'claude-3-5-haiku': {
@@ -109,6 +114,7 @@ const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
       foundry: null,
       anthropicAws: null,
       mantle: null,
+      gateway: null,
     },
   },
 }

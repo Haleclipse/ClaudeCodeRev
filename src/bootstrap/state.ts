@@ -50,6 +50,14 @@ export type AttributedCounter = {
 
 export type TeamMemoryServerStatus = 'not-available' | 'empty' | 'has-content'
 
+// Credential of a Cloud gateway connection
+export type GatewayAuth = {
+  url: string
+  jwt: string
+  expiresAt: number
+  idpRefreshToken?: string
+}
+
 // The terminal a background session's attached client is running in, as
 // reported by that client.
 export type AttacherCaps = {
@@ -123,6 +131,8 @@ type State = {
   sessionIngressToken: string | null | undefined
   oauthTokenFromFd: string | null | undefined
   apiKeyFromFd: string | null | undefined
+  gatewayAuth: GatewayAuth | null
+  gatewayRefreshInFlight: Promise<void> | null
   // Telemetry state
   meter: Meter | null
   sessionCounter: AttributedCounter | null
@@ -370,6 +380,8 @@ function getInitialState(): State {
     sessionIngressToken: undefined,
     oauthTokenFromFd: undefined,
     apiKeyFromFd: undefined,
+    gatewayAuth: null,
+    gatewayRefreshInFlight: null,
     flagSettingsPath: undefined,
     flagSettingsInline: null,
     parentManagedSettings: null,
@@ -1358,6 +1370,27 @@ export function getApiKeyFromFd(): string | null | undefined {
 
 export function setApiKeyFromFd(key: string | null): void {
   STATE.apiKeyFromFd = key
+}
+
+export function getGatewayAuth(): GatewayAuth | null {
+  return STATE.gatewayAuth
+}
+
+export function isGatewayAuthExpired(): boolean {
+  const auth = STATE.gatewayAuth
+  return !!auth && auth.expiresAt <= Date.now()
+}
+
+export function setGatewayAuth(auth: GatewayAuth | null): void {
+  STATE.gatewayAuth = auth
+}
+
+export function getGatewayRefreshInFlight(): Promise<void> | null {
+  return STATE.gatewayRefreshInFlight
+}
+
+export function setGatewayRefreshInFlight(refresh: Promise<void> | null): void {
+  STATE.gatewayRefreshInFlight = refresh
 }
 
 export function setLastAPIRequest(

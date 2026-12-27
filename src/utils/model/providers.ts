@@ -1,3 +1,5 @@
+// Side-effect import; no visible usage.
+import '../../bootstrap/state.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/index.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { getModelConfigForId } from './configs.js'
@@ -9,6 +11,7 @@ export type APIProvider =
   | 'foundry'
   | 'anthropicAws'
   | 'mantle'
+  | 'gateway'
 
 export function getAPIProvider(): APIProvider {
   return isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK)
@@ -26,6 +29,10 @@ export function getAPIProvider(): APIProvider {
 
 export function getAPIProviderForStatsig(): AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS {
   return getAPIProvider() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+}
+
+export function isFirstPartyProvider(): boolean {
+  return getAPIProvider() === 'firstParty'
 }
 
 /**
@@ -67,20 +74,25 @@ export function getAPIProviderForModel(model?: string): APIProvider {
 }
 
 /**
- * Providers that speak the Anthropic API directly: the first-party API and
- * Claude Platform on AWS. Model ids, betas and capability checks treat them
- * alike; auth, billing and login still differ (see isUsing3PServices).
+ * Providers that speak the Anthropic API directly: the first-party API,
+ * Claude Platform on AWS and a Cloud gateway. Model ids, betas and capability
+ * checks treat them alike; auth, billing and login still differ (see
+ * isUsing3PServices).
  */
 export function isFirstPartyLikeProvider(
   provider: APIProvider = getAPIProvider(),
 ): boolean {
-  return provider === 'firstParty' || provider === 'anthropicAws'
+  return (
+    provider === 'firstParty' ||
+    provider === 'anthropicAws' ||
+    provider === 'gateway'
+  )
 }
 
 /**
  * Providers that support the first-party API feature set (context
  * management, structured outputs, thinking, effort …): the first-party API,
- * Claude Platform on AWS, Foundry and Mantle.
+ * Claude Platform on AWS, Foundry, Mantle and a Cloud gateway.
  */
 export function isFirstPartyFeatureProvider(
   provider: APIProvider = getAPIProvider(),
@@ -89,7 +101,8 @@ export function isFirstPartyFeatureProvider(
     provider === 'firstParty' ||
     provider === 'anthropicAws' ||
     provider === 'foundry' ||
-    provider === 'mantle'
+    provider === 'mantle' ||
+    provider === 'gateway'
   )
 }
 

@@ -16,6 +16,7 @@ export const CLAUDE_3_7_SONNET_CONFIG = {
   foundry: 'claude-3-7-sonnet',
   anthropicAws: 'claude-3-7-sonnet-20250219',
   mantle: null,
+  gateway: 'claude-3-7-sonnet-20250219',
 } as const satisfies ModelConfig
 
 export const CLAUDE_3_5_V2_SONNET_CONFIG = {
@@ -25,6 +26,7 @@ export const CLAUDE_3_5_V2_SONNET_CONFIG = {
   foundry: 'claude-3-5-sonnet',
   anthropicAws: 'claude-3-5-sonnet-20241022',
   mantle: null,
+  gateway: 'claude-3-5-sonnet-20241022',
 } as const satisfies ModelConfig
 
 export const CLAUDE_3_5_HAIKU_CONFIG = {
@@ -34,6 +36,7 @@ export const CLAUDE_3_5_HAIKU_CONFIG = {
   foundry: 'claude-3-5-haiku',
   anthropicAws: 'claude-3-5-haiku-20241022',
   mantle: null,
+  gateway: 'claude-3-5-haiku-20241022',
   eagerInputStreaming: {
     vertex: true,
   },
@@ -46,6 +49,7 @@ export const CLAUDE_HAIKU_4_5_CONFIG = {
   foundry: 'claude-haiku-4-5',
   anthropicAws: 'claude-haiku-4-5-20251001',
   mantle: 'anthropic.claude-haiku-4-5',
+  gateway: 'claude-haiku-4-5-20251001',
 } as const satisfies ModelConfig
 
 export const CLAUDE_SONNET_4_CONFIG = {
@@ -55,6 +59,7 @@ export const CLAUDE_SONNET_4_CONFIG = {
   foundry: 'claude-sonnet-4',
   anthropicAws: 'claude-sonnet-4-20250514',
   mantle: null,
+  gateway: 'claude-sonnet-4-20250514',
   eagerInputStreaming: {
     vertex: true,
   },
@@ -67,6 +72,7 @@ export const CLAUDE_SONNET_4_5_CONFIG = {
   foundry: 'claude-sonnet-4-5',
   anthropicAws: 'claude-sonnet-4-5-20250929',
   mantle: null,
+  gateway: 'claude-sonnet-4-5-20250929',
   eagerInputStreaming: {
     vertex: true,
   },
@@ -79,6 +85,7 @@ export const CLAUDE_SONNET_4_6_CONFIG = {
   foundry: 'claude-sonnet-4-6',
   anthropicAws: 'claude-sonnet-4-6',
   mantle: null,
+  gateway: 'claude-sonnet-4-6',
   eagerInputStreaming: {
     bedrock: true,
     vertex: true,
@@ -92,6 +99,7 @@ export const CLAUDE_OPUS_4_CONFIG = {
   foundry: 'claude-opus-4',
   anthropicAws: 'claude-opus-4-20250514',
   mantle: null,
+  gateway: 'claude-opus-4-20250514',
 } as const satisfies ModelConfig
 
 export const CLAUDE_OPUS_4_1_CONFIG = {
@@ -101,6 +109,7 @@ export const CLAUDE_OPUS_4_1_CONFIG = {
   foundry: 'claude-opus-4-1',
   anthropicAws: 'claude-opus-4-1-20250805',
   mantle: null,
+  gateway: 'claude-opus-4-1-20250805',
 } as const satisfies ModelConfig
 
 export const CLAUDE_OPUS_4_5_CONFIG = {
@@ -110,6 +119,7 @@ export const CLAUDE_OPUS_4_5_CONFIG = {
   foundry: 'claude-opus-4-5',
   anthropicAws: 'claude-opus-4-5-20251101',
   mantle: null,
+  gateway: 'claude-opus-4-5-20251101',
   eagerInputStreaming: {
     vertex: true,
   },
@@ -122,6 +132,7 @@ export const CLAUDE_OPUS_4_6_CONFIG = {
   foundry: 'claude-opus-4-6',
   anthropicAws: 'claude-opus-4-6',
   mantle: null,
+  gateway: 'claude-opus-4-6',
   eagerInputStreaming: {
     vertex: true,
   },
@@ -134,6 +145,7 @@ export const CLAUDE_OPUS_4_7_CONFIG = {
   foundry: 'claude-opus-4-7',
   anthropicAws: 'claude-opus-4-7',
   mantle: 'anthropic.claude-opus-4-7',
+  gateway: 'claude-opus-4-7',
   eagerInputStreaming: {
     bedrock: true,
     vertex: true,
