@@ -108,7 +108,7 @@ import {
 import { registerSandboxPermissionCallback } from '../hooks/useSwarmPermissionPoller.js'
 import { useReportNeedsInput } from '../hooks/useReportNeedsInput.js'
 import { useBgAskUserQuestionReply } from '../hooks/useBgAskUserQuestionReply.js'
-import { mergeStandaloneAgentContext } from '../utils/standaloneAgent.js'
+import { applyFlagSettings } from '../utils/applyFlagSettings.js'
 import { getTeamName, getAgentName, isTeammate } from '../utils/teammate.js'
 import { WorkerPendingPermission } from '../components/permissions/WorkerPendingPermission.js'
 import {
@@ -3737,54 +3737,7 @@ export function REPL({
         getMcp: () => store.getState().mcp,
         getWebBrowser: () => store.getState().webBrowser,
         getComputerUseMcpState: () => store.getState().computerUseMcpState,
-        setActiveGoal: goal =>
-          setAppState(prev =>
-            prev.activeGoal === goal ? prev : { ...prev, activeGoal: goal },
-          ),
-        setCacheBreakerPhrase: phrase =>
-          setAppState(prev =>
-            prev.cacheBreakerPhrase === phrase
-              ? prev
-              : { ...prev, cacheBreakerPhrase: phrase },
-          ),
-        setEffortValue: value =>
-          setAppState(prev =>
-            prev.effortValue === value
-              ? prev
-              : { ...prev, effortValue: value },
-          ),
-        setAutoCompactWindow: window =>
-          setAppState(prev =>
-            prev.autoCompactWindow === window
-              ? prev
-              : { ...prev, autoCompactWindow: window },
-          ),
-        setBriefTranscript: brief =>
-          setAppState(prev =>
-            prev.briefTranscript === brief
-              ? prev
-              : { ...prev, briefTranscript: brief },
-          ),
-        setIsBriefOnly: briefOnly =>
-          setAppState(prev =>
-            prev.isBriefOnly === briefOnly
-              ? prev
-              : { ...prev, isBriefOnly: briefOnly },
-          ),
-        setExpandedView: view =>
-          setAppState(prev =>
-            prev.expandedView === view
-              ? prev
-              : { ...prev, expandedView: view },
-          ),
-        setPostTurnSummary: summary =>
-          setAppState(prev =>
-            prev.postTurnSummary === summary
-              ? prev
-              : { ...prev, postTurnSummary: summary },
-          ),
-        setStandaloneAgentContext: patch =>
-          setAppState(prev => mergeStandaloneAgentContext(prev, patch)),
+        applyFlagSettings: flags => applyFlagSettings(flags, setAppState),
         setToolPermissionContext: update =>
           setAppState(prev => {
             const next =
@@ -3886,7 +3839,6 @@ export function REPL({
             : undefined,
         setStreamMode: setSpinnerMode,
         onCompactProgress: applyCompactProgress,
-        setInProgressToolUseIDs,
         setHasInterruptibleToolInProgress: (v: boolean) => {
           hasInterruptibleToolInProgressRef.current = v
         },
@@ -4102,6 +4054,24 @@ export function REPL({
           void removeTranscriptMessage(tombstonedMessage.uuid)
         },
         onNotification: addNotification,
+        // Tool and stop hook state updates arrive on the query stream
+        onExpandedView: expandedView =>
+          setAppState(prev =>
+            prev.expandedView === expandedView
+              ? prev
+              : { ...prev, expandedView },
+          ),
+        onPostTurnSummary: postTurnSummary =>
+          setAppState(prev =>
+            prev.postTurnSummary === postTurnSummary
+              ? prev
+              : { ...prev, postTurnSummary },
+          ),
+        onActiveGoal: activeGoal =>
+          setAppState(prev =>
+            prev.activeGoal === activeGoal ? prev : { ...prev, activeGoal },
+          ),
+        onInProgressToolUseIDs: setInProgressToolUseIDs,
         onStreamingThinking: setStreamingThinking,
         onApiMetrics,
         onStreamingText,
@@ -4133,6 +4103,7 @@ export function REPL({
       setStreamingThinking,
       onStreamingText,
       addNotification,
+      setAppState,
     ],
   )
 
