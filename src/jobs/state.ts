@@ -402,28 +402,31 @@ export async function setRespawnFlag(
   invalidateJobState(dir)
   const job = await readJobState(dir)
   if (!job?.respawnFlags) return
-  const names = [flag, ...aliases],
-    kept: string[] = []
-  for (let i = 0; i < job.respawnFlags.length; i++) {
-    const arg = job.respawnFlags[i]!
-    if (names.some(n => arg === n || arg.startsWith(`${n}=`))) {
-      if (arg.indexOf('=') === -1 && job.respawnFlags[i + 1] !== undefined) i++
-      continue
+  const names = [flag, ...aliases]
+  const withFlagSet = (flags: string[]): string[] => {
+    const kept: string[] = []
+    for (let i = 0; i < flags.length; i++) {
+      const arg = flags[i]!
+      if (names.some(n => arg === n || arg.startsWith(`${n}=`))) {
+        if (arg.indexOf('=') === -1 && flags[i + 1] !== undefined) i++
+        continue
+      }
+      kept.push(arg)
     }
-    kept.push(arg)
+    return value === null ? kept : [...kept, flag, value]
   }
-  const respawnFlags = value === null ? kept : [...kept, flag, value]
+  const respawnFlags = withFlagSet(job.respawnFlags)
   if (
     respawnFlags.length === job.respawnFlags.length &&
     respawnFlags.every((arg, i) => arg === job.respawnFlags[i])
   )
     return
-  // Read again right before writing
+  // Read again right before writing, and apply the change to those flags
   invalidateJobState(dir)
   const latest = (await readJobState(dir)) ?? job
   await writeJobState(dir, {
     ...latest,
-    respawnFlags,
+    respawnFlags: withFlagSet(latest.respawnFlags ?? job.respawnFlags),
     updatedAt: new Date().toISOString(),
   }).catch(error => {
     if (!isENOENT(error)) logError(error)
