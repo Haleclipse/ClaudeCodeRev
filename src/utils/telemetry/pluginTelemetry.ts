@@ -90,7 +90,9 @@ export function getTelemetryPluginScope(
 
 // Both official marketplaces and builtin plugins are Anthropic-controlled
 // — safe to expose real names in the redacted columns.
-function isAnthropicControlledScope(scope: TelemetryPluginScope): boolean {
+export function isAnthropicControlledScope(
+  scope: TelemetryPluginScope,
+): boolean {
   return scope === 'official' || scope === 'default-bundle'
 }
 

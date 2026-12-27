@@ -364,6 +364,7 @@ import { resetSettingsCache } from './utils/settings/settingsCache.js'
 import type { Color } from './ink/styles.js'
 import type { ValidationError } from './utils/settings/validation.js'
 import { getSkillUsageScore } from './utils/suggestions/skillUsageTracking.js'
+import { logRegisteredHooks } from './utils/telemetry/hookRegisteredEvents.js'
 import {
   logPluginLoadErrors,
   logPluginsEnabledForSession,
@@ -648,6 +649,7 @@ function logSessionTelemetry(): void {
       )
       logPluginsEnabledForSession(enabled, managedNames, getPluginSeedDirs())
       logPluginLoadErrors(errors, managedNames)
+      logRegisteredHooks(enabled, managedNames)
     })
     .catch(err => logError(err))
 }
