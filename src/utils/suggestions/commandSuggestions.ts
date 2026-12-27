@@ -13,8 +13,6 @@ import { getSkillUsageScore } from './skillUsageTracking.js'
 
 // Treat these characters as word separators for command search
 const SEPARATORS = /[:_-]/g
-// An input opening with one of these commands gets no mid-input completion
-const NO_MID_INPUT_COMMANDS = new Set(['add-dir', 'resume'])
 
 type CommandSearchItem = {
   descriptionKey: string[]
@@ -125,6 +123,9 @@ export type MidInputSlashCommand = {
   startPos: number // Position of "/"
   partialCommand: string // e.g., "com"
 }
+
+// An input opening with one of these commands gets no mid-input completion
+const NO_MID_INPUT_COMMANDS = new Set(['add-dir', 'resume'])
 
 /**
  * Finds a slash command token that appears mid-input (not at position 0).
