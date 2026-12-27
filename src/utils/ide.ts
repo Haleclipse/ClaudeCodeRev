@@ -1,5 +1,6 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import axios from 'axios'
+import { realpath } from 'fs/promises'
 import capitalize from 'lodash-es/capitalize.js'
 import memoize from 'lodash-es/memoize.js'
 import { createConnection } from 'net'
@@ -461,6 +462,8 @@ const getWindowsUserProfile = memoize(async (): Promise<string | undefined> => {
 
 /**
  * Gets the potential IDE lockfiles directories path based on platform.
+ * The default ~/.claude/ide is included when CLAUDE_CONFIG_DIR is set, and
+ * entries resolving to the same directory are listed once.
  * Paths are not pre-checked for existence — the consumer readdirs each
  * and handles ENOENT. Pre-checking with stat() would double syscalls,
  * and on WSL (where /mnt/c access is 2-10x slower) the per-user-dir
@@ -469,56 +472,67 @@ const getWindowsUserProfile = memoize(async (): Promise<string | undefined> => {
 export async function getIdeLockfilesPaths(): Promise<string[]> {
   const paths: string[] = [join(getClaudeConfigHomeDir(), 'ide')]
 
-  if (getPlatform() !== 'wsl') {
-    return paths
+  if (process.env.CLAUDE_CONFIG_DIR?.trim()) {
+    paths.push(join(os.homedir(), '.claude', 'ide').normalize('NFC'))
   }
 
-  // For Windows, use heuristics to find the potential paths.
-  // See https://learn.microsoft.com/en-us/windows/wsl/filesystems
+  if (getPlatform() === 'wsl') {
+    // For Windows, use heuristics to find the potential paths.
+    // See https://learn.microsoft.com/en-us/windows/wsl/filesystems
 
-  const windowsHome = await getWindowsUserProfile()
+    const windowsHome = await getWindowsUserProfile()
 
-  if (windowsHome) {
-    const converter = new WindowsToWSLConverter(process.env.WSL_DISTRO_NAME)
-    const wslPath = converter.toLocalPath(windowsHome)
-    paths.push(resolve(wslPath, '.claude', 'ide'))
-  }
-
-  // Construct the path based on the standard Windows WSL locations
-  // This can fail if the current user does not have "List folder contents" permission on C:\Users
-  try {
-    const usersDir = '/mnt/c/Users'
-    const userDirs = await getFsImplementation().readdir(usersDir)
-
-    for (const user of userDirs) {
-      // Skip files (e.g. desktop.ini) — readdir on a file path throws ENOTDIR.
-      // isFsInaccessible covers ENOTDIR, but pre-filtering here avoids the
-      // cost of attempting to readdir non-directories. Symlinks are kept since
-      // Windows creates junction points for user profiles.
-      if (!user.isDirectory() && !user.isSymbolicLink()) {
-        continue
-      }
-      if (
-        user.name === 'Public' ||
-        user.name === 'Default' ||
-        user.name === 'Default User' ||
-        user.name === 'All Users'
-      ) {
-        continue // Skip system directories
-      }
-      paths.push(join(usersDir, user.name, '.claude', 'ide'))
+    if (windowsHome) {
+      const converter = new WindowsToWSLConverter(process.env.WSL_DISTRO_NAME)
+      const wslPath = converter.toLocalPath(windowsHome)
+      paths.push(resolve(wslPath, '.claude', 'ide'))
     }
-  } catch (error: unknown) {
-    if (isFsInaccessible(error)) {
-      // Expected on WSL when C: drive is not mounted or user lacks permissions
-      logForDebugging(
-        `WSL IDE lockfile path detection failed (${error.code}): ${errorMessage(error)}`,
-      )
-    } else {
-      logError(error)
+
+    // Construct the path based on the standard Windows WSL locations
+    // This can fail if the current user does not have "List folder contents" permission on C:\Users
+    try {
+      const usersDir = '/mnt/c/Users'
+      const userDirs = await getFsImplementation().readdir(usersDir)
+
+      for (const user of userDirs) {
+        // Skip files (e.g. desktop.ini) — readdir on a file path throws ENOTDIR.
+        // isFsInaccessible covers ENOTDIR, but pre-filtering here avoids the
+        // cost of attempting to readdir non-directories. Symlinks are kept since
+        // Windows creates junction points for user profiles.
+        if (!user.isDirectory() && !user.isSymbolicLink()) {
+          continue
+        }
+        if (
+          user.name === 'Public' ||
+          user.name === 'Default' ||
+          user.name === 'Default User' ||
+          user.name === 'All Users'
+        ) {
+          continue // Skip system directories
+        }
+        paths.push(join(usersDir, user.name, '.claude', 'ide'))
+      }
+    } catch (error: unknown) {
+      if (isFsInaccessible(error)) {
+        // Expected on WSL when C: drive is not mounted or user lacks permissions
+        logForDebugging(
+          `WSL IDE lockfile path detection failed (${error.code}): ${errorMessage(error)}`,
+        )
+      } else {
+        logError(error)
+      }
     }
   }
-  return paths
+
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (const path of paths) {
+    const real = await realpath(path).catch(() => resolve(path))
+    if (seen.has(real)) continue
+    seen.add(real)
+    unique.push(path)
+  }
+  return unique
 }
 
 /**
