@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { LoadingState } from '../../components/design-system/LoadingState.js'
@@ -79,10 +79,13 @@ type Step =
 
 function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
   const [step, setStep] = useState<Step>({ name: 'checking' })
+  // Once set, the results of steps still in flight are dropped
+  const cancelledRef = useRef(false)
 
   useEffect(() => {
     logEvent('tengu_remote_setup_started', {})
     void checkLoginState().then(async result => {
+      if (cancelledRef.current) return
       switch (result.status) {
         case 'not_signed_in':
           logEvent('tengu_remote_setup_result', {
@@ -94,6 +97,7 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
         case 'gh_not_authenticated': {
           const url = `${getCodeWebUrl()}/onboarding?step=alt-auth`
           await openBrowser(url)
+          if (cancelledRef.current) return
           logEvent('tengu_remote_setup_result', {
             result: result.status as SafeString,
           })
@@ -113,6 +117,7 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
   }, [])
 
   const handleCancel = () => {
+    cancelledRef.current = true
     logEvent('tengu_remote_setup_result', {
       result: 'cancelled' as SafeString,
     })
@@ -123,6 +128,7 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
     setStep({ name: 'uploading' })
 
     const result = await importGithubToken(token)
+    if (cancelledRef.current) return
     if (!result.ok) {
       logEvent('tengu_remote_setup_result', {
         result: 'import_failed' as SafeString,
@@ -142,6 +148,7 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
     } catch {
       needsDefaultEnvironment = true
     }
+    if (cancelledRef.current) return
     if (needsDefaultEnvironment) {
       try {
         await createDefaultCloudEnvironment()
@@ -151,10 +158,12 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
           { level: 'warn' },
         )
       }
+      if (cancelledRef.current) return
     }
 
     const url = getCodeWebUrl()
     await openBrowser(url)
+    if (cancelledRef.current) return
 
     logEvent('tengu_remote_setup_result', {
       result: 'success' as SafeString,
@@ -162,12 +171,22 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
     onDone(`Connected as ${result.result.github_username}. Opened ${url}`)
   }
 
-  if (step.name === 'checking') {
-    return <LoadingState message="Checking login status…" />
-  }
-
-  if (step.name === 'uploading') {
-    return <LoadingState message="Connecting GitHub to Claude…" />
+  if (step.name === 'checking' || step.name === 'uploading') {
+    return (
+      <Dialog
+        title="Connect Claude on the web to GitHub?"
+        onCancel={handleCancel}
+        hideInputGuide
+      >
+        <LoadingState
+          message={
+            step.name === 'uploading'
+              ? 'Connecting GitHub to Claude…'
+              : 'Checking login status…'
+          }
+        />
+      </Dialog>
+    )
   }
 
   const token = step.token
