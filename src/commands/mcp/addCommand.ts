@@ -25,6 +25,7 @@ import {
   isXaaEnabled,
 } from '../../services/mcp/xaaIdpLogin.js'
 import { parseEnvVars } from '../../utils/envUtils.js'
+import { errorMessage } from '../../utils/errors.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 
 /**
@@ -159,9 +160,9 @@ export function registerMcpAddCommand(mcp: Command): void {
           const oauth =
             options.clientId || callbackPort || xaa
               ? {
-                  ...(options.clientId ? { clientId: options.clientId } : {}),
-                  ...(callbackPort ? { callbackPort } : {}),
-                  ...(xaa ? { xaa: true } : {}),
+                  ...(options.clientId && { clientId: options.clientId }),
+                  ...(callbackPort && { callbackPort }),
+                  ...(xaa && { xaa: true }),
                 }
               : undefined
 
@@ -179,7 +180,16 @@ export function registerMcpAddCommand(mcp: Command): void {
           await addMcpConfig(name, serverConfig, scope)
 
           if (clientSecret) {
-            saveMcpClientSecret(name, serverConfig, clientSecret)
+            const saved = await saveMcpClientSecret(
+              name,
+              serverConfig,
+              clientSecret,
+            )
+            if (!saved.success) {
+              process.stderr.write(
+                `Server added, but the client secret could not be stored${saved.warning ? ` (${saved.warning})` : ''}. Re-run with --client-secret once secure storage is available.\n`,
+              )
+            }
           }
 
           process.stdout.write(
@@ -205,9 +215,9 @@ export function registerMcpAddCommand(mcp: Command): void {
           const oauth =
             options.clientId || callbackPort || xaa
               ? {
-                  ...(options.clientId ? { clientId: options.clientId } : {}),
-                  ...(callbackPort ? { callbackPort } : {}),
-                  ...(xaa ? { xaa: true } : {}),
+                  ...(options.clientId && { clientId: options.clientId }),
+                  ...(callbackPort && { callbackPort }),
+                  ...(xaa && { xaa: true }),
                 }
               : undefined
 
@@ -225,7 +235,16 @@ export function registerMcpAddCommand(mcp: Command): void {
           await addMcpConfig(name, serverConfig, scope)
 
           if (clientSecret) {
-            saveMcpClientSecret(name, serverConfig, clientSecret)
+            const saved = await saveMcpClientSecret(
+              name,
+              serverConfig,
+              clientSecret,
+            )
+            if (!saved.success) {
+              process.stderr.write(
+                `Server added, but the client secret could not be stored${saved.warning ? ` (${saved.warning})` : ''}. Re-run with --client-secret once secure storage is available.\n`,
+              )
+            }
           }
 
           process.stdout.write(
@@ -274,7 +293,7 @@ export function registerMcpAddCommand(mcp: Command): void {
         }
         cliOk(`File modified: ${describeMcpConfigFilePath(scope)}`)
       } catch (error) {
-        cliError((error as Error).message)
+        cliError(errorMessage(error))
       }
     })
 }

@@ -2653,7 +2653,7 @@ export async function reconnectMcpServerImpl(
 
     deleteMcpAuthCacheEntry(name)
     if (config.type === 'http' || config.type === 'sse') {
-      clearTokenlessOAuthEntry(name, config)
+      await clearTokenlessOAuthEntry(name, config)
     }
 
     if (config.type === 'claudeai-proxy') {
@@ -2877,7 +2877,7 @@ export async function getMcpToolsCommandsAndResources(
 
       deleteMcpAuthCacheEntry(name)
       if (config.type === 'http' || config.type === 'sse') {
-        clearTokenlessOAuthEntry(name, config)
+        await clearTokenlessOAuthEntry(name, config)
       }
 
       if (config.type === 'claudeai-proxy') {

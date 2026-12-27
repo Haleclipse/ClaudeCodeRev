@@ -21,7 +21,7 @@ import { parse } from 'url'
 import xss from 'xss'
 import { openBrowser } from '../../utils/browser.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
-import { toError } from '../../utils/errors.js'
+import { errorMessage, toError } from '../../utils/errors.js'
 import { logMCPDebug } from '../../utils/log.js'
 import { getPlatform } from '../../utils/platform.js'
 import { getProxyFetchOptions } from '../../utils/proxy.js'
@@ -108,20 +108,18 @@ export function getCachedIdpIdToken(idpIssuer: string): string | undefined {
   return entry.idToken
 }
 
-function saveIdpIdToken(
+async function saveIdpIdToken(
   idpIssuer: string,
   idToken: string,
   expiresAt: number,
-): void {
-  const storage = getSecureStorage()
-  const existing = storage.read() || {}
-  storage.update({
+): Promise<void> {
+  await getSecureStorage().mutate(existing => ({
     ...existing,
     mcpXaaIdp: {
       ...existing.mcpXaaIdp,
       [issuerKey(idpIssuer)]: { idToken, expiresAt },
     },
-  })
+  }))
 }
 
 /**
@@ -132,23 +130,31 @@ function saveIdpIdToken(
  * Parses the JWT's exp claim for cache TTL (same as acquireIdpIdToken).
  * Returns the expiresAt it computed so the caller can report it.
  */
-export function saveIdpIdTokenFromJwt(
+export async function saveIdpIdTokenFromJwt(
   idpIssuer: string,
   idToken: string,
-): number {
+): Promise<number> {
   const expFromJwt = jwtExp(idToken)
   const expiresAt = expFromJwt ? expFromJwt * 1000 : Date.now() + 3600 * 1000
-  saveIdpIdToken(idpIssuer, idToken, expiresAt)
+  await saveIdpIdToken(idpIssuer, idToken, expiresAt)
   return expiresAt
 }
 
-export function clearIdpIdToken(idpIssuer: string): void {
-  const storage = getSecureStorage()
-  const existing = storage.read()
+export async function clearIdpIdToken(idpIssuer: string): Promise<void> {
   const key = issuerKey(idpIssuer)
-  if (!existing?.mcpXaaIdp?.[key]) return
-  delete existing.mcpXaaIdp[key]
-  storage.update(existing)
+  try {
+    await getSecureStorage().mutate(existing => {
+      if (!existing.mcpXaaIdp?.[key]) return existing
+      const mcpXaaIdp = { ...existing.mcpXaaIdp }
+      delete mcpXaaIdp[key]
+      return { ...existing, mcpXaaIdp }
+    })
+  } catch (error) {
+    logMCPDebug(
+      'xaa',
+      `clearIdpIdToken(${key}) failed: ${errorMessage(error)}`,
+    )
+  }
 }
 
 /**
@@ -158,19 +164,21 @@ export function clearIdpIdToken(idpIssuer: string): void {
  * failures (locked keychain, `security` nonzero exit) instead of
  * silently dropping the secret and failing later with invalid_client.
  */
-export function saveIdpClientSecret(
+export async function saveIdpClientSecret(
   idpIssuer: string,
   clientSecret: string,
-): { success: boolean; warning?: string } {
-  const storage = getSecureStorage()
-  const existing = storage.read() || {}
-  return storage.update({
-    ...existing,
-    mcpXaaIdpConfig: {
-      ...existing.mcpXaaIdpConfig,
-      [issuerKey(idpIssuer)]: { clientSecret },
-    },
-  })
+): Promise<{ success: boolean; warning?: string }> {
+  try {
+    return await getSecureStorage().mutate(existing => ({
+      ...existing,
+      mcpXaaIdpConfig: {
+        ...existing.mcpXaaIdpConfig,
+        [issuerKey(idpIssuer)]: { clientSecret },
+      },
+    }))
+  } catch (error) {
+    return { success: false, warning: errorMessage(error) }
+  }
 }
 
 /**
@@ -186,13 +194,21 @@ export function getIdpClientSecret(idpIssuer: string): string | undefined {
  * Remove the IdP client secret for the given issuer from secure storage.
  * Used by `claude mcp xaa clear`.
  */
-export function clearIdpClientSecret(idpIssuer: string): void {
-  const storage = getSecureStorage()
-  const existing = storage.read()
+export async function clearIdpClientSecret(idpIssuer: string): Promise<void> {
   const key = issuerKey(idpIssuer)
-  if (!existing?.mcpXaaIdpConfig?.[key]) return
-  delete existing.mcpXaaIdpConfig[key]
-  storage.update(existing)
+  try {
+    await getSecureStorage().mutate(existing => {
+      if (!existing.mcpXaaIdpConfig?.[key]) return existing
+      const mcpXaaIdpConfig = { ...existing.mcpXaaIdpConfig }
+      delete mcpXaaIdpConfig[key]
+      return { ...existing, mcpXaaIdpConfig }
+    })
+  } catch (error) {
+    logMCPDebug(
+      'xaa',
+      `clearIdpClientSecret(${key}) failed: ${errorMessage(error)}`,
+    )
+  }
 }
 
 // OIDC Discovery §4.1 says `{issuer}/.well-known/openid-configuration` — path
@@ -483,11 +499,15 @@ export async function acquireIdpIdToken(
       ? expFromJwt * 1000
       : Date.now() + (tokens.expires_in ?? 3600) * 1000
 
-    saveIdpIdToken(idpIssuer, tokens.id_token, expiresAt)
-    logMCPDebug(
-      'xaa',
-      `Cached id_token for ${idpIssuer} (expires ${new Date(expiresAt).toISOString()})`,
-    )
+    try {
+      await saveIdpIdToken(idpIssuer, tokens.id_token, expiresAt)
+      logMCPDebug(
+        'xaa',
+        `Cached id_token for ${idpIssuer} (expires ${new Date(expiresAt).toISOString()})`,
+      )
+    } catch (error) {
+      logMCPDebug('xaa', `id_token cache write failed: ${errorMessage(error)}`)
+    }
 
     return tokens.id_token
   })

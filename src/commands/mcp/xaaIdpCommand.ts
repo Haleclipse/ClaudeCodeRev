@@ -41,7 +41,7 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
       '--callback-port <port>',
       'Fixed loopback callback port (only if IdP does not honor RFC 8252 port-any matching)',
     )
-    .action(options => {
+    .action(async options => {
       // Validate everything BEFORE any writes. An exit(1) mid-write leaves
       // settings configured but keychain missing — confusing state.
       // updateSettingsForSource doesn't schema-check on write; a non-URL
@@ -120,8 +120,8 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
       // host-case differences normalize to the same keychain slot.
       if (oldIssuer) {
         if (issuerKey(oldIssuer) !== issuerKey(options.issuer)) {
-          clearIdpIdToken(oldIssuer)
-          clearIdpClientSecret(oldIssuer)
+          await clearIdpIdToken(oldIssuer)
+          await clearIdpClientSecret(oldIssuer)
         } else if (oldClientId !== options.clientId) {
           // Same issuer slot but different OAuth client registration — the
           // cached id_token's aud claim and the stored secret are both for the
@@ -129,13 +129,16 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
           // fail with opaque `invalid_client`; downstream SEP-990 exchange
           // would fail aud validation. Keep both when clientId is unchanged:
           // re-setup without --client-secret means "tweak port, keep secret".
-          clearIdpIdToken(oldIssuer)
-          clearIdpClientSecret(oldIssuer)
+          await clearIdpIdToken(oldIssuer)
+          await clearIdpClientSecret(oldIssuer)
         }
       }
 
       if (secret) {
-        const { success, warning } = saveIdpClientSecret(options.issuer, secret)
+        const { success, warning } = await saveIdpClientSecret(
+          options.issuer,
+          secret,
+        )
         if (!success) {
           return cliError(
             `Error: settings written but keychain save failed${warning ? ` — ${warning}` : ''}. ` +
@@ -178,14 +181,21 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
       // operation. Issuer comes from settings (single source of truth), not
       // a separate flag — one less thing to desync.
       if (options.idToken) {
-        const expiresAt = saveIdpIdTokenFromJwt(idp.issuer, options.idToken)
-        return cliOk(
-          `id_token cached for ${idp.issuer} (expires ${new Date(expiresAt).toISOString()})`,
-        )
+        try {
+          const expiresAt = await saveIdpIdTokenFromJwt(
+            idp.issuer,
+            options.idToken,
+          )
+          return cliOk(
+            `id_token cached for ${idp.issuer} (expires ${new Date(expiresAt).toISOString()})`,
+          )
+        } catch (e) {
+          return cliError(`id_token cache write failed: ${errorMessage(e)}`)
+        }
       }
 
       if (options.force) {
-        clearIdpIdToken(idp.issuer)
+        await clearIdpIdToken(idp.issuer)
       }
 
       const wasCached = getCachedIdpIdToken(idp.issuer) !== undefined
@@ -243,7 +253,7 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
   xaaIdp
     .command('clear')
     .description('Clear the IdP connection config and cached id_token')
-    .action(() => {
+    .action(async () => {
       // Read issuer first so we can clear the right keychain slots.
       const idp = getXaaIdpSettings()
       // updateSettingsForSource uses mergeWith: set to undefined (not delete)
@@ -258,8 +268,8 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
       // write failure leaves settings pointing at the IdP with its secrets
       // already gone (same pattern as `setup`'s old-issuer cleanup).
       if (idp) {
-        clearIdpIdToken(idp.issuer)
-        clearIdpClientSecret(idp.issuer)
+        await clearIdpIdToken(idp.issuer)
+        await clearIdpClientSecret(idp.issuer)
       }
       cliOk('XAA IdP connection cleared')
     })

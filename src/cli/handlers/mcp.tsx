@@ -53,6 +53,7 @@ import {
   getGlobalConfig,
   saveCurrentProjectConfig,
 } from '../../utils/config.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage, isFsInaccessible } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { safeParseJSON } from '../../utils/json.js'
@@ -120,14 +121,21 @@ export async function mcpRemoveHandler(
   // Look up config before removing so we can clean up secure storage
   const serverBeforeRemoval = getMcpConfigByName(name)
 
-  const cleanupSecureStorage = () => {
+  const cleanupSecureStorage = async () => {
     if (
       serverBeforeRemoval &&
       (serverBeforeRemoval.type === 'sse' ||
         serverBeforeRemoval.type === 'http')
     ) {
-      clearServerTokensFromLocalStorage(name, serverBeforeRemoval)
-      clearMcpClientConfig(name, serverBeforeRemoval)
+      try {
+        await clearServerTokensFromLocalStorage(name, serverBeforeRemoval)
+        await clearMcpClientConfig(name, serverBeforeRemoval)
+      } catch (error) {
+        logForDebugging(
+          `mcp remove: secure-storage cleanup for "${name}" failed: ${errorMessage(error)}`,
+          { level: 'warn' },
+        )
+      }
     }
   }
 
@@ -142,7 +150,7 @@ export async function mcpRemoveHandler(
       })
 
       await removeMcpConfig(name, scope)
-      cleanupSecureStorage()
+      await cleanupSecureStorage()
       removedFrom = scope
     } else {
       // If no scope specified, check where the server exists
@@ -182,7 +190,7 @@ export async function mcpRemoveHandler(
         })
 
         await removeMcpConfig(name, scope)
-        cleanupSecureStorage()
+        await cleanupSecureStorage()
         removedFrom = scope
       } else {
         // Server exists in multiple scopes
@@ -422,11 +430,16 @@ export async function mcpAddJsonHandler(
       'url' in parsedJson &&
       typeof parsedJson.url === 'string'
     ) {
-      saveMcpClientSecret(
+      const saved = await saveMcpClientSecret(
         name,
         { type: parsedJson.type, url: parsedJson.url },
         clientSecret,
       )
+      if (!saved.success) {
+        process.stderr.write(
+          `Server added, but the client secret could not be stored${saved.warning ? ` (${saved.warning})` : ''}. Re-run with --client-secret once secure storage is available.\n`,
+        )
+      }
     }
 
     logEvent('tengu_mcp_add', {
