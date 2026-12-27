@@ -4,6 +4,10 @@ import { randomUUID } from 'crypto'
 import { mkdir, readdir, rm, stat, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { spawnBgSession } from '../cli/bg.js'
+import {
+  ROUTINES_DISABLED_MESSAGE,
+  ROUTINES_POLICY,
+} from '../constants/routines.js'
 import { parseReferences } from '../history.js'
 import {
   logFeatureBad,
@@ -14,6 +18,10 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
+import {
+  isPolicyAllowed,
+  waitForPolicyLimitsToLoad,
+} from '../services/policyLimits/index.js'
 import { CLAUDE_AGENT } from '../tools/AgentTool/built-in/claudeAgent.js'
 import {
   type AgentDefinition,
@@ -146,7 +154,8 @@ export type DispatchResult = {
 
 /**
  * Create a job record and start its session. With a routine and no prompt the
- * job waits for the routine's trigger.
+ * job waits for the routine's trigger. A routine job is refused when the
+ * organization's policy disables routines.
  */
 export async function dispatchFleetViewJob(
   agent: FleetViewAgent,
@@ -155,6 +164,12 @@ export async function dispatchFleetViewJob(
   cwd?: string,
   routine?: string,
 ): Promise<DispatchResult> {
+  if (routine) {
+    await waitForPolicyLimitsToLoad()
+    if (!isPolicyAllowed(ROUTINES_POLICY)) {
+      return { ok: false, error: ROUTINES_DISABLED_MESSAGE }
+    }
+  }
   logForDebugging('[PERF:bg-dispatch-start]')
   const newSessionId = sessionId ?? randomUUID(),
     short = newSessionId.slice(0, 8),
@@ -190,12 +205,22 @@ export async function dispatchFleetViewJob(
     }
   }
   const agentArgs = routine ? ['--routine', routine] : ['--agent', agent.name],
-    spawned = await spawnBgSession(
-      prompt ? [...agentArgs, '--', prompt] : agentArgs,
-      newSessionId,
-      'fleet',
-      jobCwd,
+    argv = prompt ? [...agentArgs, '--', prompt] : agentArgs,
+    startedAt = Date.now()
+  let spawned = await spawnBgSession(argv, newSessionId, 'fleet', jobCwd)
+  if (
+    !spawned.ok &&
+    !spawned.alive &&
+    spawned.reason === 'ack_timeout' &&
+    Date.now() - startedAt < 2000
+  ) {
+    logForDebugging(
+      `bg: dispatch fast-failed (${Date.now() - startedAt}ms) — retrying once`,
+      { level: 'warn' },
     )
+    await sleep(500)
+    spawned = await spawnBgSession(argv, newSessionId, 'fleet', jobCwd)
+  }
   if (!spawned.ok) {
     // A session already running under this id keeps its job
     if (spawned.alive) {
@@ -471,14 +496,39 @@ export async function respawnJob(
       ...templateArgs,
       ...(prompt ? ['--', prompt] : []),
     ],
+    reattachEnv = bridgeReattachEnv(
+      latest.bridgeSessionId,
+      latest.bridgeSessionSeq,
+    ),
+    startedAt = Date.now()
+  let spawned = await spawnBgSession(
+    argv,
+    sessionId,
+    'fleet',
+    state.cwd,
+    undefined,
+    reattachEnv,
+  )
+  if (
+    !spawned.ok &&
+    !spawned.alive &&
+    spawned.reason === 'ack_timeout' &&
+    Date.now() - startedAt < 2000
+  ) {
+    logForDebugging(
+      `bg: respawn dispatch fast-failed (${Date.now() - startedAt}ms) — retrying once`,
+      { level: 'warn' },
+    )
+    await sleep(500)
     spawned = await spawnBgSession(
       argv,
       sessionId,
       'fleet',
       state.cwd,
       undefined,
-      bridgeReattachEnv(latest.bridgeSessionId, latest.bridgeSessionSeq),
+      reattachEnv,
     )
+  }
   if (!spawned.ok) {
     if (spawned.alive) logFeatureSad('job_respawn', 'already_alive')
     else logFeatureBad('job_respawn', 'job_respawn_spawn_failed')
