@@ -162,7 +162,7 @@ type Theme = {
   deleteDecoration: Color
   foreground: Color
   background: Color
-  scopes: Record<string, Color>
+  scopes: Map<string, Color>
 }
 
 function defaultSyntaxThemeName(themeName: string): string {
@@ -173,60 +173,60 @@ function defaultSyntaxThemeName(themeName: string): string {
 
 // highlight.js scope → syntect Monokai Extended foreground (measured from the
 // Rust module's output so colors match the original exactly)
-const MONOKAI_SCOPES: Record<string, Color> = {
-  keyword: rgb(249, 38, 114),
-  _storage: rgb(102, 217, 239),
-  built_in: rgb(166, 226, 46),
-  type: rgb(166, 226, 46),
-  literal: rgb(190, 132, 255),
-  number: rgb(190, 132, 255),
-  string: rgb(230, 219, 116),
-  title: rgb(166, 226, 46),
-  'title.function': rgb(166, 226, 46),
-  'title.class': rgb(166, 226, 46),
-  'title.class.inherited': rgb(166, 226, 46),
-  params: rgb(253, 151, 31),
-  comment: rgb(117, 113, 94),
-  meta: rgb(117, 113, 94),
-  attr: rgb(166, 226, 46),
-  attribute: rgb(166, 226, 46),
-  variable: rgb(255, 255, 255),
-  'variable.language': rgb(255, 255, 255),
-  property: rgb(255, 255, 255),
-  operator: rgb(249, 38, 114),
-  punctuation: rgb(248, 248, 242),
-  symbol: rgb(190, 132, 255),
-  regexp: rgb(230, 219, 116),
-  subst: rgb(248, 248, 242),
-}
+const MONOKAI_SCOPES = new Map<string, Color>([
+  ['keyword', rgb(249, 38, 114)],
+  ['_storage', rgb(102, 217, 239)],
+  ['built_in', rgb(166, 226, 46)],
+  ['type', rgb(166, 226, 46)],
+  ['literal', rgb(190, 132, 255)],
+  ['number', rgb(190, 132, 255)],
+  ['string', rgb(230, 219, 116)],
+  ['title', rgb(166, 226, 46)],
+  ['title.function', rgb(166, 226, 46)],
+  ['title.class', rgb(166, 226, 46)],
+  ['title.class.inherited', rgb(166, 226, 46)],
+  ['params', rgb(253, 151, 31)],
+  ['comment', rgb(117, 113, 94)],
+  ['meta', rgb(117, 113, 94)],
+  ['attr', rgb(166, 226, 46)],
+  ['attribute', rgb(166, 226, 46)],
+  ['variable', rgb(255, 255, 255)],
+  ['variable.language', rgb(255, 255, 255)],
+  ['property', rgb(255, 255, 255)],
+  ['operator', rgb(249, 38, 114)],
+  ['punctuation', rgb(248, 248, 242)],
+  ['symbol', rgb(190, 132, 255)],
+  ['regexp', rgb(230, 219, 116)],
+  ['subst', rgb(248, 248, 242)],
+])
 
 // highlight.js scope → syntect GitHub-light foreground (measured from Rust)
-const GITHUB_SCOPES: Record<string, Color> = {
-  keyword: rgb(167, 29, 93),
-  _storage: rgb(167, 29, 93),
-  built_in: rgb(0, 134, 179),
-  type: rgb(0, 134, 179),
-  literal: rgb(0, 134, 179),
-  number: rgb(0, 134, 179),
-  string: rgb(24, 54, 145),
-  title: rgb(121, 93, 163),
-  'title.function': rgb(121, 93, 163),
-  'title.class': rgb(0, 0, 0),
-  'title.class.inherited': rgb(0, 0, 0),
-  params: rgb(0, 134, 179),
-  comment: rgb(150, 152, 150),
-  meta: rgb(150, 152, 150),
-  attr: rgb(0, 134, 179),
-  attribute: rgb(0, 134, 179),
-  variable: rgb(0, 134, 179),
-  'variable.language': rgb(0, 134, 179),
-  property: rgb(0, 134, 179),
-  operator: rgb(167, 29, 93),
-  punctuation: rgb(51, 51, 51),
-  symbol: rgb(0, 134, 179),
-  regexp: rgb(24, 54, 145),
-  subst: rgb(51, 51, 51),
-}
+const GITHUB_SCOPES = new Map<string, Color>([
+  ['keyword', rgb(167, 29, 93)],
+  ['_storage', rgb(167, 29, 93)],
+  ['built_in', rgb(0, 134, 179)],
+  ['type', rgb(0, 134, 179)],
+  ['literal', rgb(0, 134, 179)],
+  ['number', rgb(0, 134, 179)],
+  ['string', rgb(24, 54, 145)],
+  ['title', rgb(121, 93, 163)],
+  ['title.function', rgb(121, 93, 163)],
+  ['title.class', rgb(0, 0, 0)],
+  ['title.class.inherited', rgb(0, 0, 0)],
+  ['params', rgb(0, 134, 179)],
+  ['comment', rgb(150, 152, 150)],
+  ['meta', rgb(150, 152, 150)],
+  ['attr', rgb(0, 134, 179)],
+  ['attribute', rgb(0, 134, 179)],
+  ['variable', rgb(0, 134, 179)],
+  ['variable.language', rgb(0, 134, 179)],
+  ['property', rgb(0, 134, 179)],
+  ['operator', rgb(167, 29, 93)],
+  ['punctuation', rgb(51, 51, 51)],
+  ['symbol', rgb(0, 134, 179)],
+  ['regexp', rgb(24, 54, 145)],
+  ['subst', rgb(51, 51, 51)],
+])
 
 // Keywords that syntect scopes as storage.type rather than keyword.control.
 // highlight.js lumps these under "keyword"; we re-split so const/function/etc.
@@ -250,20 +250,20 @@ const STORAGE_KEYWORDS = new Set([
   'impl',
 ])
 
-const ANSI_SCOPES: Record<string, Color> = {
-  keyword: ansiIdx(13),
-  _storage: ansiIdx(14),
-  built_in: ansiIdx(14),
-  type: ansiIdx(14),
-  literal: ansiIdx(12),
-  number: ansiIdx(12),
-  string: ansiIdx(10),
-  title: ansiIdx(11),
-  'title.function': ansiIdx(11),
-  'title.class': ansiIdx(11),
-  comment: ansiIdx(8),
-  meta: ansiIdx(8),
-}
+const ANSI_SCOPES = new Map<string, Color>([
+  ['keyword', ansiIdx(13)],
+  ['_storage', ansiIdx(14)],
+  ['built_in', ansiIdx(14)],
+  ['type', ansiIdx(14)],
+  ['literal', ansiIdx(12)],
+  ['number', ansiIdx(12)],
+  ['string', ansiIdx(10)],
+  ['title', ansiIdx(11)],
+  ['title.function', ansiIdx(11)],
+  ['title.class', ansiIdx(11)],
+  ['comment', ansiIdx(8)],
+  ['meta', ansiIdx(8)],
+])
 
 function buildTheme(themeName: string, mode: ColorMode): Theme {
   const isDark = themeName.includes('dark')
@@ -448,11 +448,11 @@ function scopeColor(
 ): Color {
   if (!scope) return theme.foreground
   if (scope === 'keyword' && STORAGE_KEYWORDS.has(text.trim())) {
-    return theme.scopes['_storage'] ?? theme.foreground
+    return theme.scopes.get('_storage') ?? theme.foreground
   }
   return (
-    theme.scopes[scope] ??
-    theme.scopes[textBefore(scope, '.')] ??
+    theme.scopes.get(scope) ??
+    theme.scopes.get(textBefore(scope, '.')) ??
     theme.foreground
   )
 }
