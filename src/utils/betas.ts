@@ -304,8 +304,9 @@ export function shouldIncludeFirstPartyOnlyBetas(): boolean {
 
 /**
  * Whether this model takes system messages in the middle of the conversation:
- * first-party only, and the canonical model name contains
- * CLAUDE_CODE_MID_CONVERSATION_SYSTEM, or else the client data's
+ * first-party providers only, on a first-party base URL unless
+ * CLAUDE_CODE_MID_CONVERSATION_SYSTEM is non-empty, and the canonical model
+ * name contains CLAUDE_CODE_MID_CONVERSATION_SYSTEM, or else the client data's
  * tengu_fennel_kite_model (when that is a non-empty string, it decides), or
  * else the tengu_fennel_kite_model config value
  */
@@ -314,7 +315,8 @@ export const isMidConversationSystemEnabled = memoize(
     {
       if (
         !shouldIncludeFirstPartyOnlyBetas() ||
-        !isFirstPartyAnthropicBaseUrl() ||
+        (!isFirstPartyAnthropicBaseUrl() &&
+          !process.env.CLAUDE_CODE_MID_CONVERSATION_SYSTEM) ||
         !isFirstPartyFeatureProvider(getAPIProviderForModel(model))
       ) {
         return false
