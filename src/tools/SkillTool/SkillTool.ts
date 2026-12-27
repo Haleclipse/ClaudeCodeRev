@@ -579,9 +579,10 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       if (normalizedRule === commandName) {
         return true
       }
-      // Check prefix match (e.g., "review:*" matches "review-pr 123")
-      if (normalizedRule.endsWith(':*')) {
-        const prefix = normalizedRule.slice(0, -2) // Remove ':*'
+      // Check prefix match (e.g., "review:*" or "review *" matches
+      // "review-pr 123")
+      if (normalizedRule.endsWith(':*') || normalizedRule.endsWith(' *')) {
+        const prefix = normalizedRule.slice(0, -2) // Remove ':*' or ' *'
         return commandName.startsWith(prefix)
       }
       return false
@@ -736,6 +737,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
 
     const commands = await getAllCommands(context)
     const command = findCommand(commandName, commands)
+    if (command) context.options.activeSkill = command.name
 
     // Track skill usage for ranking
     recordSkillUsage(commandName)
