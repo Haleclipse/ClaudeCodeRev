@@ -2,16 +2,18 @@ import chalk from 'chalk'
 import type { UUID } from 'crypto'
 import figures from 'figures'
 import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
 import type { CommandResultDisplay, ResumeEntrypoint } from '../../commands.js'
 import { LoadingState } from '../../components/design-system/LoadingState.js'
+import { Pane } from '../../components/design-system/Pane.js'
 import { LogSelector } from '../../components/LogSelector.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import { useIsInsideModal } from '../../context/modalContext.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { setClipboard } from '../../ink/termio/osc.js'
 import { Box, Text } from '../../ink.js'
+import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
 import type { LogOption } from '../../types/logs.js'
 import { agenticSessionSearch } from '../../utils/agenticSessionSearch.js'
@@ -91,6 +93,8 @@ function ResumeCommand({
   const [showAllProjects, setShowAllProjects] = useState(false)
   const { rows } = useTerminalSize()
   const insideModal = useIsInsideModal()
+  // Set on cancel; the results of steps still in flight are then dropped
+  const cancelledRef = useRef(false)
 
   // Loads this repo's sessions (including its worktrees) by default, or every
   // project's sessions when showAll is set.
@@ -101,6 +105,7 @@ function ResumeCommand({
         const allLogs = showAll
           ? await loadAllProjectsMessageLogs()
           : await loadSameRepoMessageLogs(paths)
+        if (cancelledRef.current) return
         const resumable = filterResumableSessions(allLogs, getSessionId())
         if (resumable.length === 0) {
           onDone('No conversations found to resume')
@@ -108,6 +113,7 @@ function ResumeCommand({
         }
         setLogs(resumable)
       } catch (_err) {
+        if (cancelledRef.current) return
         onDone('Failed to load conversations')
       } finally {
         setLoading(false)
@@ -119,6 +125,7 @@ function ResumeCommand({
   useEffect(() => {
     async function init() {
       const paths = await getWorktreePaths(getOriginalCwd())
+      if (cancelledRef.current) return
       setWorktreePaths(paths)
       void loadLogs(false, paths)
     }
@@ -140,6 +147,7 @@ function ResumeCommand({
 
     // Load full messages for lite logs
     const fullLog = isLiteLog(log) ? await loadFullLog(log) : log
+    if (cancelledRef.current) return
 
     // Check if this conversation is from a different directory
     const crossProjectCheck = checkCrossProjectResume(
@@ -157,6 +165,7 @@ function ResumeCommand({
 
       // Different project - show command instead of resuming
       const raw = await setClipboard(crossProjectCheck.command)
+      if (cancelledRef.current) return
       if (raw) process.stdout.write(raw)
 
       // Format the output message
@@ -181,15 +190,31 @@ function ResumeCommand({
   }
 
   function handleCancel() {
+    cancelledRef.current = true
     onDone('Resume cancelled', { display: 'system' })
   }
 
-  if (loading) {
-    return <LoadingState message="Loading conversations…" />
-  }
+  // Esc cancels while the session list loads
+  useKeybinding('confirm:no', handleCancel, {
+    context: 'Confirmation',
+    isActive: loading && !resuming,
+  })
 
-  if (resuming) {
-    return <LoadingState message="Resuming conversation…" />
+  if (loading || resuming) {
+    return (
+      <Pane color="suggestion">
+        <Text bold color="suggestion">
+          Resume session
+        </Text>
+        <Box marginTop={1}>
+          <LoadingState
+            message={
+              resuming ? 'Resuming conversation…' : 'Loading conversations…'
+            }
+          />
+        </Box>
+      </Pane>
+    )
   }
 
   return (
