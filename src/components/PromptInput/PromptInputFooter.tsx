@@ -272,10 +272,18 @@ type BridgeStatusProps = {
   bridgeSelected: boolean
 }
 
+// Subscribes to the rest of the bridge state only while the bridge is on
 function BridgeStatusIndicator({
   bridgeSelected,
 }: BridgeStatusProps): React.ReactNode {
   const enabled = useAppState(s => s.replBridgeEnabled)
+  if (!enabled) return null
+  return <BridgeStatusContent bridgeSelected={bridgeSelected} />
+}
+
+const BridgeStatusContent = memo(function BridgeStatusContent({
+  bridgeSelected,
+}: BridgeStatusProps): React.ReactNode {
   const connected = useAppState(s => s.replBridgeConnected)
   const sessionActive = useAppState(s => s.replBridgeSessionActive)
   const reconnecting = useAppState(s => s.replBridgeReconnecting)
@@ -284,7 +292,7 @@ function BridgeStatusIndicator({
 
   // Failed state is surfaced via notification (useReplBridge), not a footer pill:
   // nothing is shown while there is an error.
-  if (!isBridgeEnabled() || !enabled || error) return null
+  if (!isBridgeEnabled() || error) return null
 
   const status = getBridgeStatus({
     error: undefined,
@@ -313,7 +321,7 @@ function BridgeStatusIndicator({
       )}
     </Text>
   )
-}
+})
 
 type FooterRightColumnProps = {
   notifications: ReactNode
