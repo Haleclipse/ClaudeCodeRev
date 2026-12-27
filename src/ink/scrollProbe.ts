@@ -1,6 +1,8 @@
 /**
  * Scroll diagnostics recorder: wheel input events and drain output events in
  * a bounded ring, plus the latest viewport position. Recording is switched off.
+ * A separate probe, switched on by /scroll-speed, keeps the kind of the latest
+ * wheel event and can ask for preview text in the transcript.
  */
 
 import type { ScrollBoxHandle } from './components/ScrollBox.js'
@@ -42,6 +44,41 @@ let position: ScrollProbePosition | null = null
 let lastInputTs = 0
 let snapshot = { enabled, events, position }
 const listeners = new Set<() => void>()
+let probeActive = false
+let demoRulerShown = false
+let lastProbeInput: { wheelMode: boolean } | null = null
+const probeListeners = new Set<() => void>()
+
+/** Switch the probe on or off. The preview text is asked for while the probe
+ *  is on unless `demoRuler` is false. */
+export function setScrollProbeActive(
+  active: boolean,
+  options?: { demoRuler?: boolean },
+): void {
+  const showDemoRuler = active && (options?.demoRuler ?? true)
+  if (probeActive === active && demoRulerShown === showDemoRuler) return
+  probeActive = active
+  demoRulerShown = showDemoRuler
+  if (!active) lastProbeInput = null
+  for (const listener of probeListeners) listener()
+}
+
+export function subscribeScrollProbe(listener: () => void): () => void {
+  probeListeners.add(listener)
+  return () => probeListeners.delete(listener)
+}
+
+export function getLastProbeInput(): { wheelMode: boolean } | null {
+  return lastProbeInput
+}
+
+export function isScrollProbeActive(): boolean {
+  return probeActive
+}
+
+export function isScrollDemoRulerShown(): boolean {
+  return demoRulerShown
+}
 
 function publish(): void {
   snapshot = { enabled, events, position }
@@ -54,6 +91,10 @@ export function recordScrollInput(
   wheel: WheelSnapshot,
   now: number,
 ): void {
+  if (probeActive) {
+    lastProbeInput = { wheelMode: wheel.wheelMode }
+    for (const listener of probeListeners) listener()
+  }
   if (!enabled) return
   const gap = lastInputTs === 0 ? Infinity : now - lastInputTs
   lastInputTs = now

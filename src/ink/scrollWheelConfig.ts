@@ -1,6 +1,6 @@
 import { getAttacherCaps } from '../bootstrap/state.js'
 import { JETBRAINS_IDES } from '../utils/env.js'
-import { terminalCapabilities } from '../utils/terminalCapabilities.js'
+import { terminalCapabilities } from './terminal-capabilities.js'
 import { getXtversionName, isXtermJs } from './terminal.js'
 
 /** Wheel scrolling parameters derived from the terminal. Read by the scroll
@@ -121,4 +121,10 @@ export function readScrollSpeedBase(
   if (!raw) return defaultBase
   const n = parseFloat(raw)
   return Number.isNaN(n) || n <= 0 ? defaultBase : Math.min(n, 20)
+}
+
+/** Drop the cached config, so that the next read picks up a changed
+ *  CLAUDE_CODE_SCROLL_SPEED */
+export function resetScrollWheelConfig(): void {
+  cachedConfig = undefined
 }

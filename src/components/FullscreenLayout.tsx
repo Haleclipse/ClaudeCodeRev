@@ -44,6 +44,7 @@ import PromptInputFooterSuggestions from './PromptInput/PromptInputFooterSuggest
 // Side-effect import; no visible usage.
 import './unusedConstants.js'
 import type { StickyPrompt } from './VirtualMessageList.js'
+import { WheelSpeedPreview } from './WheelSpeedPreview.js'
 
 /** Rows of transcript context kept visible above the modal pane's ▔ divider. */
 const MODAL_TRANSCRIPT_PEEK = 2
@@ -438,6 +439,7 @@ export function FullscreenLayout({
           >
             <ScrollChromeContext value={chromeCtx}>
               {scrollable}
+              <WheelSpeedPreview />
             </ScrollChromeContext>
             {overlay}
           </ScrollBox>
@@ -530,6 +532,7 @@ export function FullscreenLayout({
           scrollable={
             <ScrollChromeContext value={chromeCtx}>
               {scrollable}
+              <WheelSpeedPreview />
             </ScrollChromeContext>
           }
           pushUp={

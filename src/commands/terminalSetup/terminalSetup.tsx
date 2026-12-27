@@ -300,6 +300,56 @@ ${chalk.dim('Note: iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal s
   return null
 }
 
+/**
+ * The editor's terminal wheel sensitivity, for /scroll-speed. Null outside VS
+ * Code, Cursor and Windsurf terminals and in a Remote SSH session.
+ */
+export async function readVSCodeScrollSensitivity(): Promise<{
+  editor: 'VSCode' | 'Cursor' | 'Windsurf'
+  sensitivity: number | null
+  recommended: number
+} | null> {
+  const editor = getVSCodeEditorName()
+  if (!editor || isVSCodeRemoteSSH()) return null
+
+  try {
+    const content = await readFile(
+      join(getVSCodeUserDir(editor), 'settings.json'),
+      { encoding: 'utf-8' },
+    )
+    const settings = safeParseJSONC(content)
+    const value =
+      settings && typeof settings === 'object' && !Array.isArray(settings)
+        ? (settings as Record<string, unknown>)[VSCODE_SCROLL_SENSITIVITY_KEY]
+        : undefined
+    return {
+      editor,
+      sensitivity: typeof value === 'number' ? value : null,
+      recommended: VSCODE_SCROLL_SENSITIVITY,
+    }
+  } catch (e: unknown) {
+    if (!isFsInaccessible(e)) logError(e)
+    return {
+      editor,
+      sensitivity: null,
+      recommended: VSCODE_SCROLL_SENSITIVITY,
+    }
+  }
+}
+
+function getVSCodeEditorName(): 'VSCode' | 'Cursor' | 'Windsurf' | null {
+  switch (env.terminal) {
+    case 'vscode':
+      return 'VSCode'
+    case 'cursor':
+      return 'Cursor'
+    case 'windsurf':
+      return 'Windsurf'
+    default:
+      return null
+  }
+}
+
 function getVSCodeUserDir(editor: 'VSCode' | 'Cursor' | 'Windsurf'): string {
   const editorDir = editor === 'VSCode' ? 'Code' : editor
   return join(

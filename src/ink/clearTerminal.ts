@@ -3,7 +3,7 @@
  * Detects modern terminals that support ESC[3J for clearing scrollback.
  */
 
-import { terminalCapabilities } from '../utils/terminalCapabilities.js'
+import { terminalCapabilities } from './terminal-capabilities.js'
 import {
   CURSOR_HOME,
   csi,

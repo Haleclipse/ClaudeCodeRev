@@ -44,6 +44,7 @@ import setupVertex from './commands/setup-vertex/index.js'
 import review, { ultrareview } from './commands/review.js'
 import session from './commands/session/index.js'
 import share from './commands/share/index.js'
+import scrollSpeed from './commands/scroll-speed/index.js'
 import internalStubA from './commands/internal-stub-a/index.js'
 import skills from './commands/skills/index.js'
 import status from './commands/status/index.js'
@@ -202,7 +203,10 @@ import {
 } from './utils/plugins/loadPluginCommands.js'
 import memoize from 'lodash-es/memoize.js'
 import { isUsing3PServices, isClaudeAISubscriber } from './utils/auth.js'
-import { isFirstPartyAnthropicBaseUrl } from './utils/model/providers.js'
+import {
+  getAPIProvider,
+  isFirstPartyAnthropicBaseUrl,
+} from './utils/model/providers.js'
 import env from './commands/env/index.js'
 import exit, { exitNonInteractive } from './commands/exit/index.js'
 import update from './commands/update/index.js'
@@ -353,6 +357,7 @@ const COMMANDS = memoize((): Command[] => [
   rewind,
   securityReview,
   terminalSetup,
+  scrollSpeed,
   update,
   upgrade,
   extraUsage,
@@ -382,7 +387,7 @@ const COMMANDS = memoize((): Command[] => [
   exportCommand,
   sandboxToggle,
   login(),
-  ...(!isUsing3PServices() ? [logout] : []),
+  ...(!isUsing3PServices() || getAPIProvider() === 'gateway' ? [logout] : []),
   passes,
   ...(peersCmd ? [peersCmd] : []),
   tasks,
