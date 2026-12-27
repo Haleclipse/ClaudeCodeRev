@@ -151,8 +151,8 @@ export type AttachBridgeSessionOptions = {
     /**
      * Transport died permanently. 401 = JWT expired (re-attach with fresh
      * secret), 4090 = epoch superseded (409, newer worker registered),
-     * 4091 = CCRClient init failed. Anything else = SSE reconnect budget
-     * exhausted. Transient disconnects are handled transparently inside
+     * 4091 = CCRClient init failed, 403/404 = permanent SSE HTTP rejection.
+     * Transient disconnects (503, network blips) retry indefinitely inside
      * SSETransport and do NOT fire this.
      */
     onClose?: (code?: number) => void;
