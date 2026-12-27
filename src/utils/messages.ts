@@ -465,6 +465,8 @@ function baseCreateAssistantMessage({
     iterations: null,
     speed: null,
   },
+  now = () => new Date().toISOString(),
+  uuid = randomUUID,
 }: {
   content: BetaContentBlock[]
   isApiErrorMessage?: boolean
@@ -473,13 +475,15 @@ function baseCreateAssistantMessage({
   errorDetails?: string
   isVirtual?: true
   usage?: Usage
+  now?: () => string
+  uuid?: () => string
 }): AssistantMessage {
   return {
     type: 'assistant',
-    uuid: randomUUID(),
-    timestamp: new Date().toISOString(),
+    uuid: uuid(),
+    timestamp: now(),
     message: {
-      id: randomUUID(),
+      id: uuid(),
       container: null,
       model: SYNTHETIC_MODEL,
       role: 'assistant',
@@ -504,10 +508,14 @@ export function createAssistantMessage({
   content,
   usage,
   isVirtual,
+  now,
+  uuid,
 }: {
   content: string | BetaContentBlock[]
   usage?: Usage
   isVirtual?: true
+  now?: () => string
+  uuid?: () => string
 }): AssistantMessage {
   return baseCreateAssistantMessage({
     content:
@@ -521,6 +529,8 @@ export function createAssistantMessage({
         : content,
     usage,
     isVirtual,
+    now,
+    uuid,
   })
 }
 
@@ -529,11 +539,15 @@ export function createAssistantAPIErrorMessage({
   apiError,
   error,
   errorDetails,
+  now,
+  uuid,
 }: {
   content: string
   apiError?: AssistantMessage['apiError']
   error?: SDKAssistantMessageError
   errorDetails?: string
+  now?: () => string
+  uuid?: () => string
 }): AssistantMessage {
   return baseCreateAssistantMessage({
     content: [
@@ -546,6 +560,8 @@ export function createAssistantAPIErrorMessage({
     apiError,
     error,
     errorDetails,
+    now,
+    uuid,
   })
 }
 
@@ -564,6 +580,8 @@ export function createUserMessage({
   sourceToolAssistantUUID,
   permissionMode,
   origin,
+  now,
+  uuidFn,
 }: {
   content: string | ContentBlockParam[]
   isMeta?: true
@@ -590,6 +608,9 @@ export function createUserMessage({
   }
   // Provenance of this message. undefined = human (keyboard).
   origin?: MessageOrigin
+  // Sources of the timestamp and uuid when none is given
+  now?: () => string
+  uuidFn?: () => string
 }): UserMessage {
   const m: UserMessage = {
     type: 'user',
@@ -602,8 +623,8 @@ export function createUserMessage({
     isVirtual,
     isCompactSummary,
     summarizeMetadata,
-    uuid: (uuid as UUID | undefined) || randomUUID(),
-    timestamp: timestamp ?? new Date().toISOString(),
+    uuid: (uuid as UUID | undefined) || (uuidFn ? uuidFn() : randomUUID()),
+    timestamp: timestamp ?? (now ? now() : new Date().toISOString()),
     toolUseResult,
     mcpMeta,
     imagePasteIds,
@@ -636,8 +657,12 @@ export function prepareUserContent({
 
 export function createUserInterruptionMessage({
   toolUse = false,
+  now,
+  uuidFn,
 }: {
   toolUse?: boolean
+  now?: () => string
+  uuidFn?: () => string
 }): UserMessage {
   const content = toolUse ? INTERRUPT_MESSAGE_FOR_TOOL_USE : INTERRUPT_MESSAGE
 
@@ -648,6 +673,8 @@ export function createUserInterruptionMessage({
         text: content,
       },
     ],
+    now,
+    uuidFn,
   })
 }
 
@@ -696,18 +723,22 @@ export function createProgressMessage<P extends Progress>({
   toolUseID,
   parentToolUseID,
   data,
+  now = () => new Date().toISOString(),
+  uuid = randomUUID,
 }: {
   toolUseID: string
   parentToolUseID: string
   data: P
+  now?: () => string
+  uuid?: () => string
 }): ProgressMessage<P> {
   return {
     type: 'progress',
     data,
     toolUseID,
     parentToolUseID,
-    uuid: randomUUID(),
-    timestamp: new Date().toISOString(),
+    uuid: uuid(),
+    timestamp: now(),
   }
 }
 
