@@ -464,6 +464,11 @@ function getLanguageFromPath(filePath: string): string | null {
   return EXTENSION_TO_LANGUAGE[ext] || null
 }
 
+/** A tool input field as text; anything but a string counts as empty. */
+function stringOrEmpty(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
 function extractToolStats(log: LogOption): {
   toolCounts: Record<string, number>
   languages: Record<string, number>
@@ -552,7 +557,7 @@ function extractToolStats(log: LogOption): {
             const input = (block as { input?: Record<string, unknown> }).input
 
             if (input) {
-              const filePath = (input.file_path as string) || ''
+              const filePath = stringOrEmpty(input.file_path)
               if (filePath) {
                 const lang = getLanguageFromPath(filePath)
                 if (lang) {
@@ -565,8 +570,8 @@ function extractToolStats(log: LogOption): {
               }
 
               if (toolName === 'Edit') {
-                const oldString = (input.old_string as string) || ''
-                const newString = (input.new_string as string) || ''
+                const oldString = stringOrEmpty(input.old_string)
+                const newString = stringOrEmpty(input.new_string)
                 for (const change of diffLines(oldString, newString)) {
                   if (change.added) linesAdded += change.count || 0
                   if (change.removed) linesRemoved += change.count || 0
@@ -575,13 +580,13 @@ function extractToolStats(log: LogOption): {
 
               // Track lines from Write tool (all added)
               if (toolName === 'Write') {
-                const writeContent = (input.content as string) || ''
+                const writeContent = stringOrEmpty(input.content)
                 if (writeContent) {
                   linesAdded += countCharInString(writeContent, '\n') + 1
                 }
               }
 
-              const command = (input.command as string) || ''
+              const command = stringOrEmpty(input.command)
               if (command.includes('git commit')) gitCommits++
               if (command.includes('git push')) gitPushes++
             }
