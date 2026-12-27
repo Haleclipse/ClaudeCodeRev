@@ -1,7 +1,11 @@
 import figures from 'figures'
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import { getMainThreadAgentType } from '../../bootstrap/state.js'
 import type { CommandResultDisplay } from '../../commands.js'
+import { DOWN_ARROW, UP_ARROW } from '../../constants/figures.js'
+import { useModalOrTerminalSize } from '../../context/modalContext.js'
+import { useTerminalSize } from '../../hooks/useTerminalSize.js'
+import { clamp } from '../../ink/layout/geometry.js'
 import { Box, color, Link, Text, useTheme } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { SuppressedClaudeAiConnector } from '../../services/mcp/config.js'
@@ -36,6 +40,17 @@ type Props = {
 type SelectableItem =
   | { type: 'server'; server: ServerInfo }
   | { type: 'agent-server'; agentServer: AgentMcpServerInfo }
+
+// One row of the list; a selectable one has its index among the items
+type ListRow = {
+  key: string
+  node: React.ReactNode
+  selectableIndex?: number
+}
+
+// Terminal rows not available to the list, and the smallest list height
+const CHROME_ROWS = 12
+const MIN_VISIBLE_ROWS = 5
 
 // Define scope order for display (constant, outside component)
 // 'dynamic' (built-in) is rendered separately at the end
@@ -133,6 +148,21 @@ function groupServersByScope(
   return groups
 }
 
+function ScopeHeading({
+  label,
+  path,
+}: {
+  label: string
+  path?: string
+}): React.ReactNode {
+  return (
+    <Box paddingLeft={2}>
+      <Text bold>{label}</Text>
+      <Annotation when={path ?? false}>{path}</Annotation>
+    </Box>
+  )
+}
+
 export function MCPListPanel({
   servers,
   suppressedClaudeAiConnectors = [],
@@ -143,10 +173,11 @@ export function MCPListPanel({
   onComplete,
 }: Props): React.ReactNode {
   const [selectedIndex, setSelectedIndex] = useState(0)
+  const { rows } = useModalOrTerminalSize(useTerminalSize())
 
   // Servers the main-thread agent contributed are listed under their own
   // scope, so keep them out of the agent-only section.
-  const agentOnlyServers = React.useMemo(() => {
+  const agentOnlyServers = useMemo(() => {
     const listed = new Set(
       servers.filter(s => s.scope === 'agent').map(s => s.name),
     )
@@ -155,14 +186,14 @@ export function MCPListPanel({
   }, [servers, agentServers])
 
   // Non-claudeai servers grouped by scope
-  const serversByScope = React.useMemo(() => {
+  const serversByScope = useMemo(() => {
     const regularServers = servers.filter(
       s => s.client.config.type !== 'claudeai-proxy',
     )
     return groupServersByScope(regularServers)
   }, [servers])
 
-  const claudeAiServers = React.useMemo(
+  const claudeAiServers = useMemo(
     () =>
       servers
         .filter(s => s.client.config.type === 'claudeai-proxy')
@@ -171,7 +202,7 @@ export function MCPListPanel({
   )
 
   // Built-in (dynamic) servers - rendered last
-  const dynamicServers = React.useMemo(
+  const dynamicServers = useMemo(
     () =>
       (serversByScope.get('dynamic') ?? []).sort((a, b) =>
         a.name.localeCompare(b.name),
@@ -179,11 +210,8 @@ export function MCPListPanel({
     [serversByScope],
   )
 
-  // Pre-compute dynamic heading for render
-  const dynamicHeading = getScopeHeading('dynamic')
-
   // Build flat list of selectable items in display order
-  const selectableItems = React.useMemo(() => {
+  const selectableItems = useMemo(() => {
     const items: SelectableItem[] = []
     for (const scope of SCOPE_ORDER) {
       const scopeServers = serversByScope.get(scope) ?? []
@@ -237,21 +265,148 @@ export function MCPListPanel({
     { context: 'Confirmation' },
   )
 
-  // Build index lookup for each server
-  const getServerIndex = (server: ServerInfo): number => {
-    return selectableItems.findIndex(
-      item => item.type === 'server' && item.server === server,
-    )
-  }
-
-  const getAgentServerIndex = (agentServer: AgentMcpServerInfo): number => {
-    return selectableItems.findIndex(
-      item => item.type === 'agent-server' && item.agentServer === agentServer,
-    )
-  }
-
   const debugMode = isDebugMode()
   const hasFailedClients = servers.some(s => s.client.type === 'failed')
+
+  // Headings, spacers and servers as one entry per row, so that the list can be
+  // windowed; the items are numbered in the order of selectableItems
+  const listRows = useMemo(() => {
+    const list: ListRow[] = []
+    let index = 0
+    function addServer(server: ServerInfo, key: string) {
+      const selectableIndex = index++
+      list.push({
+        key,
+        selectableIndex,
+        node: (
+          <ServerItem
+            server={server}
+            isSelected={selectedIndex === selectableIndex}
+            toolCount={toolCountsByServer[server.name]}
+          />
+        ),
+      })
+    }
+
+    // Regular servers grouped by scope
+    for (const scope of SCOPE_ORDER) {
+      const scopeServers = serversByScope.get(scope)
+      if (!scopeServers || scopeServers.length === 0) continue
+      const heading = getScopeHeading(scope)
+      list.push({
+        key: `heading-${scope}`,
+        node: <ScopeHeading label={heading.label} path={heading.path} />,
+      })
+      for (const server of scopeServers) {
+        addServer(server, `${scope}-${server.name}`)
+      }
+      list.push({ key: `spacer-${scope}`, node: <Text> </Text> })
+    }
+
+    // Claude.ai servers section
+    if (
+      claudeAiServers.length > 0 ||
+      suppressedClaudeAiConnectors.length > 0
+    ) {
+      list.push({
+        key: 'heading-claudeai',
+        node: <ScopeHeading label="claude.ai" />,
+      })
+      for (const server of claudeAiServers) {
+        addServer(server, `claudeai-${server.name}`)
+      }
+      // Hidden duplicates: listed, not selectable
+      for (const connector of suppressedClaudeAiConnectors) {
+        list.push({
+          key: `suppressed-${connector.name}`,
+          node: (
+            <Box>
+              <Text>{'  '}</Text>
+              <Text>{connector.name}</Text>
+              <Text dimColor>
+                {' '}
+                · {figures.radioOff} hidden — same URL as your server '
+                {connector.duplicateOf}'
+              </Text>
+            </Box>
+          ),
+        })
+        list.push({
+          key: `suppressed-hint-${connector.name}`,
+          node: (
+            <Box paddingLeft={4}>
+              <SuppressedConnectorHint s={connector} />
+            </Box>
+          ),
+        })
+      }
+      list.push({ key: 'spacer-claudeai', node: <Text> </Text> })
+    }
+
+    // Agent servers section - grouped by source agent
+    if (agentOnlyServers.length > 0) {
+      list.push({
+        key: 'heading-agent-mcps',
+        node: <ScopeHeading label="Agent MCPs" />,
+      })
+      const base = index
+      for (const agentName of uniq(
+        agentOnlyServers.flatMap(s => s.sourceAgents),
+      )) {
+        list.push({ key: `spacer-agent-${agentName}`, node: <Text> </Text> })
+        list.push({
+          key: `subheading-agent-${agentName}`,
+          node: (
+            <Box paddingLeft={2}>
+              <Text dimColor>@{agentName}</Text>
+            </Box>
+          ),
+        })
+        for (const agentServer of agentOnlyServers.filter(s =>
+          s.sourceAgents.includes(agentName),
+        )) {
+          // A server under several agents is one selectable item
+          const selectableIndex = base + agentOnlyServers.indexOf(agentServer)
+          list.push({
+            key: `agent-${agentName}-${agentServer.name}`,
+            selectableIndex,
+            node: (
+              <AgentServerItem
+                agentServer={agentServer}
+                isSelected={selectedIndex === selectableIndex}
+              />
+            ),
+          })
+        }
+      }
+      index = base + agentOnlyServers.length
+      list.push({ key: 'spacer-agent-mcps', node: <Text> </Text> })
+    }
+
+    // Built-in (dynamic) servers section - always last
+    if (dynamicServers.length > 0) {
+      const heading = getScopeHeading('dynamic')
+      list.push({
+        key: 'heading-dynamic',
+        node: <ScopeHeading label={heading.label} path={heading.path} />,
+      })
+      for (const server of dynamicServers) {
+        addServer(server, `dynamic-${server.name}`)
+      }
+      list.push({ key: 'spacer-dynamic', node: <Text> </Text> })
+    }
+
+    if (list.at(-1)?.key.startsWith('spacer-')) list.pop()
+    return list
+  }, [
+    serversByScope,
+    claudeAiServers,
+    suppressedClaudeAiConnectors,
+    agentOnlyServers,
+    dynamicServers,
+    selectedIndex,
+    toolCountsByServer,
+  ])
 
   if (
     servers.length === 0 &&
@@ -262,6 +417,27 @@ export function MCPListPanel({
   }
 
   const totalServers = servers.length + agentOnlyServers.length
+
+  // A list taller than the space left shows a window of rows around the
+  // selection, with the counts of rows above and below it
+  const limit = Math.max(
+    MIN_VISIBLE_ROWS,
+    rows - CHROME_ROWS - (hasFailedClients ? 1 : 0),
+  )
+  const overflow = listRows.length > limit
+  const size = overflow ? Math.max(1, limit - 2) : limit
+  const selectedRow = Math.max(
+    0,
+    listRows.findIndex(row => row.selectableIndex === selectedIndex),
+  )
+  const start = clamp(
+    selectedRow - Math.floor(size / 2),
+    0,
+    Math.max(0, listRows.length - size),
+  )
+  const visibleRows = listRows.slice(start, start + size)
+  const hiddenAbove = start
+  const hiddenBelow = listRows.length - (start + visibleRows.length)
 
   return (
     <Box flexDirection="column">
@@ -274,128 +450,26 @@ export function MCPListPanel({
         hideInputGuide
       >
         <Box flexDirection="column">
-          {/* Regular servers grouped by scope */}
-          {SCOPE_ORDER.map(scope => {
-            const scopeServers = serversByScope.get(scope)
-            if (!scopeServers || scopeServers.length === 0) return null
-            const heading = getScopeHeading(scope)
-            return (
-              <Box key={scope} flexDirection="column" marginBottom={1}>
-                <Box paddingLeft={2}>
-                  <Text bold>{heading.label}</Text>
-                  <Annotation when={heading.path ?? false}>
-                    {heading.path}
-                  </Annotation>
-                </Box>
-                {scopeServers.map(server => {
-                  const index = getServerIndex(server)
-                  return (
-                    <ServerItem
-                      key={`${server.name}-${index}`}
-                      server={server}
-                      isSelected={selectedIndex === index}
-                      toolCount={toolCountsByServer[server.name]}
-                    />
-                  )
-                })}
-              </Box>
-            )
-          })}
-
-          {/* Claude.ai servers section */}
-          {(claudeAiServers.length > 0 ||
-            suppressedClaudeAiConnectors.length > 0) && (
-            <Box flexDirection="column" marginBottom={1}>
-              <Box paddingLeft={2}>
-                <Text bold>claude.ai</Text>
-              </Box>
-              {claudeAiServers.map(server => {
-                const index = getServerIndex(server)
-                return (
-                  <ServerItem
-                    key={`${server.name}-${index}`}
-                    server={server}
-                    isSelected={selectedIndex === index}
-                    toolCount={toolCountsByServer[server.name]}
-                  />
-                )
-              })}
-              {/* Hidden duplicates: listed, not selectable */}
-              {suppressedClaudeAiConnectors.map(connector => (
-                <Box key={connector.name} flexDirection="column">
-                  <Box>
-                    <Text>{'  '}</Text>
-                    <Text>{connector.name}</Text>
-                    <Text dimColor>
-                      {' '}
-                      · {figures.radioOff} hidden — same URL as your server{' '}
-                      '{connector.duplicateOf}'
-                    </Text>
-                  </Box>
-                  <Box paddingLeft={4}>
-                    <SuppressedConnectorHint s={connector} />
-                  </Box>
-                </Box>
-              ))}
+          {hiddenAbove > 0 && (
+            <Box paddingLeft={2}>
+              <Text dimColor>
+                {UP_ARROW} {hiddenAbove} more above
+              </Text>
+            </Box>
+          )}
+          {visibleRows.map(row => (
+            <React.Fragment key={row.key}>{row.node}</React.Fragment>
+          ))}
+          {hiddenBelow > 0 && (
+            <Box paddingLeft={2}>
+              <Text dimColor>
+                {DOWN_ARROW} {hiddenBelow} more below
+              </Text>
             </Box>
           )}
 
-          {/* Agent servers section - grouped by source agent */}
-          {agentOnlyServers.length > 0 && (
-            <Box flexDirection="column" marginBottom={1}>
-              <Box paddingLeft={2}>
-                <Text bold>Agent MCPs</Text>
-              </Box>
-              {/* Group servers by source agent */}
-              {uniq(agentOnlyServers.flatMap(s => s.sourceAgents)).map(
-                agentName => (
-                  <Box key={agentName} flexDirection="column" marginTop={1}>
-                    <Box paddingLeft={2}>
-                      <Text dimColor>@{agentName}</Text>
-                    </Box>
-                    {agentOnlyServers
-                      .filter(s => s.sourceAgents.includes(agentName))
-                      .map(agentServer => {
-                        const index = getAgentServerIndex(agentServer)
-                        return (
-                          <AgentServerItem
-                            key={`agent-${agentServer.name}-${index}`}
-                            agentServer={agentServer}
-                            isSelected={selectedIndex === index}
-                          />
-                        )
-                      })}
-                  </Box>
-                ),
-              )}
-            </Box>
-          )}
-
-          {/* Built-in (dynamic) servers section - always last */}
-          {dynamicServers.length > 0 && (
-            <Box flexDirection="column" marginBottom={1}>
-              <Box paddingLeft={2}>
-                <Text bold>{dynamicHeading.label}</Text>
-                <Annotation when={dynamicHeading.path ?? false}>
-                  {dynamicHeading.path}
-                </Annotation>
-              </Box>
-              {dynamicServers.map(server => {
-                const index = getServerIndex(server)
-                return (
-                  <ServerItem
-                    key={`${server.name}-${index}`}
-                    server={server}
-                    isSelected={selectedIndex === index}
-                    toolCount={toolCountsByServer[server.name]}
-                  />
-                )
-              })}
-            </Box>
-          )}
-
-          {/* Footer info */}
-          <Box flexDirection="column">
+          {/* Footer info, below the scrolling rows */}
+          <Box flexDirection="column" marginTop={overflow ? 0 : 1}>
             {hasFailedClients && (
               <Text dimColor>
                 {debugMode
@@ -417,11 +491,7 @@ export function MCPListPanel({
       <Box paddingX={1}>
         <Text dimColor italic>
           <Byline>
-            <KeyboardShortcutHint
-              chord={['up', 'down']}
-              format={{ arrowSep: '' }}
-              action="navigate"
-            />
+            <KeyboardShortcutHint chord={['up', 'down']} action="navigate" />
             <KeyboardShortcutHint chord="enter" action="confirm" />
             <ConfigurableShortcutHint
               action="confirm:no"
