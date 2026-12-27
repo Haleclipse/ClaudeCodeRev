@@ -719,10 +719,12 @@ async function classifySession(
       source: 'midturn',
     }
   } else {
-    // The text added since the last classification, or all of it
+    // The text added since the last classification, or all of it. API error
+    // messages are not session content.
     const from = state.lastMsgCount < messageCount ? state.lastMsgCount : 0,
       assistantText = messages
         .slice(from)
+        .filter(message => !message.isApiErrorMessage)
         .map(message => getAssistantMessageText(message) ?? '')
         .filter(Boolean)
         .join('\n\n')
@@ -890,7 +892,10 @@ async function classifySession(
   const nameIntent = current?.intent || jobIntent
   if (!current?.name && nameIntent && engine === 'llm' && !state.nameInFlight) {
     // The first reply, or the tools called, helps to name the job
-    const firstReply = messages.map(getAssistantMessageText).find(Boolean),
+    const firstReply = messages
+        .filter(message => !message.isApiErrorMessage)
+        .map(getAssistantMessageText)
+        .find(Boolean),
       toolSummary = firstReply ? '' : summarizeToolCalls(messages),
       agentText = truncateByCodePoints(
         redact(firstReply ?? (toolSummary ? `[calling ${toolSummary}]` : '')),
