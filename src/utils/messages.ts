@@ -260,6 +260,9 @@ export const SYNTHETIC_TOOL_RESULT_PLACEHOLDER =
 
 // Prefix used by UI to detect classifier denials and render them concisely
 const AUTO_MODE_REJECTION_PREFIX =
+  'Permission for this action was denied by the Claude Code auto mode classifier. Reason: '
+// The earlier prefix, still recognized
+const LEGACY_AUTO_MODE_REJECTION_PREFIX =
   'Permission for this action has been denied. Reason: '
 
 /**
@@ -267,7 +270,10 @@ const AUTO_MODE_REJECTION_PREFIX =
  * Used by the UI to render a short summary instead of the full message.
  */
 export function isClassifierDenial(content: string): boolean {
-  return content.startsWith(AUTO_MODE_REJECTION_PREFIX)
+  return (
+    content.startsWith(AUTO_MODE_REJECTION_PREFIX) ||
+    content.startsWith(LEGACY_AUTO_MODE_REJECTION_PREFIX)
+  )
 }
 
 /**

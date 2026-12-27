@@ -219,14 +219,18 @@ export function modelSupportsAutoMode(model: string): boolean {
     // auto mode for listed models, bypassing the provider check and the
     // denylist/allowlist below.
     // Exact model IDs (e.g. "claude-strudel-v6-p") match only that model;
-    // canonical names (e.g. "claude-strudel") match the whole family.
+    // canonical names (e.g. "claude-strudel") match the whole family; "*"
+    // matches every model.
     const config = getFeatureValue_CACHED_MAY_BE_STALE<{
       allowModels?: string[]
     }>('tengu_auto_mode_config', {})
     const rawLower = model.toLowerCase()
     if (
       config?.allowModels?.some(
-        am => am.toLowerCase() === rawLower || am.toLowerCase() === m,
+        am =>
+          am === '*' ||
+          am.toLowerCase() === rawLower ||
+          am.toLowerCase() === m,
       )
     ) {
       return true
