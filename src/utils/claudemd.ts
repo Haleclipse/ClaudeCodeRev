@@ -76,6 +76,10 @@ import type { MemoryType } from './memory/types.js'
 import { expandPath } from './path.js'
 import { pathInWorkingPath } from './permissions/filesystem.js'
 import { isSettingSourceEnabled } from './settings/constants.js'
+import {
+  getPolicyHelperClaudeMd,
+  POLICY_HELPER_MEMORY_PATH,
+} from './settings/policyHelper.js'
 import { getInitialSettings } from './settings/settings.js'
 
 
@@ -819,6 +823,18 @@ export const getMemoryFiles = memoize(
         includeExternal,
       )),
     )
+    // The policyHelper's claudeMd follows the managed file
+    const helperClaudeMd = getPolicyHelperClaudeMd()
+    if (helperClaudeMd) {
+      result.push({
+        path: POLICY_HELPER_MEMORY_PATH,
+        type: 'Managed',
+        content: helperClaudeMd,
+        globs: [],
+        contentDiffersFromDisk: true,
+        rawContent: helperClaudeMd,
+      })
+    }
     // Process Managed .claude/rules/*.md files
     const managedClaudeRulesDir = getManagedClaudeRulesDir()
     result.push(
@@ -1070,6 +1086,7 @@ export const getMemoryFiles = memoize(
       if (eagerLoadReason !== undefined && hasInstructionsLoadedHook()) {
         for (const file of result) {
           if (!isInstructionsMemoryType(file.type)) continue
+          if (file.path === POLICY_HELPER_MEMORY_PATH) continue
           const loadReason = file.parent ? 'include' : eagerLoadReason
           void executeInstructionsLoadedHooks(
             file.path,
@@ -1146,6 +1163,7 @@ export function resetGetMemoryFilesCache(
 export function getLargeMemoryFiles(files: MemoryFileInfo[]): MemoryFileInfo[] {
   return files.filter(
     f =>
+      f.path !== POLICY_HELPER_MEMORY_PATH &&
       isInstructionsMemoryType(f.type) &&
       f.content.length > MAX_MEMORY_CHARACTER_COUNT,
   )
@@ -1190,7 +1208,9 @@ export const getClaudeMds = (
             ? " (user's private project instructions, not checked in)"
             : file.type === 'AutoMem'
               ? " (user's auto-memory, persists across conversations)"
-              : " (user's private global instructions for all projects)"
+              : file.type === 'Managed'
+                ? ' (organization-managed policy instructions)'
+                : " (user's private global instructions for all projects)"
 
       const content = file.content.trim()
       memories.push(`Contents of ${file.path}${description}:\n\n${content}`)
@@ -1473,6 +1493,7 @@ export function getAllMemoryFilePaths(
 ): string[] {
   const paths = new Set<string>()
   for (const file of files) {
+    if (file.path === POLICY_HELPER_MEMORY_PATH) continue
     if (file.content.trim().length > 0) {
       paths.add(file.path)
     }

@@ -338,7 +338,14 @@ import {
 } from './utils/sessionStorage.js'
 import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js'
 import {
+  getPolicyHelperAppendSystemPrompt,
+  loadPolicyHelper,
+  policyHelperRefreshed,
+} from './utils/settings/policyHelper.js'
+import {
   getAutoModeConfig,
+  getBasePolicySettings,
+  getBasePolicySettingsOrigin,
   getEffectiveSettingSource,
   getInitialSettings,
   getManagedSettingsKeysForLogging,
@@ -1430,6 +1437,16 @@ async function run(): Promise<CommanderCommand> {
     }
     void loadPolicyLimits()
 
+    // The admin's policyHelper runs here; if it fails, startup stops
+    {
+      const policyHelperError = await loadPolicyHelper(
+        getBasePolicySettings(),
+        getBasePolicySettingsOrigin(),
+      )
+      if (policyHelperError) return cliError(policyHelperError)
+      policyHelperRefreshed.subscribe(clearMemoryFileCaches)
+    }
+
     profileCheckpoint('preAction_after_remote_settings')
 
     // Load settings sync (non-blocking, fail-open)
@@ -2375,6 +2392,14 @@ async function run(): Promise<CommanderCommand> {
           }
           return cliError(`Error reading append system prompt file: ${errorMessage(error)}`)
         }
+      }
+
+      // The policyHelper's appendSystemPrompt follows the command line one
+      const helperSystemPrompt = getPolicyHelperAppendSystemPrompt()
+      if (helperSystemPrompt) {
+        appendSystemPrompt = appendSystemPrompt
+          ? `${appendSystemPrompt}\n\n${helperSystemPrompt}`
+          : helperSystemPrompt
       }
 
       // Add teammate-specific system prompt addendum for tmux teammates
@@ -3530,16 +3555,7 @@ async function run(): Promise<CommanderCommand> {
 
         // TODO: Consolidate other prefetches into a single bootstrap request.
         void prefetchPassesEligibility()
-        if (
-          !getFeatureValue_CACHED_MAY_BE_STALE('tengu_miraculo_the_bard', false)
-        ) {
-          void prefetchFastModeStatus()
-        } else {
-          // Kill switch skips the network call, not org-policy enforcement.
-          // Resolve from cache so orgStatus doesn't stay 'pending' (which
-          // getFastModeUnavailableReason treats as permissive).
-          resolveFastModeStatusFromCache()
-        }
+        void prefetchFastModeStatus()
         if (bgRefreshThrottleMs > 0) {
           saveGlobalConfig(current => ({
             ...current,
@@ -3732,11 +3748,11 @@ async function run(): Promise<CommanderCommand> {
             ? 'file'
             : 'flag'
           : undefined,
-        appendSystemPromptFlag: appendSystemPrompt
-          ? options.appendSystemPromptFile
+        appendSystemPromptFlag: options.appendSystemPrompt
+          ? 'flag'
+          : options.appendSystemPromptFile
             ? 'file'
-            : 'flag'
-          : undefined,
+            : undefined,
         thinkingConfig,
         assistantActivationPath:
           feature('KAIROS') && kairosEnabled

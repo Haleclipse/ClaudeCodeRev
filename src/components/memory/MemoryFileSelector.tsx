@@ -28,6 +28,7 @@ import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import { getDisplayPath } from '../../utils/file.js'
 import { formatRelativeTimeAgo } from '../../utils/format.js'
 import { projectIsInGitRepo } from '../../utils/memory/versions.js'
+import { POLICY_HELPER_MEMORY_PATH } from '../../utils/settings/policyHelper.js'
 import {
   getInitialSettings,
   updateSettingsForSource,
@@ -74,10 +75,12 @@ export function MemoryFileSelector({
 
   // Filter out AutoMem entrypoints: these are MEMORY.md files, and /memory
   // already surfaces "Open auto-memory folder" below. Listing the entrypoint
-  // file separately is redundant.
+  // file separately is redundant. The policyHelper entry has no file to open.
   const allMemoryFiles: ExtendedMemoryFileInfo[] = [
     ...existingMemoryFiles
-      .filter(f => f.type !== 'AutoMem')
+      .filter(
+        f => f.type !== 'AutoMem' && f.path !== POLICY_HELPER_MEMORY_PATH,
+      )
       .map(f => ({ ...f, exists: true })),
     // Add User memory if it doesn't exist
     ...(hasUserMemory
