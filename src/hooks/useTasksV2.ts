@@ -124,6 +124,8 @@ class TasksV2Store {
     const current = (await listTasks(taskListId)).filter(
       t => !t.metadata?._internal,
     )
+    // The last subscriber may have left while the list was being read
+    if (!this.#started) return
     const hasIncomplete = current.some(t => t.status !== 'completed')
     // Keep the previous array when nothing changed, so subscribers don't
     // re-render on every read.
