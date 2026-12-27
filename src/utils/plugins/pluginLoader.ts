@@ -2580,7 +2580,8 @@ async function loadPluginsFromMarketplaces({
  * 'plugin-cache-miss'. Still extracts ZIP-cached plugins (local, fast).
  * Relative-path plugins of local (file / directory) marketplaces ignore
  * installPath and resolve against the marketplace directory; missing
- * directories there are reported as 'generic-error'.
+ * directories there are reported as 'generic-error', as is a relative path
+ * that another marketplace no longer has.
  */
 async function loadPluginFromMarketplaceEntryCacheOnly(
   entry: PluginMarketplaceEntry,
@@ -2643,10 +2644,10 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
                 error: `Plugin directory not found at path: ${pluginPath}. Check that the marketplace entry has the correct path.`,
               }
             : {
-                type: 'plugin-cache-miss',
+                type: 'generic-error',
                 source: pluginId,
                 plugin: entry.name,
-                installPath: pluginPath,
+                error: `Plugin source "${entry.source}" not found in the ${parsePluginIdentifier(pluginId).marketplace} marketplace — the plugin may have been removed. Disable it via /plugin to clear this warning.`,
               },
         )
         return null
@@ -3495,6 +3496,25 @@ const PLUGIN_URL_MAX_BYTES = 268_435_456 // 256 MiB
 type SessionPluginSpec = { kind: 'path' | 'url'; value: string }
 
 /**
+ * The plugin directory inside an unpacked archive: `dir` itself, or its only
+ * subdirectory when that is the one holding `.claude-plugin`.
+ */
+async function findPluginRoot(dir: string): Promise<string> {
+  const entries = (await readdir(dir, { withFileTypes: true })).filter(
+    e => e.name !== '__MACOSX' && e.name !== '.DS_Store',
+  )
+  if (entries.some(e => e.name === '.claude-plugin')) return dir
+  if (
+    entries.length === 1 &&
+    entries[0]!.isDirectory() &&
+    (await pathExists(join(dir, entries[0]!.name, '.claude-plugin')))
+  ) {
+    return join(dir, entries[0]!.name)
+  }
+  return dir
+}
+
+/**
  * Load session-only plugins from the --plugin-dir and --plugin-url CLI flags.
  *
  * These plugins are loaded directly without going through the marketplace system.
@@ -3613,7 +3633,12 @@ async function loadSessionOnlyPlugins(
             await rm(extractPath, { recursive: true, force: true })
             await extractZipToDirectory(resolvedPath, extractPath)
             logForDebugging(`Extracted inline plugin zip to ${extractPath}`)
-            resolvedPath = extractPath
+            resolvedPath = await findPluginRoot(extractPath)
+            if (resolvedPath !== extractPath) {
+              logForDebugging(
+                `Inline plugin zip had wrapper directory; using ${resolvedPath}`,
+              )
+            }
           }
           const { plugin, errors: pluginErrors } = await createPluginFromPath(
             resolvedPath,
