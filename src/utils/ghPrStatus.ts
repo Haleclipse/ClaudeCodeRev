@@ -235,7 +235,7 @@ async function fetchPrStatusViaRest(
         'User-Agent': getClaudeCodeUserAgent(),
         ...(restCache.etag && { 'If-None-Match': restCache.etag }),
       },
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.timeout(GH_TIMEOUT_MS),
     })
     if (response.status === 304) {
@@ -598,9 +598,14 @@ export const fetchPrDetails = memoizeWithTTLAsync(
   30_000,
 )
 
-/** fetchPrDetails that resolves to null while rate-limited or on error. */
+/**
+ * fetchPrDetails that resolves to null with non-essential traffic off, while
+ * rate-limited or on error.
+ */
 export function fetchPrDetailsSafe(url: string): Promise<PrDetails | null> {
-  if (isPrStatusRateLimited()) return Promise.resolve(null)
+  if (isEssentialTrafficOnly() || isPrStatusRateLimited()) {
+    return Promise.resolve(null)
+  }
   return fetchPrDetails(url).catch(() => null)
 }
 
@@ -831,7 +836,7 @@ function noteRateLimit(response: Response): void {
  * Query many PRs with one aliased GraphQL request per host and batch of
  * PR_BATCH_SIZE, PR_BATCH_CONCURRENCY batches at a time. A batch that fails, or
  * starts while rate-limited, records null for its PRs, so the caller keeps
- * what it knew. Non-matching `/pull/<n>` URLs are returned in `unbatched` for
+ * what it knew; every PR is null with non-essential traffic off. Non-matching `/pull/<n>` URLs are returned in `unbatched` for
  * the caller to fetch one by one.
  */
 export async function fetchPrStatusesBatch(urls: string[]): Promise<{
@@ -842,7 +847,11 @@ export async function fetchPrStatusesBatch(urls: string[]): Promise<{
   const statuses = new Map<string, PrDetails | null>()
   const unbatched: string[] = []
   let rateLimit: GhRateLimit | null = null
-  if (urls.length === 0 || Date.now() < rateLimitedUntil) {
+  if (
+    urls.length === 0 ||
+    isEssentialTrafficOnly() ||
+    Date.now() < rateLimitedUntil
+  ) {
     for (const url of urls) statuses.set(url, null)
     return { statuses, rateLimit, unbatched: [] }
   }
