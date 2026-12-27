@@ -91,11 +91,12 @@ export function registerPluginCommands(program: CommanderCommand): void {
     )
 
   // Plugin details command
-  pluginCmd
+  const detailsCmd = pluginCmd
     .command('details <name>')
     .description("Show a plugin's component inventory and projected token cost")
     .addOption(coworkOption())
-    .action(async (pluginName: string, options: { cowork?: boolean }) => {
+  detailsCmd.action(
+    async (pluginName: string, options: { cowork?: boolean }) => {
       const [{ pluginDetailsHandler }, { createSubcommandRoot }] =
         await Promise.all([
           import('./handlers/plugins.js'),
@@ -107,7 +108,8 @@ export function registerPluginCommands(program: CommanderCommand): void {
         options,
       )
       cliOk()
-    })
+    },
+  )
 
   // Marketplace subcommands
   const marketplaceCmd = pluginCmd

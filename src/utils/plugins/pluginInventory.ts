@@ -205,14 +205,12 @@ async function readComponentText(
     frontmatter.when_to_use != null
       ? String(frontmatter.when_to_use)
       : undefined
-  return {
-    alwaysOn: getSkillFrontmatterText({
-      name,
-      description,
-      whenToUse,
-    } as Command),
-    onInvoke: content.trim(),
-  }
+  const alwaysOn = getSkillFrontmatterText({
+    name,
+    description,
+    whenToUse,
+  } as Command)
+  return { alwaysOn, onInvoke: content.trim() }
 }
 
 async function readFileHead(
