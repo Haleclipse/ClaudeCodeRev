@@ -387,22 +387,46 @@ export function logPluginsEnabledForSession(
   managedNames: Set<string> | null,
   seedDirs: string[],
 ): void {
+  const logDetails = isToolDetailsLoggingEnabled()
   for (const plugin of plugins) {
     const { marketplace } = parsePluginIdentifier(plugin.repository)
+    const scope = getTelemetryPluginScope(plugin.name, marketplace, managedNames)
+    const enabledVia = getEnabledVia(plugin, managedNames, seedDirs)
+    const skillPathCount =
+      (plugin.skillsPath ? 1 : 0) + (plugin.skillsPaths?.length ?? 0)
+    const commandPathCount =
+      (plugin.commandsPath ? 1 : 0) + (plugin.commandsPaths?.length ?? 0)
+    const agentPathCount =
+      (plugin.agentsPath ? 1 : 0) + (plugin.agentsPaths?.length ?? 0)
+
+    // OTel event; names as in the other plugin events
+    const reportNames = isAnthropicControlledScope(scope) || logDetails
+    void logOTelEvent('plugin_loaded', {
+      'plugin.name': reportNames ? plugin.name : THIRD_PARTY_NAME,
+      ...(marketplace && {
+        'marketplace.name': reportNames ? marketplace : THIRD_PARTY_NAME,
+      }),
+      ...(reportNames &&
+        plugin.manifest.version && {
+          'plugin.version': plugin.manifest.version,
+        }),
+      'plugin.scope': scope,
+      enabled_via: enabledVia,
+      plugin_id_hash: hashPluginId(plugin.name, marketplace),
+      has_hooks: plugin.hooksConfig !== undefined,
+      has_mcp: plugin.mcpServers !== undefined,
+      skill_path_count: skillPathCount,
+      command_path_count: commandPathCount,
+      agent_path_count: agentPathCount,
+    })
 
     logEvent('tengu_plugin_enabled_for_session', {
       ...buildPluginAttributionFields(plugin.name, marketplace, managedNames),
-      enabled_via: getEnabledVia(
-        plugin,
-        managedNames,
-        seedDirs,
-      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      skill_path_count:
-        (plugin.skillsPath ? 1 : 0) + (plugin.skillsPaths?.length ?? 0),
-      command_path_count:
-        (plugin.commandsPath ? 1 : 0) + (plugin.commandsPaths?.length ?? 0),
-      agent_path_count:
-        (plugin.agentsPath ? 1 : 0) + (plugin.agentsPaths?.length ?? 0),
+      enabled_via:
+        enabledVia as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      skill_path_count: skillPathCount,
+      command_path_count: commandPathCount,
+      agent_path_count: agentPathCount,
       has_mcp: plugin.mcpServers !== undefined,
       has_lsp: plugin.lspServers !== undefined,
       has_hooks: plugin.hooksConfig !== undefined,
