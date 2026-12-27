@@ -162,6 +162,7 @@ export async function cacheAndRegisterPlugin(
   localSourcePath?: string,
   resolved?: ResolvedVersionTag,
   auto?: boolean,
+  marketplaceInstallLocation?: string,
 ): Promise<{
   path: string
   depConstraints?: Map<string, PluginDependencyConstraint>
@@ -184,6 +185,11 @@ export async function cacheAndRegisterPlugin(
 
   const cacheResult = await cachePlugin(source, {
     manifest: entry as PluginMarketplaceEntry,
+    // A plugin from a marketplace directory may link to files elsewhere in it
+    containmentRoot:
+      typeof entry.source === 'string' && localSourcePath
+        ? marketplaceInstallLocation
+        : undefined,
   })
 
   // For local plugins, use the original source path for Git SHA calculation
@@ -935,6 +941,7 @@ export async function installResolvedPlugin({
         localSourcePathFor(info),
         resolvedTag,
         auto === true || id !== pluginId,
+        info.marketplaceInstallLocation,
       )
       cachedIds.add(id)
       for (const [dep, constraint] of cached.depConstraints ?? []) {

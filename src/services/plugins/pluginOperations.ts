@@ -1190,6 +1190,8 @@ async function performPluginUpdate({
   let manifestVersion: string | undefined
   let shouldCleanupSource = false
   let gitCommitSha: string | undefined
+  // Directory of the marketplace a local plugin comes from
+  let marketplaceRoot: string | undefined
 
   // Handle remote vs local plugins
   if (typeof entry.source !== 'string') {
@@ -1244,10 +1246,10 @@ async function performPluginUpdate({
       }
       throw e
     }
-    const marketplaceDir = marketplaceStats.isDirectory()
+    marketplaceRoot = marketplaceStats.isDirectory()
       ? marketplaceInstallLocation
       : dirname(marketplaceInstallLocation)
-    sourcePath = join(marketplaceDir, entry.source)
+    sourcePath = join(marketplaceRoot, entry.source)
 
     // Verify sourcePath exists. This stat is required — neither downstream
     // op reliably surfaces ENOENT:
@@ -1350,6 +1352,7 @@ async function performPluginUpdate({
       pluginId,
       newVersion,
       entry,
+      marketplaceRoot,
     )
 
     // Store old version path for potential cleanup

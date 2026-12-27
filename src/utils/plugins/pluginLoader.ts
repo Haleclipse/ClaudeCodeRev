@@ -384,10 +384,20 @@ export async function resolvePluginPath(
   return version ? getVersionedCachePath(pluginId, version) : legacyPath
 }
 
+/** Whether `path` is `base` or lies under it. */
+function isPathWithin(path: string, base: string): boolean {
+  if (path === base) return true
+  const prefix = base.endsWith(sep) ? base : base + sep
+  return path.startsWith(prefix)
+}
+
 /**
  * Recursively copy a directory.
  * Symlinks that resolve inside sourceRoot are recreated as relative links
- * under destRoot; broken symlinks and ones that leave the tree are skipped.
+ * under destRoot. Links that leave sourceRoot for a place inside
+ * containmentRoot are replaced by a copy of their target, unless the target
+ * holds sourceRoot. Other links that leave the tree are skipped, as are broken
+ * ones, except relative links that point inside sourceRoot.
  * Exported for testing purposes.
  */
 export async function copyDir(
@@ -395,6 +405,8 @@ export async function copyDir(
   dest: string,
   sourceRoot: string = src,
   destRoot: string = dest,
+  containmentRoot: string = sourceRoot,
+  visited: Set<string> = new Set(),
 ): Promise<void> {
   await getFsImplementation().mkdir(dest)
 
@@ -413,7 +425,14 @@ export async function copyDir(
     const destPath = join(dest, entry.name)
 
     if (entry.isDirectory()) {
-      await copyDir(srcPath, destPath, sourceRoot, destRoot)
+      await copyDir(
+        srcPath,
+        destPath,
+        sourceRoot,
+        destRoot,
+        containmentRoot,
+        visited,
+      )
     } else if (entry.isFile()) {
       await copyFile(srcPath, destPath)
     } else if (entry.isSymbolicLink()) {
@@ -438,6 +457,14 @@ export async function copyDir(
       try {
         resolvedTarget = await realpath(srcPath)
       } catch {
+        // A relative link into the tree is kept as it is
+        if (!isAbsolute(linkTarget)) {
+          const target = resolve(dirname(srcPath), linkTarget)
+          if (isPathWithin(target, resolve(sourceRoot))) {
+            await symlink(linkTarget, destPath)
+            continue
+          }
+        }
         logForDebugging(
           `copyDir: skipping broken symlink ${srcPath} -> ${linkTarget}`,
         )
@@ -452,23 +479,65 @@ export async function copyDir(
         resolvedSrc = sourceRoot
       }
 
+      let resolvedContainment: string
+      try {
+        resolvedContainment = await realpath(containmentRoot)
+      } catch {
+        resolvedContainment = containmentRoot
+      }
+
       // Check if target is within the source tree (using proper path prefix matching)
-      const srcPrefix = resolvedSrc.endsWith(sep)
-        ? resolvedSrc
-        : resolvedSrc + sep
-      if (
-        resolvedTarget.startsWith(srcPrefix) ||
-        resolvedTarget === resolvedSrc
-      ) {
+      if (isPathWithin(resolvedTarget, resolvedSrc)) {
         // Target is within source tree - create relative symlink that preserves
         // the same structure in the destination
         const targetRelativeToSrc = relative(resolvedSrc, resolvedTarget)
         const destTargetPath = join(destRoot, targetRelativeToSrc)
         const relativeLinkPath = relative(dirname(destPath), destTargetPath)
         await symlink(relativeLinkPath, destPath)
+      } else if (
+        isPathWithin(resolvedTarget, resolvedContainment) &&
+        !isPathWithin(resolvedSrc, resolvedTarget)
+      ) {
+        // Outside the source tree but inside the containment root: copy the
+        // target itself
+        if (visited.has(resolvedTarget)) {
+          logForDebugging(
+            `copyDir: skipping cyclic symlink target ${srcPath} -> ${resolvedTarget}`,
+          )
+          continue
+        }
+        const targetStats = await stat(resolvedTarget).catch(e => {
+          logForDebugging(
+            `copyDir: stat failed while materializing ${srcPath} -> ${resolvedTarget}: ${errorMessage(e)}`,
+            { level: 'warn' },
+          )
+          return
+        })
+        if (!targetStats) continue
+        if (targetStats.isFile()) {
+          await copyFile(resolvedTarget, destPath)
+        } else if (targetStats.isDirectory()) {
+          visited.add(resolvedTarget)
+          try {
+            await copyDir(
+              resolvedTarget,
+              destPath,
+              resolvedTarget,
+              destPath,
+              containmentRoot,
+              visited,
+            )
+          } finally {
+            visited.delete(resolvedTarget)
+          }
+        } else {
+          logForDebugging(
+            `copyDir: skipping non-regular symlink target ${srcPath} -> ${resolvedTarget}`,
+          )
+        }
       } else {
         logForDebugging(
-          `copyDir: skipping symlink escaping source tree: ${srcPath} -> ${resolvedTarget}`,
+          `copyDir: skipping symlink escaping containment root: ${srcPath} -> ${resolvedTarget}`,
         )
       }
     }
@@ -547,7 +616,8 @@ export async function copyPluginToVersionedCache(
       `Copying source directory ${entry.source} for plugin ${pluginId}`,
     )
     try {
-      await copyDir(sourceDir, cachePath)
+      // Links to files elsewhere in the marketplace are kept
+      await copyDir(sourceDir, cachePath, sourceDir, cachePath, marketplaceDir)
     } catch (e: unknown) {
       // Only remap ENOENT from the top-level sourceDir itself — nested ENOENTs
       // from recursive copyDir (broken symlinks, raced deletes) should preserve
@@ -1039,12 +1109,23 @@ export async function installFromGitSubdir(
 async function installFromLocal(
   sourcePath: string,
   targetPath: string,
+  containmentRoot?: string,
 ): Promise<void> {
   if (!(await pathExists(sourcePath))) {
     throw new Error(`Source path does not exist: ${sourcePath}`)
   }
 
-  await copyDir(sourcePath, targetPath)
+  if (containmentRoot) {
+    await copyDir(
+      sourcePath,
+      targetPath,
+      sourcePath,
+      targetPath,
+      containmentRoot,
+    )
+  } else {
+    await copyDir(sourcePath, targetPath)
+  }
 
   const gitPath = join(targetPath, '.git')
   await rm(gitPath, { recursive: true, force: true })
@@ -1092,6 +1173,8 @@ export async function cachePlugin(
   source: PluginSource,
   options?: {
     manifest?: PluginManifest
+    /** For a local path: how far its symlinks may lead */
+    containmentRoot?: string
   },
 ): Promise<{
   path: string
@@ -1117,7 +1200,7 @@ export async function cachePlugin(
     shouldCleanup = true
 
     if (typeof source === 'string') {
-      await installFromLocal(source, tempPath)
+      await installFromLocal(source, tempPath, options?.containmentRoot)
     } else {
       switch (source.source) {
         case 'npm':

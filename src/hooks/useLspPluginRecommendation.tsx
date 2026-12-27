@@ -131,6 +131,9 @@ export function useLspPluginRecommendation(): UseLspPluginRecommendationResult {
                 'user',
                 undefined, // projectPath - not needed for user scope
                 localSourcePath,
+                undefined,
+                undefined,
+                pluginData.marketplaceInstallLocation,
               )
               // Enable in user settings so it loads on restart
               const settings = getSettingsForSource('userSettings')
