@@ -6,6 +6,8 @@
 import type {
   ForkSessionResult,
   Options,
+  ResolvedSettings,
+  ResolveSettingsOptions,
   SDKResultMessage,
   SDKSessionOptions,
   SDKUserMessage,
@@ -97,6 +99,20 @@ export {
   DirectConnectTransport,
   parseDirectConnectUrl,
 } from '../core/DirectConnectTransport.js'
+
+import {
+  filterEscalatingDefaultMode,
+  resolveSettings as resolveSettingsImpl,
+} from './sdk/resolveSettings.js'
+
+export { filterEscalatingDefaultMode }
+
+/** The settings a query() with these options would resolve to. */
+export async function resolveSettings(
+  options?: ResolveSettingsOptions,
+): Promise<ResolvedSettings> {
+  return resolveSettingsImpl(options)
+}
 
 async function copyIfExists(from: string, to: string): Promise<void> {
   try {
