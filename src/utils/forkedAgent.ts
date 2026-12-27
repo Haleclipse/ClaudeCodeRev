@@ -686,7 +686,7 @@ export async function runForkedAgent({
         }
         continue
       }
-      // Neither are these messages of the conversation
+      // These are not conversation messages either
       if (
         message.type === 'tombstone' ||
         message.type === 'tool_use_summary' ||

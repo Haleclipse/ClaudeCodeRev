@@ -1295,7 +1295,7 @@ export class QueryEngine {
             uuid: randomUUID(),
           }
           continue
-        // Only the interactive UI shows these
+        // Not sent to SDK hosts
         case 'compact_progress':
         case 'stream_mode':
         case 'response_length':
