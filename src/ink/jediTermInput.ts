@@ -1,13 +1,13 @@
 /**
- * Input filtering for JetBrains terminals (TERMINAL_EMULATOR is
- * JetBrains-JediTerm). Arrow-key presses arriving right after a wheel event
+ * Input filtering for JetBrains terminals (the scroll wheel config's
+ * `jediTerm`). Arrow-key presses arriving right after a wheel event
  * are dropped. Once that has happened, or when one of the
  * INTELLIJ_TERMINAL_COMMAND_BLOCKS variables is set, a wheelup shortly after a
  * wheeldown is turned into a wheeldown.
  */
 
 import type { ParsedInput } from './parse-keypress.js'
-import { isJediTerm } from './scrollWheelConfig.js'
+import { getScrollWheelConfig } from './scrollWheelConfig.js'
 
 // Sticky once set: correct wheelup events that follow a wheeldown
 let correctWheel = false
@@ -75,7 +75,10 @@ export function filterJediTermInput(
   now: number,
   onBug: () => void,
 ): ParsedInput[] {
-  if (!isJediTerm()) return events
+  if (!getScrollWheelConfig().jediTerm) {
+    resetScrollState()
+    return events
+  }
   let out: ParsedInput[] | null = null
   for (let i = 0; i < events.length; i++) {
     const event = events[i]!

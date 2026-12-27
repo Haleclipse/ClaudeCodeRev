@@ -1,4 +1,6 @@
 import { getAttacherCaps } from '../bootstrap/state.js'
+import { JETBRAINS_IDES } from '../utils/env.js'
+import { terminalCapabilities } from '../utils/terminalCapabilities.js'
 import { getXtversionName, isXtermJs } from './terminal.js'
 
 /** Wheel scrolling parameters derived from the terminal. Read by the scroll
@@ -21,23 +23,27 @@ export type ScrollWheelConfig = {
 
 let cachedConfig: ScrollWheelConfig | undefined
 
-/** Cached until the XTVERSION name or the wheel-flood verdict changes: the
- *  probe reply arrives asynchronously, and a background session follows the
- *  terminal of the client attached to it. Windows Terminal (WT_SESSION) gets
- *  the decay curve as xterm.js does. Wheel-flood terminals get neither the
- *  curve nor the adaptive drain. */
+/** Cached until the XTVERSION name, the wheel-flood verdict or the JetBrains
+ *  verdict changes: the probe reply arrives asynchronously, and a background
+ *  session follows the terminal of the client attached to it. Windows Terminal
+ *  (WT_SESSION) gets the decay curve as xterm.js does. Wheel-flood terminals
+ *  get neither the curve nor the adaptive drain. */
 export function getScrollWheelConfig(): ScrollWheelConfig {
   const xtversion = getXtversionName()
-  const wheelFlood = getAttacherCaps()?.wheelFlood ?? isWheelFloodTerminal()
+  const attacherCaps = getAttacherCaps()
+  const wheelFlood = attacherCaps?.wheelFlood ?? isWheelFloodTerminal()
+  const jediTerm = attacherCaps
+    ? JETBRAINS_IDES.includes(attacherCaps.terminal ?? '')
+    : terminalCapabilities.isJetBrainsIdeTerminal()
   if (
     cachedConfig &&
     cachedConfig.xtversion === (xtversion ?? '(no reply)') &&
-    cachedConfig.wheelFlood === wheelFlood
+    cachedConfig.wheelFlood === wheelFlood &&
+    cachedConfig.jediTerm === jediTerm
   ) {
     return cachedConfig
   }
   const xtermJs = isXtermJs()
-  const jediTerm = isJediTerm()
   const wtSession = !!process.env.WT_SESSION
   const platform = process.platform
   cachedConfig = {
@@ -57,10 +63,6 @@ export function getScrollWheelConfig(): ScrollWheelConfig {
     platform,
   }
   return cachedConfig
-}
-
-export function isJediTerm(): boolean {
-  return process.env.TERMINAL_EMULATOR === 'JetBrains-JediTerm'
 }
 
 // Cursor, and the integrated terminal of VS Code 1.92 through 1.104

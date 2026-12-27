@@ -58,6 +58,9 @@ export type AttacherCaps = {
   ssh: boolean
   // Whether that terminal reports wheel events in bursts
   wheelFlood?: boolean
+  // OSC 8 hyperlink and OSC 9;4 progress support as the client detects them
+  hyperlinks?: boolean
+  progressReporting?: boolean
 }
 
 export type SessionCaps = {

@@ -1,5 +1,6 @@
 import { coerce } from 'semver'
 import type { Writable } from 'stream'
+import { getAttacherCaps } from '../bootstrap/state.js'
 import { env } from '../utils/env.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { gte } from '../utils/semver.js'
@@ -44,6 +45,12 @@ export type Progress = {
  * Note: Windows Terminal interprets OSC 9;4 as notifications, not progress.
  */
 export function isProgressReportingAvailable(): boolean {
+  // In a background session, the attached client's terminal decides
+  const attacherSupport = getAttacherCaps()?.progressReporting
+  if (attacherSupport !== undefined) {
+    return attacherSupport
+  }
+
   // Only available if we have a TTY (not piped)
   if (!process.stdout.isTTY) {
     return false

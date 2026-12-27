@@ -6,8 +6,10 @@ import type { AttacherCaps } from '../bootstrap/state.js'
 import { markAgentsFleetUsed } from '../cli/fleetUsage.js'
 import { isBsAsCtrlBackspace } from '../ink/parse-keypress.js'
 import { isWheelFloodTerminal } from '../ink/scrollWheelConfig.js'
+import { supportsHyperlinks } from '../ink/supports-hyperlinks.js'
 import {
   enterAltScreenSequence,
+  isProgressReportingAvailable,
   leaveAltScreenSequence,
   reenableExtendedKeysSequence,
 } from '../ink/terminal.js'
@@ -461,5 +463,7 @@ function localTerminalCaps(): AttacherCaps {
           : null,
     ssh: env.isSSH(),
     wheelFlood: isWheelFloodTerminal(),
+    hyperlinks: supportsHyperlinks(),
+    progressReporting: isProgressReportingAvailable(),
   }
 }

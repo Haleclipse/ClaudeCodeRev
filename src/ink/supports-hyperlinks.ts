@@ -1,4 +1,5 @@
 import supportsHyperlinksLib from 'supports-hyperlinks'
+import { getAttacherCaps } from '../bootstrap/state.js'
 
 // Additional terminals that support OSC 8 hyperlinks but aren't detected by supports-hyperlinks.
 // Checked against both TERM_PROGRAM and LC_TERMINAL (the latter is preserved inside tmux).
@@ -27,6 +28,11 @@ export function supportsHyperlinks(
   options?: SupportsHyperlinksOptions,
 ): boolean {
   const env = options?.env ?? process.env
+  // In a background session, the attached client's terminal decides
+  const attacherSupport = getAttacherCaps()?.hyperlinks
+  if (attacherSupport !== undefined) {
+    return attacherSupport
+  }
   // Evaluated per call (not the library's import-time `stdout`) so env set
   // later, e.g. from settings.json, is honored
   const stdoutSupported =

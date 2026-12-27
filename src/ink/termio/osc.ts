@@ -3,6 +3,7 @@
  */
 
 import { Buffer } from 'buffer'
+import { getAttacherCaps } from '../../bootstrap/state.js'
 import { env } from '../../utils/env.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { BEL, ESC, ESC_TYPE, SEP } from './ansi.js'
@@ -13,10 +14,24 @@ export const OSC_PREFIX = ESC + String.fromCharCode(ESC_TYPE.OSC)
 /** String Terminator (ESC \) - alternative to BEL for terminating OSC */
 export const ST = ESC + '\\'
 
+// The terminal written to: the attached client's in a background session
+function outerTerminalName(): string | null {
+  return getAttacherCaps()?.terminal ?? env.terminal
+}
+
+// The multiplexer around that terminal
+function outerMultiplexer(): 'tmux' | 'screen' | 'zellij' | null {
+  const caps = getAttacherCaps()
+  if (caps) return caps.mux
+  if (process.env['TMUX']) return 'tmux'
+  if (process.env['STY']) return 'screen'
+  return null
+}
+
 /** Generate an OSC sequence: ESC ] p1;p2;...;pN <terminator>
  * Uses ST terminator for Kitty (avoids beeps), BEL for others */
 export function osc(...parts: (string | number)[]): string {
-  const terminator = env.terminal === 'kitty' ? ST : BEL
+  const terminator = outerTerminalName() === 'kitty' ? ST : BEL
   return `${OSC_PREFIX}${parts.join(SEP)}${terminator}`
 }
 
@@ -33,11 +48,12 @@ export function osc(...parts: (string | number)[]): string {
  * wrapped \x07 is opaque DCS payload and tmux never sees the bell.
  */
 export function wrapForMultiplexer(sequence: string): string {
-  if (process.env['TMUX']) {
+  const mux = outerMultiplexer()
+  if (mux === 'tmux') {
     const escaped = sequence.replaceAll('\x1b', '\x1b\x1b')
     return `\x1bPtmux;${escaped}\x1b\\`
   }
-  if (process.env['STY']) {
+  if (mux === 'screen') {
     const escaped = sequence.replaceAll('\x1b', '\x1b\x1b')
     return `\x1bP${escaped}\x1b\\`
   }
