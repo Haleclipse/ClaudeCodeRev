@@ -347,13 +347,11 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       // to whatever `origin` points to. The read-only path should never enable
       // network writes.
     },
-    // At most one positional argument (the remote) is allowed, and it must not
-    // look like a URL or contain a variable.
+    // No positional argument (a remote name or URL) is allowed
     additionalCommandIsDangerousCallback: (
       _rawCommand: string,
       args: string[],
     ) => {
-      let positionalCount = 0
       let optionsEnded = false
       for (let i = 0; i < args.length; i++) {
         const token = args[i]
@@ -365,17 +363,7 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
           if (token === '--sort') i++
           continue
         }
-        optionsEnded = true
-        if (
-          token.includes('://') ||
-          token.includes('@') ||
-          token.includes(':') ||
-          token.includes('$')
-        ) {
-          return true
-        }
-        positionalCount++
-        if (positionalCount > 1) return true
+        return true
       }
       return false
     },
@@ -516,16 +504,21 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
     safeFlags: {
       '-n': 'none',
     },
-    // Only allow optional -n, then one alphanumeric remote name
+    // Require -n (without it git contacts the remote), and one remote name,
+    // optionally after --
     additionalCommandIsDangerousCallback: (
       _rawCommand: string,
       args: string[],
     ) => {
+      const dashDash = args.indexOf('--')
+      const options = dashDash === -1 ? args : args.slice(0, dashDash)
+      const rest = dashDash === -1 ? [] : args.slice(dashDash + 1)
       // Filter out the known safe flag
-      const positional = args.filter(a => a !== '-n')
+      const positional = options.filter(a => a !== '-n').concat(rest)
       // Must have exactly one positional arg that looks like a remote name
       if (positional.length !== 1) return true
-      return !/^[a-zA-Z0-9_-]+$/.test(positional[0]!)
+      if (!options.includes('-n')) return true
+      return !/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(positional[0]!)
     },
   },
   'git remote': {

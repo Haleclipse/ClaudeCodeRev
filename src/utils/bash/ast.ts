@@ -1172,6 +1172,25 @@ function walkTestExpr(
           nodeType: node.type,
         }
       }
+      if (node.type === 'regex') {
+        // A `)` without its `(` may be the parser absorbing a closing paren of
+        // the surrounding test
+        let depth = 0
+        const text = node.text
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i]
+          if (char === '\\') i++
+          else if (char === '(') depth++
+          else if (char === ')' && --depth < 0) {
+            return {
+              kind: 'too-complex',
+              reason:
+                "[[ ]] regex contains unbalanced ')' — possible absorbed cond-paren",
+              nodeType: node.type,
+            }
+          }
+        }
+      }
       argv.push(node.text)
       return null
     default: {
@@ -1396,14 +1415,15 @@ function walkFileRedirect(
 function walkHeredocRedirect(node: Node): ParseForSecurityResult | null {
   let startText: string | null = null
   let body: Node | null = null
+  let stripTabs = false
 
   for (const child of node.children) {
     if (!child) continue
     if (child.type === 'heredoc_start') startText = child.text
     else if (child.type === 'heredoc_body') body = child
+    else if (child.type === '<<-') stripTabs = true
     else if (
       child.type === '<<' ||
-      child.type === '<<-' ||
       child.type === 'heredoc_end' ||
       child.type === 'file_descriptor'
     ) {
@@ -1454,6 +1474,37 @@ function walkHeredocRedirect(node: Node): ParseForSecurityResult | null {
       if (!child) continue
       if (child.type !== 'heredoc_content') {
         return tooComplex(child)
+      }
+    }
+  }
+
+  // SECURITY: bash can end a heredoc early, at a body line that begins with the
+  // delimiter and continues with a metacharacter. Reject such bodies, and a
+  // tab-prefixed delimiter with <<-.
+  if (startText !== null && body !== null) {
+    const delimiter = startText.startsWith('\\')
+      ? startText.slice(1)
+      : startText.slice(1, -1)
+    if (delimiter.length > 0) {
+      if (stripTabs && delimiter.startsWith('\t')) {
+        return {
+          kind: 'too-complex',
+          reason: 'Heredoc uses <<- with a tab-prefixed delimiter',
+          nodeType: 'heredoc_redirect',
+        }
+      }
+      for (const line of body.text.split(/\r\n|\r|\n/)) {
+        const content = stripTabs ? line.replace(/^\t+/, '') : line
+        if (!content.startsWith(delimiter)) continue
+        const rest = content.slice(delimiter.length)
+        if (/[)`}]/.test(rest)) {
+          return {
+            kind: 'too-complex',
+            reason:
+              'Heredoc body line starts with the delimiter and contains a shell metacharacter bash may treat as a terminator',
+            nodeType: 'heredoc_redirect',
+          }
+        }
       }
     }
   }
@@ -1621,8 +1672,9 @@ function walkCommand(
   // anyway (shell-escape wraps it). Same net .text. No rule-matching error.
   //
   // Rebuild .text from argv. Shell-escape each arg: single-quote wrap with
-  // `'\''` for embedded single quotes. Empty string, metacharacters, and
-  // placeholders all get quoted. Downstream shell-quote re-parse is correct.
+  // `'\''` for embedded single quotes. Empty string, metacharacters other than
+  // glob characters, placeholders, and a command name containing `=` get
+  // quoted. Downstream shell-quote re-parse is correct.
   //
   // NOTE: The rebuilt .text does NOT include redirects — walkFileRedirect
   // rejects simple_expansion. Env-prefix assignments are kept in front of argv
@@ -1635,15 +1687,19 @@ function walkCommand(
   // space before \), leaving `\<LF>curl evil.com` — Bash(curl:*) deny doesn't
   // prefix-match. Rebuilt .text joins argv with ' ' → no newlines →
   // stripSafeWrappers works. Also covers heredoc-body leakage.
-  const quote = (a: string) =>
-    a === '' || /["'\\ \t\n$`;|&<>(){}*?[\]~#]/.test(a)
+  // argIndex is passed for argv words only: a command name containing `=` would
+  // read as an assignment unquoted
+  const quote = (a: string, argIndex?: number) =>
+    a === '' ||
+    /["'\\ \t\n$`;|&<>(){}#]/.test(a) ||
+    (argIndex === 0 && a.includes('='))
       ? `'${a.replaceAll("'", "'\\''")}'`
       : a
   const text =
     /\$[A-Za-z_]/.test(node.text) || node.text.includes('\n')
       ? [
           ...envVars.map(v => `${v.name}=${quote(v.value)}`),
-          ...argv.map(quote),
+          ...argv.map((a, i) => quote(a, i)),
         ].join(' ')
       : node.text
   return {
@@ -2344,6 +2400,36 @@ function walkVariableAssignment(
 }
 
 /**
+ * Variables the shell sets or updates on its own: after the command assigns
+ * one, a later reference need not expand to the assigned value.
+ */
+const SHELL_MANAGED_VARS = new Set([
+  '_',
+  'RANDOM',
+  'SECONDS',
+  'LINENO',
+  'BASH_COMMAND',
+  'FUNCNAME',
+  'EPOCHSECONDS',
+  'EPOCHREALTIME',
+  'SRANDOM',
+  'BASHPID',
+  'REPLY',
+  'reply',
+  'PIPESTATUS',
+  'BASH_REMATCH',
+  'MATCH',
+  'match',
+  'MBEGIN',
+  'MEND',
+  'mbegin',
+  'mend',
+  'OPTARG',
+  'OPTIND',
+  'argv',
+])
+
+/**
  * Resolve a `simple_expansion` ($VAR) node. Returns VAR_PLACEHOLDER if
  * resolvable, too-complex otherwise.
  *
@@ -2387,6 +2473,13 @@ function resolveSimpleExpansion(
   // '__LOOP_STATIC__', resolved as cwd-relative → PASSED → bypass.
   const trackedValue = varScope.get(varName)
   if (trackedValue !== undefined) {
+    // The shell may have changed these since the assignment. Inside a string a
+    // safe env var gets the placeholder, as when unassigned (not BASHPID)
+    if (SHELL_MANAGED_VARS.has(varName)) {
+      return insideString && SAFE_ENV_VARS.has(varName) && varName !== 'BASHPID'
+        ? VAR_PLACEHOLDER
+        : tooComplex(node)
+    }
     if (containsAnyPlaceholder(trackedValue)) {
       // Non-literal: bare → reject, inside string → VAR_PLACEHOLDER
       // (walkString's solo-placeholder gate rejects `"$VAR"` alone).
@@ -2571,21 +2664,6 @@ function tooComplex(node: Node): ParseForSecurityResult {
   return { kind: 'too-complex', reason, nodeType: node.type }
 }
 
-/**
- * Command names that sandbox auto-allow never accepts for a too-complex
- * command: eval-like builtins, zsh module builtins, commands that run their
- * arguments, rm and rmdir.
- */
-export function isNeverAutoAllowedCommand(name: string): boolean {
-  return (
-    EVAL_LIKE_BUILTINS.has(name) ||
-    ZSH_DANGEROUS_BUILTINS.has(name) ||
-    EXEC_WRAPPER_COMMANDS.has(name) ||
-    name === 'rm' ||
-    name === 'rmdir'
-  )
-}
-
 // ────────────────────────────────────────────────────────────────────────────
 // Post-argv semantic checks
 //
@@ -2765,6 +2843,21 @@ const EXEC_WRAPPER_COMMANDS = new Set([
   'unshare',
   'nsenter',
 ])
+
+/**
+ * Command names that sandbox auto-allow never accepts for a too-complex
+ * command: eval-like builtins, zsh module builtins, commands that run their
+ * arguments, rm and rmdir.
+ */
+export function isNeverAutoAllowedCommand(name: string): boolean {
+  return (
+    EVAL_LIKE_BUILTINS.has(name) ||
+    ZSH_DANGEROUS_BUILTINS.has(name) ||
+    EXEC_WRAPPER_COMMANDS.has(name) ||
+    name === 'rm' ||
+    name === 'rmdir'
+  )
+}
 
 /**
  * Builtins that re-parse a NAME operand internally and arithmetically

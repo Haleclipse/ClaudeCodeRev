@@ -1359,7 +1359,8 @@ export function isCommandSafeViaFlagParsing(command: string): boolean {
     return false // Command not in allowlist
   }
 
-  // Special handling for git ls-remote to reject URLs that could lead to data exfiltration
+  // Special handling for git ls-remote: reject -o/--server-option and every
+  // positional argument, which could name where to send data
   if (tokens[0] === 'git' && tokens[1] === 'ls-remote') {
     // -o/--server-option sends arbitrary strings to the remote server
     if (
@@ -1372,22 +1373,17 @@ export function isCommandSafeViaFlagParsing(command: string): boolean {
     ) {
       return false
     }
-    // Check if any argument looks like a URL or remote specification
+    // A remote name or URL, anything after --, and a lone - are all rejected
+    let optionsEnded = false
     for (let i = 2; i < tokens.length; i++) {
       const token = tokens[i]
-      if (token && !token.startsWith('-')) {
-        // Reject HTTP/HTTPS URLs
-        if (token.includes('://')) {
-          return false
-        }
-        // Reject SSH URLs like git@github.com:user/repo.git
-        if (token.includes('@') || token.includes(':')) {
-          return false
-        }
-        // Reject variable references
-        if (token.includes('$')) {
-          return false
-        }
+      if (!token) continue
+      if (!optionsEnded && token === '--') {
+        optionsEnded = true
+        continue
+      }
+      if (optionsEnded || token === '-' || !token.startsWith('-')) {
+        return false
       }
     }
   }
@@ -1565,7 +1561,6 @@ const READONLY_COMMANDS = [
   'which',
   'type',
   'expr', // Evaluate expressions (arithmetic, string matching)
-  'getconf', // Get system configuration values
   'seq', // Generate number sequences
   'tsort', // Topological sort
   'pr', // Paginate files for printing

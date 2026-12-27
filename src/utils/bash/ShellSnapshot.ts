@@ -160,8 +160,10 @@ const VCS_DIRECTORIES_TO_EXCLUDE = [
  * - `-I`: skip binary files. rg's recursion silently skips binary matches
  *   by default (different from direct-file-arg behavior); ugrep doesn't, so
  *   we inject -I to match. Override with `grep -a`.
- * - With `--filter*`, `--pager*`, `--view*`, `--format-open*`, `--config*`,
- *   `---*` or `-@*` among the arguments, the system grep runs instead.
+ * - With `-*-filter*`, `-*-pager*`, `-*-view*`, `-*-format-open*`,
+ *   `-*-config*`, `---*`, `-@*` or `-*-save-config*` among the arguments (the
+ *   leading `-*` also covers joined short options, as in `-I--filter=…`), the
+ *   system grep runs instead.
  *
  * Not replicated from GrepTool:
  * - `--max-columns 500`: ugrep's `--width` hard-truncates output which could
@@ -199,13 +201,14 @@ export function createFindGrepShellIntegration(): string | null {
         ...VCS_DIRECTORIES_TO_EXCLUDE.map(d => `--exclude-dir=${d}`),
       ],
       [
-        '--filter*',
-        '--pager*',
-        '--view*',
-        '--format-open*',
-        '--config*',
+        '-*-filter*',
+        '-*-pager*',
+        '-*-view*',
+        '-*-format-open*',
+        '-*-config*',
         '---*',
         '-@*',
+        '-*-save-config*',
       ],
     ),
   ].join('\n')

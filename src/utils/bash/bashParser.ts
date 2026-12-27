@@ -1961,6 +1961,14 @@ function scanHeredocBodies(P: ParseState): void {
   for (const hd of P.L.heredocs) {
     hd.bodyStart = P.L.b
     const delimLen = hd.delim.length
+    // SECURITY: bash and this scan can disagree on where such heredocs end;
+    // abort the parse
+    if (hd.stripTabs && hd.delim.startsWith('\t')) {
+      P.aborted = true
+      throw new Error(
+        'ambiguous heredoc terminator (<<- tab-prefixed delim)',
+      )
+    }
     while (P.L.i < P.L.len) {
       const lineStart = P.L.i
       const lineStartB = P.L.b
@@ -1970,22 +1978,33 @@ function scanHeredocBodies(P: ParseState): void {
         while (checkI < P.L.len && P.L.src[checkI] === '\t') checkI++
       }
       // Check if this line is the delimiter
-      if (
-        P.L.src.startsWith(hd.delim, checkI) &&
-        (checkI + delimLen >= P.L.len ||
-          P.L.src[checkI + delimLen] === '\n' ||
-          P.L.src[checkI + delimLen] === '\r')
-      ) {
-        hd.bodyEnd = lineStartB
-        // Advance past tabs
-        while (P.L.i < checkI) advance(P.L)
-        hd.endStart = P.L.b
-        // Advance past delimiter
-        for (let k = 0; k < delimLen; k++) advance(P.L)
-        hd.endEnd = P.L.b
-        // Skip trailing newline
-        if (P.L.i < P.L.len && P.L.src[P.L.i] === '\n') advance(P.L)
-        return
+      if (P.L.src.startsWith(hd.delim, checkI)) {
+        const after = checkI + delimLen
+        const next = after < P.L.len ? P.L.src[after] : ''
+        if (next === '' || next === '\n' || next === '\r') {
+          hd.bodyEnd = lineStartB
+          // Advance past tabs
+          while (P.L.i < checkI) advance(P.L)
+          hd.endStart = P.L.b
+          // Advance past delimiter
+          for (let k = 0; k < delimLen; k++) advance(P.L)
+          hd.endEnd = P.L.b
+          // Skip trailing newline
+          if (P.L.i < P.L.len && P.L.src[P.L.i] === '\n') advance(P.L)
+          return
+        }
+        // SECURITY: bash may also end the heredoc at a line that starts with
+        // the delimiter and goes on with one of these
+        let i = after
+        while (i < P.L.len) {
+          const char = P.L.src[i]
+          if (char === '\n' || char === '\r') break
+          if (char === ')' || char === '`' || char === '}') {
+            P.aborted = true
+            throw new Error('ambiguous heredoc terminator (shell_eof_token)')
+          }
+          i++
+        }
       }
       // Consume line
       while (P.L.i < P.L.len && P.L.src[P.L.i] !== '\n') advance(P.L)
@@ -4137,6 +4156,8 @@ function parseTestRegexRhs(P: ParseState, allowPipe: boolean): TsNode | null {
     if (parenDepth === 0) {
       if (c === ' ' || c === '\t') break
       if (c === '&' || (!allowPipe && c === '|')) break
+      // An unmatched `)` closes a paren of the surrounding test
+      if (c === ')') break
     }
     if (c === '(') parenDepth++
     else if (c === ')' && parenDepth > 0) parenDepth--
@@ -4254,6 +4275,8 @@ function parseTestExtglobRhs(P: ParseState): TsNode[] {
       segStartI = P.L.i
       continue
     }
+    // An unmatched `)` closes a paren of the surrounding test
+    if (c === ')' && parenDepth === 0) break
     if (c === '(') parenDepth++
     else if (c === ')' && parenDepth > 0) parenDepth--
     advance(P.L)

@@ -633,11 +633,31 @@ export function stripSafeWrappers(command: string): string {
   // (HackerOne #3543050)
 
   // Drops quotes and backslashes from the first word, so `\rm`, `r''m` and
-  // `"git"` read as the command name
+  // `"git"` read as the command name. A first word with an unclosed quote or a
+  // trailing backslash (cut from `"my cmd"` or `foo\ bar`) is left as it is.
   function unquoteFirstWord(value: string): string {
     const match = value.match(/^([^\s]+)([\s\S]*)$/)
     if (!match) return value
-    return match[1]!.replace(/[\\'"]/g, '') + match[2]
+    const word = match[1]!
+    let quote: string | null = null
+    let trailingBackslash = false
+    for (let i = 0; i < word.length; i++) {
+      const char = word[i]!
+      trailingBackslash = false
+      if (quote === "'") {
+        if (char === "'") quote = null
+      } else if (quote === '"') {
+        if (char === '\\') {
+          i++
+          trailingBackslash = i >= word.length
+        } else if (char === '"') quote = null
+      } else if (char === '\\') {
+        i++
+        trailingBackslash = i >= word.length
+      } else if (char === '"' || char === "'") quote = char
+    }
+    if (quote !== null || trailingBackslash) return value
+    return word.replace(/[\\'"]/g, '') + match[2]
   }
 
   previousStripped = ''
