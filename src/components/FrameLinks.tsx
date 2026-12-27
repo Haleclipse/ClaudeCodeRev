@@ -17,11 +17,6 @@ import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { formatChords } from '../keybindings/chordFormat.js'
 import { parseChord } from '../keybindings/parser.js'
 
-// How long the open shortcut is offered after the links change
-const OPEN_HINT_MS = 30_000
-const SEPARATOR = ' · '
-const FRAME_PREFIX = `${FRAME_ICON}  `
-
 /**
  * The newest links that fit `maxWidth` on one line, oldest first, each with its
  * name, and how many older ones are left out.
@@ -66,6 +61,11 @@ function FrameLink({ name, url }: { name: string; url: string }) {
     </Box>
   )
 }
+
+// How long the open shortcut is offered after the links change
+const OPEN_HINT_MS = 30_000
+const SEPARATOR = ' · '
+const FRAME_PREFIX = `${FRAME_ICON}  `
 
 /**
  * The frame links of the footer (AppState.frameUrls): one line of the newest
