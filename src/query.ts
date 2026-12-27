@@ -184,6 +184,7 @@ function getClassifierJobState() {
 function* yieldMissingToolResultBlocks(
   assistantMessages: AssistantMessage[],
   errorMessage: string,
+  deps?: Pick<QueryDeps, 'now' | 'uuid'>,
 ) {
   for (const assistantMessage of assistantMessages) {
     // Extract all tool use blocks from this assistant message
@@ -204,6 +205,8 @@ function* yieldMissingToolResultBlocks(
         ],
         toolUseResult: errorMessage,
         sourceToolAssistantUUID: assistantMessage.uuid,
+        now: deps?.now,
+        uuidFn: deps?.uuid,
       })
     }
   }
@@ -646,6 +649,8 @@ async function* queryLoop(
       const breakerMessage = createAssistantAPIErrorMessage({
         content: RAPID_REFILL_BREAKER_MESSAGE,
         error: 'invalid_request',
+        now: deps.now,
+        uuid: deps.uuid,
       })
       yield breakerMessage
       onStopFailure(toolUseContext, querySource, breakerMessage)
@@ -866,6 +871,8 @@ async function* queryLoop(
         const blockedMessage = createAssistantAPIErrorMessage({
           content: PROMPT_TOO_LONG_ERROR_MESSAGE,
           error: 'invalid_request',
+          now: deps.now,
+          uuid: deps.uuid,
         })
         yield blockedMessage
         onStopFailure(toolUseContext, querySource, blockedMessage)
@@ -1259,6 +1266,8 @@ async function* queryLoop(
       ) {
         const imageErrorMessage = createAssistantAPIErrorMessage({
           content: error.message,
+          now: deps.now,
+          uuid: deps.uuid,
         })
         yield imageErrorMessage
         onStopFailure(toolUseContext, querySource, imageErrorMessage)
@@ -1269,7 +1278,7 @@ async function* queryLoop(
       // yield them as synthetic assistant messages. However if it does throw
       // due to a bug, we may end up in a state where we have already emitted
       // a tool_use block but will stop before emitting the tool_result.
-      yield* yieldMissingToolResultBlocks(assistantMessages, errorMessage)
+      yield* yieldMissingToolResultBlocks(assistantMessages, errorMessage, deps)
 
       // Surface the real error instead of a misleading "[Request interrupted
       // by user]" — this path is a model/runtime failure, not a user action.
@@ -1277,6 +1286,8 @@ async function* queryLoop(
       // Array.prototype.with(), masking the actual cause.
       const surfacedError = createAssistantAPIErrorMessage({
         content: errorMessage,
+        now: deps.now,
+        uuid: deps.uuid,
       })
       yield surfacedError
       onStopFailure(toolUseContext, querySource, surfacedError)
@@ -1319,6 +1330,7 @@ async function* queryLoop(
         yield* yieldMissingToolResultBlocks(
           assistantMessages,
           'Interrupted by user',
+          deps,
         )
       }
       // chicago MCP: auto-unhide + lock release on interrupt. Same cleanup
@@ -1334,6 +1346,8 @@ async function* queryLoop(
       if (toolUseContext.abortController.signal.reason !== 'interrupt') {
         yield createUserInterruptionMessage({
           toolUse: false,
+          now: deps.now,
+          uuidFn: deps.uuid,
         })
       }
       onTurnAborted(toolUseContext, querySource)
@@ -1444,6 +1458,8 @@ async function* queryLoop(
           const breakerMessage = createAssistantAPIErrorMessage({
             content: RAPID_REFILL_BREAKER_MESSAGE,
             error: 'invalid_request',
+            now: deps.now,
+            uuid: deps.uuid,
           })
           yield breakerMessage
           onStopFailure(toolUseContext, querySource, breakerMessage)
@@ -1559,6 +1575,8 @@ async function* queryLoop(
               `Output token limit hit. Resume directly — no apology, no recap of what you were doing. ` +
               `Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.`,
             isMeta: true,
+            now: deps.now,
+            uuidFn: deps.uuid,
           })
 
           const next: State = {
@@ -1607,6 +1625,8 @@ async function* queryLoop(
             content:
               'Your tool call was malformed and could not be parsed. Please retry.',
             isMeta: true,
+            now: deps.now,
+            uuidFn: deps.uuid,
           })
           yield retryPrompt
           const next: State = {
@@ -1627,6 +1647,8 @@ async function* queryLoop(
         const parseFailure = createAssistantAPIErrorMessage({
           content:
             "The model's tool call could not be parsed (retry also failed).",
+          now: deps.now,
+          uuid: deps.uuid,
         })
         yield parseFailure
         void executeStopFailureHooks(parseFailure, toolUseContext)
@@ -1731,6 +1753,8 @@ async function* queryLoop(
               createUserMessage({
                 content: decision.nudgeMessage,
                 isMeta: true,
+                now: deps.now,
+                uuidFn: deps.uuid,
               }),
             ],
             toolUseContext,
@@ -1922,6 +1946,8 @@ async function* queryLoop(
       if (toolUseContext.abortController.signal.reason !== 'interrupt') {
         yield createUserInterruptionMessage({
           toolUse: true,
+          now: deps.now,
+          uuidFn: deps.uuid,
         })
       }
       // Check maxTurns before returning when aborted
@@ -2048,6 +2074,8 @@ async function* queryLoop(
         ) {
           yield createUserInterruptionMessage({
             toolUse: false,
+            now: deps.now,
+            uuidFn: deps.uuid,
           })
         }
         onTurnAborted(updatedToolUseContext, querySource)

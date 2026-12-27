@@ -16,7 +16,7 @@ import { microcompactMessages } from '../services/compact/microCompact.js'
 // already importing query.ts (which imports everything), so there's no
 // new module-graph cost.
 //
-// Scope is intentionally narrow (4 deps) to prove the pattern. Followup
+// Scope is intentionally narrow (5 deps) to prove the pattern. Followup
 // PRs can add runTools, handleStopHooks, logEvent, queue ops, etc.
 export type QueryDeps = {
   // -- model
@@ -28,6 +28,7 @@ export type QueryDeps = {
 
   // -- platform
   uuid: () => string
+  now: () => string
 }
 
 export function productionDeps(): QueryDeps {
@@ -36,5 +37,6 @@ export function productionDeps(): QueryDeps {
     microcompact: microcompactMessages,
     autocompact: autoCompactIfNeeded,
     uuid: randomUUID,
+    now: () => new Date().toISOString(),
   }
 }
