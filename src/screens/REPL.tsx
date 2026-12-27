@@ -616,7 +616,6 @@ const WebBrowserPanelModule = feature('WEB_BROWSER_TOOL')
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 // Side-effect import; no visible usage.
-import '../components/UnusedIssueBanner.js'
 import '../components/UnusedPlaceholder.js'
 import '../utils/unusedIssueGate.js'
 import { IssueFlagBanner } from '../components/PromptInput/IssueFlagBanner.js'
@@ -7425,8 +7424,6 @@ export function REPL({
                         />
                       )}
                       {showIssueFlagBanner && <IssueFlagBanner />}
-                      {/* Gated; contents not visible. */}
-                      {null}
                       <PromptInput
                         debug={debug}
                         ideSelection={ideSelection}
