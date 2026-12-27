@@ -657,7 +657,8 @@ export function stripSafeWrappers(command: string): string {
       } else if (char === '"' || char === "'") quote = char
     }
     if (quote !== null || trailingBackslash) return value
-    return word.replace(/[\\'"]/g, '') + match[2]
+    const unquoted = word.replace(/[\\'"]/g, '')
+    return unquoted + match[2]
   }
 
   previousStripped = ''
