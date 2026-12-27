@@ -545,6 +545,7 @@ export type EventMetadata = {
   parentSessionId?: string // CLAUDE_CODE_PARENT_SESSION_ID (team lead's session)
   agentType?: 'teammate' | 'subagent' | 'standalone' // Distinguishes swarm teammates, Agent tool subagents, and standalone agents
   teamName?: string // Team name for swarm agents (from env var or AsyncLocalStorage)
+  parentAgentId?: string // Agent that started this subagent or teammate
   subscriptionType?: string // OAuth subscription tier (max, pro, enterprise, team)
   rendererMode?: 'fullscreen' | 'default'
   rh?: string // Hashed repo remote URL (first 16 chars of SHA256), for joining with server-side data
@@ -575,6 +576,7 @@ function getAgentIdentification(): {
   parentSessionId?: string
   agentType?: 'teammate' | 'subagent' | 'standalone'
   teamName?: string
+  parentAgentId?: string
 } {
   // Check AsyncLocalStorage first (for subagents running in same process)
   const agentContext = getAgentContext()
@@ -583,6 +585,9 @@ function getAgentIdentification(): {
       agentId: agentContext.agentId,
       parentSessionId: agentContext.parentSessionId,
       agentType: agentContext.agentType,
+    }
+    if (agentContext.parentAgentId) {
+      result.parentAgentId = agentContext.parentAgentId
     }
     if (agentContext.agentType === 'teammate') {
       result.teamName = agentContext.teamName
@@ -882,6 +887,7 @@ export function to1PEventFormat(
     sessionKind,
     rendererMode,
     subscriptionType,
+    parentAgentId,
     ...coreFields
   } = metadata
 
@@ -1046,6 +1052,7 @@ export function to1PEventFormat(
       ...(sessionKind && { session_kind: sessionKind }),
       ...(rendererMode && { renderer_mode: rendererMode }),
       ...(subscriptionType && { subscription_type: subscriptionType }),
+      ...(parentAgentId && { parent_agent_id: parentAgentId }),
       ...additionalMetadata,
     },
   }

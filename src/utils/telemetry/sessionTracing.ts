@@ -28,6 +28,7 @@ import {
   isToolDetailsLoggingEnabled,
 } from '../../services/analytics/metadata.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
+import { getAgentContext } from '../agentContext.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
 import { getTelemetryAttributes } from '../telemetryAttributes.js'
 import {
@@ -391,6 +392,14 @@ export function startLLMRequestSpan(
   // Add query_source (agent name) if provided
   if (newContext?.querySource) {
     span.setAttribute('query_source', newContext.querySource)
+  }
+  // Which subagent or teammate is asking
+  const agentContext = getAgentContext()
+  if (agentContext?.agentId) {
+    span.setAttribute('agent_id', agentContext.agentId)
+  }
+  if (agentContext?.parentAgentId) {
+    span.setAttribute('parent_agent_id', agentContext.parentAgentId)
   }
 
   // Add experimental attributes (system prompt, new_context)
