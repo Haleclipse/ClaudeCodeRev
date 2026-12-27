@@ -1,4 +1,5 @@
 import * as React from 'react'
+import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { setGatewayAuth, setOauthTokenFromFd } from '../../bootstrap/state.js'
 import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js'
 import { getUserContext } from '../../context.js'
@@ -101,19 +102,20 @@ export async function clearAuthRelatedCaches(): Promise<void> {
   await clearPolicyLimitsCache()
 }
 
-export async function call(): Promise<React.ReactNode> {
+export async function call(
+  onDone: LocalJSXCommandOnDone,
+): Promise<React.ReactNode> {
   const isBackgroundSession = isBgSession()
   if (!isBackgroundSession) {
     logAuthEvent({ action: 'logout', success: true, authMethod: 'oauth' })
   }
   await performLogout({ clearOnboarding: true })
   if (isBackgroundSession) {
-    return (
-      <Text>
-        This background session shares credentials with other sessions; /logout
-        here has no effect. Run /logout from your main terminal to sign out.
-      </Text>
+    onDone(
+      'This background session shares credentials with other sessions; /logout here has no effect. Run /logout from your main terminal to sign out.',
+      { display: 'system' },
     )
+    return null
   }
 
   const message = (
