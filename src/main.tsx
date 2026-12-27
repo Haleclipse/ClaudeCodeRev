@@ -238,7 +238,7 @@ import { initBuiltinPlugins } from './plugins/bundled/index.js'
 import { checkQuotaStatus } from './services/claudeAiLimits.js'
 import { prefetchAllMcpResources } from './services/mcp/client.js'
 import { initBundledSkills } from './skills/bundled/index.js'
-import { resolveInitialModels } from './utils/startup/initialModels.js'
+import { applyInitialModels } from './utils/startup/initialModels.js'
 import { getTeamOnboardingDiscoveryMessages } from './teamOnboarding.js'
 import type { AgentColorName } from './tools/AgentTool/agentColorManager.js'
 import { getBuiltInAgents } from './tools/AgentTool/builtInAgents.js'
@@ -3328,7 +3328,7 @@ async function run(): Promise<CommanderCommand> {
       // Declared, never used
       let unusedLocal: undefined
       const { effectiveModel, initialMainLoopModel, resolvedInitialModel } =
-        resolveInitialModels({
+        applyInitialModels({
           userSpecifiedModel,
           agentModel: mainThreadAgentDefinition?.model,
         })

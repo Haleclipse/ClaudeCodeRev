@@ -18,7 +18,11 @@ import {
   toPersistableEffort,
 } from '../utils/effort.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
-import { getDefaultMainLoopModel } from '../utils/model/model.js'
+import {
+  getDefaultMainLoopModel,
+  parseUserSpecifiedModel,
+} from '../utils/model/model.js'
+import { isModelAllowed } from '../utils/model/modelAllowlist.js'
 import {
   type PermissionMode,
   permissionModeFromString,
@@ -213,4 +217,36 @@ export function resolveFallbackModelOption(input: {
   return fallbackModel === 'default'
     ? getDefaultMainLoopModel()
     : fallbackModel
+}
+
+/**
+ * The main loop model to start with: --model, else the main-thread agent's
+ * model (unless 'inherit'). The initial model is that one, else ANTHROPIC_MODEL
+ * or the `model` setting, and is dropped when it is not an allowed model.
+ */
+export function resolveInitialModels(input: {
+  cli: { model: string | undefined }
+  env: NodeJS.ProcessEnv
+  settings: SettingsJson
+  agentFrontmatter: { model: string | undefined } | undefined
+}) {
+  const { cli, env, settings, agentFrontmatter } = input
+  let effectiveModel =
+    cli.model === 'default' ? getDefaultMainLoopModel() : cli.model
+  const agentModel = agentFrontmatter?.model
+  if (!effectiveModel && agentModel && agentModel !== 'inherit') {
+    effectiveModel = parseUserSpecifiedModel(agentModel)
+  }
+
+  let model = effectiveModel
+  if (model === undefined) {
+    model = env.ANTHROPIC_MODEL || settings.model || undefined
+  }
+  if (model && !isModelAllowed(model)) model = undefined
+
+  const initialMainLoopModel = model || null
+  const resolvedInitialModel = parseUserSpecifiedModel(
+    initialMainLoopModel ?? getDefaultMainLoopModel(),
+  )
+  return { effectiveModel, initialMainLoopModel, resolvedInitialModel }
 }
