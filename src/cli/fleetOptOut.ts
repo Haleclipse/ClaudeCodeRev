@@ -1,6 +1,7 @@
 // Whether background agents are unavailable to this process: the opt-out
 // environment variable or setting, a third-party provider, or essential traffic
 // only.
+import { getGatewayAuth } from '../bootstrap/state.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
@@ -12,7 +13,8 @@ function isThirdPartyProvider(): boolean {
     isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE) ||
+    getGatewayAuth() !== null
   )
 }
 

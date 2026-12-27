@@ -173,6 +173,10 @@ export const WebSearchTool = buildTool({
       return true
     }
 
+    if (provider === 'gateway') {
+      return false
+    }
+
     // Enable for Vertex AI with supported models (Claude 4.0+)
     if (provider === 'vertex') {
       const model = getMainLoopModel()

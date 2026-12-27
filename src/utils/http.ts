@@ -13,6 +13,7 @@ import {
   shouldUseWIFAuth,
 } from './auth.js'
 import { logError } from './log.js'
+import { getAPIProvider } from './model/providers.js'
 import { getClaudeCodeUserAgent } from './userAgent.js'
 import { getWorkload } from './workloadContext.js'
 
@@ -147,6 +148,12 @@ export function getAuthHeaders(): AuthHeaders {
         Authorization: `Bearer ${oauthTokens.accessToken}`,
         'anthropic-beta': OAUTH_BETA_HEADER,
       },
+    }
+  }
+  if (getAPIProvider() === 'gateway') {
+    return {
+      headers: {},
+      error: 'Not available when using a Cloud gateway',
     }
   }
   // TODO: this will fail if the API key is being set to an LLM Gateway key

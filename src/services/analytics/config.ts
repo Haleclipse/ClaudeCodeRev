@@ -5,20 +5,16 @@
  * across all analytics systems (Datadog, 1P)
  */
 
+import { getGatewayAuth } from '../../bootstrap/state.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
+import { isFirstPartyProvider } from '../../utils/model/providers.js'
 import { isTelemetryDisabled } from '../../utils/privacyLevel.js'
 
 function isThirdPartyProviderForAnalytics(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST)) {
     return false
   }
-  return (
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
-  )
+  return !isFirstPartyProvider()
 }
 
 // BYOC environments send no Datadog events unless opted in
@@ -36,12 +32,14 @@ export function isDatadogDisabledForByoc(): boolean {
  * - Test environment (NODE_ENV === 'test')
  * - Third-party cloud providers (Bedrock/Vertex/Foundry/Anthropic AWS/Mantle),
  *   unless the host manages the provider
+ * - Cloud gateway connection
  * - Privacy level is no-telemetry or essential-traffic
  */
 export function isAnalyticsDisabled(): boolean {
   return (
     process.env.NODE_ENV === 'test' ||
     isThirdPartyProviderForAnalytics() ||
+    getGatewayAuth() !== null ||
     isTelemetryDisabled()
   )
 }

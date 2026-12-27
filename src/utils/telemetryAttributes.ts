@@ -4,6 +4,7 @@ import { getOauthAccountInfo } from './auth.js'
 import { getOrCreateUserID } from './config.js'
 import { envDynamic } from './envDynamic.js'
 import { isEnvTruthy } from './envUtils.js'
+import { getGatewayIdentityAttributes } from './gatewayIdentity.js'
 import { toTaggedId } from './taggedId.js'
 
 // Default configuration for metrics cardinality
@@ -62,6 +63,9 @@ export function getTelemetryAttributes(): Attributes {
       if (accountId) attributes['user.account_id'] = accountId
     }
   }
+
+  // Gateway identity attributes replace those of the same name above
+  Object.assign(attributes, getGatewayIdentityAttributes())
 
   // Add terminal type if available
   if (envDynamic.terminal) {

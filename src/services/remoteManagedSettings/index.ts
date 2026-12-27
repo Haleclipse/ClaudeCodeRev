@@ -15,6 +15,7 @@
 import axios from 'axios'
 import { createHash } from 'crypto'
 import { open, unlink } from 'fs/promises'
+import { getGatewayAuth } from '../../bootstrap/state.js'
 import { getOauthConfig, OAUTH_BETA_HEADER } from '../../constants/oauth.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
@@ -25,6 +26,7 @@ import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { createDisposableInterval } from '../../utils/disposableInterval.js'
 import { classifyAxiosError, getErrnoCode } from '../../utils/errors.js'
+import { refreshGatewayAuthIfNeeded } from '../../utils/gatewayRefresh.js'
 import { logError } from '../../utils/log.js'
 import { settingsChangeDetector } from '../../utils/settings/changeDetector.js'
 import {
@@ -111,9 +113,11 @@ export function initializeRemoteManagedSettingsLoadingPromise(): void {
 
 /**
  * Get the remote settings API endpoint
- * Uses the OAuth config base API URL
+ * A Cloud gateway serves its own; otherwise the OAuth config base API URL
  */
 function getRemoteManagedSettingsEndpoint() {
+  const gatewayAuth = getGatewayAuth()
+  if (gatewayAuth) return `${gatewayAuth.url}/managed/settings`
   return `${getOauthConfig().BASE_API_URL}/api/claude_code/settings`
 }
 
@@ -191,12 +195,21 @@ export async function waitForRemoteManagedSettingsToLoad(): Promise<void> {
 /**
  * Get auth headers for remote settings without calling getSettings()
  * This avoids circular dependencies during settings loading
- * Supports both API key and OAuth authentication
+ * Supports Cloud gateway, API key and OAuth authentication
  */
 function getRemoteSettingsAuthHeaders(): {
   headers: Record<string, string>
   error?: string
 } {
+  const gatewayAuth = getGatewayAuth()
+  if (gatewayAuth) {
+    return {
+      headers: {
+        Authorization: `Bearer ${gatewayAuth.jwt}`,
+      },
+    }
+  }
+
   // Try API key first (for Console users)
   // Skip apiKeyHelper to avoid circular dependency with getSettings()
   // Wrap in try-catch because getAnthropicApiKeyWithSource throws in CI/test environments
@@ -235,9 +248,11 @@ function getRemoteSettingsAuthHeaders(): {
 /**
  * Fetch remote settings with retry logic and exponential backoff
  * Uses existing codebase retry utilities for consistency
+ * Behind a Cloud gateway only a background poll retries
  */
 async function fetchWithRetry(
   cachedChecksum?: string,
+  options: { background?: boolean } = {},
 ): Promise<RemoteManagedSettingsFetchResult> {
   const gatedResult = await getGatedFetchResult()
   if (gatedResult) {
@@ -245,8 +260,10 @@ async function fetchWithRetry(
   }
 
   let lastResult: RemoteManagedSettingsFetchResult | null = null
+  const maxRetries =
+    getGatewayAuth() && !options.background ? 0 : DEFAULT_MAX_RETRIES
 
-  for (let attempt = 1; attempt <= DEFAULT_MAX_RETRIES + 1; attempt++) {
+  for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     lastResult = await fetchRemoteManagedSettings(cachedChecksum)
 
     // Return immediately on success
@@ -260,14 +277,14 @@ async function fetchWithRetry(
     }
 
     // If we've exhausted retries, return the last error
-    if (attempt > DEFAULT_MAX_RETRIES) {
+    if (attempt > maxRetries) {
       return lastResult
     }
 
     // Calculate delay and wait before next retry
     const delayMs = getRetryDelay(attempt)
     logForDebugging(
-      `Remote settings: Retry ${attempt}/${DEFAULT_MAX_RETRIES} after ${delayMs}ms`,
+      `Remote settings: Retry ${attempt}/${maxRetries} after ${delayMs}ms`,
     )
     await sleep(delayMs)
   }
@@ -284,9 +301,10 @@ async function fetchRemoteManagedSettings(
   cachedChecksum?: string,
 ): Promise<RemoteManagedSettingsFetchResult> {
   try {
-    // Ensure OAuth token is fresh before fetching settings
+    // Ensure OAuth token and gateway JWT are fresh before fetching settings
     // This prevents 401 errors from stale cached tokens
     await checkAndRefreshOAuthTokenIfNeeded()
+    await refreshGatewayAuthIfNeeded()
 
     // Use local auth header getter to avoid circular dependency with getSettings()
     const authHeaders = getRemoteSettingsAuthHeaders()
@@ -455,7 +473,9 @@ export async function clearRemoteManagedSettingsCache(): Promise<void> {
  * Internal function that handles the full load/fetch logic
  * Fails open - returns null if fetch fails and no cache exists
  */
-async function fetchAndLoadRemoteManagedSettings(): Promise<{
+async function fetchAndLoadRemoteManagedSettings(
+  options: { background?: boolean } = {},
+): Promise<{
   settings: SettingsJson | null
   fetchSucceeded: boolean
 }> {
@@ -484,7 +504,7 @@ async function fetchAndLoadRemoteManagedSettings(): Promise<{
 
   try {
     // Fetch settings from API with retry logic
-    const result = await fetchWithRetry(cachedChecksum)
+    const result = await fetchWithRetry(cachedChecksum, options)
 
     if (!result.success) {
       logFeatureBad(
@@ -517,9 +537,11 @@ async function fetchAndLoadRemoteManagedSettings(): Promise<{
 
     if (hasContent) {
       // Check for dangerous settings changes before applying
+      const sanitizedCached = sanitizeRemoteSettings(cachedSettings)
+      const sanitizedNew = sanitizeRemoteSettings(newSettings)
       const securityResult = await checkManagedSettingsSecurity(
-        sanitizeRemoteSettings(cachedSettings),
-        sanitizeRemoteSettings(newSettings),
+        sanitizedCached,
+        sanitizedNew,
       )
       if (!handleSecurityCheckResult(securityResult)) {
         // User rejected - don't apply settings, return cached or null
@@ -698,7 +720,7 @@ async function pollRemoteSettings(): Promise<void> {
   const previousSettings = prevCache ? jsonStringify(prevCache) : null
 
   try {
-    await fetchAndLoadRemoteManagedSettings()
+    await fetchAndLoadRemoteManagedSettings({ background: true })
 
     // Check if settings actually changed
     const newCache = getRemoteManagedSettingsSyncFromCache()

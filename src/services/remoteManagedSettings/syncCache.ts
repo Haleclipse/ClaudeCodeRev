@@ -54,6 +54,11 @@ export function isRemoteManagedSettingsEligible(): boolean {
     return (cached = setEligibility(true))
   }
 
+  // A Cloud gateway serves the settings itself
+  if (getAPIProvider() === 'gateway') {
+    return (cached = setEligibility(true))
+  }
+
   // 3p provider users should not hit the settings endpoint
   if (getAPIProvider() !== 'firstParty') {
     return (cached = setEligibility(false))

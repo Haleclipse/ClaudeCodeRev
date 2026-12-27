@@ -6,6 +6,7 @@ import {
   hasProfileScope,
 } from 'src/utils/auth.js'
 import { z } from 'zod'
+import { getGatewayAuth } from '../../bootstrap/state.js'
 import { getOauthConfig, OAUTH_BETA_HEADER } from '../../constants/oauth.js'
 import {
   type AccountInfo,
@@ -14,9 +15,11 @@ import {
 } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getKnownEntrypoint } from '../../utils/entrypoint.js'
+import { refreshGatewayAuthIfNeeded } from '../../utils/gatewayRefresh.js'
 import { withOAuth401Retry } from '../../utils/http.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { logError } from '../../utils/log.js'
+import { getModelConfigForId } from '../../utils/model/configs.js'
 import {
   getMainLoopModel,
   normalizeModelStringForAPI,
@@ -84,6 +87,18 @@ const bootstrapResponseSchema = lazySchema(() =>
   }),
 )
 
+const gatewayModelsResponseSchema = lazySchema(() =>
+  z.object({
+    data: z.array(
+      z.object({
+        id: z.string(),
+        display_name: z.string().nullish(),
+        description: z.string().nullish(),
+      }),
+    ),
+  }),
+)
+
 type BootstrapResponse = z.infer<ReturnType<typeof bootstrapResponseSchema>>
 
 /**
@@ -118,6 +133,10 @@ function mergeOAuthAccount(
 }
 
 async function fetchBootstrapAPI(): Promise<BootstrapResponse | null> {
+  if (getAPIProvider() === 'gateway') {
+    return fetchGatewayBootstrap()
+  }
+
   if (isEssentialTrafficOnly()) {
     logForDebugging('[Bootstrap] Skipped: Nonessential traffic disabled')
     return null
@@ -235,5 +254,48 @@ export async function fetchBootstrapData(): Promise<void> {
     }))
   } catch (error) {
     logError(error)
+  }
+}
+
+// Behind a Cloud gateway the response is the gateway's model list: the ids the
+// built-in catalogue does not have, as additional model options
+async function fetchGatewayBootstrap(): Promise<BootstrapResponse | null> {
+  await refreshGatewayAuthIfNeeded()
+  const auth = getGatewayAuth()
+  if (!auth) return null
+
+  try {
+    const response = await axios.get<unknown>(`${auth.url}/v1/models`, {
+      headers: {
+        Authorization: `Bearer ${auth.jwt}`,
+        'anthropic-version': '2023-06-01',
+        'User-Agent': getClaudeCodeUserAgent(),
+      },
+      params: { limit: 1000 },
+      timeout: 5000,
+    })
+    const parsed = gatewayModelsResponseSchema().safeParse(response.data)
+    if (!parsed.success) {
+      logForDebugging(
+        `[Bootstrap] Gateway /v1/models failed validation: ${parsed.error.message}`,
+      )
+      return null
+    }
+    const options = parsed.data.data
+      .filter(model => getModelConfigForId(model.id) === null)
+      .map(model => ({
+        value: model.id,
+        label: model.display_name ?? model.id,
+        description: model.description ?? '',
+      }))
+    logForDebugging(
+      `[Bootstrap] Gateway /v1/models → ${options.length} custom options`,
+    )
+    return { additional_model_options: options }
+  } catch (error) {
+    logForDebugging(
+      `[Bootstrap] Gateway /v1/models fetch failed: ${axios.isAxiosError(error) ? (error.response?.status ?? error.code) : 'unknown'}`,
+    )
+    return null
   }
 }

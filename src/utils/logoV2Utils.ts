@@ -9,6 +9,7 @@ import {
   truncateToWidth,
   truncateToWidthNoEllipsis,
 } from './format.js'
+import { getAPIProvider } from './model/providers.js'
 import { getStoredChangelogFromMemory, parseChangelog } from './releaseNotes.js'
 import { gt } from './semver.js'
 import { getInitialSettings } from './settings/settings.js'
@@ -210,9 +211,12 @@ export function getLogoDisplayData(): {
     : serverUrl
       ? `${displayPath} in ${serverUrl.replace(/^https?:\/\//, '')}`
       : displayPath
-  const billingType = isClaudeAISubscriber()
-    ? getSubscriptionName()
-    : 'API Usage Billing'
+  const billingType =
+    getAPIProvider() === 'gateway'
+      ? 'Cloud gateway'
+      : isClaudeAISubscriber()
+        ? getSubscriptionName()
+        : 'API Usage Billing'
   const agentName = getInitialSettings().agent
 
   return {

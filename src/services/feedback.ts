@@ -20,6 +20,7 @@ import {
   getLastAssistantMessage,
   normalizeMessagesForAPI,
 } from '../utils/messages.js'
+import { isFirstPartyProvider } from '../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { redact } from '../utils/redact.js'
 import {
@@ -92,6 +93,9 @@ export function getFeedbackUnavailableReason(): string | null {
   }
   if (isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)) {
     return `/feedback is not available when using Amazon Bedrock (Mantle). Report issues at ${ISSUES_URL}`
+  }
+  if (!isFirstPartyProvider()) {
+    return `/feedback is not available on this provider. Report issues at ${ISSUES_URL}`
   }
   if (isEnvTruthy(process.env.DISABLE_FEEDBACK_COMMAND)) {
     return '/feedback has been disabled via the DISABLE_FEEDBACK_COMMAND environment variable'
