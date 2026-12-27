@@ -3069,11 +3069,32 @@ type ZodDefLike = {
   in?: { _zod: { def: ZodDefLike } }
 }
 
+type JSONDecodableType =
+  | 'array'
+  | 'object'
+  | 'integer'
+  | 'number'
+  | 'boolean'
+
+/** Schema types whose values can be decoded from a JSON string */
+function isJSONDecodableType(
+  type: string | undefined,
+): type is JSONDecodableType {
+  return (
+    type === 'array' ||
+    type === 'object' ||
+    type === 'integer' ||
+    type === 'number' ||
+    type === 'boolean'
+  )
+}
+
 /**
- * Parse JSON-encoded strings back into arrays / objects for top-level fields
- * whose schema type is array or object, going by the zod schema and by the
- * properties of the JSON Schema (MCP tools). A parsed value replaces the string
- * only when its type matches the schema.
+ * Parse JSON-encoded strings back into values for top-level fields whose schema
+ * type is array, object, boolean, integer or number, going by the zod schema
+ * and by the properties of the JSON Schema (MCP tools). A parsed value replaces
+ * the string only when it matches the type; a number must also be finite and
+ * print back as the same string.
  */
 function parseJsonEncodedInputFields(
   input: { [key: string]: unknown },
@@ -3081,17 +3102,34 @@ function parseJsonEncodedInputFields(
   inputJSONSchema?: ToolInputJSONSchema,
 ): { [key: string]: unknown } {
   let result = input
-  const parseField = (key: string, fieldType: 'array' | 'object') => {
+  const parseField = (key: string, fieldType: JSONDecodableType) => {
     const value = result[key]
     if (typeof value !== 'string') return
     const parsed = safeParseJSON(value, false)
-    if (
-      fieldType === 'array'
-        ? Array.isArray(parsed)
-        : parsed !== null &&
+    let matches: boolean | undefined
+    switch (fieldType) {
+      case 'array':
+        matches = Array.isArray(parsed)
+        break
+      case 'object':
+        matches =
+          parsed !== null &&
           typeof parsed === 'object' &&
           !Array.isArray(parsed)
-    ) {
+        break
+      case 'boolean':
+        matches = typeof parsed === 'boolean'
+        break
+      case 'integer':
+      case 'number':
+        matches =
+          typeof parsed === 'number' &&
+          Number.isFinite(parsed) &&
+          String(parsed) === value &&
+          (fieldType === 'number' || Number.isInteger(parsed))
+        break
+    }
+    if (matches) {
       if (result === input) result = { ...input }
       result[key] = parsed
     }
@@ -3100,7 +3138,7 @@ function parseJsonEncodedInputFields(
   if (def?.type === 'object' && def.shape) {
     for (const [key, fieldSchema] of Object.entries(def.shape)) {
       const fieldType = getUnwrappedZodType(fieldSchema._zod.def)
-      if (fieldType === 'array' || fieldType === 'object') {
+      if (isJSONDecodableType(fieldType)) {
         parseField(key, fieldType)
       }
     }
@@ -3111,7 +3149,7 @@ function parseJsonEncodedInputFields(
       | undefined
     for (const [key, property] of Object.entries(inputJSONSchema.properties)) {
       const fieldType = getJSONSchemaType(property, defs)
-      if (fieldType === 'array' || fieldType === 'object') {
+      if (isJSONDecodableType(fieldType)) {
         parseField(key, fieldType)
       }
     }
@@ -3120,9 +3158,11 @@ function parseJsonEncodedInputFields(
 }
 
 /**
- * The type a JSON Schema node declares: its own `type`, else that of the
- * `$defs` / `definitions` entry its `$ref` names, else the first non-null type
- * among its `anyOf` / `oneOf` variants. At most 65 nodes are visited.
+ * The type a JSON Schema node declares: its own `type` (a list of types is
+ * reduced to one), else that of the `$defs` / `definitions` entry its `$ref`
+ * names, else the type of its `anyOf` / `oneOf` variants reduced the same way:
+ * array or object first, else string, else the first other non-null type. At
+ * most 65 nodes are visited.
  */
 function getJSONSchemaType(
   schema: unknown,
@@ -3145,6 +3185,21 @@ function getJSONSchemaType(
     oneOf?: unknown
   }
   if (typeof node.type === 'string') return node.type
+  const pickType = (types: (string | undefined)[]) => {
+    let structured: string | undefined
+    let other: string | undefined
+    let hasString = false
+    for (const type of types) {
+      if (type === 'array' || type === 'object') structured ??= type
+      else if (type === 'string') hasString = true
+      else if (type !== undefined && type !== 'null') other ??= type
+    }
+    return structured ?? (hasString ? 'string' : other)
+  }
+  if (Array.isArray(node.type)) {
+    const type = pickType(node.type.filter(t => typeof t === 'string'))
+    if (type !== undefined) return type
+  }
   if (typeof node.$ref === 'string' && defs) {
     const match = node.$ref.match(/^#\/(?:\$defs|definitions)\/([^/]+)$/)
     if (match && match[1]) {
@@ -3153,10 +3208,10 @@ function getJSONSchemaType(
   }
   for (const variants of [node.anyOf, node.oneOf]) {
     if (Array.isArray(variants)) {
-      for (const variant of variants) {
-        const type = getJSONSchemaType(variant, defs, seen)
-        if (type && type !== 'null') return type
-      }
+      const type = pickType(
+        variants.map(v => getJSONSchemaType(v, defs, seen)),
+      )
+      if (type !== undefined) return type
     }
   }
   return undefined
