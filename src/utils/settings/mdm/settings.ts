@@ -30,7 +30,6 @@ import { readFileSync } from '../../fileRead.js'
 import { getFsImplementation } from '../../fsOperations.js'
 import { safeParseJSON } from '../../json.js'
 import { clone } from '../../slowOperations.js'
-import { profileCheckpoint } from '../../startupProfiler.js'
 import { getManagedFilePath } from '../managedPath.js'
 import { type SettingsJson, SettingsSchema } from '../types.js'
 import {
@@ -74,7 +73,6 @@ let mdmLoadPromise: Promise<void> | null = null
 export function startMdmSettingsLoad(): void {
   if (mdmLoadPromise) return
   mdmLoadPromise = (async () => {
-    profileCheckpoint('mdm_load_start')
     const startTime = Date.now()
 
     // Use the startup raw read if cli.tsx fired it, otherwise fire a fresh one.
@@ -84,7 +82,6 @@ export function startMdmSettingsLoad(): void {
     mdmCache = mdm
     hkcuCache = hkcu
     wslInheritsCache = wslInherits
-    profileCheckpoint('mdm_load_end')
 
     const duration = Date.now() - startTime
     logForDebugging(`MDM settings load completed in ${duration}ms`)

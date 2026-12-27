@@ -115,6 +115,7 @@ import {
 } from './utils/sessionStorage.js'
 import { getConfigSetting } from './utils/settings/configSettings.js'
 import { mergeStandaloneAgentContext } from './utils/standaloneAgent.js'
+import { profileCheckpoint } from './utils/startupProfiler.js'
 import { createTeammateColors } from './utils/swarm/teammateColors.js'
 import { asSystemPrompt } from './utils/systemPromptType.js'
 import { resolveThemeSetting } from './utils/systemTheme.js'
@@ -727,6 +728,10 @@ export class QueryEngine {
       }
     }
 
+    // Timed for the first processed input only
+    const firstInput = profileCheckpoint('before_processUserInput', {
+      once: true,
+    })
     const {
       messages: messagesFromUserInput,
       shouldQuery: userInputShouldQuery,
@@ -747,6 +752,7 @@ export class QueryEngine {
       shouldQuery: options?.shouldQuery,
       querySource: 'sdk',
     })
+    if (firstInput) profileCheckpoint('after_processUserInput')
     const shouldQuery = userInputShouldQuery && options?.shouldQuery !== false
     if (options?.origin) {
       for (const msg of messagesFromUserInput) {

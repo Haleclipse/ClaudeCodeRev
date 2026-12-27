@@ -37,6 +37,7 @@ import type { Tool } from '../../Tool.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
 import { sleep } from '../sleep.js'
+import { profileCheckpoint } from '../startupProfiler.js'
 
 export type HeadlessMcpState = {
   getClients: () => readonly MCPServerConnection[]
@@ -85,7 +86,10 @@ export function createHeadlessMcpConnector(opts: {
   // early in main.tsx so only residual time blocks below. --bare skips
   // claude.ai entirely for perf-sensitive scripts.
   async function connect(): Promise<void> {
-    await Promise.all([
+    // The --mcp-config servers and the claude.ai connectors are timed apart
+    profileCheckpoint('before_mcp_connect_user')
+    profileCheckpoint('before_mcp_connect_connector')
+    const userConnect = Promise.all([
       ...(hasRequired
         ? [
             awaitMcpConnect(
@@ -101,20 +105,21 @@ export function createHeadlessMcpConnector(opts: {
         () => connectMcpBatch(otherConfigs, 'regular', state, deferConnect),
         '--mcp-config servers',
       ),
-      awaitMcpConnect(
-        mcpNonBlocking,
-        () =>
-          claudeaiConfigPromise.then(claudeaiConfigs =>
-            connectClaudeAiConnectors({
-              claudeaiConfigs,
-              regularMcpConfigs,
-              state,
-              deferConnect,
-            }),
-          ),
-        'claude.ai connectors',
-      ),
-    ])
+    ]).then(() => profileCheckpoint('after_mcp_connect_user'))
+    const connectorConnect = awaitMcpConnect(
+      mcpNonBlocking,
+      () =>
+        claudeaiConfigPromise.then(claudeaiConfigs =>
+          connectClaudeAiConnectors({
+            claudeaiConfigs,
+            regularMcpConfigs,
+            state,
+            deferConnect,
+          }),
+        ),
+      'claude.ai connectors',
+    ).then(() => profileCheckpoint('after_mcp_connect_connector'))
+    await Promise.all([userConnect, connectorConnect])
   }
   return { connect }
 }

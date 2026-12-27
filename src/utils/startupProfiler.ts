@@ -9,6 +9,7 @@
  * Uses Node.js built-in performance hooks API for standard timing measurement.
  */
 
+import os from 'os'
 import { dirname, join } from 'path'
 import { getSessionId } from 'src/bootstrap/state.js'
 import {
@@ -48,6 +49,7 @@ const memorySnapshots: NodeJS.MemoryUsage[] = []
 // Phase definitions for Statsig logging: [startCheckpoint, endCheckpoint]
 const PHASE_DEFINITIONS = {
   import_time: ['cli_entry', 'main_tsx_imports_loaded'],
+  main_imports: ['cli_before_main_import', 'main_tsx_entry'],
   init_time: ['init_function_start', 'init_function_end'],
   settings_time: ['eagerLoadSettings_start', 'eagerLoadSettings_end'],
   tools_loaded: ['init_function_end', 'action_tools_loaded'],
@@ -56,9 +58,27 @@ const PHASE_DEFINITIONS = {
   headless_setup: ['action_after_plugins_init', 'before_validateForceLoginOrg'],
   force_login_org: ['before_validateForceLoginOrg', 'before_connectMcp'],
   mcp_connect: ['before_connectMcp', 'after_connectMcp_claudeai'],
+  mcp_connect_user: ['before_mcp_connect_user', 'after_mcp_connect_user'],
+  mcp_connect_connector: [
+    'before_mcp_connect_connector',
+    'after_mcp_connect_connector',
+  ],
+  growthbook_init: ['before_growthbook_init', 'after_growthbook_init'],
   prewait: ['after_connectMcp_claudeai', 'after_print_import'],
+  sandbox_init: ['before_sandbox_init', 'after_sandbox_init'],
+  process_user_input: ['before_processUserInput', 'after_processUserInput'],
   total_time: ['cli_entry', 'main_after_run'],
 } as const
+
+// Phases left out of the accounted time that gap_unaccounted_ms takes from
+// the total
+const UNACCOUNTED_PHASES = new Set([
+  'total_time',
+  'main_imports',
+  'mcp_connect_user',
+  'mcp_connect_connector',
+  'growthbook_init',
+])
 
 // Record initial checkpoint if profiling is enabled
 if (SHOULD_PROFILE) {
@@ -66,11 +86,22 @@ if (SHOULD_PROFILE) {
   profileCheckpoint('profiler_initialized')
 }
 
+// Checkpoints recorded with `once`
+const onceCheckpoints = new Set<string>()
+
 /**
- * Record a checkpoint with the given name
+ * Record a checkpoint with the given name, returning whether it was recorded.
+ * With `once`, a name is recorded only the first time.
  */
-export function profileCheckpoint(name: string): void {
-  if (!SHOULD_PROFILE) return
+export function profileCheckpoint(
+  name: string,
+  { once = false }: { once?: boolean } = {},
+): boolean {
+  if (!SHOULD_PROFILE) return false
+  if (once) {
+    if (onceCheckpoints.has(name)) return false
+    onceCheckpoints.add(name)
+  }
 
   const perf = getPerformance()
   perf.mark(name)
@@ -79,6 +110,7 @@ export function profileCheckpoint(name: string): void {
   if (DETAILED_PROFILING) {
     memorySnapshots.push(process.memoryUsage())
   }
+  return true
 }
 
 /**
@@ -126,29 +158,44 @@ function getReport(): string {
 }
 
 let reported = false
+let lateReported = false
 
+/**
+ * Report startup performance. The first call logs the phases and writes the
+ * detailed report; the second logs a late batch of the phases not logged yet
+ * and writes the report again; later calls do nothing.
+ */
 export function profileReport(): void {
-  if (reported) return
+  if (reported) {
+    if (!lateReported) {
+      lateReported = true
+      logStartupPerf({ late: true })
+      writeStartupReport()
+    }
+    return
+  }
   reported = true
 
   // Log to Statsig (sampled: 100% ant, 0.1% external)
-  logStartupPerf()
+  logStartupPerf({ late: false })
+  writeStartupReport()
+}
 
-  // Output detailed report if CLAUDE_CODE_PROFILE_STARTUP=1
-  if (DETAILED_PROFILING) {
-    // Write to file
-    const path = getStartupPerfLogPath()
-    const dir = dirname(path)
-    const fs = getFsImplementation()
-    fs.mkdirSync(dir)
-    writeFileSync_DEPRECATED(path, getReport(), {
-      encoding: 'utf8',
-      flush: true,
-    })
+// Output detailed report if CLAUDE_CODE_PROFILE_STARTUP=1
+function writeStartupReport(): void {
+  if (!DETAILED_PROFILING) return
+  // Write to file
+  const path = getStartupPerfLogPath()
+  const dir = dirname(path)
+  const fs = getFsImplementation()
+  fs.mkdirSync(dir)
+  writeFileSync_DEPRECATED(path, getReport(), {
+    encoding: 'utf8',
+    flush: true,
+  })
 
-    logForDebugging('Startup profiling report:')
-    logForDebugging(getReport())
-  }
+  logForDebugging('Startup profiling report:')
+  logForDebugging(getReport())
 }
 
 export function isDetailedProfilingEnabled(): boolean {
@@ -159,11 +206,17 @@ export function getStartupPerfLogPath(): string {
   return join(getClaudeConfigHomeDir(), 'startup-perf', `${getSessionId()}.txt`)
 }
 
+// Phases already logged
+const loggedPhases = new Set<string>()
+
 /**
  * Log startup performance phases to Statsig.
- * Only logs if this session was sampled at startup.
+ * Only logs if this session was sampled at startup. A late call logs only the
+ * phases not logged before, and nothing when there are none.
  */
-export function logStartupPerf(): void {
+export function logStartupPerf(
+  { late }: { late: boolean } = { late: false },
+): void {
   // Only log if we were sampled (decision made at module load)
   if (!STATSIG_LOGGING_SAMPLED) return
 
@@ -178,18 +231,39 @@ export function logStartupPerf(): void {
   }
 
   // Compute phase durations
-  const metadata: Record<string, number | undefined> = {}
+  const metadata: Record<string, number | boolean | undefined> = {}
+  let phaseCount = 0
+  let accountedMs = 0
 
   for (const [phaseName, [startCheckpoint, endCheckpoint]] of Object.entries(
     PHASE_DEFINITIONS,
   )) {
+    if (late && loggedPhases.has(phaseName)) continue
     const startTime = checkpointTimes.get(startCheckpoint)
     const endTime = checkpointTimes.get(endCheckpoint)
 
     if (startTime !== undefined && endTime !== undefined) {
-      metadata[`${phaseName}_ms`] = Math.round(endTime - startTime)
+      const duration = Math.round(endTime - startTime)
+      metadata[`${phaseName}_ms`] = duration
+      phaseCount++
+      if (!late) loggedPhases.add(phaseName)
+      if (!UNACCOUNTED_PHASES.has(phaseName)) accountedMs += duration
     }
   }
+
+  if (late) {
+    if (phaseCount === 0) return
+    metadata.late = true
+  } else {
+    metadata.late = false
+  }
+
+  const totalTime = metadata.total_time_ms
+  if (typeof totalTime === 'number') {
+    metadata.gap_unaccounted_ms = Math.max(0, totalTime - accountedMs)
+  }
+  metadata.free_mem_mb = Math.round(os.freemem() / 1048576)
+  metadata.load_avg_1m = Math.round((os.loadavg()[0] ?? 0) * 100) / 100
 
   // Add checkpoint count for debugging
   metadata.checkpoint_count = marks.length

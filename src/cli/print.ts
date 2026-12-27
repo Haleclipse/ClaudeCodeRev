@@ -404,6 +404,7 @@ import {
   headlessProfilerCheckpoint,
   logHeadlessProfilerTurn,
 } from 'src/utils/headlessProfiler.js'
+import { profileCheckpoint } from 'src/utils/startupProfiler.js'
 import { recordRemoteStartupPhase } from '../utils/startup/remoteStartupTiming.js'
 import {
   startQueryProfile,
@@ -729,6 +730,7 @@ export async function runHeadless(
     durationMs: Math.round(process.uptime() * 1000),
     mcpNonBlocking: getMcpConnectNonBlocking(),
     mcpClientCount: options.configuredMcpServerCount,
+    resumed: !!(options.resume || options.continue),
   })
 
   // Check Grove requirements for non-interactive consumer subscribers
@@ -827,6 +829,7 @@ export async function runHeadless(
     // Initialize sandbox with a callback that forwards network permission
     // requests to the SDK host via the can_use_tool control_request protocol.
     // This must happen after structuredIO is created so we can send requests.
+    profileCheckpoint('before_sandbox_init')
     try {
       await SandboxManager.initialize(
         structuredIO.createSandboxAskCallback(update =>
@@ -841,6 +844,7 @@ export async function runHeadless(
       gracefulShutdownSync(1, 'other')
       return
     }
+    profileCheckpoint('after_sandbox_init')
   }
 
   if (options.outputFormat === 'stream-json' && options.verbose) {
