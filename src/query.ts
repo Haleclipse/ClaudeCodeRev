@@ -1789,8 +1789,6 @@ async function* queryLoop(
               createUserMessage({
                 content: decision.nudgeMessage,
                 isMeta: true,
-                now: deps.now,
-                uuidFn: deps.uuid,
               }),
             ],
             toolUseContext,
