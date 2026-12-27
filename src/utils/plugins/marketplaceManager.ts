@@ -2121,7 +2121,7 @@ export async function removeMarketplaceSource(name: string): Promise<void> {
     await markPluginVersionOrphaned(installPath)
   }
   for (const pluginId of removedPluginIds) {
-    deletePluginOptions(pluginId)
+    await deletePluginOptions(pluginId)
     await deletePluginDataDir(pluginId)
   }
 
