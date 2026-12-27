@@ -14,7 +14,10 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import { getModelStrings } from 'src/utils/model/modelStrings.js'
-import { getAPIProvider } from 'src/utils/model/providers.js'
+import {
+  getAPIProvider,
+  isFirstPartyProvider,
+} from 'src/utils/model/providers.js'
 import {
   getIsNonInteractiveSession,
   getSdkOAuthTokenRefreshCallback,
@@ -168,12 +171,7 @@ export function isAnthropicAuthEnabled(): boolean {
   // WIF auth takes precedence over claude.ai OAuth
   if (shouldUseWIFAuth()) return false
 
-  const is3P =
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
+  const is3P = !isFirstPartyProvider()
 
   // Check if user has configured an external API key source
   // This allows externally-provided API keys to work (without requiring proxy configuration)
@@ -1847,13 +1845,7 @@ export function is1PApiCustomer(): boolean {
   // 4. Foundry users
 
   // Exclude Vertex, Bedrock, Foundry and Claude Platform on AWS customers
-  if (
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
-  ) {
+  if (!isFirstPartyProvider()) {
     return false
   }
 
@@ -2003,13 +1995,7 @@ export function getSubscriptionName(): string {
 
 /** Check if using third-party services (Bedrock, Vertex, Foundry or Claude Platform on AWS) */
 export function isUsing3PServices(): boolean {
-  return !!(
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
-  )
+  return !isFirstPartyProvider()
 }
 
 /**
