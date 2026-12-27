@@ -16,8 +16,6 @@ import { useAppState } from '../../state/appStoreContext.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
 import type { PromptInputMode, VimMode } from '../../types/textInputTypes.js'
-// Side-effect import; no visible usage.
-import '../../utils/footerUnusedGate.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { isUndercover } from '../../utils/undercover.js'
 import {
@@ -26,8 +24,6 @@ import {
 } from '../CoordinatorAgentStatus.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { StatusLine, statusLineShouldDisplay } from '../StatusLine.js'
-// Side-effect import; no visible usage.
-import '../TerminalFrameLinks.js'
 import { Notifications } from './Notifications.js'
 import { PromptInputFooterLeftSide } from './PromptInputFooterLeftSide.js'
 import {
@@ -172,10 +168,6 @@ function PromptInputFooter({
     ],
   )
   useSetPromptOverlay(overlayData)
-  // Gated; what it reads is not visible.
-  // biome-ignore lint/correctness/useHookAtTopLevel: the condition is a constant
-  const frameExpanded = !!(0 as number) ? useAppState(() => false) : false
-
   if (hasSuggestionsContent && !isFullscreen) {
     return (
       <Box paddingX={2} paddingY={0}>
@@ -252,7 +244,6 @@ function PromptInputFooter({
         <FooterRightColumn
           bridgeSelected={bridgeSelected}
           modeLabels={modeLabels}
-          frameExpanded={frameExpanded}
           notifications={
             isFullscreen ? null : (
               <Notifications
@@ -336,7 +327,6 @@ type FooterRightColumnProps = {
   notifications: ReactNode
   bridgeSelected: boolean
   modeLabels: (string | false)[]
-  frameExpanded: boolean
 }
 
 // Notifications on top, then one row with the bridge status and mode labels
@@ -344,7 +334,6 @@ function FooterRightColumn({
   notifications,
   bridgeSelected,
   modeLabels,
-  frameExpanded,
 }: FooterRightColumnProps): React.ReactNode {
   return (
     <Box
@@ -360,8 +349,6 @@ function FooterRightColumn({
           <Text dimColor>{modeLabels.join(' & ')}</Text>
         )}
       </Box>
-      {/* Gated; contents not visible. */}
-      {!!(0 as number) && frameExpanded ? <Text /> : null}
     </Box>
   )
 }

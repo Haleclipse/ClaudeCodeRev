@@ -608,6 +608,8 @@ import {
   getAutoRunCommand,
   type AutoRunIssueReason,
 } from '../utils/autoRunIssue.js'
+// Side-effect import; no visible usage.
+import '../components/TerminalFrameLinks.js'
 import type { HookProgress } from '../types/hooks.js'
 import { TungstenLiveMonitor } from '../tools/TungstenTool/TungstenLiveMonitor.js'
 /* eslint-disable @typescript-eslint/no-require-imports */

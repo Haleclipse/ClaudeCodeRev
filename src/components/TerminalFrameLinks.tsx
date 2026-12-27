@@ -4,7 +4,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { FRAME_ICON } from '../constants/figures.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { stringWidth } from '../ink/stringWidth.js'
-import { Box, Link, Text } from '../ink.js'
+import { Box, Link, Text, useClock } from '../ink.js'
 import { useShortcutChord } from '../keybindings/useShortcutChord.js'
 // Side-effect import; no visible usage.
 import '../keybindings/useKeybinding.js'
@@ -35,21 +35,21 @@ export const TerminalFrameLinks = memo(function TerminalFrameLinks({
   const chord = useShortcutChord('app:openFrame', 'Global', 'ctrl+]')
   const { columns } = useTerminalSize()
   const [showHint, setShowHint] = useState(false)
-  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hintTimerRef = useRef<(() => void) | null>(null)
+  const clock = useClock()
   const entries = Object.entries(frameUrls)
 
   useEffect(() => {
     setShowHint(true)
-    if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
-    hintTimerRef.current = setTimeout(
-      (set: (value: boolean) => void) => set(false),
+    hintTimerRef.current?.()
+    hintTimerRef.current = clock.setTimeout(
+      () => setShowHint(false),
       OPEN_HINT_MS,
-      setShowHint,
     )
-  }, [frameUrls])
+  }, [frameUrls, clock])
   useEffect(
     () => () => {
-      if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+      hintTimerRef.current?.()
     },
     [],
   )
@@ -62,7 +62,7 @@ export const TerminalFrameLinks = memo(function TerminalFrameLinks({
           `${SEPARATOR}${formatChords([parseChord(chord)])} to open frame`,
         )
       : 0
-    const maxWidth = Math.floor(columns / 2) - prefixWidth
+    const maxWidth = columns - prefixWidth
     const alone = fitFrameLinks(entries, maxWidth)
     const besideHint = hintShown
       ? fitFrameLinks(entries, maxWidth - hintWidth)
@@ -74,7 +74,7 @@ export const TerminalFrameLinks = memo(function TerminalFrameLinks({
       besideHint.visible[0]?.[2] === alone.visible[0]?.[2]
     const { visible, hidden } = inlineHint ? besideHint : alone
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" marginTop={1} width="100%">
         <Box flexDirection="row">
           <Box flexShrink={0}>
             <Text color="claude">{FRAME_PREFIX}</Text>
@@ -114,7 +114,7 @@ export const TerminalFrameLinks = memo(function TerminalFrameLinks({
   }
 
   return (
-    <Box flexDirection="column" alignItems="flex-end" width={columns - 4}>
+    <Box flexDirection="column" marginTop={1} width="100%">
       {entries.map(([key, url]) => (
         <Box key={key} flexDirection="row">
           <Box flexShrink={0}>
