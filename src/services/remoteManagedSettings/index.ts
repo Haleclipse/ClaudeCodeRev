@@ -13,7 +13,6 @@
  */
 
 import axios from 'axios'
-import { createHash } from 'crypto'
 import { open, unlink } from 'fs/promises'
 import { getGatewayAuth } from '../../bootstrap/state.js'
 import { getOauthConfig, OAUTH_BETA_HEADER } from '../../constants/oauth.js'
@@ -34,6 +33,7 @@ import {
   SettingsSchema,
 } from '../../utils/settings/types.js'
 import { filterInvalidSettingsEntries } from '../../utils/settings/validation.js'
+import { computeChecksumFromSettings } from '../../utils/settingsChecksum.js'
 import { sleep } from '../../utils/sleep.js'
 import { clone, jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
@@ -138,36 +138,6 @@ async function getGatedFetchResult(): Promise<
   RemoteManagedSettingsFetchResult | null
 > {
   return null
-}
-
-/**
- * Recursively sort all keys in an object to match Python's json.dumps(sort_keys=True)
- */
-function sortKeysDeep(obj: unknown): unknown {
-  if (Array.isArray(obj)) {
-    return obj.map(sortKeysDeep)
-  }
-  if (obj !== null && typeof obj === 'object') {
-    const sorted: Record<string, unknown> = {}
-    for (const key of Object.keys(obj).sort()) {
-      sorted[key] = sortKeysDeep((obj as Record<string, unknown>)[key])
-    }
-    return sorted
-  }
-  return obj
-}
-
-/**
- * Compute checksum from settings content for HTTP caching
- * Must match server's Python: json.dumps(settings, sort_keys=True, separators=(",", ":"))
- * Exported for testing to verify compatibility with server-side implementation
- */
-export function computeChecksumFromSettings(settings: SettingsJson): string {
-  const sorted = sortKeysDeep(settings)
-  // No spaces after separators to match Python's separators=(",", ":")
-  const normalized = jsonStringify(sorted)
-  const hash = createHash('sha256').update(normalized).digest('hex')
-  return `sha256:${hash}`
 }
 
 /**
