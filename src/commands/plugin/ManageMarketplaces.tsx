@@ -577,7 +577,7 @@ export function ManageMarketplaces({
             : state,
         ),
       )
-    } else if ((e.key === 'r' || e.key === 'R') && marketplaceIndex >= 0) {
+    } else if ((e.key === 'd' || e.key === 'D') && marketplaceIndex >= 0) {
       const marketplace = marketplaceStates[marketplaceIndex]
       if (marketplace) {
         e.preventDefault()
@@ -1021,7 +1021,7 @@ function ManageMarketplacesKeyHints({
             <KeyboardShortcutHint chord="u" action="update" />
           )}
           {!hasPendingActions && (
-            <KeyboardShortcutHint chord="r" action="remove" />
+            <KeyboardShortcutHint chord="d" action="remove" />
           )}
           <ConfigurableShortcutHint
             action="confirm:no"
