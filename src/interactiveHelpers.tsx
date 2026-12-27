@@ -1,5 +1,5 @@
 import { feature } from 'bun:bundle'
-import { appendFileSync } from 'fs'
+import { openSync, writeSync } from 'fs'
 import React from 'react'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -909,7 +909,14 @@ export function getRenderContext(exitOnCtrlC: boolean): {
   // offline analysis by bench/repl-scroll.ts. Captures the full TUI
   // render pipeline (yoga → screen buffer → diff → optimize → stdout)
   // so perf work on any phase can be validated against real user flows.
+  // The log file is opened once here and the descriptor kept for the session.
   const frameTimingLogPath = process.env.CLAUDE_CODE_FRAME_TIMING_LOG
+  let frameTimingLogFd = -1
+  if (frameTimingLogPath) {
+    try {
+      frameTimingLogFd = openSync(frameTimingLogPath, 'a')
+    } catch {}
+  }
   return {
     getFpsMetrics: () => fpsTracker.getMetrics(),
     stats,
@@ -918,7 +925,7 @@ export function getRenderContext(exitOnCtrlC: boolean): {
       onFrame: event => {
         fpsTracker.record(event.durationMs)
         stats.observe('frame_duration_ms', event.durationMs)
-        if (frameTimingLogPath && event.phases) {
+        if (frameTimingLogFd >= 0 && event.phases) {
           // Bench-only env-var-gated path: sync write so no frames dropped
           // on abrupt exit. ~100 bytes at ≤60fps is negligible. rss/cpu are
           // single syscalls; cpu is cumulative — bench side computes delta.
@@ -931,7 +938,7 @@ export function getRenderContext(exitOnCtrlC: boolean): {
               cpu: process.cpuUsage(),
             }) + '\n'
           // eslint-disable-next-line custom-rules/no-sync-fs -- bench-only, sync so no frames dropped on exit
-          appendFileSync(frameTimingLogPath, line)
+          writeSync(frameTimingLogFd, line)
         }
         // Skip flicker reporting for terminals with synchronized output —
         // DEC 2026 buffers between BSU/ESU so clear+redraw is atomic.
