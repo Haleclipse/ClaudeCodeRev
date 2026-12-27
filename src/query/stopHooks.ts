@@ -60,13 +60,9 @@ const jobClassifierModule =
 const classifierSummaryModule =
   require('../jobs/classifierSummary.js') as typeof import('../jobs/classifierSummary.js')
 const briefGateModule =
-  feature('KAIROS') || feature('KAIROS_BRIEF')
-    ? (require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js'))
-    : null
+  require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
 const briefPromptModule =
-  feature('KAIROS') || feature('KAIROS_BRIEF')
-    ? (require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js'))
-    : null
+  require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -296,9 +292,8 @@ export async function* handleStopHooks(
   let briefReminder: Message | null = null
   if (
     (querySource.startsWith('repl_main_thread') || querySource === 'sdk') &&
-    briefGateModule?.isBriefEnabled() &&
+    briefGateModule.isBriefEnabled() &&
     !isEnvTruthy(process.env.DISABLE_BRIEF_MODE_STOP_HOOK) &&
-    briefPromptModule &&
     !toolUseContext.agentId &&
     toolUseContext.options.tools.some(t =>
       toolMatchesName(t, briefPromptModule.BRIEF_TOOL_NAME),
@@ -447,19 +442,24 @@ export async function* handleStopHooks(
                   'Stop',
                   passedHook,
                 )
-                if (
-                  toolUseContext.getAppState().activeGoal?.condition ===
-                  passedHook.prompt
-                ) {
+                const goal = toolUseContext.getAppState().activeGoal
+                if (goal?.condition === passedHook.prompt) {
+                  // Evaluations taken, this one included, and time since set
+                  const iterations = goal.iterations + 1,
+                    durationMs = Date.now() - goal.setAt
                   toolUseContext.setActiveGoal(undefined)
                   yield createAttachmentMessage({
                     type: 'goal_status',
                     met: true,
                     condition: passedHook.prompt,
                     reason: result.stopReason,
+                    iterations,
+                    durationMs,
                   })
                   logEvent('tengu_goal_achieved', {
                     promptLength: passedHook.prompt.length,
+                    iterations,
+                    durationMs,
                   })
                   logFeatureOk('goal_met')
                 }
@@ -495,6 +495,7 @@ export async function* handleStopHooks(
           toolUseContext.setActiveGoal({
             ...activeGoal,
             iterations: activeGoal.iterations + 1,
+            lastReason: result.stopReason,
           })
           yield createAttachmentMessage({
             type: 'goal_status',
