@@ -928,6 +928,8 @@ function internCharString(screen: Screen, char: string): number {
 /**
  * Bulk-copy a rectangular region from src to dst using TypedArray.set().
  * Single cells.set() call per row (or one call for contiguous blocks).
+ * Wide characters cut by the region's left and right edges are cleared or
+ * completed afterwards, and the damage covers whatever that touched.
  * Damage is computed once for the whole region.
  *
  * Clamps negative regionX/regionY to 0 (matching clearRegion) — absolute-
@@ -988,45 +990,92 @@ export function blitRegion(
     }
   }
 
+  // Clean up wide characters cut at the left and right edges
+  const checkLeft = regionX > 0
+  const checkRight = maxX < dst.width
+  let wroteLeft = false
+  let rightExtra = 0
+  if (checkLeft || checkRight) {
+    // The cell left of the region, and the region's last cell
+    let leftCI = (regionY * dst.width + regionX - 1) << 1
+    let rightCI = (regionY * dst.width + maxX - 1) << 1
+    for (let y = regionY; y < maxY; y++) {
+      if (checkLeft) {
+        const firstWidth = dstCells[leftCI + 3]! & WIDTH_MASK
+        if ((dstCells[leftCI + 1]! & WIDTH_MASK) === CellWidth.Wide) {
+          if (firstWidth !== CellWidth.SpacerTail) {
+            dstCells[leftCI] = EMPTY_CHAR_INDEX
+            dstCells[leftCI + 1] = packWord1(
+              dst.emptyStyleId,
+              0,
+              CellWidth.Narrow,
+            )
+            wroteLeft = true
+          }
+        } else if (firstWidth === CellWidth.SpacerTail) {
+          dstCells[leftCI + 2] = EMPTY_CHAR_INDEX
+          dstCells[leftCI + 3] = packWord1(
+            dst.emptyStyleId,
+            0,
+            CellWidth.Narrow,
+          )
+        }
+      }
+      if (checkRight) {
+        if ((dstCells[rightCI + 1]! & WIDTH_MASK) === CellWidth.Wide) {
+          // The SpacerTail may fall outside the region. If it replaces
+          // another wide char, that one's tail goes too.
+          if (
+            maxX + 1 < dst.width &&
+            (dstCells[rightCI + 3]! & WIDTH_MASK) === CellWidth.Wide &&
+            (dstCells[rightCI + 5]! & WIDTH_MASK) === CellWidth.SpacerTail
+          ) {
+            dstCells[rightCI + 4] = EMPTY_CHAR_INDEX
+            dstCells[rightCI + 5] = packWord1(
+              dst.emptyStyleId,
+              0,
+              CellWidth.Narrow,
+            )
+            rightExtra = 2
+          } else if (rightExtra < 1) {
+            rightExtra = 1
+          }
+          dstCells[rightCI + 2] = SPACER_CHAR_INDEX
+          dstCells[rightCI + 3] = packWord1(
+            dst.emptyStyleId,
+            0,
+            CellWidth.SpacerTail,
+          )
+        } else if (
+          (dstCells[rightCI + 3]! & WIDTH_MASK) === CellWidth.SpacerTail
+        ) {
+          dstCells[rightCI + 2] = EMPTY_CHAR_INDEX
+          dstCells[rightCI + 3] = packWord1(
+            dst.emptyStyleId,
+            0,
+            CellWidth.Narrow,
+          )
+          if (rightExtra < 1) rightExtra = 1
+        }
+      }
+      leftCI += dstStride
+      rightCI += dstStride
+    }
+  }
+
   // Compute damage once for the whole region
+  const damageX = wroteLeft ? regionX - 1 : regionX
+  const damageRight = maxX + rightExtra
   const regionRect = {
-    x: regionX,
+    x: damageX,
     y: regionY,
-    width: rowLen,
+    width: damageRight - damageX,
     height: maxY - regionY,
   }
   if (dst.damage) {
     dst.damage = unionRect(dst.damage, regionRect)
   } else {
     dst.damage = regionRect
-  }
-
-  // Handle wide char at right edge: spacer might be outside blit region
-  // but still within dst bounds. Per-row check only at the boundary column.
-  if (maxX < dst.width) {
-    let srcLastCI = (regionY * src.width + (maxX - 1)) << 1
-    let dstSpacerCI = (regionY * dst.width + maxX) << 1
-    let wroteSpacerOutsideRegion = false
-    for (let y = regionY; y < maxY; y++) {
-      if ((srcCells[srcLastCI + 1]! & WIDTH_MASK) === CellWidth.Wide) {
-        dstCells[dstSpacerCI] = SPACER_CHAR_INDEX
-        dstCells[dstSpacerCI + 1] = packWord1(
-          dst.emptyStyleId,
-          0,
-          CellWidth.SpacerTail,
-        )
-        wroteSpacerOutsideRegion = true
-      }
-      srcLastCI += srcStride
-      dstSpacerCI += dstStride
-    }
-    // Expand damage to include SpacerTail column if we wrote any
-    if (wroteSpacerOutsideRegion && dst.damage) {
-      const rightEdge = dst.damage.x + dst.damage.width
-      if (rightEdge === maxX) {
-        dst.damage = { ...dst.damage, width: dst.damage.width + 1 }
-      }
-    }
   }
 }
 
