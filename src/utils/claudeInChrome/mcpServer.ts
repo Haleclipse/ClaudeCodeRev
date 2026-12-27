@@ -132,7 +132,10 @@ export function createChromeContext(
     bridgeConfig: {
       url: chromeBridgeUrl,
       getUserId: async () => {
-        return getGlobalConfig().oauthAccount?.accountUuid
+        return (
+          getGlobalConfig().oauthAccount?.accountUuid ||
+          process.env.CLAUDE_CODE_ACCOUNT_UUID
+        )
       },
       getOAuthToken: async () => {
         await checkAndRefreshOAuthTokenIfNeeded().catch(() => {})
