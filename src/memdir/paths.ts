@@ -16,12 +16,16 @@ import {
 } from '../utils/envUtils.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { sanitizePath } from '../utils/path.js'
-import { hasProtectedPathSegment } from '../utils/protectedPathSegments.js'
+import {
+  hasProtectedPathSegment,
+  matchesAnyPattern,
+} from '../utils/protectedPathSegments.js'
 import {
   getInitialSettings,
   getSettingsForSource,
 } from '../utils/settings/settings.js'
-import { matchesAnyPattern } from '../utils/words.js'
+// Side-effect import; no visible usage.
+import '../utils/words.js'
 
 /**
  * Whether auto-memory features are enabled (memdir, agent memory, past session search).

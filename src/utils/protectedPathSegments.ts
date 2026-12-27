@@ -13,6 +13,21 @@ const PROTECTED_PATH_SEGMENTS = new Set([
   'refs',
 ])
 
+/** Case-insensitive substring match of the model against any of the patterns */
+export function matchesAnyPattern(model: string, patterns: string[]): boolean {
+  const lowerModel = model.toLowerCase()
+  for (const pattern of patterns) {
+    if (
+      typeof pattern === 'string' &&
+      pattern.length > 0 &&
+      lowerModel.includes(pattern.toLowerCase())
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Whether `path`, below `root`, has a segment in PROTECTED_PATH_SEGMENTS.
  * Segments are compared lower-cased and without a `:` stream suffix or trailing
