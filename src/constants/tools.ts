@@ -35,6 +35,7 @@ import {
   CRON_LIST_TOOL_NAME,
 } from '../tools/ScheduleCronTool/prompt.js'
 import { WAIT_FOR_MCP_SERVERS_TOOL_NAME } from '../tools/McpWaitForServersTool/prompt.js'
+import { SCHEDULE_WAKEUP_TOOL_NAME } from '../tools/ScheduleWakeupTool/prompt.js'
 
 export const ALL_AGENT_DISALLOWED_TOOLS = new Set([
   TASK_OUTPUT_TOOL_NAME,
@@ -46,6 +47,8 @@ export const ALL_AGENT_DISALLOWED_TOOLS = new Set([
   // Prevent recursive workflow execution inside subagents.
   ...(feature('WORKFLOW_SCRIPTS') ? [WORKFLOW_TOOL_NAME] : []),
   WAIT_FOR_MCP_SERVERS_TOOL_NAME,
+  // Only the main loop schedules /loop wakeups
+  SCHEDULE_WAKEUP_TOOL_NAME,
 ])
 
 export const CUSTOM_AGENT_DISALLOWED_TOOLS = new Set([

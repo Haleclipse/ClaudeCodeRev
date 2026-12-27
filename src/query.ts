@@ -115,7 +115,7 @@ let classifierJobState:
   | null
   | undefined
 import { cleanupComputerUseAfterTurn } from './utils/computerUse/cleanup.js'
-import { getSessionId } from './bootstrap/state.js'
+import { getSessionCronTasks, getSessionId } from './bootstrap/state.js'
 import { getJobShortId } from './jobs/state.js'
 import { isBgSession } from './utils/concurrentSessions.js'
 import {
@@ -128,6 +128,7 @@ import {
   getRuntimeMainLoopModel,
   renderModelName,
 } from './utils/model/model.js'
+import { isRemainingLeanPromptModel } from './utils/model/leanPrompt.js'
 import { getImageLimits } from './utils/model/imageLimits.js'
 import {
   doesMostRecentAssistantMessageExceed200k,
@@ -152,7 +153,10 @@ import { queryCheckpoint } from './utils/queryProfiler.js'
 import { runTools } from './services/tools/toolOrchestration.js'
 import { applyToolResultBudget } from './utils/toolResultStorage.js'
 import { recordContentReplacement } from './utils/sessionStorage.js'
-import { handleStopHooks } from './query/stopHooks.js'
+import {
+  handleStopHooks,
+  handleStopHooksForYield,
+} from './query/stopHooks.js'
 import { buildQueryConfig } from './query/config.js'
 import { productionDeps, type QueryDeps } from './query/deps.js'
 import type { Terminal, Continue } from './query/transitions.js'
@@ -165,6 +169,7 @@ import {
 import { createBudgetTracker, checkTokenBudget } from './query/tokenBudget.js'
 import { count } from './utils/array.js'
 import { expandPath } from './utils/path.js'
+import { SCHEDULE_WAKEUP_TOOL_NAME } from './tools/ScheduleWakeupTool/prompt.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const snipModule = feature('HISTORY_SNIP')
@@ -2004,6 +2009,38 @@ async function* queryLoop(
     if (shouldPreventContinuation) {
       onTurnAborted(toolUseContext, querySource)
       return { reason: 'hook_stopped' }
+    }
+
+    // A turn whose one tool call scheduled the next wakeup of a running /loop
+    // ends here, for models that isRemainingLeanPromptModel accepts
+    if (
+      toolUseBlocks.length === 1 &&
+      toolUseBlocks[0]!.name === SCHEDULE_WAKEUP_TOOL_NAME &&
+      isRemainingLeanPromptModel(toolUseContext.options.mainLoopModel)
+    ) {
+      const prompt = (toolUseBlocks[0]!.input as { prompt?: string }).prompt
+      if (
+        getSessionCronTasks().some(
+          task => task.kind === 'loop' && task.prompt === prompt,
+        )
+      ) {
+        logEvent('tengu_loop_dynamic_wakeup_ends_turn', {
+          queryChainId: queryChainIdForAnalytics,
+          queryDepth: queryTracking.depth,
+        })
+        onTurnAborted(toolUseContext, querySource)
+        yield* handleStopHooksForYield(
+          messagesForQuery,
+          assistantMessages,
+          systemPrompt,
+          userContext,
+          systemContext,
+          toolUseContext,
+          querySource,
+          stopHookActive,
+        )
+        return { reason: 'completed' }
+      }
     }
 
     if (tracking?.compacted) {

@@ -15,7 +15,7 @@ export function isFurtherLeanPromptModel(_model: string): boolean {
 }
 
 // Fourth model check of isLeanPromptModel; matches no model
-function isRemainingLeanPromptModel(_model: string): boolean {
+export function isRemainingLeanPromptModel(_model: string): boolean {
   return false
 }
 

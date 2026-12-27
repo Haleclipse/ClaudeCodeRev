@@ -90,6 +90,109 @@ type StopHookResult = {
   preventContinuation: boolean
 }
 
+// Stop hooks of a turn that ends early, leaving the next one to its scheduled
+// wakeup: their messages and errors surface as usual, but a block or a
+// stop-continuation is only logged
+export async function* handleStopHooksForYield(
+  messagesForQuery: Message[],
+  assistantMessages: AssistantMessage[],
+  systemPrompt: SystemPrompt,
+  userContext: { [k: string]: string },
+  systemContext: { [k: string]: string },
+  toolUseContext: ToolUseContext,
+  querySource: QuerySource,
+  stopHookActive?: boolean,
+): AsyncGenerator<
+  | StreamEvent
+  | RequestStartEvent
+  | Message
+  | TombstoneMessage
+  | ToolUseSummaryMessage,
+  void
+> {
+  const messages = [...messagesForQuery, ...assistantMessages]
+  if (querySource.startsWith('repl_main_thread') || querySource === 'sdk') {
+    saveCacheSafeParams(
+      createCacheSafeParams({
+        messages,
+        systemPrompt,
+        userContext,
+        systemContext,
+        toolUseContext,
+        querySource,
+      }),
+    )
+  }
+  if (feature('CHICAGO_MCP') && !toolUseContext.agentId) {
+    await cleanupComputerUseAfterTurn(toolUseContext).catch(() => {})
+  }
+
+  const hookStartTime = Date.now()
+  try {
+    const appState = toolUseContext.getAppState()
+    const generator = executeStopHooks(
+      appState.toolPermissionContext.mode,
+      toolUseContext.abortController.signal,
+      undefined,
+      stopHookActive,
+      toolUseContext.agentId,
+      toolUseContext,
+      messages,
+      toolUseContext.agentType,
+    )
+    const hookErrors: string[] = []
+    for await (const result of generator) {
+      if (result.message) {
+        yield result.message
+        if (result.message.type === 'attachment') {
+          const attachment = result.message.attachment
+          if (
+            'hookEvent' in attachment &&
+            (attachment.hookEvent === 'Stop' ||
+              attachment.hookEvent === 'SubagentStop')
+          ) {
+            if (attachment.type === 'hook_non_blocking_error') {
+              hookErrors.push(
+                attachment.stderr || `Exit code ${attachment.exitCode}`,
+              )
+            } else if (attachment.type === 'hook_error_during_execution') {
+              hookErrors.push(attachment.content)
+            }
+          }
+        }
+      }
+      if (result.blockingError || result.preventContinuation) {
+        logForDebugging(
+          `[loop-tick] Stop hook block discarded (turn is yielding to a cron): ${result.blockingError?.blockingError ?? result.stopReason ?? 'preventContinuation'}`,
+        )
+      }
+    }
+    if (hookErrors.length > 0) {
+      const expandShortcut = getShortcutDisplay(
+        'app:toggleTranscript',
+        'Global',
+        'ctrl+o',
+      )
+      toolUseContext.addNotification?.({
+        key: 'stop-hook-error',
+        text: `Stop hook error occurred \u00b7 ${expandShortcut} to see`,
+        priority: 'immediate',
+      })
+    }
+  } catch (error) {
+    logEvent('tengu_stop_hook_error', {
+      duration: Date.now() - hookStartTime,
+      queryChainId: toolUseContext.queryTracking
+        ?.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      queryDepth: toolUseContext.queryTracking?.depth,
+    })
+    yield createSystemMessage(
+      `Stop hook failed: ${errorMessage(error)}`,
+      'warning',
+    )
+  }
+}
+
 export async function* handleStopHooks(
   messagesForQuery: Message[],
   assistantMessages: AssistantMessage[],
