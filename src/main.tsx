@@ -52,6 +52,7 @@ import { createSortedHelpConfig } from 'src/cli/commanderHelp.js'
 import { registerMcpCommands } from 'src/cli/mcpCommand.js'
 import { cliError, cliWarn } from './cli/exit.js'
 import { validateSdkUrlHost } from './cli/sdkUrlGuard.js'
+import { resolveFallbackModelOption } from './cli/startupOptions.js'
 import { TREE_CHARS } from './constants/figures.js'
 import { getOauthConfig } from './constants/oauth.js'
 import { getRemoteSessionUrl } from './constants/product.js'
@@ -3115,8 +3116,11 @@ async function run(): Promise<CommanderCommand> {
       // NOTE: Model resolution happens after setup() to ensure trust is established before AWS auth
       const userSpecifiedModel =
         options.model === 'default' ? getDefaultMainLoopModel() : options.model
-      const userSpecifiedFallbackModel =
-        fallbackModel === 'default' ? getDefaultMainLoopModel() : fallbackModel
+      const userSpecifiedFallbackModel = resolveFallbackModelOption({
+        cli: { fallbackModel },
+        env: process.env,
+        settings: {},
+      })
 
       // Reuse preSetupCwd unless setup() chdir'd (worktreeEnabled). Saves a
       // getCwd() syscall in the common path.

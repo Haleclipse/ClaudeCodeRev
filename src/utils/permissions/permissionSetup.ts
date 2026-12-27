@@ -8,6 +8,7 @@ import {
   setHasExitedPlanMode,
   setNeedsAutoModeExitAttachment,
 } from '../../bootstrap/state.js'
+import { resolvePermissionModeOption } from '../../cli/startupOptions.js'
 import type {
   ToolPermissionContext,
   ToolPermissionRulesBySource,
@@ -29,10 +30,7 @@ import {
 } from '../settings/settings.js'
 import { isScrubEnabled } from '../subprocessEnv.js'
 import { getLeaderToolUseConfirmQueue } from '../swarm/leaderPermissionBridge.js'
-import {
-  type PermissionMode,
-  permissionModeFromString,
-} from './PermissionMode.js'
+import type { PermissionMode } from './PermissionMode.js'
 import { applyPermissionRulesToPermissionContext } from './permissions.js'
 import { loadAllPermissionRulesFromDisk } from './permissionsLoader.js'
 
@@ -814,132 +812,21 @@ export function initialPermissionModeFromCLI({
     return { mode: 'default', notification: overridden ? message : undefined }
   }
 
-  const settings = getSettings_DEPRECATED() || {}
-
-  // Check GrowthBook gate first - highest precedence
-  const growthBookDisableBypassPermissionsMode =
-    getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_disable_bypass_permissions_mode',
-      false,
-    )
-
-  // Then check settings - lower precedence
-  const settingsDisableBypassPermissionsMode =
-    settings.permissions?.disableBypassPermissionsMode === 'disable'
-
-  // Statsig gate takes precedence over settings
-  const disableBypassPermissionsMode =
-    growthBookDisableBypassPermissionsMode ||
-    settingsDisableBypassPermissionsMode
-
-  // Sync circuit-breaker check (cached GB read). Prevents the
-  // AutoModeOptInDialog from showing in showSetupScreens() when auto can't
-  // actually be entered. autoModeFlagCli still carries intent through to
-  // verifyAutoModeGateAccess, which notifies the user why.
-  const autoModeCircuitBrokenSync = feature('TRANSCRIPT_CLASSIFIER')
-    ? getAutoModeEnabledStateIfCached() === 'disabled'
-    : false
-
-  // Modes in order of priority
-  const orderedModes: PermissionMode[] = []
-  let notification: string | undefined
-
-  if (dangerouslySkipPermissions) {
-    orderedModes.push('bypassPermissions')
-  }
-  if (permissionModeCli) {
-    const parsedMode = permissionModeFromString(permissionModeCli)
-    if (feature('TRANSCRIPT_CLASSIFIER') && parsedMode === 'auto') {
-      if (autoModeCircuitBrokenSync) {
-        logForDebugging(
-          'auto mode circuit breaker active (cached) — falling back to default',
-          { level: 'warn' },
-        )
-      } else {
-        orderedModes.push('auto')
-      }
-    } else {
-      orderedModes.push(parsedMode)
-    }
-  }
-  if (agentPermissionMode) {
-    if (agentPermissionMode === 'auto' && autoModeCircuitBrokenSync) {
-      logForDebugging(
-        'agent frontmatter requested auto mode but circuit breaker active — falling through',
-        { level: 'warn' },
-      )
-    } else {
-      orderedModes.push(agentPermissionMode)
-    }
-  }
-  if (settings.permissions?.defaultMode) {
-    const settingsMode = settings.permissions.defaultMode as PermissionMode
-    // CCR only supports acceptEdits and plan — ignore other defaultModes from
-    // settings (e.g. bypassPermissions would otherwise silently grant full
-    // access in a remote environment).
-    if (
-      isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
-      !['acceptEdits', 'plan', 'default'].includes(settingsMode)
-    ) {
-      logForDebugging(
-        `settings defaultMode "${settingsMode}" is not supported in CLAUDE_CODE_REMOTE — only acceptEdits and plan are allowed`,
-        { level: 'warn' },
-      )
-      logEvent('tengu_ccr_unsupported_default_mode_ignored', {
-        mode: settingsMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-    }
-    // auto from settings requires the same gate check as from CLI
-    else if (feature('TRANSCRIPT_CLASSIFIER') && settingsMode === 'auto') {
-      if (autoModeCircuitBrokenSync) {
-        logForDebugging(
-          'auto mode circuit breaker active (cached) — falling back to default',
-          { level: 'warn' },
-        )
-      } else {
-        orderedModes.push('auto')
-      }
-    } else {
-      orderedModes.push(settingsMode)
-    }
-  }
-
-  let result: { mode: PermissionMode; notification?: string } | undefined
-
-  for (const mode of orderedModes) {
-    if (mode === 'bypassPermissions' && disableBypassPermissionsMode) {
-      if (growthBookDisableBypassPermissionsMode) {
-        logForDebugging('bypassPermissions mode is disabled by feature gate', {
-          level: 'warn',
-        })
-        notification =
-          'Bypass permissions mode was disabled by your organization policy'
-      } else {
-        logForDebugging('bypassPermissions mode is disabled by settings', {
-          level: 'warn',
-        })
-        notification = 'Bypass permissions mode was disabled by settings'
-      }
-      continue // Skip this mode if it's disabled
-    }
-
-    result = { mode, notification } // Use the first valid mode
-    break
-  }
-
-  if (!result) {
-    result = { mode: 'default', notification }
-  }
-
-  if (!result) {
-    result = { mode: 'default', notification }
-  }
+  // The scrub case is handled above, so the resolver does not see the variable
+  const result = resolvePermissionModeOption({
+    cli: { permissionMode: permissionModeCli, dangerouslySkipPermissions },
+    env: { ...process.env, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: undefined },
+    settings: getSettings_DEPRECATED() || {},
+    agentFrontmatter: agentPermissionMode
+      ? { permissionMode: agentPermissionMode }
+      : undefined,
+  })
 
   if (feature('TRANSCRIPT_CLASSIFIER') && result.mode === 'auto') {
     autoModeStateModule?.setAutoModeActive(true)
   }
 
-  return result
+  return { mode: result.mode, notification: result.notification }
 }
 
 export function parseToolListFromCLI(tools: string[]): string[] {
