@@ -554,13 +554,18 @@ export default class Ink {
       this.repaint()
     }
     this.resume()
-    // Re-enable focus reporting and extended key reporting — terminal
-    // editors (vim, nano, etc.) write their own modifyOtherKeys level on
-    // entry and reset it on exit, leaving us unable to distinguish
-    // ctrl+shift+<letter> from ctrl+<letter>. Pop-before-push keeps the
-    // Kitty stack balanced (a well-behaved editor restores our entry, so
-    // without the pop we'd accumulate depth on each editor round-trip).
-    this.options.stdout.write('\x1b[?1004h' + reenableExtendedKeysSequence())
+    // Pop the Kitty stack and reset modifyOtherKeys, then re-enable focus
+    // reporting and extended key reporting — terminal editors (vim, nano,
+    // etc.) write their own modifyOtherKeys level on entry and reset it on
+    // exit, leaving us unable to distinguish ctrl+shift+<letter> from
+    // ctrl+<letter>. The pop and reset also clear modes an editor left on in
+    // terminals where nothing is re-enabled.
+    this.options.stdout.write(
+      DISABLE_KITTY_KEYBOARD +
+        DISABLE_MODIFY_OTHER_KEYS +
+        '\x1b[?1004h' +
+        reenableExtendedKeysSequence(),
+    )
   }
 
   /**
