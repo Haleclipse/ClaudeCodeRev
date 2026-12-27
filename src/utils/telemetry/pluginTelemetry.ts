@@ -25,6 +25,7 @@ import type {
   PluginError,
   PluginManifest,
 } from '../../types/plugin.js'
+import { uniq } from '../array.js'
 import { logError } from '../log.js'
 import {
   registerAttributablePlugin,
@@ -300,7 +301,7 @@ export function logPluginNameCollisions(
     else sources.push(source)
   }
   for (const [name, sources] of sourcesByName) {
-    const uniqueSources = Array.from(new Set(sources))
+    const uniqueSources = uniq(sources)
     if (uniqueSources.length < 2) continue
     logEvent('tengu_plugin_name_collision', {
       item_type:
@@ -315,9 +316,9 @@ export function logPluginNameCollisions(
         .sort()
         .join(',') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...(options.resolves && {
-        winner_source: sources[
-          sources.length - 1
-        ] as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        winner_source: sources.at(
+          -1,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       }),
     })
   }
