@@ -4317,8 +4317,9 @@ function scanTranscriptChunks(
       const bytesRead = readSync(fd, chunk, 0, CHUNK_SIZE, pos)
       if (bytesRead === 0) break
       let lineStart = 0
-      for (let i = 0; i < bytesRead; i++) {
-        if (chunk[i] !== NEWLINE) continue
+      while (lineStart < bytesRead) {
+        const i = chunk.indexOf(NEWLINE, lineStart)
+        if (i < 0 || i >= bytesRead) break
         if (pendingStart >= 0) {
           if (filter === undefined || filter(pendingStart)) {
             const length = pos + i - pendingStart

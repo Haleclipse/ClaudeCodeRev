@@ -71,13 +71,14 @@ export function applyGrouping(
   >()
 
   for (const msg of messages) {
-    const info = getToolUseInfo(msg)
-    if (info && toolsWithGrouping.has(info.toolName)) {
-      const key = `${info.messageId}:${info.toolName}`
-      const group = groups.get(key) ?? []
-      group.push(msg as NormalizedAssistantMessage<BetaToolUseBlock>)
-      groups.set(key, group)
-    }
+    if (msg.type !== 'assistant') continue
+    const content = msg.message.content[0]
+    if (content?.type !== 'tool_use' || !toolsWithGrouping.has(content.name))
+      continue
+    const key = `${msg.message.id}:${content.name}`
+    const group = groups.get(key) ?? []
+    group.push(msg as NormalizedAssistantMessage<BetaToolUseBlock>)
+    groups.set(key, group)
   }
 
   // Identify valid groups (2+ items) and collect their tool use IDs
@@ -97,6 +98,9 @@ export function applyGrouping(
         }
       }
     }
+  }
+  if (validGroups.size === 0) {
+    return { messages }
   }
 
   // Collect result messages for grouped tool_uses

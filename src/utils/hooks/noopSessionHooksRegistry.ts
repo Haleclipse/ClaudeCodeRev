@@ -6,10 +6,6 @@ import type { SessionHooksRegistry } from './sessionHooks.js'
  */
 export const NOOP_SESSION_HOOKS_REGISTRY: SessionHooksRegistry = {
   add() {},
-  addFunction() {
-    return ''
-  },
   remove() {},
-  removeFunction() {},
   clear() {},
 }
