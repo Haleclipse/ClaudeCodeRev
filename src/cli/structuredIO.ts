@@ -29,6 +29,11 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
+import {
+  isUserActionMessage,
+  isUserDialogRequest,
+  recordUserActivity,
+} from 'src/services/userActivity.js'
 import type { Tool, ToolPermissionContext, ToolUseContext } from 'src/Tool.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from 'src/tools/AskUserQuestionTool/prompt.js'
 import { suggestionForExactCommand } from 'src/tools/BashTool/bashPermissions.js'
@@ -529,6 +534,8 @@ export class StructuredIO {
         ) {
           this.onControlRequestResolved(message.response.request_id)
         }
+        // An error response is an answer too
+        if (isUserDialogRequest(request.request)) recordUserActivity()
 
         if (message.response.subtype === 'error') {
           request.reject(new Error(message.response.error))
@@ -550,6 +557,7 @@ export class StructuredIO {
         }
         return undefined
       }
+      if (isUserActionMessage(message)) recordUserActivity()
       if (
         message.type !== 'user' &&
         message.type !== 'bash_command' &&
