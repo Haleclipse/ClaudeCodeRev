@@ -18,7 +18,9 @@ let previousWrite: Promise<void> = Promise.resolve()
  * Runs `fn` holding the credential write lock: writers in this process queue
  * up, then take a file lock on `<config dir>/.storage-write`.
  */
-async function withStorageWriteLock<T>(fn: () => T): Promise<T> {
+async function withStorageWriteLock<T>(
+  fn: () => T | Promise<T>,
+): Promise<T> {
   if (writeLockHeld.getStore()) return fn()
   const previous = previousWrite
   const current = withResolvers<void>()
