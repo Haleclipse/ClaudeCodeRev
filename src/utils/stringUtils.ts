@@ -80,9 +80,34 @@ const LONE_SURROGATE_RE =
 const LONE_SURROGATE_GLOBAL_RE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
 
+// The engine's own surrogate check and repair, where it has them
+type WellFormedMethods = {
+  isWellFormed?: () => boolean
+  toWellFormed?: () => string
+}
+const nativeIsWellFormed =
+  typeof (String.prototype as WellFormedMethods).isWellFormed === 'function'
+    ? (Function.prototype.call.bind(
+        (String.prototype as WellFormedMethods).isWellFormed!,
+      ) as (str: string) => boolean)
+    : undefined
+const nativeToWellFormed =
+  typeof (String.prototype as WellFormedMethods).toWellFormed === 'function'
+    ? (Function.prototype.call.bind(
+        (String.prototype as WellFormedMethods).toWellFormed!,
+      ) as (str: string) => string)
+    : undefined
+
 /** True when `str` contains no unpaired surrogate. */
 export function isSurrogateSafe(str: string): boolean {
+  if (nativeIsWellFormed) return nativeIsWellFormed(str)
   return !LONE_SURROGATE_RE.test(str)
+}
+
+/** `str` with unpaired surrogates replaced by U+FFFD */
+function toWellFormedString(str: string): string {
+  if (nativeToWellFormed) return nativeToWellFormed(str)
+  return str.replace(LONE_SURROGATE_GLOBAL_RE, '\uFFFD')
 }
 
 /**
@@ -100,7 +125,7 @@ export function replaceLoneSurrogatesInPlace(value: unknown): boolean {
         const item = node[i]
         if (typeof item === 'string') {
           if (!isSurrogateSafe(item)) {
-            node[i] = item.replace(LONE_SURROGATE_GLOBAL_RE, '\uFFFD')
+            node[i] = toWellFormedString(item)
             changed = true
           }
         } else if (item !== null && typeof item === 'object') {
@@ -113,7 +138,7 @@ export function replaceLoneSurrogatesInPlace(value: unknown): boolean {
         const item = record[key]
         if (typeof item === 'string') {
           if (!isSurrogateSafe(item)) {
-            record[key] = item.replace(LONE_SURROGATE_GLOBAL_RE, '\uFFFD')
+            record[key] = toWellFormedString(item)
             changed = true
           }
         } else if (item !== null && typeof item === 'object') {
