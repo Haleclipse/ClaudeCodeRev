@@ -2011,11 +2011,23 @@ function JobRow({
   const href = result ? toLink(result) : null
   const resultText = href ? undefined : result
   const lastEvent = outcome !== 'success' ? logTail || undefined : undefined
+  // On the focused row of the originating session: what it is blocked or
+  // failed on, when it says
+  const originReason =
+    isOrigin && isFocused
+      ? job.state.tempo === 'blocked'
+        ? job.state.needs
+        : outcome === 'failure'
+          ? job.state.detail
+          : undefined
+      : undefined
   // While the session is active, show its latest event, falling back to its
   // detail; a blocked one shows what it needs
   const summary =
     isOrigin && isFocused
-      ? `${figures.arrowRight} to return`
+      ? originReason
+        ? `${flattenDetail(originReason)} · ${figures.arrowRight}`
+        : `${figures.arrowRight} to return`
       : outcome === 'success'
         ? flattenDetail(resultText || job.state.detail)
         : (job.state.tempo === 'active' && flattenDetail(lastEvent ?? '')) ||
@@ -2078,7 +2090,7 @@ function JobRow({
         ) : deleteArmed ? (
           <Text color="error" wrap="truncate">
             {deleteArmed.justKilled
-              ? 'stopped. ctrl+x again to delete.'
+              ? 'stopped · ctrl+x again to delete'
               : 'ctrl+x again to delete'}
           </Text>
         ) : (
@@ -4365,7 +4377,7 @@ export function FleetView({
       return bucket === 'blocked' || bucket === 'working'
     }),
     enterAction = canDispatch
-      ? 'dispatch'
+      ? 'create'
       : focusedJob && needsRespawn(focusedJob.state)
         ? 'resume'
         : 'open',
@@ -4406,13 +4418,10 @@ export function FleetView({
         stickyScroll
       >
         <Box gap={2} marginBottom={1}>
-          <Clawd />
+          {columns >= 70 && <Clawd />}
           <Box flexDirection="column">
             <Text>
               <Text bold>Claude Code</Text>{' '}
-              <Text color="claude" bold>
-                Agents
-              </Text>{' '}
               <Text dimColor>v{version}</Text>
             </Text>
             <Text dimColor>
@@ -4577,6 +4586,11 @@ export function FleetView({
         {sortedJobs.length === 0 && !query && (
           <Box paddingLeft={2}>{emptyState}</Box>
         )}
+        {sortedJobs.length === 0 && !!query && !parsed && (
+          <Box paddingLeft={2}>
+            <Text dimColor>no sessions match</Text>
+          </Box>
+        )}
       </ScrollBox>
       <Box flexShrink={0} flexDirection="column" marginTop={1}>
         {/* Notifications show on the line above the prompt */}
@@ -4709,18 +4723,19 @@ export function FleetView({
                     format={{ keyCase: 'lower' }}
                   />
                 )}
-                {focusedJob && query === '' && (
+                {focusedJob && query === '' && columns >= 55 && (
                   <KeyboardShortcutHint
                     chord=" "
                     action="reply"
                     format={{ keyCase: 'lower' }}
                   />
                 )}
-                {focusedJob && !isFocusedPending && query === '' ? (
-                  <KeyboardShortcutHint chord="ctrl+x" action="delete" />
-                ) : !isDispatchMode && focusedGroupJobs.length > 0 ? (
-                  <KeyboardShortcutHint chord="ctrl+x" action="delete all" />
-                ) : null}
+                {columns >= 80 &&
+                  (focusedJob && !isFocusedPending && query === '' ? (
+                    <KeyboardShortcutHint chord="ctrl+x" action="delete" />
+                  ) : !isDispatchMode && focusedGroupJobs.length > 0 ? (
+                    <KeyboardShortcutHint chord="ctrl+x" action="delete all" />
+                  ) : null)}
                 {query !== '' && (
                   <KeyboardShortcutHint
                     chord="escape"
@@ -4870,6 +4885,7 @@ function ShortcutsPanel({
       `alt+1${altOpenCount > 1 ? `-${altOpenCount}` : ''} to open`,
     )
   }
+  shortcuts.push('esc to quit')
   shortcuts.push('? to close')
   const columns: string[][] = []
   for (let i = 0; i < shortcuts.length; i += 2) {

@@ -3,6 +3,7 @@ import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 import { isBackgroundAgentsDisabled } from '../../cli/fleetOptOut.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
+import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { CLAUDE_CODE_GUIDE_AGENT } from './built-in/claudeCodeGuideAgent.js'
 import { EXPLORE_AGENT } from './built-in/exploreAgent.js'
 import { GENERAL_PURPOSE_AGENT } from './built-in/generalPurposeAgent.js'
@@ -47,7 +48,8 @@ export function getBuiltInAgents(): AgentDefinition[] {
 
   if (
     !isBackgroundAgentsDisabled() &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false)
+    (isEssentialTrafficOnly() ||
+      getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false))
   ) {
     /* eslint-disable @typescript-eslint/no-require-imports */
     const { CLAUDE_AGENT } =

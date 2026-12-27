@@ -7,6 +7,7 @@ import {
   hasGrowthBookEnvOverride,
   initializeGrowthBook,
 } from '../services/analytics/growthbook.js'
+import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
 import { withTimeout } from '../utils/sleep.js'
 import { capitalize } from '../utils/stringUtils.js'
@@ -15,14 +16,16 @@ import { isBackgroundAgentsDisabled } from './fleetOptOut.js'
 export function isAgentsFleetEnabled(): boolean {
   return (
     !isBackgroundAgentsDisabled() &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false)
+    (isEssentialTrafficOnly() ||
+      getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false))
   )
 }
 
 /**
- * Get the inputs of `isAgentsFleetEnabled` ready: load the settings and, unless
- * the answer is already known and `tengu_quiet_harbor` is cached too, give
- * GrowthBook up to 1500ms to initialize.
+ * Get the inputs of `isAgentsFleetEnabled` ready: load the settings, then give
+ * GrowthBook up to 1500ms to initialize. No wait with essential traffic only,
+ * when disabled, with an environment override of `tengu_slate_meadow`, or when
+ * it is cached as true and `tengu_quiet_harbor` is cached too.
  */
 export async function ensureFleetGateHydrated(): Promise<void> {
   if (getSessionSettingsCache() === null) {
@@ -32,9 +35,10 @@ export async function ensureFleetGateHydrated(): Promise<void> {
     getSettingsWithErrors()
   }
   if (
+    isEssentialTrafficOnly() ||
     isBackgroundAgentsDisabled() ||
     hasGrowthBookEnvOverride('tengu_slate_meadow') ||
-    (hasGrowthBookCachedValue('tengu_slate_meadow') &&
+    (getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false) &&
       hasGrowthBookCachedValue('tengu_quiet_harbor'))
   ) {
     return
