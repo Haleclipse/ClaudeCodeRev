@@ -147,10 +147,15 @@ const DATADOG_ALLOWED_EVENTS = new Set([
 
 const TAG_FIELDS = [
   'arch',
+  'classifierModel',
+  'classifierStage',
   'clientType',
   'decision',
   'entrypoint',
+  'errorKind',
   'errorType',
+  'failureKind',
+  'fastPath',
   'sessionKind',
   'http_status_range',
   'http_status',
@@ -160,6 +165,7 @@ const TAG_FIELDS = [
   'outcome',
   'platform',
   'provider',
+  'reason',
   'skillMode',
   'coachMode',
   'source',

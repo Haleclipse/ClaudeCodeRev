@@ -788,13 +788,15 @@ export function logAPISuccessAndDuration({
     attribution,
   })
   // Log API request event for OTLP
+  const reportedCost = Number.isFinite(costUSD) ? costUSD : 0
   void logOTelEvent('api_request', {
     model,
     input_tokens: usage.input_tokens,
     output_tokens: usage.output_tokens,
     cache_read_tokens: usage.cache_read_input_tokens,
     cache_creation_tokens: usage.cache_creation_input_tokens,
-    cost_usd: costUSD,
+    cost_usd: reportedCost,
+    cost_usd_micros: Math.round(reportedCost * 1_000_000),
     duration_ms: durationMs,
     request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
