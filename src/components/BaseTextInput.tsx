@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import { renderPlaceholder } from '../hooks/renderPlaceholder.js'
 import { usePasteHandler } from '../hooks/usePasteHandler.js'
 import type { DOMElement } from '../ink/dom.js'
@@ -9,6 +9,7 @@ import type {
   BaseInputState,
   BaseTextInputProps,
 } from '../types/textInputTypes.js'
+import { isNativeCursorEnabled } from '../utils/nativeCursor.js'
 import type { TextHighlight } from '../utils/textHighlighting.js'
 import { HighlightedInput } from './PromptInput/ShimmeredInput.js'
 
@@ -53,10 +54,13 @@ export function BaseTextInput({
   })
   // The same Box is also the focus target for keyboard and paste events.
   const boxRef = useRef<DOMElement | null>(null)
-  const setBoxRef = (node: DOMElement | null) => {
-    boxRef.current = node
-    cursorRef(node)
-  }
+  const setBoxRef = useCallback(
+    (node: DOMElement | null) => {
+      boxRef.current = node
+      cursorRef(node)
+    },
+    [cursorRef],
+  )
 
   // onKeyDownBefore runs first; if it prevents default or stops immediate
   // propagation, the input state never sees the key.
@@ -82,10 +86,11 @@ export function BaseTextInput({
   const isFocused = props.focus !== false
   useKeepFocus(boxRef, isFocused)
 
+  const nativeCursor = useMemo(isNativeCursorEnabled, [])
   const { showPlaceholder, renderedPlaceholder } = renderPlaceholder({
     placeholder: props.placeholder,
     value: props.value,
-    showCursor: props.showCursor,
+    showCursor: props.showCursor && !nativeCursor,
     focus: props.focus,
     terminalFocus,
     invert,

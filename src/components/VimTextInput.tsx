@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useMemo } from 'react'
 import { useClipboardImageHint } from '../hooks/useClipboardImageHint.js'
 import { useVimInput } from '../hooks/useVimInput.js'
 import { invertText } from '../ink/colorize.js'
 import { Box, color, useTerminalFocus, useTheme } from '../ink.js'
 import type { VimTextInputProps } from '../types/textInputTypes.js'
+import { isNativeCursorEnabled } from '../utils/nativeCursor.js'
 import type { TextHighlight } from '../utils/textHighlighting.js'
 import { BaseTextInput } from './BaseTextInput.js'
 
@@ -14,6 +15,7 @@ export type Props = VimTextInputProps & {
 export default function VimTextInput(props: Props): React.ReactNode {
   const [theme] = useTheme()
   const isTerminalFocused = useTerminalFocus()
+  const nativeCursor = useMemo(isNativeCursorEnabled, [])
 
   // Show hint when terminal regains focus and clipboard has an image
   useClipboardImageHint(isTerminalFocused, !!props.onImagePaste)
@@ -33,7 +35,7 @@ export default function VimTextInput(props: Props): React.ReactNode {
     focus: props.focus,
     mask: props.mask,
     multiline: props.multiline,
-    cursorChar: props.showCursor ? ' ' : '',
+    cursorChar: props.showCursor && !nativeCursor ? ' ' : '',
     highlightPastedText: props.highlightPastedText,
     invert: isTerminalFocused ? invertText : (text: string) => text,
     themeText: color('text', theme),

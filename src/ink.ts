@@ -6,6 +6,7 @@ import inkRender, {
   type RenderOptions,
   type Root,
 } from './ink/root.js'
+import { isNativeCursorEnabled } from './utils/nativeCursor.js'
 
 export type { RenderOptions, Instance, Root }
 
@@ -19,11 +20,21 @@ export async function render(
   node: ReactNode,
   options?: NodeJS.WriteStream | RenderOptions,
 ): Promise<Instance> {
-  return inkRender(withTheme(node), options)
+  // A bare stream goes through as is.
+  if (options !== undefined && 'write' in options) {
+    return inkRender(withTheme(node), options)
+  }
+  return inkRender(withTheme(node), {
+    nativeCursor: isNativeCursorEnabled(),
+    ...options,
+  })
 }
 
 export async function createRoot(options?: RenderOptions): Promise<Root> {
-  const root = await inkCreateRoot(options)
+  const root = await inkCreateRoot({
+    nativeCursor: isNativeCursorEnabled(),
+    ...options,
+  })
   return {
     ...root,
     render: node => root.render(withTheme(node)),

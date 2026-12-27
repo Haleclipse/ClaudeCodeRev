@@ -163,6 +163,8 @@ export type Options = {
   patchConsole: boolean
   waitUntilExit?: () => Promise<void>
   onFrame?: (event: FrameEvent) => void
+  /** Show the terminal's own cursor at the declared cursor position. */
+  nativeCursor?: boolean
 }
 
 export default class Ink {
@@ -273,9 +275,16 @@ export default class Ink {
   // for log-update's relative-move invariants). Alt-screen doesn't need
   // this — every frame begins with CSI H. null = no move emitted last frame.
   private displayCursor: { x: number; y: number } | null = null
+  // CLAUDE_CODE_ACCESSIBILITY, read once at construction.
+  private readonly accessibilityMode: boolean
+  // Whether the terminal cursor is currently shown (native cursor handling).
+  private nativeCursorVisible: boolean
 
   constructor(private readonly options: Options) {
     autoBind(this)
+
+    this.accessibilityMode = isEnvTruthy(process.env.CLAUDE_CODE_ACCESSIBILITY)
+    this.nativeCursorVisible = this.accessibilityMode
 
     if (this.options.patchConsole) {
       this.restoreConsole = this.patchConsole()
@@ -445,6 +454,7 @@ export default class Ink {
     // suspend. Clear displayCursor so the next frame's cursor preamble
     // doesn't emit a relative move from a stale park position.
     this.displayCursor = null
+    this.nativeCursorVisible = this.accessibilityMode
   }
 
   // NOT debounced. A debounce opens a window where stdout.columns is NEW
@@ -577,7 +587,7 @@ export default class Ink {
   ensureInteractive = (): void => {
     if (this.unsubscribeTTYHandlers || !this.options.stdout.isTTY) return
     // In accessibility mode, keep the native cursor visible for screen magnifiers and other tools
-    if (!isEnvTruthy(process.env.CLAUDE_CODE_ACCESSIBILITY)) {
+    if (!this.accessibilityMode) {
       this.options.stdout.write(HIDE_CURSOR)
     }
     this.options.stdout.on('resize', this.handleResize)
@@ -976,6 +986,15 @@ export default class Ink {
           }
         }
         this.displayCursor = target
+        // Hide the cursor while the frame is written and moved, then show it
+        // at the declared position.
+        if (this.options.nativeCursor) {
+          if (this.nativeCursorVisible) {
+            optimized.unshift({ type: 'cursorHide' })
+          }
+          optimized.push({ type: 'cursorShow' })
+          this.nativeCursorVisible = true
+        }
       } else {
         // Declaration cleared (input blur, unmount). Restore physical cursor
         // to frame.cursor before forgetting the park position — otherwise
@@ -992,6 +1011,14 @@ export default class Ink {
           }
         }
         this.displayCursor = null
+        if (
+          this.options.nativeCursor &&
+          this.nativeCursorVisible &&
+          !this.accessibilityMode
+        ) {
+          optimized.unshift({ type: 'cursorHide' })
+          this.nativeCursorVisible = false
+        }
       }
     }
 

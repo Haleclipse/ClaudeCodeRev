@@ -8,7 +8,7 @@ import { useVoiceCursor } from '../hooks/useVoiceCursor.js'
 import { invertText } from '../ink/colorize.js'
 import { Box, color, useTerminalFocus, useTheme } from '../ink.js'
 import type { BaseTextInputProps } from '../types/textInputTypes.js'
-import { isEnvTruthy } from '../utils/envUtils.js'
+import { isNativeCursorEnabled } from '../utils/nativeCursor.js'
 import type { TextHighlight } from '../utils/textHighlighting.js'
 import { BaseTextInput } from './BaseTextInput.js'
 
@@ -20,10 +20,7 @@ export default function TextInput(props: Props): React.ReactNode {
   const [theme] = useTheme()
   const isTerminalFocused = useTerminalFocus()
   // Hoisted to mount-time — this component re-renders on every keystroke.
-  const accessibilityEnabled = useMemo(
-    () => isEnvTruthy(process.env.CLAUDE_CODE_ACCESSIBILITY),
-    [],
-  )
+  const nativeCursor = useMemo(isNativeCursorEnabled, [])
   const voiceState = feature('VOICE_MODE')
     ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
       useVoiceState(s => s.voiceState)
@@ -43,12 +40,13 @@ export default function TextInput(props: Props): React.ReactNode {
   // warmup window is too short for a 1s-period pulse to register, and
   // driving TextInput re-renders at 50ms during warmup (while spaces
   // are simultaneously arriving every 30-80ms) causes visible stutter.
-  const canShowCursor = isTerminalFocused && !accessibilityEnabled
-  const invert: (text: string) => string = !canShowCursor
+  const invert: (text: string) => string = !isTerminalFocused
     ? (text: string) => text
     : voiceCursor
       ? () => chalk.hex(voiceCursor.hex)(voiceCursor.char)
-      : invertText
+      : nativeCursor
+        ? (text: string) => text
+        : invertText
 
   const textInputState = useTextInput({
     value: props.value,
