@@ -41,7 +41,11 @@ import {
   logFeatureOk,
   logFeatureSad,
 } from '../../services/analytics/featureHealth.js'
-import { getMaxVersion, shouldSkipVersion } from '../autoUpdater.js'
+import {
+  getMaxVersionPolicy,
+  shouldForceDowngrade,
+  shouldSkipVersion,
+} from '../autoUpdater.js'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { getGlobalConfig, saveGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
@@ -547,15 +551,23 @@ async function updateLatest(
   lockHolderPid?: number
 }> {
   const startTime = Date.now()
-  let version = await getLatestVersion(channelOrVersion)
   const { executable: executablePath } = getBaseDirectories()
+  const isChannel = !/^v?\d+\.\d+\.\d+(-\S+)?$/.test(channelOrVersion)
+  const { maxVersion, forceDowngradeEnabled } = await getMaxVersionPolicy()
+  // A forced downgrade installs maxVersion for a channel target, unless forced
+  const forcedDowngrade =
+    forceDowngradeEnabled &&
+    !forceReinstall &&
+    isChannel &&
+    !!maxVersion &&
+    shouldForceDowngrade(MACRO.VERSION, maxVersion, 'native_update')
+  let version = forcedDowngrade
+    ? maxVersion!
+    : await getLatestVersion(channelOrVersion)
 
   logForDebugging(`Checking for native installer update to version ${version}`)
 
-  const maxVersion = await getMaxVersion()
-  const isChannel = !/^v?\d+\.\d+\.\d+(-\S+)?$/.test(channelOrVersion)
-
-  if (channelOrVersion === 'latest') {
+  if (channelOrVersion === 'latest' && !forcedDowngrade) {
     const canary = getCanaryVersion()
     const canaryExceedsMax = canary && maxVersion && gt(canary, maxVersion)
     if (canary && gt(canary, version) && !canaryExceedsMax) {
@@ -571,27 +583,30 @@ async function updateLatest(
   }
 
   // Check if max version is set (server-side kill switch for auto-updates)
-  if (!forceReinstall) {
-    if (maxVersion && gt(version, maxVersion)) {
+  if (
+    !forcedDowngrade &&
+    !forceReinstall &&
+    maxVersion &&
+    gt(version, maxVersion)
+  ) {
+    logForDebugging(
+      `Native installer: maxVersion ${maxVersion} is set, capping update from ${version} to ${maxVersion}`,
+    )
+    // If we're already at or above maxVersion, skip the update entirely
+    if (gte(MACRO.VERSION, maxVersion)) {
       logForDebugging(
-        `Native installer: maxVersion ${maxVersion} is set, capping update from ${version} to ${maxVersion}`,
+        `Native installer: current version ${MACRO.VERSION} is already at or above maxVersion ${maxVersion}, skipping update`,
       )
-      // If we're already at or above maxVersion, skip the update entirely
-      if (gte(MACRO.VERSION, maxVersion)) {
-        logForDebugging(
-          `Native installer: current version ${MACRO.VERSION} is already at or above maxVersion ${maxVersion}, skipping update`,
-        )
-        logEvent('tengu_native_update_skipped_max_version', {
-          latency_ms: Date.now() - startTime,
-          max_version:
-            maxVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          available_version:
-            version as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
-        return { success: true, wasSkipped: true, latestVersion: version }
-      }
-      version = maxVersion
+      logEvent('tengu_native_update_skipped_max_version', {
+        latency_ms: Date.now() - startTime,
+        max_version:
+          maxVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        available_version:
+          version as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      return { success: true, wasSkipped: true, latestVersion: version }
     }
+    version = maxVersion
   }
 
   // Early exit: if we're already running this exact version AND both the version binary
@@ -621,6 +636,15 @@ async function updateLatest(
         version as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     return { success: true, wasSkipped: true, latestVersion: version }
+  }
+
+  if (forcedDowngrade) {
+    logEvent('tengu_native_update_forced_downgrade', {
+      from_version:
+        MACRO.VERSION as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      to_version:
+        version as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
   }
 
   // Track if we're actually installing or just symlinking

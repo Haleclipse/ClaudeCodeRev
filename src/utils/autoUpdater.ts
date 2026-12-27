@@ -3,6 +3,7 @@ import { constants as fsConstants } from 'fs'
 import { access, readdir, rename, rm, stat, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
+import { parse } from 'semver'
 import {
   logFeatureBad,
   logFeatureOk,
@@ -56,6 +57,8 @@ export type MaxVersionConfig = {
   ant?: string
   external_message?: string
   ant_message?: string
+  // Move installs above the cap back down to it
+  external_force_downgrade?: boolean
 }
 
 /**
@@ -110,14 +113,61 @@ This will ensure you have access to the latest features and improvements.
  * For ants, returns the `ant` field (dev version format).
  * For external users, returns the `external` field (clean semver).
  * This is used as a server-side kill switch to pause auto-updates during incidents.
- * Returns undefined if no cap is configured.
+ * Returns undefined if no cap is configured, or the configured value is not semver.
  */
 export async function getMaxVersion(): Promise<string | undefined> {
+  return (await getMaxVersionPolicy()).maxVersion
+}
+
+/** The maxVersion cap, and whether installs above it should be downgraded. */
+export async function getMaxVersionPolicy(): Promise<{
+  maxVersion: string | undefined
+  forceDowngradeEnabled: boolean
+}> {
   const config = await getMaxVersionConfig()
-  if (process.env.USER_TYPE === 'ant') {
-    return config.ant || undefined
+  const isAnt = process.env.USER_TYPE === 'ant'
+  const configured = (isAnt ? config.ant : config.external) || undefined
+  const maxVersion = configured
+    ? (parse(configured)?.version ?? undefined)
+    : undefined
+  if (configured && !maxVersion) {
+    logForDebugging(
+      `tengu_max_version_config has invalid version '${configured}' — ignoring`,
+      { level: 'error' },
+    )
+    logEvent('tengu_max_version_config_invalid', {
+      raw_value:
+        configured as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
   }
-  return config.external || undefined
+  return {
+    maxVersion,
+    forceDowngradeEnabled: config.external_force_downgrade === true,
+  }
+}
+
+/**
+ * Whether the forced downgrade to `maxVersion` applies: only when the current
+ * version is above it.
+ */
+export function shouldForceDowngrade(
+  currentVersion: string,
+  maxVersion: string,
+  source: 'auto_updater' | 'native_update',
+): boolean {
+  const installer =
+    source === 'native_update' ? 'Native installer' : 'AutoUpdater'
+  const current = parse(currentVersion)
+  if (current && current.compare(maxVersion) > 0) {
+    logForDebugging(
+      `${installer}: force-downgrade active — moving from ${currentVersion} to ${maxVersion}`,
+    )
+    return true
+  }
+  logForDebugging(
+    `${installer}: force-downgrade flag set but current ${currentVersion} is not above ${maxVersion} — taking normal upgrade path`,
+  )
+  return false
 }
 
 /**

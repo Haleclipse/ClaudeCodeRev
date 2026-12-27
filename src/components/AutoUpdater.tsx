@@ -10,9 +10,10 @@ import { Box, Text } from '../ink.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import {
   getLatestVersion,
-  getMaxVersion,
+  getMaxVersionPolicy,
   type InstallStatus,
   installGlobalPackage,
+  shouldForceDowngrade,
   shouldSkipVersion,
 } from '../utils/autoUpdater.js'
 import { getGlobalConfig, isAutoUpdaterDisabled } from '../utils/config.js'
@@ -25,7 +26,7 @@ import {
 } from '../utils/localInstaller.js'
 import { removeInstalledSymlink } from '../utils/nativeInstaller/index.js'
 import { getAutoUpdatesChannel } from '../utils/releaseChannel.js'
-import { gt, gte } from '../utils/semver.js'
+import { gt } from '../utils/semver.js'
 
 type Props = {
   isUpdating: boolean
@@ -85,138 +86,159 @@ export function AutoUpdater({
 
     const currentVersion = MACRO.VERSION
     const channel = getAutoUpdatesChannel()
-    let latestVersion = await getLatestVersion(channel)
+    const latestVersion = await getLatestVersion(channel)
 
     // Check if max version is set (server-side kill switch for auto-updates)
-    const maxVersion = await getMaxVersion()
-    if (maxVersion && latestVersion && gt(latestVersion, maxVersion)) {
-      logForDebugging(
-        `AutoUpdater: maxVersion ${maxVersion} is set, capping update from ${latestVersion} to ${maxVersion}`,
+    const { maxVersion, forceDowngradeEnabled } = await getMaxVersionPolicy()
+    let targetVersion: string | null = null
+    let isForcedDowngrade = false
+    if (forceDowngradeEnabled && maxVersion) {
+      isForcedDowngrade = shouldForceDowngrade(
+        currentVersion,
+        maxVersion,
+        'auto_updater',
       )
-      if (gte(currentVersion, maxVersion)) {
+      if (isForcedDowngrade) targetVersion = maxVersion
+    }
+    if (!targetVersion && latestVersion) {
+      if (maxVersion && gt(latestVersion, maxVersion)) {
         logForDebugging(
-          `AutoUpdater: current version ${currentVersion} is already at or above maxVersion ${maxVersion}, skipping update`,
+          `AutoUpdater: maxVersion ${maxVersion} is set, capping update from ${latestVersion} to ${maxVersion}`,
         )
-        setVersions({ global: currentVersion, latest: latestVersion })
-        return
+        if (gt(maxVersion, currentVersion)) {
+          targetVersion = maxVersion
+        } else {
+          logForDebugging(
+            `AutoUpdater: current version ${currentVersion} is already at or above maxVersion ${maxVersion}, skipping update`,
+          )
+        }
+      } else if (gt(latestVersion, currentVersion)) {
+        targetVersion = latestVersion
       }
-      latestVersion = maxVersion
     }
 
-    setVersions({ global: currentVersion, latest: latestVersion })
+    setVersions({
+      global: currentVersion,
+      latest: targetVersion ?? latestVersion,
+    })
 
-    // Check if update needed and perform update
-    if (
-      currentVersion &&
-      latestVersion &&
-      !gte(currentVersion, latestVersion) &&
-      !shouldSkipVersion(latestVersion)
-    ) {
-      const startTime = Date.now()
-      onChangeIsUpdating(true)
-
-      // Remove native installer symlink since we're using JS-based updates
-      // But only if user hasn't migrated to native installation, and not
-      // when DISABLE_INSTALLATION_CHECKS is set
-      const config = getGlobalConfig()
-      if (
-        config.installMethod !== 'native' &&
-        !isEnvTruthy(process.env.DISABLE_INSTALLATION_CHECKS)
-      ) {
-        await removeInstalledSymlink()
-      }
-
-      // Detect actual running installation type
-      const installationType = await getCurrentInstallationType()
-      logForDebugging(
-        `AutoUpdater: Detected installation type: ${installationType}`,
-      )
-
-      // Skip update for development builds
-      if (installationType === 'development') {
-        logForDebugging('AutoUpdater: Cannot auto-update development build')
-        onChangeIsUpdating(false)
-        return
-      }
-
-      // Choose the appropriate update method based on what's actually running
-      let installStatus: InstallStatus
-      let updateMethod: 'local' | 'global'
-
-      if (installationType === 'npm-local') {
-        // Use local update for local installations
-        logForDebugging('AutoUpdater: Using local update method')
-        updateMethod = 'local'
-        installStatus = await installOrUpdateClaudePackage(channel)
-      } else if (installationType === 'npm-global') {
-        // Use global update for global installations
-        logForDebugging('AutoUpdater: Using global update method')
-        updateMethod = 'global'
-        installStatus = await installGlobalPackage()
-      } else if (installationType === 'native') {
-        // This shouldn't happen - native should use NativeAutoUpdater
-        logForDebugging(
-          'AutoUpdater: Unexpected native installation in non-native updater',
-        )
-        onChangeIsUpdating(false)
-        return
-      } else {
-        // Fallback to config-based detection for unknown types
-        logForDebugging(
-          `AutoUpdater: Unknown installation type, falling back to config`,
-        )
-        const isMigrated = config.installMethod === 'local'
-        updateMethod = isMigrated ? 'local' : 'global'
-
-        if (isMigrated) {
-          installStatus = await installOrUpdateClaudePackage(channel)
-        } else {
-          installStatus = await installGlobalPackage()
-        }
-      }
-
-      onChangeIsUpdating(false)
-
-      if (installStatus === 'success') {
-        logEvent('tengu_auto_updater_success', {
-          fromVersion:
-            currentVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          toVersion:
-            latestVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          durationMs: Date.now() - startTime,
-          wasMigrated: updateMethod === 'local',
-          installationType:
-            installationType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
-      } else {
-        logEvent('tengu_auto_updater_fail', {
-          fromVersion:
-            currentVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          attemptedVersion:
-            latestVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          status:
-            installStatus as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          durationMs: Date.now() - startTime,
-          wasMigrated: updateMethod === 'local',
-          installationType:
-            installationType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
-      }
-
-      setAppState(prev => {
-        const current = prev.autoUpdaterResult
-        if (
-          current?.version === latestVersion &&
-          current?.status === installStatus
-        ) {
-          return prev
-        }
-        return {
-          ...prev,
-          autoUpdaterResult: { version: latestVersion, status: installStatus },
-        }
+    // Perform the update when there is a target version
+    if (!targetVersion || shouldSkipVersion(targetVersion)) {
+      return
+    }
+    if (isForcedDowngrade) {
+      logEvent('tengu_auto_updater_forced_downgrade', {
+        from_version:
+          currentVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        to_version:
+          targetVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
     }
+    const startTime = Date.now()
+    onChangeIsUpdating(true)
+
+    // Remove native installer symlink since we're using JS-based updates
+    // But only if user hasn't migrated to native installation, and not
+    // when DISABLE_INSTALLATION_CHECKS is set
+    const config = getGlobalConfig()
+    if (
+      config.installMethod !== 'native' &&
+      !isEnvTruthy(process.env.DISABLE_INSTALLATION_CHECKS)
+    ) {
+      await removeInstalledSymlink()
+    }
+
+    // Detect actual running installation type
+    const installationType = await getCurrentInstallationType()
+    logForDebugging(
+      `AutoUpdater: Detected installation type: ${installationType}`,
+    )
+
+    // Skip update for development builds
+    if (installationType === 'development') {
+      logForDebugging('AutoUpdater: Cannot auto-update development build')
+      onChangeIsUpdating(false)
+      return
+    }
+
+    // Choose the appropriate update method based on what's actually running
+    let installStatus: InstallStatus
+    let updateMethod: 'local' | 'global'
+
+    if (installationType === 'npm-local') {
+      // Use local update for local installations
+      logForDebugging('AutoUpdater: Using local update method')
+      updateMethod = 'local'
+      installStatus = await installOrUpdateClaudePackage(
+        channel,
+        targetVersion,
+      )
+    } else if (installationType === 'npm-global') {
+      // Use global update for global installations
+      logForDebugging('AutoUpdater: Using global update method')
+      updateMethod = 'global'
+      installStatus = await installGlobalPackage(targetVersion)
+    } else if (installationType === 'native') {
+      // This shouldn't happen - native should use NativeAutoUpdater
+      logForDebugging(
+        'AutoUpdater: Unexpected native installation in non-native updater',
+      )
+      onChangeIsUpdating(false)
+      return
+    } else {
+      // Fallback to config-based detection for unknown types
+      logForDebugging(
+        `AutoUpdater: Unknown installation type, falling back to config`,
+      )
+      const isMigrated = config.installMethod === 'local'
+      updateMethod = isMigrated ? 'local' : 'global'
+
+      installStatus = isMigrated
+        ? await installOrUpdateClaudePackage(channel, targetVersion)
+        : await installGlobalPackage(targetVersion)
+    }
+
+    onChangeIsUpdating(false)
+
+    if (installStatus === 'success') {
+      logEvent('tengu_auto_updater_success', {
+        fromVersion:
+          currentVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        toVersion:
+          targetVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        durationMs: Date.now() - startTime,
+        wasMigrated: updateMethod === 'local',
+        installationType:
+          installationType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    } else {
+      logEvent('tengu_auto_updater_fail', {
+        fromVersion:
+          currentVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        attemptedVersion:
+          targetVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        status:
+          installStatus as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        durationMs: Date.now() - startTime,
+        wasMigrated: updateMethod === 'local',
+        installationType:
+          installationType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    }
+
+    setAppState(prev => {
+      const current = prev.autoUpdaterResult
+      if (
+        current?.version === targetVersion &&
+        current?.status === installStatus
+      ) {
+        return prev
+      }
+      return {
+        ...prev,
+        autoUpdaterResult: { version: targetVersion, status: installStatus },
+      }
+    })
     // isUpdating intentionally omitted from deps; we read isUpdatingRef
     // instead so the guard is always current without changing callback
     // identity (which would re-trigger the initial-check useEffect below).
