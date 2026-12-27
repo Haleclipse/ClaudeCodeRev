@@ -1766,8 +1766,9 @@ export function Config({
     // the returned ref equals current (test mode checks ref; prod writes to
     // disk but content is identical).
     saveGlobalConfig(() => initialGlobalConfig.current)
-    // Settings files: restore each key Config may have touched. undefined
-    // deletes the key (updateSettingsForSource customizer at settings.ts:368).
+    // Settings files: restore each key Config may have touched, except language,
+    // which keeps the value confirmed in the picker. undefined deletes the key
+    // (updateSettingsForSource customizer at settings.ts:368).
     const il = initialLocalSettings
     updateSettingsForSource('localSettings', {
       spinnerTipsEnabled: il?.spinnerTipsEnabled,
@@ -1805,7 +1806,6 @@ export function Config({
       awaySummaryEnabled: iu?.awaySummaryEnabled,
       autoUpdatesChannel: iu?.autoUpdatesChannel,
       minimumVersion: iu?.minimumVersion,
-      language: iu?.language,
       ...(feature('TRANSCRIPT_CLASSIFIER')
         ? {
             useAutoModeDuringPlan: (
@@ -2294,7 +2294,6 @@ export function Config({
           <LanguagePicker
             initialLanguage={currentLanguage}
             onComplete={language => {
-              isDirty.current = true
               setCurrentLanguage(language)
               setShowSubmenu(null)
               setTabsHidden(false)
