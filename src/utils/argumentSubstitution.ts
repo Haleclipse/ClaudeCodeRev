@@ -11,6 +11,7 @@
  */
 
 import { parseCommandArgv } from './bash/commands.js'
+import { escapeRegExp } from './stringUtils.js'
 
 /**
  * Parse an arguments string into an array of individual arguments.
@@ -108,14 +109,17 @@ export function substituteArguments(
 
   // Replace named arguments (e.g., $foo, $bar) with their values
   // Named arguments map to positions: argumentNames[0] -> parsedArgs[0], etc.
-  for (let i = 0; i < argumentNames.length; i++) {
-    const name = argumentNames[i]
-    if (!name) continue
-
+  // Longer names go first, so that `$a-b` is not read as `$a`
+  const namedArguments = argumentNames
+    .map((name, i) => ({ name, i }))
+    .filter(argument => Boolean(argument.name))
+    .sort((a, b) => b.name.length - a.name.length)
+  for (const { name, i } of namedArguments) {
     // Match $name but not $name[...] or $nameXxx (word chars)
-    // Also ensure we match word boundaries to avoid partial matches
+    // Also ensure we match word boundaries to avoid partial matches. The name
+    // is matched literally.
     content = content.replace(
-      new RegExp(`\\$${name}(?![\\[\\w])`, 'g'),
+      new RegExp(`\\$${escapeRegExp(name)}(?![\\[\\w])`, 'g'),
       () => toReplacement(parsedArgs[i]),
     )
   }
