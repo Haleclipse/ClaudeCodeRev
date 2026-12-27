@@ -69,6 +69,9 @@ export type AttacherCaps = {
   // OSC 8 hyperlink and OSC 9;4 progress support as the client detects them
   hyperlinks?: boolean
   progressReporting?: boolean
+  // Whether it is Windows Terminal or a VS Code-style integrated terminal
+  wtSession?: boolean
+  isVscodeTerm?: boolean
 }
 
 export type SessionCaps = {
