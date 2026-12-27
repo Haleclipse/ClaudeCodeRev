@@ -1,9 +1,7 @@
 // Whether background agents are unavailable to this process: the opt-out
-// environment variable or setting, a third-party provider, or essential traffic
-// only.
+// environment variable or setting, or a third-party provider.
 import { getGatewayAuth } from '../bootstrap/state.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
-import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
 
 /** Whether requests go to a third-party provider. */
@@ -20,10 +18,8 @@ function isThirdPartyProvider(): boolean {
 
 export function isBackgroundAgentsDisabled(): boolean {
   return (
-    isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_AGENTS_FLEET) ||
-    getSessionSettingsCache()?.settings.disableBackgroundAgents === true ||
-    isThirdPartyProvider() ||
-    isEssentialTrafficOnly() ||
-    false
+    isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_AGENT_VIEW) ||
+    getSessionSettingsCache()?.settings.disableAgentView === true ||
+    isThirdPartyProvider()
   )
 }
