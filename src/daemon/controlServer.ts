@@ -629,8 +629,9 @@ async function handleRequest(
       })
       // Hold the first output until the screen is cleared, 64KB have arrived
       // or 500ms have passed. A session that has written nothing by then gets a
-      // placeholder and is asked to repaint every second until it writes
-      // anything; one still silent after the stall timeout is restarted once,
+      // placeholder (not when the client is holding a frame) and is asked to
+      // repaint every second until a first frame shows or output passes
+      // through; one still silent after the stall timeout is restarted twice,
       // then given up on.
       const homeAndClearLine = CURSOR_HOME + ERASE_LINE
       // Carried between chunks so a split sequence is still seen
@@ -659,17 +660,22 @@ async function handleRequest(
       }
       const timer = setTimeout(() => {
         const nothingWritten = held !== null && heldLength === 0
-        release(true)
+        // A reconnecting client holding a frame keeps it on screen: nothing is
+        // flushed and no notice is written over it
+        const keepsFrame = nothingWritten && message.holdingFrame === true
+        if (!keepsFrame) release(true)
         if (nothingWritten && !socket.destroyed) {
-          const state = worker.record.state
-          const notice =
-            state === 'starting' ||
-            state === 'resuming' ||
-            state === 'adopted' ||
-            state === 'crashed'
-              ? 'Session is starting — it will appear once ready. Ctrl+Z to detach'
-              : 'Waiting for session to redraw… Ctrl+Z to detach'
-          socket.write(noticeScreen(notice))
+          if (!keepsFrame) {
+            const state = worker.record.state
+            const notice =
+              state === 'starting' ||
+              state === 'resuming' ||
+              state === 'adopted' ||
+              state === 'crashed'
+                ? 'Session is starting — it will appear once ready. Ctrl+Z to detach'
+                : 'Waiting for session to redraw… Ctrl+Z to detach'
+            socket.write(noticeScreen(notice))
+          }
           repaintTimer = setInterval(() => {
             repaints++
             if (
@@ -688,7 +694,7 @@ async function handleRequest(
                 via: worker.via as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                 attempt,
               }
-              if (attempt >= 1) {
+              if (attempt >= 2) {
                 logEvent('tengu_bg_attach_stall_gave_up', details)
                 socket.write(
                   noticeScreen('Session keeps stalling at startup.') +
@@ -737,20 +743,25 @@ async function handleRequest(
           repaintTimer.unref()
         }
       }, 500)
-      const unsubscribeStream = worker.onStream.subscribe(data => {
-        if (socket.destroyed) return
-        // Any output at all ends the repaint requests and the stall check
-        hasOutput = true
+      const stopRepaints = () => {
         if (repaintTimer) {
           clearInterval(repaintTimer)
           repaintTimer = undefined
         }
+      }
+      const unsubscribeStream = worker.onStream.subscribe(data => {
+        if (socket.destroyed) return
+        // Once there is output, a stalled worker is not restarted
+        hasOutput = true
         if (held !== null) {
           const joined = previousTail + data
           if (
             joined.includes(ERASE_SCREEN) ||
             joined.includes(homeAndClearLine)
           ) {
+            // While output is held, only a first frame ends the repaint
+            // requests
+            stopRepaints()
             const chunk =
               data.includes(ERASE_SCREEN) || data.includes(homeAndClearLine)
                 ? data
@@ -768,11 +779,16 @@ async function handleRequest(
           if (heldLength > 65536) release(true)
           return
         }
+        stopRepaints()
         if (socket.writableLength > MAX_BUFFERED_BYTES) {
           socket.destroy()
           return
         }
         socket.write(data)
+      })
+      const unsubscribeRepaintDone = worker.onRepaintDone.subscribe(() => {
+        cancelRepaint()
+        release(true)
       })
       const attacherKey = message.attachId ?? socket
       worker.attachers.set(attacherKey, {
@@ -798,6 +814,7 @@ async function handleRequest(
         if (remainder) worker.write(remainder)
         unsubscribeStream()
         unsubscribeSettle()
+        unsubscribeRepaintDone()
         worker.attachers.delete(attacherKey)
         if (worker.attachers.size > 0) {
           // The terminal follows the latest remaining client

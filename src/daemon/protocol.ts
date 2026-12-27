@@ -224,6 +224,8 @@ export const controlRequestSchema = lazySchema(() => {
           progressReporting: z.boolean().optional(),
         })
         .optional(),
+      // The client keeps the last frame on screen while it reconnects
+      holdingFrame: z.boolean().optional(),
     }),
     z.object({
       proto,

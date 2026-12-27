@@ -149,6 +149,7 @@ function handleLine(line: string): void {
           "\n  \x1B[2mSession can't redraw right now — Ctrl+Z to detach\x1B[0m\n",
       )
     }
+    sendRv({ type: 'repaint-done' })
     return
   }
   // The terminal of the client now attached to this session, or null

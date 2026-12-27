@@ -368,6 +368,7 @@ export async function attachToJob(
     holdScreenOnDisconnect: true,
     alreadyInAlt: options.alreadyInAlt,
   }
+  const reconnectOptions = { ...attachOptions, holdingFrame: true }
   // Whether the alt screen is left here
   const ownsScreen = !options.alreadyInAlt
   let result = await attachToSession(short, attachOptions)
@@ -401,14 +402,14 @@ export async function attachToJob(
       }
     }
     drainStdin()
-    result = await attachToSession(short, attachOptions)
+    result = await attachToSession(short, reconnectOptions)
     for (
       let attempt = 0;
       result.msg && NOT_READY.test(result.msg) && attempt < 10;
       attempt++
     ) {
       await sleep(200)
-      result = await attachToSession(short, attachOptions)
+      result = await attachToSession(short, reconnectOptions)
     }
     if (result.msg?.includes('ENOJOB')) {
       if (ownsScreen) process.stdout.write(leaveAltScreenSequence())

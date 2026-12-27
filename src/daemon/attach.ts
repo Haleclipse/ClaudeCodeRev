@@ -25,6 +25,7 @@ import {
   HIDE_CURSOR,
   SHOW_CURSOR,
 } from '../ink/termio/dec.js'
+import { CLEAR_ITERM2_PROGRESS } from '../ink/termio/osc.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -105,7 +106,8 @@ let tmuxRgbRequested = false
  * DEC modes the session has on are turned on while attached, and those it has
  * on at the end are reset. With `holdScreenOnDisconnect`, a dropped link leaves
  * the alt screen up; with `alreadyInAlt` the caller holds the alt screen, which
- * is neither entered nor left.
+ * is neither entered nor left. `holdingFrame` tells the supervisor the last
+ * frame is still on screen.
  */
 export async function attachToSession(
   short: string,
@@ -114,6 +116,7 @@ export async function attachToSession(
     stdout?: NodeJS.WriteStream
     holdScreenOnDisconnect?: boolean
     alreadyInAlt?: boolean
+    holdingFrame?: boolean
   } = {},
 ): Promise<AttachResult> {
   const stdin = options.stdin ?? process.stdin
@@ -195,6 +198,7 @@ export async function attachToSession(
           SHOW_CURSOR +
           '\x1b[0m' +
           RESET_SCROLL_REGION +
+          (isProgressReportingAvailable() ? CLEAR_ITERM2_PROGRESS : '') +
           (holdScreen ? '' : leaveAltScreenSequence()),
       )
     }
@@ -444,6 +448,7 @@ export async function attachToSession(
         rows,
         attachId,
         caps: localTerminalCaps(),
+        ...(options.holdingFrame && { holdingFrame: true }),
       }) + '\n',
     )
   })

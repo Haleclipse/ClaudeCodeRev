@@ -351,6 +351,8 @@ export class BgWorker {
   readonly onStream = createSignal<[string]>()
   readonly onState = createSignal<[Partial<BgWorkerRecord>]>()
   readonly onSettle = createSignal<[SettledOutcome]>()
+  /** The session finished a repaint it was asked for. */
+  readonly onRepaintDone = createSignal()
   /** Terminal size of each attached client, and the terminal it runs in. */
   readonly attachers = new Map<
     unknown,
@@ -901,7 +903,8 @@ export class BgWorker {
   /**
    * Resize for a (re)attached client and have the session repaint; when the
    * size is unchanged, shrink by one column shortly after asking for the
-   * repaint. Returns a function that cancels the pending shrink.
+   * repaint, unless the session confirms the repaint first. Returns a function
+   * that cancels the pending shrink.
    */
   resizeForRepaint(cols: number, rows: number): () => void {
     if (cols !== this.ptyCols || rows !== this.ptyRows) {
@@ -911,8 +914,10 @@ export class BgWorker {
       return () => {}
     }
     const repaintSent = this.rv?.send({ type: 'repaint' }) === true
+    let unsubscribe = () => {}
     const timer = setTimeout(
       (fullCols: number, fullRows: number) => {
+        unsubscribe()
         if (this.ptyCols !== fullCols || this.ptyRows !== fullRows) return
         const narrowed = Math.max(2, fullCols - 1)
         this.resize(narrowed, fullRows)
@@ -934,7 +939,16 @@ export class BgWorker {
       cols,
       rows,
     )
-    return () => clearTimeout(timer)
+    if (repaintSent) {
+      unsubscribe = this.onRepaintDone.subscribe(() => {
+        unsubscribe()
+        clearTimeout(timer)
+      })
+    }
+    return () => {
+      unsubscribe()
+      clearTimeout(timer)
+    }
   }
 
   rosterEntry(): WorkerRecord {
@@ -1427,7 +1441,7 @@ export class BgWorker {
         else if (message.type === 'state') this.patch(message.patch)
         else if (message.type === 'detach-request') {
           this.onStream.emit(buildDetachSequence(message.msg))
-        }
+        } else if (message.type === 'repaint-done') this.onRepaintDone.emit()
       },
       () => void this.checkPid(),
       () => {
