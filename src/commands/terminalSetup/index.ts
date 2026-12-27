@@ -5,6 +5,7 @@ import { env } from '../../utils/env.js'
 const NATIVE_CSIU_TERMINALS: Record<string, string> = {
   ghostty: 'Ghostty',
   kitty: 'Kitty',
+  WarpTerminal: 'Warp',
   WezTerm: 'WezTerm',
   'windows-terminal': 'Windows Terminal',
 }
@@ -15,6 +16,12 @@ const terminalSetup = {
   get description() {
     if (env.terminal === 'Apple_Terminal') {
       return 'Enable Option+Enter key binding for newlines and visual bell'
+    }
+    if (
+      env.terminal !== null &&
+      Object.hasOwn(NATIVE_CSIU_TERMINALS, env.terminal)
+    ) {
+      return `Check terminal setup (Shift+Enter is natively supported in ${NATIVE_CSIU_TERMINALS[env.terminal]})`
     }
     // In iTerm2, also under tmux or screen
     if (
@@ -28,7 +35,6 @@ const terminalSetup = {
     }
     return 'Install Shift+Enter key binding for newlines'
   },
-  isHidden: env.terminal !== null && env.terminal in NATIVE_CSIU_TERMINALS,
   requires: { ink: true },
   load: () => import('./terminalSetup.js'),
 } satisfies Command
