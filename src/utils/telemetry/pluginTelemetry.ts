@@ -367,7 +367,7 @@ export function registerOfficialPluginsForAttribution(
           getTelemetryPluginScope(plugin.name, marketplace, managedNames),
         )
       ) {
-        registerAttributablePlugin(plugin.name)
+        registerAttributablePlugin(plugin.name, marketplace)
       }
     } catch (error) {
       logError(error)

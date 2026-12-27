@@ -294,6 +294,7 @@ async function executeForkedSkill(
       canUseTool,
       isAsync: false,
       querySource: 'agent:custom',
+      spawnedBySkill: command.name,
       model: command.model as ModelAlias | undefined,
       availableTools: context.options.tools,
       override: { agentId },

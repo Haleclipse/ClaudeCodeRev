@@ -49,6 +49,11 @@ import { isFastModeEnabled } from './utils/fastMode.js'
 import { formatDuration, formatNumber } from './utils/format.js'
 import type { FpsMetrics } from './utils/fpsTracker.js'
 import { isShuttingDown } from './utils/gracefulShutdown.js'
+import {
+  getAnalyticsAttribution,
+  getAttributablePluginMarketplace,
+  getMessageAttributionSafe,
+} from './utils/messageAttribution.js'
 import { getCanonicalName } from './utils/model/model.js'
 import { calculateUSDCost } from './utils/modelCost.js'
 export {
@@ -323,16 +328,32 @@ export function addToTotalSessionCost(
   model: string,
   querySource?: QuerySource,
   effort?: EffortLevel,
+  spawnedBySkill?: string,
+  activeSkill?: string,
 ): number {
   const modelUsage = addToTotalModelUsage(cost, usage, model)
   addToTotalCostState(cost, modelUsage, model)
 
   const querySourceCategory = getQuerySourceCategory(querySource)
+  const attribution = getAnalyticsAttribution(
+    querySource,
+    getMessageAttributionSafe(querySource, spawnedBySkill, activeSkill),
+  )
+  const agentName = attribution.attributionAgent
+  const skillName = attribution.attributionSkill
+  const pluginName = attribution.attributionPlugin
+  const marketplaceName = pluginName
+    ? getAttributablePluginMarketplace(pluginName)
+    : undefined
   const attrs = {
     model,
     ...(isFastModeEnabled() && usage.speed === 'fast' && { speed: 'fast' }),
     ...(querySourceCategory && { query_source: querySourceCategory }),
     ...(effort && { effort }),
+    ...(agentName && { 'agent.name': agentName }),
+    ...(skillName && { 'skill.name': skillName }),
+    ...(pluginName && { 'plugin.name': pluginName }),
+    ...(marketplaceName && { 'marketplace.name': marketplaceName }),
   }
 
   getCostCounter()?.add(cost, attrs)
@@ -365,6 +386,9 @@ export function addToTotalSessionCost(
       advisorUsage,
       advisorUsage.model,
       querySource,
+      undefined,
+      spawnedBySkill,
+      activeSkill,
     )
   }
   return totalCost

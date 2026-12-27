@@ -249,6 +249,7 @@ async function executeForkedSlashCommand(
         canUseTool,
         isAsync: true,
         querySource: 'agent:custom',
+        spawnedBySkill: command.name,
         model: command.model as ModelAlias | undefined,
         availableTools: freshTools,
         override: { agentId },
@@ -273,6 +274,9 @@ async function executeForkedSlashCommand(
     // the queue on its own schedule.
     return { messages: [], shouldQuery: false, command }
   }
+
+  // Not used
+  const commandName = getCommandName(command)
 
   // Collect messages from the forked agent
   const agentMessages: Message[] = []
@@ -337,6 +341,7 @@ async function executeForkedSlashCommand(
       canUseTool,
       isAsync: false,
       querySource: 'agent:custom',
+      spawnedBySkill: command.name,
       model: command.model as ModelAlias | undefined,
       availableTools: context.options.tools,
     })) {

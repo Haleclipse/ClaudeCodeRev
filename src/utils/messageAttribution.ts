@@ -17,15 +17,26 @@ type RedactedAttribution = {
   [K in keyof MessageAttribution]: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 }
 
-// Plugins whose names, with those of their skills and agents, are reported
-const reportablePlugins = new Set<string>()
+// Plugins whose names, with those of their skills and agents, are reported,
+// mapped to their marketplace
+const reportablePlugins = new Map<string, string | undefined>()
 // Reported instead of the name of another custom agent
 const CUSTOM_NAME = 'custom'
 // Reported instead of the names of another plugin and its skill
 export const THIRD_PARTY_NAME = 'third-party'
 
-export function registerAttributablePlugin(pluginName: string): void {
-  reportablePlugins.add(pluginName)
+export function registerAttributablePlugin(
+  pluginName: string,
+  marketplace: string | undefined,
+): void {
+  reportablePlugins.set(pluginName, marketplace)
+}
+
+/** The marketplace of a reportable plugin */
+export function getAttributablePluginMarketplace(
+  pluginName: string,
+): string | undefined {
+  return reportablePlugins.get(pluginName)
 }
 
 /** getMessageAttribution that returns no attribution on error */
@@ -68,6 +79,10 @@ export function getMessageAttribution(
         getPluginNameFromQualifiedName(agentType),
       ),
     }
+  }
+  // Other agents, such as agent:default
+  if (querySource.startsWith('agent:')) {
+    return getSkillAttribution(spawnedBySkill)
   }
   if (getQuerySourceCategory(querySource) === 'main' && activeSkill) {
     return getSkillAttribution(activeSkill)
