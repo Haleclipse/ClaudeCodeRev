@@ -55,6 +55,8 @@ export type FileSuggestionState = {
   // The time floor still refreshes every 5s to pick up untracked files,
   // which don't bump the index.
   lastRefreshMs: number
+  // How long the last completed refresh took
+  lastScanDurationMs: number | null
   lastGitIndexMtime: number | null
   // Signatures of the path lists loaded into the Rust index. Two separate
   // signatures because the two loadFromFileList call sites use differently
@@ -80,6 +82,7 @@ export function createFileIndexCache(): FileSuggestionState {
     ignorePatternsCache: null,
     ignorePatternsCacheKey: null,
     lastRefreshMs: 0,
+    lastScanDurationMs: null,
     lastGitIndexMtime: null,
     loadedTrackedSignature: null,
     loadedMergedSignature: null,
@@ -104,6 +107,7 @@ export function resetFileIndexCache(state: FileSuggestionState): void {
   state.ignorePatternsCache = null
   state.ignorePatternsCacheKey = null
   state.lastRefreshMs = 0
+  state.lastScanDurationMs = null
   state.lastGitIndexMtime = null
   state.loadedTrackedSignature = null
   state.loadedMergedSignature = null
@@ -666,6 +670,8 @@ function findMatchingFiles(
  * and rebuilding the nucleo index.
  */
 const REFRESH_THROTTLE_MS = 5_000
+// Outside a git repo, a scan slower than this is not repeated
+const SLOW_SCAN_MS = 1_000
 export function startBackgroundCacheRefresh(state: FileSuggestionState): void {
   if (state.fileListRefreshPromise) return
 
@@ -677,7 +683,15 @@ export function startBackgroundCacheRefresh(state: FileSuggestionState): void {
   const indexMtime = getGitIndexMtime()
   if (state.fileIndex) {
     // Without a .git/index (not a git directory) a populated cache is kept as is
-    if (indexMtime === null && state.lastRefreshMs > 0) return
+    // if the last scan was slow
+    if (
+      indexMtime === null &&
+      state.lastRefreshMs > 0 &&
+      state.lastScanDurationMs !== null &&
+      state.lastScanDurationMs > SLOW_SCAN_MS
+    ) {
+      return
+    }
     const gitStateChanged =
       indexMtime !== null && indexMtime !== state.lastGitIndexMtime
     if (
@@ -705,9 +719,11 @@ export function startBackgroundCacheRefresh(state: FileSuggestionState): void {
       // changed mid-refresh, the next call will see the newer mtime and
       // correctly refresh again.
       state.lastGitIndexMtime = indexMtime
-      state.lastRefreshMs = Date.now()
+      const now = Date.now()
+      state.lastRefreshMs = now
+      state.lastScanDurationMs = now - refreshStart
       logForDebugging(
-        `[FileIndex] cache refresh completed in ${Date.now() - refreshStart}ms`,
+        `[FileIndex] cache refresh completed in ${state.lastScanDurationMs}ms`,
       )
       return result
     })
