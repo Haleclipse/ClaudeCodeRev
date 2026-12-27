@@ -130,7 +130,6 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   SHOT_STATS: isDev,
   CCR_AUTO_CONNECT: false, // official 2.1.88: bundle token-distance search; module-presence evidence was a false positive
   CCR_MIRROR: isDev,
-  ENHANCED_TELEMETRY_BETA: true, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   COWORKER_TYPE_TELEMETRY: isDev, // 2.1.91 sources no longer reference this flag (coworker_type telemetry removed)
   MEMORY_SHAPE_TELEMETRY: isDev,
   PERFETTO_TRACING: isDev,
