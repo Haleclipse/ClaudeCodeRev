@@ -12,6 +12,7 @@
  */
 
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import { buildFrontmatterExample } from './memoryFrontmatter.js'
 
 export const MEMORY_TYPES = [
   'user',
@@ -302,16 +303,7 @@ export const TRUSTING_RECALL_SECTION: readonly string[] = [
 ]
 
 /**
- * Frontmatter format example with the `type` field.
+ * Frontmatter format example with the `metadata.type` field.
  */
-export const MEMORY_FRONTMATTER_EXAMPLE: readonly string[] = [
-  '```markdown',
-  '---',
-  'name: {{memory name}}',
-  'description: {{one-line description — used to decide relevance in future conversations, so be specific}}',
-  `type: {{${MEMORY_TYPES.join(', ')}}}`,
-  '---',
-  '',
-  '{{memory content — for feedback/project types, structure as: rule/fact, then **Why:** and **How to apply:** lines}}',
-  '```',
-]
+export const MEMORY_FRONTMATTER_EXAMPLE: readonly string[] =
+  buildFrontmatterExample(MEMORY_TYPES)

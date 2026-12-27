@@ -4,6 +4,10 @@ import {
   ENTRYPOINT_NAME,
 } from './memdirConstants.js'
 import {
+  buildFrontmatterExample,
+  MEMORY_LINK_GUIDANCE,
+} from './memoryFrontmatter.js'
+import {
   type MemoryType,
   selectTypesSection,
   TRUSTING_RECALL_SECTION,
@@ -156,19 +160,24 @@ export function buildLeanMemoryPrompt(
     : `
 
 After writing the file, add a one-line pointer in \`${ENTRYPOINT_NAME}\` (\`- [Title](file.md) — hook\`). \`${ENTRYPOINT_NAME}\` is the index loaded into context each session — one line per memory, no frontmatter, never put memory content there.${teamDir ? ' It lives in the private directory and indexes both; use a `team/` path prefix for team memories.' : ''}`
+  // Gated; contents not visible.
+  let gatedNote = ''
   const instructions = `# Memory
 
 You have a persistent file-based memory ${location} Each memory is one file holding one fact, with frontmatter:
 
-\`\`\`markdown
+${gatedNote}\`\`\`markdown
 ---
-name: <3-4 word title>
+name: <short-kebab-case-slug>
 description: <one-line summary — used to decide relevance during recall>
-type: user | feedback | project | reference
+metadata:
+  type: user | feedback | project | reference
 ---
 
-<the fact; for feedback/project, follow with **Why:** and **How to apply:** lines>
+<the fact; for feedback/project, follow with **Why:** and **How to apply:** lines. Link related memories with [[their-name]].>
 \`\`\`
+
+${MEMORY_LINK_GUIDANCE.join('\n')}
 
 \`user\` — who the user is (role, expertise, preferences). \`feedback\` — guidance the user has given on how you should work, both corrections and confirmed approaches; include the why. \`project\` — ongoing work, goals, or constraints not derivable from the code or git history; convert relative dates to absolute. \`reference\` — pointers to external resources (URLs, dashboards, tickets).${scopeNote}${indexNote}
 
@@ -219,16 +228,8 @@ ${additionalContext}`
 // The types tiny memory saves
 const TINY_MEMORY_TYPES: readonly MemoryType[] = ['user', 'feedback', 'project']
 
-const TINY_FRONTMATTER_EXAMPLE: readonly string[] = [
-  '```markdown',
-  '---',
-  'name: {{memory name}}',
-  `type: {{${TINY_MEMORY_TYPES.join(', ')}}}`,
-  '---',
-  '',
-  '{{memory content — for feedback/project types, structure as: rule/fact, then **Why:** and **How to apply:** lines}}',
-  '```',
-]
+const TINY_FRONTMATTER_EXAMPLE: readonly string[] =
+  buildFrontmatterExample(TINY_MEMORY_TYPES)
 
 const TINY_MEMORY_DRIFT_CAVEAT =
   '- Memory records can become stale over time. Use memory as context for what was true at a given point in time. Before answering the user or building assumptions based solely on information in memory records, verify that the memory is still correct and up-to-date by reading the current state of the files or resources. If a recalled memory conflicts with current information, trust what you observe now — and delete the stale memory file (saving a fresh one if you still need the information) rather than acting on it.'

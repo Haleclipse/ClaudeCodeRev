@@ -10,8 +10,8 @@ import {
   logFeatureOk,
   logFeatureSad,
 } from '../services/analytics/featureHealth.js'
-import { parseFrontmatter } from '../utils/frontmatterParser.js'
 import { readFileInRange } from '../utils/readFileInRange.js'
+import { getMetadataString, parseMemoryFile } from './memoryFrontmatter.js'
 import { type MemoryType, parseMemoryType } from './memoryTypes.js'
 import { isTinyMemoryEnabled } from './paths.js'
 
@@ -80,27 +80,19 @@ export async function scanMemoryFiles(
           undefined,
           signal,
         )
-        const { frontmatter, content: body } = parseFrontmatter(
-          content,
-          filePath,
-        )
+        const { frontmatter, body } = parseMemoryFile(content, filePath)
+        const created = getMetadataString(frontmatter, 'created')
         // Tiny memory files are immutable: order them by their created stamp
         const sortTime =
-          (tinyMemory ? parseCreatedDate(frontmatter.created) : null) ?? mtimeMs
+          (tinyMemory ? parseCreatedDate(created) : null) ?? mtimeMs
         return {
           filename: relativePath,
           filePath,
           mtimeMs: sortTime,
-          description: frontmatter.description || null,
-          type: parseMemoryType(frontmatter.type),
-          created:
-            typeof frontmatter.created === 'string'
-              ? frontmatter.created
-              : null,
-          last_read:
-            typeof frontmatter.last_read === 'string'
-              ? frontmatter.last_read
-              : null,
+          description: frontmatter.description,
+          type: parseMemoryType(getMetadataString(frontmatter, 'type')),
+          created,
+          last_read: getMetadataString(frontmatter, 'last_read'),
           content: tinyMemory ? body.trim() || null : null,
         }
       }),

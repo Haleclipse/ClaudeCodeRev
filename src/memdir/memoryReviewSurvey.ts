@@ -20,10 +20,10 @@ import { logForDebugging } from '../utils/debug.js'
 // Side-effect import; no visible usage.
 import '../utils/envUtils.js'
 import { errorMessage, isENOENT } from '../utils/errors.js'
-import { parseFrontmatter } from '../utils/frontmatterParser.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import sliceAnsi from '../utils/sliceAnsi.js'
 import { ENTRYPOINT_NAME } from './memdirConstants.js'
+import { getMetadataString, parseMemoryFile } from './memoryFrontmatter.js'
 import {
   getAutoMemEntrypoint,
   getAutoMemPath,
@@ -114,17 +114,16 @@ export function captureMemoryWrite(
   if (!isMemoryWriteSurveyEnabled()) return null
   if (!isDirectlyInAutoMemDir(write.filePath)) return null
   if (basename(write.filePath) === ENTRYPOINT_NAME) return null
-  const { frontmatter, content } = parseFrontmatter(write.afterContent)
+  const { frontmatter, body } = parseMemoryFile(write.afterContent)
   logFeatureOk('memory_save_capture')
   return {
     id: randomUUID(),
     filePath: write.filePath,
-    memoryType: String(frontmatter.type ?? '?'),
-    memoryName: String(
+    memoryType: getMetadataString(frontmatter, 'type') ?? '?',
+    memoryName:
       frontmatter.name ?? basename(write.filePath).replace(/\.md$/, ''),
-    ),
     isEdit: write.beforeContent !== null,
-    body: content.trim(),
+    body: body.trim(),
     afterContent: write.afterContent,
     beforeContent: write.beforeContent,
     structuredPatch: write.structuredPatch,

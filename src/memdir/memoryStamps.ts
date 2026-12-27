@@ -4,6 +4,12 @@ import { getSessionId } from '../bootstrap/state.js'
 import { getLocalISODate } from '../constants/common.js'
 import { logForDebugging } from '../utils/debug.js'
 import { FRONTMATTER_REGEX } from '../utils/frontmatterParser.js'
+import {
+  getMetadataString,
+  mergeMetadata,
+  parseMemoryFile,
+  serializeMemoryFile,
+} from './memoryFrontmatter.js'
 import { isAutoMemPath, isTinyMemoryEnabled } from './paths.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -25,69 +31,56 @@ function shouldStampLastRead(path: string): boolean {
 }
 
 /**
- * Rewrite a memory file's frontmatter with `update` (null or unchanged = no
- * write), keeping the file's mtime. Returns false when the file could not be
- * read, has no frontmatter, or the write failed.
+ * `content` with values set in its frontmatter metadata: `defaults` where the
+ * key is missing, `overrides` where the value differs. Unchanged when there is
+ * nothing to set or no frontmatter; otherwise the block is regenerated.
  */
-async function rewriteFrontmatter(
-  path: string,
-  update: (frontmatter: string) => string | null,
-): Promise<boolean> {
-  let content: string
-  let mtime: Date
-  try {
-    mtime = (await stat(path)).mtime
-    content = await readFile(path, 'utf-8')
-  } catch {
-    return false
-  }
-  const match = FRONTMATTER_REGEX.exec(content)
-  if (!match) return false
-  const frontmatter = match[1] ?? ''
-  const updated = update(frontmatter)
-  if (updated === null) return true
-  if (updated === frontmatter) return true
-  const next = `---\n${updated}---\n${content.slice(match[0].length)}`
-  try {
-    await writeFile(path, next, 'utf-8')
-    await utimes(path, new Date(), mtime)
-    return true
-  } catch (error) {
-    logForDebugging(
-      `tinyMemoryStamps: stamp failed for ${path}: ${String(error)}`,
-      { level: 'debug' },
-    )
-    return false
-  }
+function stampMemoryFrontmatter(
+  content: string,
+  {
+    defaults = {},
+    overrides = {},
+  }: {
+    defaults?: Record<string, string>
+    overrides?: Record<string, string>
+  },
+): string {
+  if (!FRONTMATTER_REGEX.test(content)) return content
+  const { frontmatter, body } = parseMemoryFile(content)
+  const differs = ([key, value]: [string, string]) =>
+    getMetadataString(frontmatter, key) !== value
+  const missing = Object.entries(defaults).filter(
+    ([key]) => getMetadataString(frontmatter, key) === null,
+  )
+  const changed = Object.entries(overrides).filter(differs)
+  if (missing.length + changed.length === 0) return content
+  return serializeMemoryFile(
+    mergeMetadata(frontmatter, Object.fromEntries([...missing, ...changed])),
+    body,
+  )
 }
 
 /**
- * Stamp memory file content before it is written: `created: <local date>`
- * (tiny memory only) and `originSessionId: <session id>`, each added only when
- * missing from the frontmatter. Returns the content unchanged when the file
- * is not stampable, has no frontmatter, or needs no stamp.
+ * Stamp memory file content before it is written: `metadata.created` (local
+ * date, tiny memory only) and `metadata.originSessionId`, each added only when
+ * missing. Returns the content unchanged when the file is not stampable, has
+ * no frontmatter, or needs no stamp.
  */
 export function stampMemoryFileContent(path: string, content: string): string {
   if (!isStampableMemoryFile(path)) return content
-  const match = FRONTMATTER_REGEX.exec(content)
-  if (!match) return content
-  const frontmatter = match[1] ?? ''
-  let updated = frontmatter
-  if (isTinyMemoryEnabled() && !/^created:/m.test(updated)) {
-    updated = `${updated}created: ${getLocalISODate()}\n`
-  }
-  if (!/^originSessionId:/m.test(updated)) {
-    updated = `${updated}originSessionId: ${getSessionId()}\n`
-  }
-  if (updated === frontmatter) return content
-  return `---\n${updated}---\n${content.slice(match[0].length)}`
+  return stampMemoryFrontmatter(content, {
+    defaults: {
+      ...(isTinyMemoryEnabled() ? { created: getLocalISODate() } : {}),
+      originSessionId: getSessionId(),
+    },
+  })
 }
 
 let stampLastReadImpl: (path: string) => Promise<void> = async () => {}
 
 /**
- * Enable `last_read: <local date>` stamps on memory reads, written at most
- * once per file per day.
+ * Enable `metadata.last_read: <local date>` stamps on memory reads, written at
+ * most once per file per day.
  */
 export function enableMemoryLastReadStamps(): void {
   const stampedToday = new Map<string, string>()
@@ -96,16 +89,30 @@ export function enableMemoryLastReadStamps(): void {
     const today = getLocalISODate()
     if (stampedToday.get(path) === today) return
     stampedToday.set(path, today)
-    const stamped = await rewriteFrontmatter(path, frontmatter => {
-      if (
-        frontmatter.match(/^last_read: (\d{4}-\d{2}-\d{2})$/m)?.[1] === today
-      )
-        return null
-      if (/^last_read:/m.test(frontmatter))
-        return frontmatter.replace(/^last_read:.*$/m, `last_read: ${today}`)
-      return `${frontmatter}last_read: ${today}\n`
+    let mtime: Date
+    let content: string
+    try {
+      mtime = (await stat(path)).mtime
+      content = await readFile(path, 'utf-8')
+    } catch {
+      stampedToday.delete(path)
+      return
+    }
+    const next = stampMemoryFrontmatter(content, {
+      overrides: { last_read: today },
     })
-    if (!stamped) stampedToday.delete(path)
+    if (next === content) return
+    try {
+      await writeFile(path, next, 'utf-8')
+      // The stamp keeps the file's mtime
+      await utimes(path, new Date(), mtime)
+    } catch (error) {
+      logForDebugging(
+        `tinyMemoryStamps: stamp failed for ${path}: ${String(error)}`,
+        { level: 'debug' },
+      )
+      stampedToday.delete(path)
+    }
   }
 }
 
