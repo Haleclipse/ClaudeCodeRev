@@ -72,6 +72,7 @@ import { ALLOWED_OFFICIAL_MARKETPLACE_NAMES } from './plugins/schemas.js'
 import {
   startHookSpan,
   endHookSpan,
+  getTraceparent,
   isBetaTracingEnabled,
 } from './telemetry/sessionTracing.js'
 import {
@@ -1031,6 +1032,10 @@ async function execCommandHook(
     ...subprocessEnv(),
     CLAUDE_PROJECT_DIR: toHookPath(projectDir),
   }
+
+  // Trace context of the active span, as for Bash subprocesses
+  const traceparent = getTraceparent()
+  if (traceparent) envVars.TRACEPARENT = traceparent
 
   // The effort level of the hook input, when it carries one
   try {
