@@ -247,9 +247,9 @@ export class RemoteIO extends StructuredIO {
     if (
       this.teeStdout &&
       !this.isBridge &&
-      (message.type === 'result' ||
-        message.type === 'user' ||
-        message.type === 'assistant')
+      ((message.type as string) === 'result' ||
+        (message.type as string) === 'user' ||
+        (message.type as string) === 'assistant')
     ) {
       writeToStdout(
         ndjsonSafeStringify({
