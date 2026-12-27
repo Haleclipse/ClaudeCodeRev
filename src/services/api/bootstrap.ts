@@ -87,18 +87,6 @@ const bootstrapResponseSchema = lazySchema(() =>
   }),
 )
 
-const gatewayModelsResponseSchema = lazySchema(() =>
-  z.object({
-    data: z.array(
-      z.object({
-        id: z.string(),
-        display_name: z.string().nullish(),
-        description: z.string().nullish(),
-      }),
-    ),
-  }),
-)
-
 type BootstrapResponse = z.infer<ReturnType<typeof bootstrapResponseSchema>>
 
 /**
@@ -256,6 +244,18 @@ export async function fetchBootstrapData(): Promise<void> {
     logError(error)
   }
 }
+
+const gatewayModelsResponseSchema = lazySchema(() =>
+  z.object({
+    data: z.array(
+      z.object({
+        id: z.string(),
+        display_name: z.string().nullish(),
+        description: z.string().nullish(),
+      }),
+    ),
+  }),
+)
 
 // Behind a Cloud gateway the response is the gateway's model list: the ids the
 // built-in catalogue does not have, as additional model options

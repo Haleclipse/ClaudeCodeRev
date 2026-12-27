@@ -17,12 +17,6 @@ const gatewayClaimsSchema = lazySchema(() =>
     .passthrough(),
 )
 
-const NO_ATTRIBUTES: Readonly<Record<string, string>> = Object.freeze({})
-
-// Attributes of the JWT last seen
-let cachedJwt: string | undefined
-let cachedAttributes = NO_ATTRIBUTES
-
 // Claims of the JWT payload; the signature is not verified
 function decodeGatewayClaims(jwt: string) {
   const headerEnd = jwt.indexOf('.')
@@ -42,6 +36,12 @@ function decodeGatewayClaims(jwt: string) {
     return null
   }
 }
+
+const NO_ATTRIBUTES: Readonly<Record<string, string>> = Object.freeze({})
+
+// Attributes of the JWT last seen
+let cachedJwt: string | undefined
+let cachedAttributes = NO_ATTRIBUTES
 
 /**
  * identity.source and user.* of the current gateway JWT; empty without one or
