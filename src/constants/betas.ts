@@ -86,8 +86,10 @@ export const environmentsBeta = betaHeader(
   'environments-2025-11-01',
 )
 export const ccrByocBeta = betaHeader('ccr_byoc', 'ccr-byoc-2025-07-29')
-// Gated slot; always null
-const gatedBeta: BetaHeader | null = null
+export const midConversationSystemBeta = betaHeader(
+  'mid_conversation_system',
+  'mid-conversation-system-2026-04-07',
+)
 export const cliInternalBeta =
   process.env.USER_TYPE === 'ant'
     ? betaHeader('cli_internal', 'cli-internal-2026-02-09')
@@ -119,7 +121,7 @@ const BETA_HEADER_ENTRIES = Object.freeze(
     filesApiBeta,
     environmentsBeta,
     ccrByocBeta,
-    gatedBeta,
+    midConversationSystemBeta,
   ].filter(e => e !== null),
 )
 const BETA_HEADER_ENTRIES_BY_HEADER = new Map(

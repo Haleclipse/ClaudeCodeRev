@@ -12,6 +12,7 @@ import {
   getBetaByHeader,
   interleavedThinkingBeta,
   longContextBeta,
+  midConversationSystemBeta,
   oauthAuthBeta,
   promptCachingScopeBeta,
   redactThinkingBeta,
@@ -29,6 +30,7 @@ import {
   isMaxSubscriber,
   shouldUseWIFAuth,
 } from './auth.js'
+import { getGlobalConfig } from './config.js'
 import { has1mContext } from './context.js'
 import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
@@ -296,9 +298,41 @@ export function shouldIncludeFirstPartyOnlyBetas(): boolean {
   )
 }
 
-/** Whether this model takes system messages in the middle of the conversation */
+/**
+ * Whether this model takes system messages in the middle of the conversation:
+ * first-party only, and the canonical model name contains
+ * CLAUDE_CODE_MID_CONVERSATION_SYSTEM, or else the client data's
+ * tengu_fennel_kite_model (when that is a non-empty string, it decides), or
+ * else the tengu_fennel_kite_model config value
+ */
 export const isMidConversationSystemEnabled = memoize(
-  (_model: string): boolean => {
+  (model: string): boolean => {
+    {
+      if (
+        !shouldIncludeFirstPartyOnlyBetas() ||
+        !isFirstPartyAnthropicBaseUrl() ||
+        !isFirstPartyFeatureProvider(getAPIProviderForModel(model))
+      ) {
+        return false
+      }
+      const canonical = getCanonicalName(model)
+      const envModel = process.env.CLAUDE_CODE_MID_CONVERSATION_SYSTEM
+      if (envModel && canonical.includes(envModel)) return true
+      const clientModel =
+        getGlobalConfig().clientDataCache?.tengu_fennel_kite_model
+      if (
+        typeof clientModel === 'string' &&
+        clientModel !== '' &&
+        clientModel !== null
+      ) {
+        return canonical.includes(clientModel)
+      }
+      const configModel = getFeatureValue_CACHED_MAY_BE_STALE(
+        'tengu_fennel_kite_model',
+        '',
+      )
+      return configModel !== '' && canonical.includes(configModel)
+    }
     return false
   },
 )
@@ -428,6 +462,9 @@ export const getAllModelBetas = memoize((model: string): BetaHeader[] => {
   // Always send the beta header for 1P. The header is a no-op without a scope field.
   if (includeFirstPartyOnlyBetas) {
     betaHeaders.push(promptCachingScopeBeta)
+  }
+  if (midConversationSystemBeta && isMidConversationSystemEnabled(model)) {
+    betaHeaders.push(midConversationSystemBeta)
   }
 
   // If ANTHROPIC_BETAS is set, split it by commas and add to betaHeaders.
