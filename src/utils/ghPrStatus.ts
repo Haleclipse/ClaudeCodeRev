@@ -7,6 +7,7 @@ import {
   logFeatureSad,
 } from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/index.js'
 import { atomicWriteFile } from './atomicWrite.js'
 import { limit } from './concurrency.js'
 import { logForDebugging } from './debug.js'
@@ -270,8 +271,11 @@ async function fetchPrStatusViaRest(
       )
       return null
     }
-  } catch {
-    logFeatureBad('github_pr_status_direct', 'fetch_threw')
+  } catch (error) {
+    logFeatureBad('github_pr_status_direct', 'fetch_threw', {
+      error_name: ((error as Error)?.name ??
+        'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
     return null
   }
   if (!restCache.pr) {

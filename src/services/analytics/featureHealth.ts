@@ -8,7 +8,7 @@ import {
 /**
  * Feature health events. A feature reports an outcome as `tengu_feature_ok`,
  * `tengu_feature_bad` or `tengu_feature_sad` with its feature name; the last
- * two also carry an error code.
+ * two also carry an error code. A bad report may add metadata fields.
  */
 
 /** Feature name of a tool. */
@@ -33,12 +33,20 @@ export function logFeatureOk(featureName: string): void {
   })
 }
 
-export function logFeatureBad(featureName: string, errorCode: string): void {
+export function logFeatureBad(
+  featureName: string,
+  errorCode: string,
+  metadata?: Record<
+    string,
+    AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  >,
+): void {
   logEvent('tengu_feature_bad', {
     feature_name:
       featureName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     error_code:
       errorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...metadata,
   })
 }
 
