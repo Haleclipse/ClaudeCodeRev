@@ -48,11 +48,12 @@ type KeybindingContextValue = {
   /** Update the pending chord state */
   setPendingChord: (pending: ParsedKeystroke[] | null) => void
 
-  /** Get display text for an action (e.g., "ctrl+t") */
+  /** Get display text for an action (e.g., "ctrl+t"). null: every binding
+   *  for it is shadowed. */
   getDisplayText: (
     action: string,
     context: KeybindingContextName,
-  ) => string | undefined
+  ) => string | null | undefined
 
   /** All parsed bindings (for help display) */
   bindings: ParsedBinding[]

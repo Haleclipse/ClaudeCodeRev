@@ -7,6 +7,7 @@ import { getPlatform } from '../utils/platform.js'
 import { getKeyName, matchesBinding } from './match.js'
 import { chordToString } from './parser.js'
 import type {
+  Chord,
   KeybindingContextName,
   ParsedBinding,
   ParsedKeystroke,
@@ -66,19 +67,62 @@ export function resolveKey(
 }
 
 /**
+ * The chord that triggers `action` in `context`: the last binding for it whose
+ * chord no later binding in the context takes over. null when every binding
+ * for it is shadowed, undefined when it has none.
+ */
+export function getEffectiveChord(
+  action: string,
+  context: KeybindingContextName,
+  bindings: ParsedBinding[],
+): Chord | null | undefined {
+  let bound = false
+  let chord: Chord | undefined
+  for (let i = 0; i < bindings.length; i++) {
+    const binding = bindings[i]
+    if (!binding || binding.context !== context || binding.action !== action) {
+      continue
+    }
+    bound = true
+    let shadowed = false
+    for (let j = i + 1; j < bindings.length; j++) {
+      const later = bindings[j]
+      if (
+        later &&
+        later.context === context &&
+        chordsEqual(later.chord, binding.chord)
+      ) {
+        shadowed = true
+        break
+      }
+    }
+    if (!shadowed) chord = binding.chord
+  }
+  if (chord) return chord
+  return bound ? null : undefined
+}
+
+function chordsEqual(a: Chord, b: Chord): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const first = a[i]
+    const second = b[i]
+    if (!first || !second || !keystrokesEqual(first, second)) return false
+  }
+  return true
+}
+
+/**
  * Get display text for an action from bindings (e.g., "ctrl+t" for "app:toggleTodos").
- * Searches in reverse order so user overrides take precedence.
+ * null and undefined come through from getEffectiveChord.
  */
 export function getBindingDisplayText(
   action: string,
   context: KeybindingContextName,
   bindings: ParsedBinding[],
-): string | undefined {
-  // Find the last binding for this action in this context
-  const binding = bindings.findLast(
-    b => b.action === action && b.context === context,
-  )
-  return binding ? chordToString(binding.chord) : undefined
+): string | null | undefined {
+  const chord = getEffectiveChord(action, context, bindings)
+  return chord ? chordToString(chord) : chord
 }
 
 /**

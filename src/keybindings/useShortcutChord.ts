@@ -5,13 +5,15 @@ import {
 } from '../services/analytics/index.js'
 import { useOptionalKeybindingContext } from './KeybindingContext.js'
 import { chordToString } from './parser.js'
+import { getEffectiveChord } from './resolver.js'
 import type { KeybindingContextName } from './types.js'
 
 /**
  * Hook to get the chord configured for an action, as a chord string for
  * KeyboardShortcutHint's `chord` prop (formatting happens at render time).
- * The last binding for the action in the context wins, matching how user
- * bindings override defaults. Falls back when no binding is found.
+ * The last binding for the action in the context wins, unless a later binding
+ * takes over its chord. The result is empty when every binding for the action
+ * is shadowed, and the fallback when there is none.
  *
  * @param action - The action name (e.g., 'app:toggleTranscript')
  * @param context - The keybinding context (e.g., 'Global')
@@ -23,9 +25,9 @@ export function useShortcutChord(
   fallback: string,
 ): string {
   const keybindingContext = useOptionalKeybindingContext()
-  const chord = keybindingContext?.bindings.findLast(
-    binding => binding.action === action && binding.context === context,
-  )?.chord
+  const chord = keybindingContext
+    ? getEffectiveChord(action, context, keybindingContext.bindings)
+    : undefined
   const isFallback = chord === undefined
   const reason = keybindingContext ? 'action_not_found' : 'no_context'
 
@@ -47,5 +49,6 @@ export function useShortcutChord(
     }
   }, [isFallback, action, context, fallback, reason])
 
-  return chord ? chordToString(chord) : fallback
+  if (chord === undefined) return fallback
+  return chord === null ? '' : chordToString(chord)
 }

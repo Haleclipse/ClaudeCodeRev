@@ -55,5 +55,6 @@ export function useShortcutDisplay(
     }
   }, [isFallback, action, context, fallback, reason])
 
-  return isFallback ? fallback : resolved
+  if (isFallback) return fallback
+  return resolved === null ? '' : resolved
 }

@@ -62,5 +62,6 @@ export function getShortcutDisplay(
     }
     return fallback
   }
-  return resolved
+  // Every binding for the action is shadowed
+  return resolved === null ? '' : resolved
 }
