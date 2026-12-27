@@ -9,6 +9,7 @@ import {
   getClaudeAIOAuthTokens,
   handleOAuth401Error,
   isClaudeAISubscriber,
+  isUsing3PServices,
   shouldUseWIFAuth,
 } from './auth.js'
 import { logError } from './log.js'
@@ -127,6 +128,12 @@ export async function getAuthHeadersAsync(): Promise<AuthHeaders> {
  * Returns either OAuth headers for Max/Pro users or API key headers for regular users
  */
 export function getAuthHeaders(): AuthHeaders {
+  if (isUsing3PServices()) {
+    return {
+      headers: {},
+      error: 'Anthropic auth not used on third-party providers',
+    }
+  }
   if (isClaudeAISubscriber()) {
     const oauthTokens = getClaudeAIOAuthTokens()
     if (!oauthTokens?.accessToken) {
