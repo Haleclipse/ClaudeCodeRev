@@ -512,9 +512,27 @@ async function getOrCreateWorktree(
   addArgs.push('--no-track', '-B', worktreeBranch, worktreePath, baseBranch)
 
   const { code: createCode, stderr: createStderr } =
-    await execFileNoThrowWithCwd(gitExe(), addArgs, { cwd: repoRoot })
+    await execFileNoThrowWithCwd(gitExe(), addArgs, {
+      cwd: repoRoot,
+      env: { ...process.env, LC_ALL: 'C' },
+    })
   if (createCode !== 0) {
     logFeatureBad('git_worktree_create', 'git_worktree_create_add_failed')
+    const detail = createStderr.trim()
+    const checkedOut = detail.match(
+      /already used by worktree at ['"]?([^'"\n]+?)['"]?$/m,
+    )
+    if (checkedOut?.[1]) {
+      const otherPath = checkedOut[1]
+      throw new Error(
+        `branch "${worktreeBranch}" for worktree "${slug}" is already checked out in a worktree at ${otherPath}. cd into that directory and run \`claude\`, remove it with \`git worktree remove ${otherPath}\`, or pass a different --worktree name.`,
+      )
+    }
+    if (detail.includes('already exists')) {
+      throw new Error(
+        `worktree "${slug}" already exists at ${worktreePath} but cannot be reused (${detail}). Remove that directory (\`git worktree remove ${worktreePath}\` if it's a registered worktree, or \`rm -rf ${worktreePath}\` if it's a stray directory) or pass a different --worktree name.`,
+      )
+    }
     throw new Error(`Failed to create worktree: ${createStderr}`)
   }
 
