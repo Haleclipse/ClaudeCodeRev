@@ -667,7 +667,8 @@ const externalTips: Tip[] = [
       if (process.env.ANTHROPIC_API_KEY) return false
       if (config.numStartups <= 10) return false
       return (
-        getFeatureValue_CACHED_MAY_BE_STALE('tengu_kestrel_arch', 'off') === 'on'
+        getFeatureValue_CACHED_MAY_BE_STALE<string>('tengu_kestrel_arch', 'off') ===
+        'on'
       )
     },
   },
