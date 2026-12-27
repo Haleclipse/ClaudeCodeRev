@@ -351,7 +351,8 @@ export const GrepTool = buildTool({
     if (output_mode === 'files_with_matches') {
       args.push('-l')
     } else if (output_mode === 'count') {
-      args.push('-c')
+      // -H: a single-file path still prefixes its file name
+      args.push('-c', '-H')
     }
 
     // Add line numbers if requested
@@ -458,7 +459,9 @@ export const GrepTool = buildTool({
 
       const finalLines = limitedResults.map(line => {
         // Lines have format: /absolute/path:line_content or /absolute/path:num:content
-        const colonIndex = line.indexOf(':')
+        // A leading drive letter (X:) is part of the path, not the separator
+        const start = /^[A-Za-z]:/.test(line) ? 2 : 0
+        const colonIndex = line.indexOf(':', start)
         if (colonIndex > 0) {
           const filePath = line.substring(0, colonIndex)
           const rest = line.substring(colonIndex)
