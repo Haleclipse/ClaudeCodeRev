@@ -296,7 +296,15 @@ export const setupGracefulShutdown = memoize(() => {
         error.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...fingerprint,
     })
-    if (recordUncaughtAndCheckBreaker(Date.now())) {
+    const tripped = recordUncaughtAndCheckBreaker(Date.now())
+    if (uncaughtReports.length < UNCAUGHT_REPORT_LIMIT || tripped) {
+      uncaughtReports.push({
+        name: error.name,
+        message: error.message.slice(0, 200),
+        topFrame: fingerprint.error_top_frame,
+      })
+    }
+    if (tripped) {
       logEvent('tengu_uncaught_exception_loop', {
         count: uncaughtCount,
         window_ms: UNCAUGHT_LOOP_WINDOW_MS,
@@ -304,10 +312,22 @@ export const setupGracefulShutdown = memoize(() => {
           error.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         error_message_hash: fingerprint.error_message_hash,
       })
-      logForDebugging(
-        `Uncaught exception loop detected (${uncaughtCount} in ${UNCAUGHT_LOOP_WINDOW_MS}ms) — forcing shutdown`,
-        { level: 'error' },
-      )
+      // Leave the terminal usable, then say on stderr why the process exits
+      cleanupTerminalModes()
+      try {
+        for (const report of uncaughtReports) {
+          writeSync(
+            2,
+            `Uncaught exception (loop): ${report.name}: ${report.message}${report.topFrame ? ` at ${report.topFrame}` : ''}\n`,
+          )
+        }
+        writeSync(
+          2,
+          `Uncaught exception loop detected (${uncaughtCount} in ${UNCAUGHT_LOOP_WINDOW_MS}ms) — forcing shutdown\n`,
+        )
+      } catch {
+        // stderr may be gone
+      }
       void gracefulShutdown(1)
       return
     }
@@ -320,6 +340,7 @@ export const setupGracefulShutdown = memoize(() => {
 
   // Log unhandled promise rejections for container observability and analytics
   process.on('unhandledRejection', reason => {
+    if (uncaughtBreakerTripped) return
     const errorName =
       reason instanceof Error
         ? reason.name
@@ -378,6 +399,14 @@ const UNCAUGHT_LOOP_WINDOW_MS = 5000
 let uncaughtCount = 0
 let uncaughtWindowStart = 0
 let uncaughtBreakerTripped = false
+// Exceptions of the window kept for the stderr report: the first few, and the
+// one that trips the breaker
+const UNCAUGHT_REPORT_LIMIT = 3
+let uncaughtReports: Array<{
+  name: string
+  message: string
+  topFrame: string | undefined
+}> = []
 
 /**
  * Count an uncaught exception at `now`. True for the one that trips the
@@ -388,6 +417,7 @@ export function recordUncaughtAndCheckBreaker(now: number): boolean {
   if (now - uncaughtWindowStart > UNCAUGHT_LOOP_WINDOW_MS) {
     uncaughtCount = 0
     uncaughtWindowStart = now
+    uncaughtReports = []
   }
   uncaughtCount++
   if (uncaughtCount >= UNCAUGHT_LOOP_LIMIT) {
@@ -480,6 +510,7 @@ export function resetShutdownState(): void {
   uncaughtCount = 0
   uncaughtWindowStart = 0
   uncaughtBreakerTripped = false
+  uncaughtReports = []
   if (failsafeTimer !== undefined) {
     clearTimeout(failsafeTimer)
     failsafeTimer = undefined

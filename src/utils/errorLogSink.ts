@@ -89,17 +89,29 @@ function getLogWriter(path: string): JsonlWriter {
   let writer = logWriters.get(path)
   if (!writer) {
     const dir = dirname(path)
+    let reportedFailure = false
     writer = createJsonlWriter({
       // sync IO: called from sync context
       writeFn: (content: string) => {
         try {
-          // Happy-path: directory already exists
-          getFsImplementation().appendFileSync(path, content)
-        } catch {
-          // If any error occurs, assume it was due to missing directory
-          getFsImplementation().mkdirSync(dir)
-          // Retry appending
-          getFsImplementation().appendFileSync(path, content)
+          try {
+            // Happy-path: directory already exists
+            getFsImplementation().appendFileSync(path, content)
+          } catch {
+            // If any error occurs, assume it was due to missing directory
+            getFsImplementation().mkdirSync(dir)
+            // Retry appending
+            getFsImplementation().appendFileSync(path, content)
+          }
+        } catch (error) {
+          // Logging never takes the process down: the batch is dropped, and
+          // only the first failure of a file is logged
+          if (!reportedFailure) {
+            reportedFailure = true
+            logForDebugging(
+              `Dropping log batch for ${path}: ${error instanceof Error ? error.message : String(error)}`,
+            )
+          }
         }
       },
       flushIntervalMs: 1000,

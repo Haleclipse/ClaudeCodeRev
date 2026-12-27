@@ -34,13 +34,23 @@ export function createBufferedWriter({
     }
   }
 
+  // A write that throws (e.g. the log directory is not writable) drops the
+  // batch; thrown from a timer it would be an uncaught exception
+  function safeWrite(content: string): void {
+    try {
+      writeFn(content)
+    } catch {
+      // nothing to report it to
+    }
+  }
+
   function flush(): void {
     if (pendingOverflow) {
-      writeFn(pendingOverflow.join(''))
+      safeWrite(pendingOverflow.join(''))
       pendingOverflow = null
     }
     if (buffer.length === 0) return
-    writeFn(buffer.join(''))
+    safeWrite(buffer.join(''))
     buffer = []
     bufferBytes = 0
     clearTimer()
@@ -75,14 +85,14 @@ export function createBufferedWriter({
     setImmediate(() => {
       const toWrite = pendingOverflow
       pendingOverflow = null
-      if (toWrite) writeFn(toWrite.join(''))
+      if (toWrite) safeWrite(toWrite.join(''))
     })
   }
 
   return {
     write(content: string): void {
       if (immediateMode) {
-        writeFn(content)
+        safeWrite(content)
         return
       }
       buffer.push(content)
