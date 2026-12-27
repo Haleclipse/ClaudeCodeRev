@@ -8,6 +8,7 @@ import {
   getMemoryBaseDir,
   hasAutoMemPathOverride,
   isAutoMemPath,
+  isUnprotectedAutoMemPath,
 } from 'src/memdir/paths.js'
 import { isAgentMemoryPath } from 'src/tools/AgentTool/agentMemory.js'
 import {
@@ -1877,7 +1878,7 @@ export function checkEditableInternalPath(
   // so it gets NO special permission treatment here — writes go through normal
   // permission flow (step 5 → ask). SDK callers who want silent memory should
   // pass an allow rule for the override path.
-  if (!hasAutoMemPathOverride() && isAutoMemPath(normalizedPath)) {
+  if (!hasAutoMemPathOverride() && isUnprotectedAutoMemPath(normalizedPath)) {
     return {
       behavior: 'allow',
       updatedInput: input,
@@ -2034,7 +2035,7 @@ export function checkReadableInternalPath(
   }
 
   // Memdir directory (persistent memory for cross-session learning)
-  if (isAutoMemPath(normalizedPath)) {
+  if (isUnprotectedAutoMemPath(normalizedPath)) {
     return {
       behavior: 'allow',
       updatedInput: input,

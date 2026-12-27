@@ -27,6 +27,7 @@ import {
   isAutoMemoryEnabled,
   isAutoMemPath,
   isTinyMemoryEnabled,
+  isUnprotectedAutoMemPath,
 } from '../../memdir/paths.js'
 import type { Tool } from '../../Tool.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
@@ -347,7 +348,7 @@ export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
         )
       }
       const filePath = input.file_path
-      if (typeof filePath === 'string' && isAutoMemPath(filePath)) {
+      if (typeof filePath === 'string' && isUnprotectedAutoMemPath(filePath)) {
         return { behavior: 'allow' as const, updatedInput: input }
       }
     }

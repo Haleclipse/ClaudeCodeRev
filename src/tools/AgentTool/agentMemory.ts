@@ -8,6 +8,7 @@ import { getMemoryBaseDir } from '../../memdir/paths.js'
 import { getCwd } from '../../utils/cwd.js'
 import { findCanonicalGitRoot } from '../../utils/git.js'
 import { sanitizePath } from '../../utils/path.js'
+import { hasProtectedPathSegment } from '../../utils/protectedPathSegments.js'
 
 // Persistent agent memory scope: 'user' (~/.claude/agent-memory/), 'project' (.claude/agent-memory/), or 'local' (.claude/agent-memory-local/)
 export type AgentMemoryScope = 'user' | 'project' | 'local'
@@ -70,38 +71,37 @@ export function isAgentMemoryPath(absolutePath: string): boolean {
   // SECURITY: Normalize to prevent path traversal bypasses via .. segments
   const normalizedPath = normalize(absolutePath)
   const memoryBase = getMemoryBaseDir()
+  let root: string | null = null
 
   // User scope: check memory base (may be custom dir or config home)
-  if (normalizedPath.startsWith(join(memoryBase, 'agent-memory') + sep)) {
-    return true
-  }
-
-  // Project scope: always cwd-based (not redirected)
-  if (
-    normalizedPath.startsWith(join(getCwd(), '.claude', 'agent-memory') + sep)
-  ) {
-    return true
-  }
-
-  // Local scope: persisted to mount when CLAUDE_CODE_REMOTE_MEMORY_DIR is set, otherwise cwd-based
-  if (process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR) {
-    if (
-      normalizedPath.includes(sep + 'agent-memory-local' + sep) &&
-      normalizedPath.startsWith(
-        join(process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR, 'projects') + sep,
-      )
-    ) {
-      return true
+  const userRoot = join(memoryBase, 'agent-memory') + sep
+  if (normalizedPath.startsWith(userRoot)) {
+    root = userRoot
+  } else {
+    // Project scope: always cwd-based (not redirected)
+    const projectRoot = join(getCwd(), '.claude', 'agent-memory') + sep
+    if (normalizedPath.startsWith(projectRoot)) {
+      root = projectRoot
+    } else if (process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR) {
+      // Local scope: persisted to mount when CLAUDE_CODE_REMOTE_MEMORY_DIR is set, otherwise cwd-based
+      const localRoot =
+        join(process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR, 'projects') + sep
+      if (
+        normalizedPath.includes(sep + 'agent-memory-local' + sep) &&
+        normalizedPath.startsWith(localRoot)
+      ) {
+        root = localRoot
+      }
+    } else {
+      const localRoot = join(getCwd(), '.claude', 'agent-memory-local') + sep
+      if (normalizedPath.startsWith(localRoot)) {
+        root = localRoot
+      }
     }
-  } else if (
-    normalizedPath.startsWith(
-      join(getCwd(), '.claude', 'agent-memory-local') + sep,
-    )
-  ) {
-    return true
   }
 
-  return false
+  // Paths with a protected segment below the root are not agent memory
+  return root !== null && !hasProtectedPathSegment(normalizedPath, root)
 }
 
 /**

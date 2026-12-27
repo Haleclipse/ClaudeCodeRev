@@ -16,6 +16,7 @@ import {
 } from '../utils/envUtils.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { sanitizePath } from '../utils/path.js'
+import { hasProtectedPathSegment } from '../utils/protectedPathSegments.js'
 import {
   getInitialSettings,
   getSettingsForSource,
@@ -330,4 +331,16 @@ export function isAutoMemPath(absolutePath: string): boolean {
   // SECURITY: Normalize to prevent path traversal bypasses via .. segments
   const normalizedPath = normalize(absolutePath)
   return normalizedPath.startsWith(getAutoMemPath())
+}
+
+/**
+ * isAutoMemPath, additionally excluding paths with a protected segment below
+ * the auto-memory directory (see hasProtectedPathSegment). Used where memory
+ * paths are allowed without prompting.
+ */
+export function isUnprotectedAutoMemPath(absolutePath: string): boolean {
+  const normalizedPath = normalize(absolutePath)
+  const memoryDir = getAutoMemPath()
+  if (!normalizedPath.startsWith(memoryDir)) return false
+  return !hasProtectedPathSegment(normalizedPath, memoryDir)
 }
