@@ -1,5 +1,6 @@
 import type { Command } from '../../../commands.js'
 import type {
+  FailedMCPServer,
   MCPServerConnection,
   ServerResource,
 } from '../../../services/mcp/types.js'
@@ -8,6 +9,26 @@ import type { Tool } from '../../../Tool.js'
 export interface ReconnectResult {
   message: string
   success: boolean
+}
+
+/**
+ * Why a connection failed, for the reconnect messages: the HTTP status or
+ * timeout followed by the server URL, else the client's error text.
+ */
+export function getConnectionFailureDetail(client: FailedMCPServer): string {
+  const url = 'url' in client.config ? client.config.url : null
+  const code = client.errorCode
+  if (code) {
+    const status = Number(code)
+    const reason =
+      code === '23'
+        ? 'request timed out'
+        : Number.isInteger(status) && status >= 100 && status <= 599
+          ? `HTTP ${code}`
+          : code
+    return url ? `${reason} at ${url}` : reason
+  }
+  return client.error ?? ''
 }
 
 /**
@@ -44,11 +65,15 @@ export function handleReconnectResult(
         success: false,
       }
 
-    case 'failed':
+    case 'failed': {
+      const detail = getConnectionFailureDetail(result.client)
       return {
-        message: `Failed to reconnect to ${serverName}.`,
+        message: detail
+          ? `Failed to reconnect to ${serverName}: ${detail}`
+          : `Failed to reconnect to ${serverName}.`,
         success: false,
       }
+    }
 
     default:
       return {

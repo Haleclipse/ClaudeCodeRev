@@ -10,7 +10,7 @@ import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithK
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { setClipboard } from '../../ink/termio/osc.js'
-import { Box, color, Link, Text, useTheme } from '../../ink.js'
+import { Box, color, Link, Text, useClock, useTheme } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import {
   AuthenticationCancelledError,
@@ -52,6 +52,7 @@ import type {
   SSEServerInfo,
 } from './types.js'
 import {
+  getConnectionFailureDetail,
   handleReconnectError,
   handleReconnectResult,
 } from './utils/reconnectHelpers.js'
@@ -98,9 +99,9 @@ export function MCPRemoteServerMenu({
   const [claudeAIClearAuthBrowserOpened, setClaudeAIClearAuthBrowserOpened] =
     useState(false)
   const [urlCopied, setUrlCopied] = useState(false)
-  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  )
+  const clock = useClock()
+  // Cancels the pending "Copied!" reset
+  const copyTimeoutRef = useRef<(() => void) | undefined>(undefined)
   const unmountedRef = useRef(false)
   const [callbackUrlInput, setCallbackUrlInput] = useState('')
   const [callbackUrlCursorOffset, setCallbackUrlCursorOffset] = useState(0)
@@ -119,7 +120,7 @@ export function MCPRemoteServerMenu({
       unmountedRef.current = true
       authAbortControllerRef.current?.abort()
       if (copyTimeoutRef.current !== undefined) {
-        clearTimeout(copyTimeoutRef.current)
+        copyTimeoutRef.current()
       }
     },
     [],
@@ -149,8 +150,14 @@ export function MCPRemoteServerMenu({
           `Tried reconnecting, but ${server.name} is still unauthorized. Make sure the browser sign-in completed, then try again from /mcp.`,
         )
       } else {
+        const detail =
+          result.client.type === 'failed'
+            ? getConnectionFailureDetail(result.client)
+            : ''
         onComplete(
-          `Tried reconnecting to ${server.name}, but the connection failed. Restart Claude Code to retry.`,
+          detail
+            ? `Tried reconnecting to ${server.name}, but the connection failed: ${detail}`
+            : `Tried reconnecting to ${server.name}, but the connection failed. Restart Claude Code to retry.`,
         )
       }
     } catch (err) {
@@ -270,9 +277,12 @@ export function MCPRemoteServerMenu({
           if (raw) process.stdout.write(raw)
           setUrlCopied(true)
           if (copyTimeoutRef.current !== undefined) {
-            clearTimeout(copyTimeoutRef.current)
+            copyTimeoutRef.current()
           }
-          copyTimeoutRef.current = setTimeout(setUrlCopied, 2000, false)
+          copyTimeoutRef.current = clock.setTimeout(
+            () => setUrlCopied(false),
+            2000,
+          )
         })
       }
     }
@@ -386,8 +396,14 @@ export function MCPRemoteServerMenu({
         } else {
           // result.client.type === 'failed'
           logMCPDebug(server.name, `Reconnection failed after authentication`)
+          const detail =
+            result.client.type === 'failed'
+              ? getConnectionFailureDetail(result.client)
+              : ''
           onComplete(
-            `Got new credentials, but reconnecting to ${server.name} failed. Restart Claude Code to retry.`,
+            detail
+              ? `Got new credentials, but reconnecting to ${server.name} failed: ${detail}`
+              : `Got new credentials, but reconnecting to ${server.name} failed. Restart Claude Code to retry.`,
           )
         }
       }

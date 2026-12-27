@@ -298,12 +298,9 @@ export function useManageMCPConnections(
         const updatedResources =
           resources === undefined
             ? mcp.resources
-            : {
-                ...mcp.resources,
-                ...(resources.length > 0
-                  ? { [client.name]: resources }
-                  : omit(mcp.resources, client.name)),
-              }
+            : resources.length > 0
+              ? { ...mcp.resources, [client.name]: resources }
+              : omit(mcp.resources, client.name)
 
         const updatedResourceTemplates =
           resourceTemplates === undefined
@@ -1235,7 +1232,16 @@ export function useManageMCPConnections(
         reconnectTimersRef.current.delete(serverName)
       }
 
-      const result = await reconnectMcpServerImpl(serverName, client.config)
+      // The config files are read again, so that edits take effect
+      const config =
+        dynamicMcpConfig?.[serverName] ??
+        (isStrictMcpConfig
+          ? undefined
+          : (await getClaudeCodeMcpConfigs(dynamicMcpConfig)).servers[
+              serverName
+            ]) ??
+        client.config
+      const result = await reconnectMcpServerImpl(serverName, config)
 
       onConnectionAttempt(result)
 
@@ -1243,7 +1249,7 @@ export function useManageMCPConnections(
       // (Detailed logs are within the reconnectMcpServerImpl via --debug)
       return result
     },
-    [store, onConnectionAttempt],
+    [store, onConnectionAttempt, dynamicMcpConfig, isStrictMcpConfig],
   )
 
   // Expose function to toggle server enabled/disabled state
@@ -1288,20 +1294,36 @@ export function useManageMCPConnections(
         // Enabling: persist enabled state to disk first
         setMcpServerEnabled(serverName, true)
 
+        // The config files are read again, so that edits take effect
+        const config =
+          dynamicMcpConfig?.[serverName] ??
+          (isStrictMcpConfig
+            ? undefined
+            : (await getClaudeCodeMcpConfigs(dynamicMcpConfig)).servers[
+                serverName
+              ]) ??
+          client.config
+
         // Mark as pending and reconnect
         updateServer({
           name: serverName,
           type: 'pending',
-          config: client.config,
+          config,
         })
 
         // Reconnect the server
-        const result = await reconnectMcpServerImpl(serverName, client.config)
+        const result = await reconnectMcpServerImpl(serverName, config)
 
         onConnectionAttempt(result)
       }
     },
-    [store, updateServer, onConnectionAttempt],
+    [
+      store,
+      updateServer,
+      onConnectionAttempt,
+      dynamicMcpConfig,
+      isStrictMcpConfig,
+    ],
   )
 
   return { reconnectMcpServer, toggleMcpServer }
