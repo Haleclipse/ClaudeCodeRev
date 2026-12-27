@@ -1,25 +1,14 @@
 import { feature } from 'bun:bundle'
 import mergeWith from 'lodash-es/mergeWith.js'
-import pick from 'lodash-es/pick.js'
-import { dirname, join, resolve } from 'path'
+import { dirname, join } from 'path'
 import { z } from 'zod/v4'
-import {
-  getFlagSettingsInline,
-  getParentManagedSettings,
-  getFlagSettingsPath,
-  getOriginalCwd,
-  getUseCoworkPlugins,
-} from '../../bootstrap/state.js'
+import { getOriginalCwd } from '../../bootstrap/state.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import { getRemoteManagedSettingsSyncFromCache } from '../../services/remoteManagedSettings/syncCacheState.js'
-import { uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
-import { logForDiagnosticsNoPII } from '../diagLogs.js'
-import { getClaudeConfigHomeDir, isEnvTruthy } from '../envUtils.js'
-import { getErrnoCode, isENOENT } from '../errors.js'
+import { isENOENT } from '../errors.js'
 import { writeFileSyncAndFlush_DEPRECATED } from '../file.js'
 import { readFileSync } from '../fileRead.js'
 import { getFsImplementation, safeResolvePath } from '../fsOperations.js'
@@ -28,7 +17,7 @@ import { safeParseJSON } from '../json.js'
 import { lazySchema } from '../lazySchema.js'
 import { logError } from '../log.js'
 import { getPlatform } from '../platform.js'
-import { clone, jsonStringify } from '../slowOperations.js'
+import { jsonStringify } from '../slowOperations.js'
 import { profileCheckpoint } from '../startupProfiler.js'
 import {
   type EditableSettingSource,
@@ -44,119 +33,195 @@ import {
   getWslInheritsWindowsSettings,
 } from './mdm/settings.js'
 import {
-  getCachedParsedFile,
-  getCachedPolicyTierSettings,
-  getCachedSettingsForSource,
-  getPluginSettingsBase,
+  getPolicyHelperManagedSettings,
+  hasPolicyHelperOutput,
+} from './policyHelper.js'
+import {
   getSessionSettingsCache,
   isPluginSettingsBaseSet,
   resetSettingsCache,
-  setCachedParsedFile,
-  setCachedPolicyTierSettings,
-  setCachedSettingsForSource,
   setSessionSettingsCache,
 } from './settingsCache.js'
+import {
+  getAllPolicyTierSettings as getAllPolicyTierSettingsWith,
+  getPolicySettingsOrigin as getPolicySettingsOriginWith,
+  getSettingsFilePathForSource,
+  getSettingsForSource as getSettingsForSourceWith,
+  getSettingsForSourceUncached,
+  getSettingsRootPathForSource,
+  getValidatedRemoteManagedSettings,
+  getRelativeSettingsFilePathForSource,
+  handleFileSystemError as handleFileSystemErrorWith,
+  loadManagedFileSettings as loadManagedFileSettingsWith,
+  loadManagedFileSettingsFromDir as loadManagedFileSettingsFromDirWith,
+  loadSettingsFromDisk,
+  parseParentManagedSettings,
+  parseSettingsFile as parseSettingsFileWith,
+  parseSettingsFileUncached as parseSettingsFileUncachedWith,
+  type PolicySettingsOrigin,
+  type SettingsDeps,
+  settingsMergeCustomizer,
+} from './settingsCascade.js'
 import { settingsChanged } from './settingsChanged.js'
 import { type SettingsJson, SettingsSchema } from './types.js'
-import {
-  filterInvalidSettingsEntries,
-  formatZodError,
-  type SettingsWithErrors,
-  type ValidationError,
-} from './validation.js'
+import type { SettingsWithErrors, ValidationError } from './validation.js'
 
-/**
- * Get the path to the managed settings file based on the current platform
- */
-function getManagedSettingsFilePath(): string {
-  return join(getManagedFilePath(), 'managed-settings.json')
+export {
+  getRelativeSettingsFilePathForSource,
+  getSettingsFilePathForSource,
+  getSettingsRootPathForSource,
+  keepRestrictiveFromParent,
+  parseInlineFlagSettings,
+  parseParentManagedSettings,
+  settingsMergeCustomizer,
+  shouldIncludeParentTier,
+} from './settingsCascade.js'
+
+// This machine's managed sources, as the settings loader reads them
+const defaultDeps: SettingsDeps = {
+  mdm: () => getMdmSettings(),
+  hkcu: () => getHkcuSettings(),
+  helper: () => getPolicyHelperManagedSettings(),
+  wslInherits: () => getWslInheritsWindowsSettings(),
+  file: () => loadManagedFileSettingsWith(defaultDeps),
+  onFsError: error => logError(error),
 }
 
-/**
- * Load file-based managed settings: managed-settings.json + managed-settings.d/*.json.
- *
- * managed-settings.json is merged first (lowest precedence / base), then drop-in
- * files are sorted alphabetically and merged on top (higher precedence, later
- * files win). This matches the systemd/sudoers drop-in convention: the base
- * file provides defaults, drop-ins customize. Separate teams can ship
- * independent policy fragments (e.g. 10-otel.json, 20-security.json) without
- * coordinating edits to a single admin-owned file.
- *
- * On WSL with wslInheritsWindowsSettings, the Windows directory is read first
- * and used alone when it holds any settings; otherwise /etc/claude-code is
- * used, with both directories' errors.
- *
- * Exported for testing.
- */
+export function parseSettingsFile(path: string): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  return parseSettingsFileWith(path, defaultDeps)
+}
+
+export function parseSettingsFileUncached(path: string): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  return parseSettingsFileUncachedWith(path, defaultDeps)
+}
+
+export function handleFileSystemError(error: unknown, path: string): void {
+  handleFileSystemErrorWith(error, path, defaultDeps)
+}
+
+export function loadManagedFileSettingsFromDir(dir: string): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  return loadManagedFileSettingsFromDirWith(dir, defaultDeps)
+}
+
+export function parseRemoteManagedSettings(): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  return getValidatedRemoteManagedSettings(defaultDeps)
+}
+
+/** Exported for testing. */
 export function loadManagedFileSettings(): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
-  if (getPlatform() === 'wsl' && getWslInheritsWindowsSettings()) {
-    const windows = loadManagedFileSettingsFromDir(WSL_MANAGED_SETTINGS_DIR)
-    if (windows.settings) return windows
-    const local = loadManagedFileSettingsFromDir(getManagedFilePath())
-    return {
-      settings: local.settings,
-      errors: [...windows.errors, ...local.errors],
-    }
-  }
-  return loadManagedFileSettingsFromDir(getManagedFilePath())
+  return loadManagedFileSettingsWith(defaultDeps)
 }
 
-// managed-settings.json merged with managed-settings.d/*.json in one directory
-function loadManagedFileSettingsFromDir(dir: string): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  const errors: ValidationError[] = []
-  let merged: SettingsJson = {}
-  let found = false
+export function getSettingsForSource(
+  source: SettingSource,
+): SettingsJson | null {
+  return getSettingsForSourceWith(source, defaultDeps)
+}
 
-  const { settings, errors: baseErrors } = parseSettingsFile(
-    join(dir, 'managed-settings.json'),
-  )
-  errors.push(...baseErrors)
-  if (settings && Object.keys(settings).length > 0) {
-    merged = mergeWith(merged, settings, settingsMergeCustomizer)
-    found = true
-  }
+export function getAllPolicyTierSettings(): SettingsJson[] {
+  return getAllPolicyTierSettingsWith(defaultDeps)
+}
 
-  const dropInDir = join(dir, 'managed-settings.d')
-  try {
-    const entries = getFsImplementation()
-      .readdirSync(dropInDir)
-      .filter(
-        d =>
-          (d.isFile() || d.isSymbolicLink()) &&
-          d.name.endsWith('.json') &&
-          !d.name.startsWith('.'),
-      )
-      .map(d => d.name)
-      .sort()
-    for (const name of entries) {
-      const { settings, errors: fileErrors } = parseSettingsFile(
-        join(dropInDir, name),
-      )
-      errors.push(...fileErrors)
-      if (settings && Object.keys(settings).length > 0) {
-        merged = mergeWith(merged, settings, settingsMergeCustomizer)
-        found = true
-      }
+/**
+ * Get merged settings from all sources in priority order
+ * Settings are merged from lowest to highest priority:
+ * userSettings -> projectSettings -> localSettings -> policySettings
+ *
+ * This function returns a snapshot of settings at the time of call.
+ * For React components, prefer using useSettings() hook for reactive updates
+ * when settings change on disk.
+ *
+ * Uses session-level caching to avoid repeated file I/O.
+ * Cache is invalidated when settings files change via resetSettingsCache().
+ *
+ * @returns Merged settings from all available sources (always returns at least empty object)
+ */
+export function getInitialSettings(): SettingsJson {
+  return getSettingsWithErrors().settings || {}
+}
+
+/**
+ * @deprecated Use getInitialSettings() instead. This alias exists for backwards compatibility.
+ */
+export const getSettings_DEPRECATED = getInitialSettings
+
+export type SettingsWithSources = {
+  effective: SettingsJson
+  /** Ordered low-to-high priority — later entries override earlier ones. */
+  sources: Array<{ source: SettingSource; settings: SettingsJson }>
+}
+
+/**
+ * Get the effective merged settings alongside the raw per-source settings,
+ * in merge-priority order. Only includes sources that are enabled and have
+ * non-empty content.
+ *
+ * Always reads fresh from disk — resets the session cache so that `effective`
+ * and `sources` are consistent even if the change detector hasn't fired yet.
+ */
+export function getSettingsWithSources(): SettingsWithSources {
+  // Reset both caches so getSettingsForSource (per-source cache) and
+  // getInitialSettings (session cache) agree on the current disk state.
+  resetSettingsCache()
+  const sources: SettingsWithSources['sources'] = []
+  for (const source of getEnabledSettingSources()) {
+    const settings = getSettingsForSource(source)
+    if (settings && Object.keys(settings).length > 0) {
+      sources.push({ source, settings })
     }
-  } catch (e) {
-    const code = getErrnoCode(e)
-    if (code !== 'ENOENT' && code !== 'ENOTDIR') {
-      logError(e)
-    }
+  }
+  return { effective: getInitialSettings(), sources }
+}
+
+/**
+ * The highest-priority enabled source whose settings define `key`, or null
+ * when no source does.
+ */
+export function getEffectiveSettingSource<K extends keyof SettingsJson>(
+  key: K,
+): SettingSource | null {
+  const sources = getEnabledSettingSources()
+  for (let i = sources.length - 1; i >= 0; i--) {
+    const source = sources[i]!
+    if (getSettingsForSource(source)?.[key] !== undefined) return source
+  }
+  return null
+}
+
+/**
+ * Get merged settings and validation errors from all sources
+ * This function now uses session-level caching to avoid repeated file I/O.
+ * Settings changes require Claude Code restart, so cache is valid for entire session.
+ * @returns Merged settings and all validation errors encountered
+ */
+export function getSettingsWithErrors(): SettingsWithErrors {
+  // Use cached result if available
+  const cached = getSessionSettingsCache()
+  if (cached !== null) {
+    return cached
   }
 
-  // The inherit flag alone does not count as settings
-  const { wslInheritsWindowsSettings: _, ...rest } = merged
-  return {
-    settings: found && Object.keys(rest).length > 0 ? merged : null,
-    errors,
-  }
+  // Load from disk and cache the result
+  profileCheckpoint('loadSettingsFromDisk_start')
+  const result = loadSettingsFromDisk(defaultDeps)
+  profileCheckpoint('loadSettingsFromDisk_end')
+  setSessionSettingsCache(result)
+  return result
 }
 
 /**
@@ -174,8 +239,9 @@ export function getManagedFileSettingsPresence(): {
     dirs.unshift(WSL_MANAGED_SETTINGS_DIR)
   }
   for (const dir of dirs) {
-    const { settings: base } = parseSettingsFile(
+    const { settings: base } = parseSettingsFileWith(
       join(dir, 'managed-settings.json'),
+      defaultDeps,
     )
     const { wslInheritsWindowsSettings: _, ...baseRest } = base ?? {}
     const hasBase = Object.keys(baseRest).length > 0
@@ -193,7 +259,10 @@ export function getManagedFileSettingsPresence(): {
           ) {
             return false
           }
-          const { settings } = parseSettingsFile(join(dropInDir, d.name))
+          const { settings } = parseSettingsFileWith(
+            join(dropInDir, d.name),
+            defaultDeps,
+          )
           const { wslInheritsWindowsSettings: _, ...rest } = settings ?? {}
           return Object.keys(rest).length > 0
         })
@@ -204,50 +273,6 @@ export function getManagedFileSettingsPresence(): {
     if (hasBase || hasDropIns) return { hasBase, hasDropIns }
   }
   return { hasBase: false, hasDropIns: false }
-}
-
-/**
- * Handles file system errors appropriately
- * @param error The error to handle
- * @param path The file path that caused the error
- */
-function handleFileSystemError(error: unknown, path: string): void {
-  if (isENOENT(error)) {
-    logForDebugging(
-      `Broken symlink or missing file encountered for settings.json at path: ${path}`,
-    )
-  } else {
-    logError(error)
-  }
-}
-
-/**
- * Parses a settings file into a structured format
- * @param path The path to the permissions file
- * @param source The source of the settings (optional, for error reporting)
- * @returns Parsed settings data and validation errors
- */
-export function parseSettingsFile(path: string): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  const cached = getCachedParsedFile(path)
-  if (cached) {
-    // Clone so callers (e.g. mergeWith in getSettingsForSourceUncached,
-    // updateSettingsForSource) can't mutate the cached entry.
-    return {
-      settings: cached.settings ? clone(cached.settings) : null,
-      errors: cached.errors,
-    }
-  }
-  const result = parseSettingsFileUncached(path)
-  setCachedParsedFile(path, result)
-  // Clone the first return too — the caller may mutate before
-  // another caller reads the same cache entry.
-  return {
-    settings: result.settings ? clone(result.settings) : null,
-    errors: result.errors,
-  }
 }
 
 // The MDM tier (HKLM / macOS plist); null when it has no settings
@@ -264,483 +289,44 @@ function getMdmPolicyTier(): {
 }
 
 /**
- * Remote managed settings from the sync cache, after filtering invalid
- * permission rules and unknown hook events and validating against the schema.
- * settings is null when the cache is empty, invalid, or empty after validation.
+ * The managed tier read without the policyHelper: the first of remote, MDM,
+ * managed files, parent and HKCU that has settings. policyHelper's own config
+ * is read from here.
  */
-function getValidatedRemoteManagedSettings(): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  const remoteSettings = getRemoteManagedSettingsSyncFromCache()
-  if (!remoteSettings || Object.keys(remoteSettings).length === 0) {
-    return { settings: null, errors: [] }
-  }
-  const data = clone(remoteSettings)
-  const warnings = filterInvalidSettingsEntries(data, 'remote managed settings')
-  const result = SettingsSchema().safeParse(data)
-  if (!result.success) {
-    return {
-      settings: null,
-      errors: [
-        ...warnings,
-        ...formatZodError(result.error, 'remote managed settings'),
-      ],
-    }
-  }
-  return {
-    settings: Object.keys(result.data).length > 0 ? result.data : null,
-    errors: warnings,
-  }
-}
-
-/**
- * Managed settings handed down by an SDK parent process (--managed-settings),
- * filtered and validated against the schema.
- */
-function parseParentManagedSettings(): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  const parentSettings = getParentManagedSettings()
-  if (!parentSettings || Object.keys(parentSettings).length === 0) {
-    return { settings: null, errors: [] }
-  }
-  const data = clone(parentSettings)
-  const warnings = filterInvalidSettingsEntries(data, 'parent managed settings')
-  const result = SettingsSchema().safeParse(data)
-  if (!result.success) {
-    return {
-      settings: null,
-      errors: [
-        ...warnings,
-        ...formatZodError(result.error, 'parent managed settings'),
-      ],
-    }
-  }
-  return Object.keys(result.data).length > 0
-    ? { settings: result.data, errors: warnings }
-    : { settings: null, errors: warnings }
-}
-
-/**
- * Parses inline settings set via the SDK (getFlagSettingsInline), filtering
- * invalid permission rules and unknown hook events before schema validation.
- */
-function parseFlagSettingsInline(): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  const inlineSettings = getFlagSettingsInline()
-  if (!inlineSettings) return { settings: null, errors: [] }
-  const data = clone(inlineSettings)
-  const warnings = filterInvalidSettingsEntries(data, 'SDK inline settings')
-  const result = SettingsSchema().safeParse(data)
-  if (!result.success) {
-    return {
-      settings: null,
-      errors: [
-        ...warnings,
-        ...formatZodError(result.error, 'SDK inline settings'),
-      ],
-    }
-  }
-  return { settings: result.data, errors: warnings }
-}
-
-function parseSettingsFileUncached(path: string): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  try {
-    const { resolvedPath } = safeResolvePath(getFsImplementation(), path)
-    const content = readFileSync(resolvedPath)
-
-    if (content.trim() === '') {
-      return { settings: {}, errors: [] }
-    }
-
-    const data = clone(safeParseJSON(content, false))
-
-    // Filter invalid permission rules and unknown hook events before schema
-    // validation so one bad entry doesn't cause the entire settings file to
-    // be rejected.
-    const ruleWarnings = filterInvalidSettingsEntries(data, path)
-
-    const result = SettingsSchema().safeParse(data)
-
-    if (!result.success) {
-      const errors = formatZodError(result.error, path)
-      return { settings: null, errors: [...ruleWarnings, ...errors] }
-    }
-
-    return { settings: result.data, errors: ruleWarnings }
-  } catch (error) {
-    handleFileSystemError(error, path)
-    return { settings: null, errors: [] }
-  }
-}
-
-/**
- * Get the absolute path to the associated file root for a given settings source
- * (e.g. for $PROJ_DIR/.claude/settings.json, returns $PROJ_DIR)
- * @param source The source of the settings
- * @returns The root path of the settings file
- */
-export function getSettingsRootPathForSource(source: SettingSource): string {
-  switch (source) {
-    case 'userSettings':
-      return resolve(getClaudeConfigHomeDir())
-    case 'policySettings':
-    case 'projectSettings':
-    case 'localSettings': {
-      return resolve(getOriginalCwd())
-    }
-    case 'flagSettings': {
-      const path = getFlagSettingsPath()
-      return path ? dirname(resolve(path)) : resolve(getOriginalCwd())
-    }
-  }
-}
-
-/**
- * Get the user settings filename based on cowork mode.
- * Returns 'cowork_settings.json' when in cowork mode, 'settings.json' otherwise.
- *
- * Priority:
- * 1. Session state (set by CLI flag --cowork)
- * 2. Environment variable CLAUDE_CODE_USE_COWORK_PLUGINS
- * 3. Default: 'settings.json'
- */
-function getUserSettingsFilePath(): string {
-  if (
-    getUseCoworkPlugins() ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_COWORK_PLUGINS)
-  ) {
-    return 'cowork_settings.json'
-  }
-  return 'settings.json'
-}
-
-export function getSettingsFilePathForSource(
-  source: SettingSource,
-): string | undefined {
-  switch (source) {
-    case 'userSettings':
-      return join(
-        getSettingsRootPathForSource(source),
-        getUserSettingsFilePath(),
-      )
-    case 'projectSettings':
-    case 'localSettings': {
-      return join(
-        getSettingsRootPathForSource(source),
-        getRelativeSettingsFilePathForSource(source),
-      )
-    }
-    case 'policySettings':
-      return getManagedSettingsFilePath()
-    case 'flagSettings': {
-      return getFlagSettingsPath()
-    }
-  }
-}
-
-export function getRelativeSettingsFilePathForSource(
-  source: 'projectSettings' | 'localSettings',
-): string {
-  switch (source) {
-    case 'projectSettings':
-      return join('.claude', 'settings.json')
-    case 'localSettings':
-      return join('.claude', 'settings.local.json')
-  }
-}
-
-export function getSettingsForSource(
-  source: SettingSource,
-): SettingsJson | null {
-  const cached = getCachedSettingsForSource(source)
-  if (cached !== undefined) return cached
-  const result = getSettingsForSourceUncached(source)
-  setCachedSettingsForSource(source, result)
-  return result
-}
-
-// The parent (--managed-settings) tier applies when there is no managed tier,
-// or when the highest-priority one opts in
-export function shouldIncludeParentTier(admin: SettingsJson | null): boolean {
-  return !admin || admin.parentSettingsBehavior === 'merge'
-}
-
-// What the managed tiers set between them; decides which parent keys survive
-type ManagedTierSummary = Pick<
-  SettingsJson,
-  | 'allowManagedPermissionRulesOnly'
-  | 'forceLoginOrgUUID'
-  | 'allowedMcpServers'
-  | 'sandbox'
->
-
-/**
- * The parent tier cut down to restrictions, plus the allow-lists the managed
- * tiers leave open; every other key is dropped.
- */
-function filterParentSettings(
-  parent: SettingsJson,
-  managed: ManagedTierSummary,
-): SettingsJson {
-  const result: SettingsJson = {}
-  if (parent.allowManagedHooksOnly === true) result.allowManagedHooksOnly = true
-  if (parent.allowManagedMcpServersOnly === true) {
-    result.allowManagedMcpServersOnly = true
-  }
-  if (parent.allowManagedPermissionRulesOnly === true) {
-    result.allowManagedPermissionRulesOnly = true
-  }
-  const strictPluginOnly = parent.strictPluginOnlyCustomization
-  if (
-    strictPluginOnly === true ||
-    (Array.isArray(strictPluginOnly) && strictPluginOnly.length > 0)
-  ) {
-    result.strictPluginOnlyCustomization = strictPluginOnly
-  }
-  if (parent.deniedMcpServers) {
-    result.deniedMcpServers = parent.deniedMcpServers
-  }
-  if (managed.forceLoginOrgUUID === undefined && parent.forceLoginOrgUUID) {
-    result.forceLoginOrgUUID = parent.forceLoginOrgUUID
-  }
-  if (managed.allowedMcpServers === undefined && parent.allowedMcpServers) {
-    result.allowedMcpServers = parent.allowedMcpServers
-  }
-  if (parent.permissions) {
-    const permissions: NonNullable<SettingsJson['permissions']> = pick(
-      parent.permissions,
-      ['deny', 'ask'],
-    )
-    if (parent.permissions.disableBypassPermissionsMode === 'disable') {
-      permissions.disableBypassPermissionsMode = 'disable'
-    }
-    if (managed.allowManagedPermissionRulesOnly !== true) {
-      const { allow, additionalDirectories } = parent.permissions
-      if (allow && managed.sandbox?.network?.allowManagedDomainsOnly !== true) {
-        permissions.allow = allow
-      }
-      if (additionalDirectories) {
-        permissions.additionalDirectories = additionalDirectories
-      }
-    }
-    if (Object.keys(permissions).length > 0) result.permissions = permissions
-  }
-  if (parent.sandbox) {
-    const { network, filesystem } = parent.sandbox
-    const sandbox: NonNullable<SettingsJson['sandbox']> = {}
-    if (parent.sandbox.enabled === true) sandbox.enabled = true
-    if (parent.sandbox.failIfUnavailable === true) {
-      sandbox.failIfUnavailable = true
-    }
-    if (parent.sandbox.allowUnsandboxedCommands === false) {
-      sandbox.allowUnsandboxedCommands = false
-    }
-    if (parent.sandbox.autoAllowBashIfSandboxed === false) {
-      sandbox.autoAllowBashIfSandboxed = false
-    }
-    if (network) {
-      const limits: NonNullable<typeof network> = pick(network, [
-        'deniedDomains',
-      ])
-      if (network.allowManagedDomainsOnly === true) {
-        limits.allowManagedDomainsOnly = true
-      }
-      if (
-        managed.sandbox?.network?.allowManagedDomainsOnly !== true &&
-        network.allowedDomains
-      ) {
-        limits.allowedDomains = network.allowedDomains
-      }
-      if (Object.keys(limits).length > 0) sandbox.network = limits
-    }
-    if (filesystem) {
-      const limits: NonNullable<typeof filesystem> = pick(filesystem, [
-        'denyRead',
-        'denyWrite',
-      ])
-      if (filesystem.allowManagedReadPathsOnly === true) {
-        limits.allowManagedReadPathsOnly = true
-      }
-      if (
-        managed.sandbox?.filesystem?.allowManagedReadPathsOnly !== true &&
-        filesystem.allowRead
-      ) {
-        limits.allowRead = filesystem.allowRead
-      }
-      if (Object.keys(limits).length > 0) sandbox.filesystem = limits
-    }
-    if (Object.keys(sandbox).length > 0) result.sandbox = sandbox
-  }
-  return result
-}
-
-/**
- * Settings of every managed tier that has content, highest priority first
- * (remote > HKLM/plist > file), followed by the parent tier's restrictions
- * when they apply. HKCU is not included.
- */
-export function getAllPolicyTierSettings(): SettingsJson[] {
-  const cached = getCachedPolicyTierSettings()
-  if (cached !== undefined) return cached
-  const tiers = collectPolicyTierSettings()
-  setCachedPolicyTierSettings(tiers)
-  return tiers
-}
-
-// Reads every managed source; parentSlice is what survives of the parent tier
-function loadPolicyTiers(): {
-  tiers: SettingsJson[]
-  admin: SettingsJson | null
-  parentSlice: SettingsJson | null
-  errors: ValidationError[]
-} {
-  const errors: ValidationError[] = []
-  const { settings: remoteSettings, errors: remoteErrors } =
-    getValidatedRemoteManagedSettings()
-  errors.push(...remoteErrors)
-  const { settings: mdmSettings, errors: mdmErrors } = getMdmPolicyTier()
-  errors.push(...mdmErrors)
-  const { settings: fileSettings, errors: fileErrors } =
-    loadManagedFileSettings()
-  errors.push(...fileErrors)
-  const { settings: parentSettings, errors: parentErrors } =
-    parseParentManagedSettings()
-  errors.push(...parentErrors)
-
-  const tiers = [remoteSettings, mdmSettings, fileSettings].filter(
-    t => t !== null,
-  )
-  const admin = tiers[0] ?? null
-  const managed = {
-    allowManagedPermissionRulesOnly:
-      tiers.some(t => t.allowManagedPermissionRulesOnly === true) || undefined,
-    forceLoginOrgUUID: tiers.find(t => t.forceLoginOrgUUID !== undefined)
-      ?.forceLoginOrgUUID,
-    allowedMcpServers: tiers.find(t => t.allowedMcpServers !== undefined)
-      ?.allowedMcpServers,
-    sandbox: {
-      network: {
-        allowManagedDomainsOnly:
-          tiers.some(
-            t => t.sandbox?.network?.allowManagedDomainsOnly === true,
-          ) || undefined,
-      },
-      filesystem: {
-        allowManagedReadPathsOnly:
-          tiers.some(
-            t => t.sandbox?.filesystem?.allowManagedReadPathsOnly === true,
-          ) || undefined,
-      },
-    },
-  }
-  const parentSlice =
-    parentSettings && shouldIncludeParentTier(admin)
-      ? filterParentSettings(parentSettings, managed)
-      : null
-  return { tiers, admin, parentSlice, errors }
-}
-
-function collectPolicyTierSettings(): SettingsJson[] {
-  const { tiers, parentSlice } = loadPolicyTiers()
-  return parentSlice ? [...tiers, parentSlice] : tiers
-}
-
-/**
- * The policySettings layer: the highest-priority managed tier merged over the
- * parent tier's restrictions, or HKCU when there is neither.
- */
-function loadPolicySettings(): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  const { admin, parentSlice, errors } = loadPolicyTiers()
-  if (!admin && !parentSlice) {
-    const hkcu = getHkcuSettings()
-    return {
-      settings: Object.keys(hkcu.settings).length > 0 ? hkcu.settings : null,
-      errors: [...errors, ...hkcu.errors],
-    }
-  }
-  return {
-    settings: mergeWith(
-      {},
-      parentSlice ?? {},
-      admin ?? {},
-      settingsMergeCustomizer,
-    ) as SettingsJson,
-    errors,
-  }
-}
-
-function getSettingsForSourceUncached(
-  source: SettingSource,
-): SettingsJson | null {
-  if (source === 'policySettings') return loadPolicySettings().settings
-
-  const settingsFilePath = getSettingsFilePathForSource(source)
-  const { settings: fileSettings } = settingsFilePath
-    ? parseSettingsFile(settingsFilePath)
-    : { settings: null }
-
-  // For flagSettings, merge in any inline settings set via the SDK
-  if (source === 'flagSettings') {
-    const { settings: inlineSettings } = parseFlagSettingsInline()
-    if (inlineSettings) {
-      return mergeWith(
-        fileSettings || {},
-        inlineSettings,
-        settingsMergeCustomizer,
-      ) as SettingsJson
-    }
-  }
-
-  return fileSettings
-}
-
-/**
- * Get the origin of the highest-priority active policy settings source.
- * Uses "first source wins" — returns the first source that has content.
- * Priority: remote > plist/hklm > file (managed-settings.json) > parent > hkcu
- */
-export function getPolicySettingsOrigin():
-  | 'remote'
-  | 'plist'
-  | 'hklm'
-  | 'file'
-  | 'parent'
-  | 'hkcu'
-  | null {
-  // 1. Remote (highest)
-  if (getValidatedRemoteManagedSettings().settings) {
-    return 'remote'
-  }
-
-  // 2. Admin-only MDM (HKLM / macOS plist)
-  if (getMdmPolicyTier().settings) {
-    return getPlatform() === 'macos' ? 'plist' : 'hklm'
-  }
-
-  // 3. managed-settings.json + managed-settings.d/ (file-based, requires admin)
-  if (loadManagedFileSettings().settings) {
-    return 'file'
-  }
-
-  // 4. SDK parent process (--managed-settings)
-  if (parseParentManagedSettings().settings) {
-    return 'parent'
-  }
-
-  // 5. HKCU (lowest — user-writable)
+export function getBasePolicySettings(): SettingsJson | null {
+  const { settings: remote } = getValidatedRemoteManagedSettings()
+  if (remote) return remote
+  const { settings: mdm } = getMdmPolicyTier()
+  if (mdm) return mdm
+  const { settings: file } = loadManagedFileSettings()
+  if (file) return file
+  const { settings: parent } = parseParentManagedSettings()
+  if (parent) return parent
   const hkcu = getHkcuSettings()
-  return Object.keys(hkcu.settings).length > 0 ? 'hkcu' : null
+  return Object.keys(hkcu.settings).length > 0 ? hkcu.settings : null
+}
+
+/** Origin of getBasePolicySettings. */
+export function getBasePolicySettingsOrigin(): Exclude<
+  PolicySettingsOrigin,
+  'helper'
+> | null {
+  const origin = getPolicySettingsOriginWith({
+    ...defaultDeps,
+    helper: undefined,
+  })
+  return origin === 'helper' ? null : origin
+}
+
+/**
+ * Get the origin of the highest-priority active policy settings source:
+ * 'helper' when a policyHelper gave managedSettings, else the base origin.
+ */
+export function getPolicySettingsOrigin(): PolicySettingsOrigin | null {
+  if (hasPolicyHelperOutput() && getPolicyHelperManagedSettings()) {
+    return 'helper'
+  }
+  return getBasePolicySettingsOrigin()
 }
 
 /**
@@ -788,7 +374,7 @@ export function updateSettingsForSource(
     // cache — mergeWith below mutates its target (including nested refs),
     // and mutating the cached object would leak unpersisted state if the
     // write fails before resetSettingsCache().
-    let existingSettings = getSettingsForSourceUncached(source)
+    let existingSettings = getSettingsForSourceUncached(source, defaultDeps)
 
     // If validation failed, check if file exists with a JSON syntax error
     if (!existingSettings) {
@@ -899,29 +485,6 @@ export function updateSettingsForSource(
 }
 
 /**
- * Custom merge function for arrays - concatenate and deduplicate
- */
-function mergeArrays<T>(targetArray: T[], sourceArray: T[]): T[] {
-  return uniq([...targetArray, ...sourceArray])
-}
-
-/**
- * Custom merge function for lodash mergeWith when merging settings.
- * Arrays are concatenated and deduplicated; other values use default lodash merge behavior.
- * Exported for testing.
- */
-export function settingsMergeCustomizer(
-  objValue: unknown,
-  srcValue: unknown,
-): unknown {
-  if (Array.isArray(objValue) && Array.isArray(srcValue)) {
-    return mergeArrays(objValue, srcValue)
-  }
-  // Return undefined to let lodash handle default merge behavior
-  return undefined
-}
-
-/**
  * Get a list of setting keys from managed settings for logging purposes.
  * For certain nested settings (permissions, sandbox, hooks), expands to show
  * one level of nesting (e.g., "permissions.allow"). For other settings,
@@ -1011,153 +574,6 @@ export function getManagedSettingsKeysForLogging(
   return allKeys.sort()
 }
 
-// Flag to prevent infinite recursion when loading settings
-let isLoadingSettings = false
-
-/**
- * Load settings from disk without using cache
- * This is the original implementation that actually reads from files
- */
-function loadSettingsFromDisk(): SettingsWithErrors {
-  // Prevent recursive calls to loadSettingsFromDisk
-  if (isLoadingSettings) {
-    return { settings: {}, errors: [] }
-  }
-
-  const startTime = Date.now()
-  profileCheckpoint('loadSettingsFromDisk_start')
-  logForDiagnosticsNoPII('info', 'settings_load_started')
-
-  isLoadingSettings = true
-  try {
-    // Start with plugin settings as the lowest priority base.
-    // All file-based sources (user, project, local, flag, policy) override these.
-    // Plugin settings only contain allowlisted keys (e.g., agent) that are valid SettingsJson fields.
-    const pluginSettings = getPluginSettingsBase()
-    let mergedSettings: SettingsJson = {}
-    if (pluginSettings) {
-      mergedSettings = mergeWith(
-        mergedSettings,
-        pluginSettings,
-        settingsMergeCustomizer,
-      )
-    }
-    const allErrors: ValidationError[] = []
-    const seenErrors = new Set<string>()
-    const seenFiles = new Set<string>()
-
-    // Merge settings from each source in priority order with deep merging
-    for (const source of getEnabledSettingSources()) {
-      // policySettings: the highest-priority managed tier merged over the
-      // parent tier's restrictions, or HKCU when there is neither
-      if (source === 'policySettings') {
-        const { settings: policySettings, errors: policyErrors } =
-          loadPolicySettings()
-
-        // Merge the policy settings into the settings chain
-        if (policySettings) {
-          mergedSettings = mergeWith(
-            mergedSettings,
-            policySettings,
-            settingsMergeCustomizer,
-          )
-        }
-        for (const error of policyErrors) {
-          const errorKey = `${error.file}:${error.path}:${error.message}`
-          if (!seenErrors.has(errorKey)) {
-            seenErrors.add(errorKey)
-            allErrors.push(error)
-          }
-        }
-
-        continue
-      }
-
-      const filePath = getSettingsFilePathForSource(source)
-      if (filePath) {
-        const resolvedPath = resolve(filePath)
-
-        // Skip if we've already loaded this file from another source
-        if (!seenFiles.has(resolvedPath)) {
-          seenFiles.add(resolvedPath)
-
-          const { settings, errors } = parseSettingsFile(filePath)
-
-          // Add unique errors (deduplication)
-          for (const error of errors) {
-            const errorKey = `${error.file}:${error.path}:${error.message}`
-            if (!seenErrors.has(errorKey)) {
-              seenErrors.add(errorKey)
-              allErrors.push(error)
-            }
-          }
-
-          if (settings) {
-            mergedSettings = mergeWith(
-              mergedSettings,
-              settings,
-              settingsMergeCustomizer,
-            )
-          }
-        }
-      }
-
-      // For flagSettings, also merge any inline settings set via the SDK
-      if (source === 'flagSettings') {
-        const { settings: inlineSettings, errors } = parseFlagSettingsInline()
-        for (const error of errors) {
-          const errorKey = `${error.file}:${error.path}:${error.message}`
-          if (!seenErrors.has(errorKey)) {
-            seenErrors.add(errorKey)
-            allErrors.push(error)
-          }
-        }
-        if (inlineSettings) {
-          mergedSettings = mergeWith(
-            mergedSettings,
-            inlineSettings,
-            settingsMergeCustomizer,
-          )
-        }
-      }
-    }
-
-    logForDiagnosticsNoPII('info', 'settings_load_completed', {
-      duration_ms: Date.now() - startTime,
-      source_count: seenFiles.size,
-      error_count: allErrors.length,
-    })
-
-    return { settings: mergedSettings, errors: allErrors }
-  } finally {
-    isLoadingSettings = false
-  }
-}
-
-/**
- * Get merged settings from all sources in priority order
- * Settings are merged from lowest to highest priority:
- * userSettings -> projectSettings -> localSettings -> policySettings
- *
- * This function returns a snapshot of settings at the time of call.
- * For React components, prefer using useSettings() hook for reactive updates
- * when settings change on disk.
- *
- * Uses session-level caching to avoid repeated file I/O.
- * Cache is invalidated when settings files change via resetSettingsCache().
- *
- * @returns Merged settings from all available sources (always returns at least empty object)
- */
-export function getInitialSettings(): SettingsJson {
-  const { settings } = getSettingsWithErrors()
-  return settings || {}
-}
-
-/**
- * @deprecated Use getInitialSettings() instead. This alias exists for backwards compatibility.
- */
-export const getSettings_DEPRECATED = getInitialSettings
-
 /**
  * Reads a single key from the merged settings. Reports
  * tengu_plugin_settings_premature_read when the plugin settings base has not
@@ -1173,69 +589,6 @@ export function getSettingsAfterPluginLoad<K extends keyof SettingsJson>(
   }
   const { settings } = getSettingsWithErrors()
   return (settings || {})[key]
-}
-
-export type SettingsWithSources = {
-  effective: SettingsJson
-  /** Ordered low-to-high priority — later entries override earlier ones. */
-  sources: Array<{ source: SettingSource; settings: SettingsJson }>
-}
-
-/**
- * Get the effective merged settings alongside the raw per-source settings,
- * in merge-priority order. Only includes sources that are enabled and have
- * non-empty content.
- *
- * Always reads fresh from disk — resets the session cache so that `effective`
- * and `sources` are consistent even if the change detector hasn't fired yet.
- */
-export function getSettingsWithSources(): SettingsWithSources {
-  // Reset both caches so getSettingsForSource (per-source cache) and
-  // getInitialSettings (session cache) agree on the current disk state.
-  resetSettingsCache()
-  const sources: SettingsWithSources['sources'] = []
-  for (const source of getEnabledSettingSources()) {
-    const settings = getSettingsForSource(source)
-    if (settings && Object.keys(settings).length > 0) {
-      sources.push({ source, settings })
-    }
-  }
-  return { effective: getInitialSettings(), sources }
-}
-
-/**
- * The highest-priority enabled source whose settings define `key`, or null
- * when no source does.
- */
-export function getEffectiveSettingSource<K extends keyof SettingsJson>(
-  key: K,
-): SettingSource | null {
-  const sources = getEnabledSettingSources()
-  for (let i = sources.length - 1; i >= 0; i--) {
-    const source = sources[i]!
-    if (getSettingsForSource(source)?.[key] !== undefined) return source
-  }
-  return null
-}
-
-/**
- * Get merged settings and validation errors from all sources
- * This function now uses session-level caching to avoid repeated file I/O.
- * Settings changes require Claude Code restart, so cache is valid for entire session.
- * @returns Merged settings and all validation errors encountered
- */
-export function getSettingsWithErrors(): SettingsWithErrors {
-  // Use cached result if available
-  const cached = getSessionSettingsCache()
-  if (cached !== null) {
-    return cached
-  }
-
-  // Load from disk and cache the result
-  const result = loadSettingsFromDisk()
-  profileCheckpoint('loadSettingsFromDisk_end')
-  setSessionSettingsCache(result)
-  return result
 }
 
 /**
@@ -1320,6 +673,7 @@ const autoModeSettingsSchema = lazySchema(() =>
   z.object({
     allow: z.array(z.string()).optional(),
     soft_deny: z.array(z.string()).optional(),
+    hard_deny: z.array(z.string()).optional(),
     deny: z.array(z.string()).optional(),
     environment: z.array(z.string()).optional(),
   }),
@@ -1332,13 +686,19 @@ const autoModeSettingsSchema = lazySchema(() =>
  * otherwise inject classifier allow/deny rules (RCE risk).
  */
 export function getAutoModeConfig():
-  | { allow?: string[]; soft_deny?: string[]; environment?: string[] }
+  | {
+      allow?: string[]
+      soft_deny?: string[]
+      hard_deny?: string[]
+      environment?: string[]
+    }
   | undefined {
   if (feature('TRANSCRIPT_CLASSIFIER')) {
     const schema = autoModeSettingsSchema()
 
     const allow: string[] = []
     const soft_deny: string[] = []
+    const hard_deny: string[] = []
     const environment: string[] = []
 
     for (const source of [
@@ -1358,15 +718,22 @@ export function getAutoModeConfig():
         if (process.env.USER_TYPE === 'ant') {
           if (result.data.deny) soft_deny.push(...result.data.deny)
         }
+        if (result.data.hard_deny) hard_deny.push(...result.data.hard_deny)
         if (result.data.environment)
           environment.push(...result.data.environment)
       }
     }
 
-    if (allow.length > 0 || soft_deny.length > 0 || environment.length > 0) {
+    if (
+      allow.length > 0 ||
+      soft_deny.length > 0 ||
+      hard_deny.length > 0 ||
+      environment.length > 0
+    ) {
       return {
         ...(allow.length > 0 && { allow }),
         ...(soft_deny.length > 0 && { soft_deny }),
+        ...(hard_deny.length > 0 && { hard_deny }),
         ...(environment.length > 0 && { environment }),
       }
     }
@@ -1400,7 +767,7 @@ export function rawSettingsContainsKey(key: string): boolean {
     } catch (error) {
       // File not found is expected - not all settings files exist
       // Other errors (permissions, I/O) should be tracked
-      handleFileSystemError(error, filePath)
+      handleFileSystemErrorWith(error, filePath, defaultDeps)
     }
   }
 

@@ -4,6 +4,7 @@ import {
   EDITOR_MODES,
   NOTIFICATION_CHANNELS,
   TEAMMATE_MODES,
+  THEME_SETTINGS,
 } from '../configConstants.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { lazySchema } from '../lazySchema.js'
@@ -12,7 +13,6 @@ import {
   type PermissionMode,
 } from '../permissions/PermissionMode.js'
 import { MarketplaceSourceSchema } from '../plugins/schemas.js'
-import { THEME_SETTINGS } from '../theme.js'
 import { CLAUDE_CODE_SETTINGS_SCHEMA_URL } from './constants.js'
 import {
   getEnabledSettingsFeatures,
@@ -218,6 +218,16 @@ export const DeniedMcpServerEntrySchema = lazySchema(() =>
     ),
 )
 
+const PolicyHelperSchema = lazySchema(() =>
+  z.object({
+    path: z.string().describe('Absolute path to the helper executable'),
+    timeoutMs: z.number().int().min(1000).optional(),
+    refreshIntervalMs: z
+      .union([z.literal(0), z.number().int().min(60000)])
+      .optional(),
+  }),
+)
+
 /**
  * Unified schema for settings files
  *
@@ -294,6 +304,11 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .optional()
         .describe(
           'Command to refresh GCP authentication (e.g., gcloud auth application-default login)',
+        ),
+      policyHelper: PolicyHelperSchema()
+        .optional()
+        .describe(
+          'Executable that computes managed settings at startup. Honored only from admin-controlled policy sources.',
         ),
       // Gated so the SDK generator (which runs without CLAUDE_CODE_ENABLE_XAA)
       // doesn't surface this in GlobalClaudeSettings. Read via getXaaIdpSettings().
