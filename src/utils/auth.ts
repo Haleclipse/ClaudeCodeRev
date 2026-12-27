@@ -2026,9 +2026,13 @@ export function isOtelHeadersHelperFromProjectOrLocalSettings(): boolean {
 // Cache for debouncing otelHeadersHelper calls
 let cachedOtelHeaders: Record<string, string> | null = null
 let cachedOtelHeadersTimestamp = 0
+// The helper run in progress, shared by concurrent callers
+let inFlightOtelHeaders: Promise<Record<string, string>> | null = null
 const DEFAULT_OTEL_HEADERS_DEBOUNCE_MS = 29 * 60 * 1000 // 29 minutes
 
-export function getOtelHeadersFromHelper(): Record<string, string> {
+export async function getOtelHeadersFromHelper(): Promise<
+  Record<string, string>
+> {
   const otelHeadersHelper = getConfiguredOtelHeadersHelper()
 
   if (!otelHeadersHelper) {
@@ -2046,6 +2050,7 @@ export function getOtelHeadersFromHelper(): Record<string, string> {
   ) {
     return cachedOtelHeaders
   }
+  if (inFlightOtelHeaders) return inFlightOtelHeaders
 
   if (isOtelHeadersHelperFromProjectOrLocalSettings()) {
     // Check if trust has been established for this project
@@ -2055,49 +2060,59 @@ export function getOtelHeadersFromHelper(): Record<string, string> {
     }
   }
 
-  try {
-    const result = execSyncWithDefaults_DEPRECATED(otelHeadersHelper, {
-      timeout: 30000, // 30 seconds - allows for auth service latency
-    })
-      ?.toString()
-      .trim()
-    if (!result) {
-      throw new Error('otelHeadersHelper did not return a valid value')
-    }
+  return (inFlightOtelHeaders = (async () => {
+    try {
+      const result = await execaShell(otelHeadersHelper, {
+        timeout: 30000, // 30 seconds - allows for auth service latency
+        reject: false,
+      })
+      if (result.failed) {
+        // reject:false — execa resolves on exit≠0/timeout, stderr is on result
+        const why = result.timedOut ? 'timed out' : `exited ${result.exitCode}`
+        const stderr = result.stderr?.trim()
+        throw new Error(stderr ? `${why}: ${stderr}` : why)
+      }
+      const stdout = result.stdout?.toString().trim()
+      if (!stdout) {
+        throw new Error('otelHeadersHelper did not return a valid value')
+      }
 
-    const headers = jsonParse(result)
-    if (
-      typeof headers !== 'object' ||
-      headers === null ||
-      Array.isArray(headers)
-    ) {
-      throw new Error(
-        'otelHeadersHelper must return a JSON object with string key-value pairs',
-      )
-    }
-
-    // Validate all values are strings
-    for (const [key, value] of Object.entries(headers)) {
-      if (typeof value !== 'string') {
+      const headers = jsonParse(stdout)
+      if (
+        typeof headers !== 'object' ||
+        headers === null ||
+        Array.isArray(headers)
+      ) {
         throw new Error(
-          `otelHeadersHelper returned non-string value for key "${key}": ${typeof value}`,
+          'otelHeadersHelper must return a JSON object with string key-value pairs',
         )
       }
+
+      // Validate all values are strings
+      for (const [key, value] of Object.entries(headers)) {
+        if (typeof value !== 'string') {
+          throw new Error(
+            `otelHeadersHelper returned non-string value for key "${key}": ${typeof value}`,
+          )
+        }
+      }
+
+      // Cache the result
+      cachedOtelHeaders = headers as Record<string, string>
+      cachedOtelHeadersTimestamp = Date.now()
+
+      return cachedOtelHeaders
+    } catch (error) {
+      logError(
+        new Error(
+          `Error getting OpenTelemetry headers from otelHeadersHelper (in settings): ${errorMessage(error)}`,
+        ),
+      )
+      throw error
+    } finally {
+      inFlightOtelHeaders = null
     }
-
-    // Cache the result
-    cachedOtelHeaders = headers as Record<string, string>
-    cachedOtelHeadersTimestamp = Date.now()
-
-    return cachedOtelHeaders
-  } catch (error) {
-    logError(
-      new Error(
-        `Error getting OpenTelemetry headers from otelHeadersHelper (in settings): ${errorMessage(error)}`,
-      ),
-    )
-    throw error
-  }
+  })())
 }
 
 function isConsumerPlan(plan: SubscriptionType): plan is 'max' | 'pro' {
