@@ -14,6 +14,7 @@
  */
 
 import { dirname, join } from 'path'
+import { atomicWriteFileSync } from '../atomicWrite.js'
 import { logForDebugging } from '../debug.js'
 import {
   errorMessage,
@@ -23,11 +24,7 @@ import {
 } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { logError } from '../log.js'
-import {
-  jsonParse,
-  jsonStringify,
-  writeFileSync_DEPRECATED,
-} from '../slowOperations.js'
+import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { getPluginsDirectory } from './pluginDirectories.js'
 import {
   type InstalledPlugin,
@@ -168,10 +165,7 @@ export function migrateToSinglePluginFile(): void {
       const v1Data = InstalledPluginsFileSchemaV1().parse(mainData)
       const v2Data = migrateV1ToV2(v1Data)
 
-      writeFileSync_DEPRECATED(mainFilePath, jsonStringify(v2Data, null, 2), {
-        encoding: 'utf-8',
-        flush: true,
-      })
+      atomicWriteFileSync(mainFilePath, jsonStringify(v2Data, null, 2))
       logForDebugging(
         `Converted installed_plugins.json from V1 to V2 format (${Object.keys(v1Data.plugins).length} plugins)`,
       )
@@ -387,10 +381,7 @@ function saveInstalledPluginsV2(data: InstalledPluginsFileV2): void {
     fs.mkdirSync(getPluginsDirectory())
 
     const jsonContent = jsonStringify(data, null, 2)
-    writeFileSync_DEPRECATED(filePath, jsonContent, {
-      encoding: 'utf-8',
-      flush: true,
-    })
+    atomicWriteFileSync(filePath, jsonContent)
 
     // Update cache
     installedPluginsCacheV2 = data
@@ -588,10 +579,7 @@ export function updateInstallationPathOnDisk(
     const filePath = getInstalledPluginsFilePath()
 
     // Write to single file (V2 format with version=2)
-    writeFileSync_DEPRECATED(filePath, jsonStringify(diskData, null, 2), {
-      encoding: 'utf-8',
-      flush: true,
-    })
+    atomicWriteFileSync(filePath, jsonStringify(diskData, null, 2))
 
     // Clear cache since disk changed, but do NOT update inMemoryInstalledPlugins
     installedPluginsCacheV2 = null

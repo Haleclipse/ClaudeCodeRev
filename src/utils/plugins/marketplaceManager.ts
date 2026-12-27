@@ -26,6 +26,7 @@ import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'path'
 import { z } from 'zod/v4'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import { atomicWriteFileSync } from '../atomicWrite.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import {
@@ -46,11 +47,7 @@ import {
   updateSettingsForSource,
 } from '../settings/settings.js'
 import type { SettingsJson } from '../settings/types.js'
-import {
-  jsonParse,
-  jsonStringify,
-  writeFileSync_DEPRECATED,
-} from '../slowOperations.js'
+import { jsonParse, jsonStringify } from '../slowOperations.js'
 import {
   getAddDirEnabledPlugins,
   getAddDirExtraMarketplaces,
@@ -348,10 +345,7 @@ export async function saveKnownMarketplacesConfig(
   // Get directory from config file path to ensure consistency
   const dir = join(configFile, '..')
   await fs.mkdir(dir)
-  writeFileSync_DEPRECATED(configFile, jsonStringify(parsed.data, null, 2), {
-    encoding: 'utf-8',
-    flush: true,
-  })
+  atomicWriteFileSync(configFile, jsonStringify(parsed.data, null, 2))
 }
 
 /**
@@ -1402,10 +1396,7 @@ async function cacheMarketplaceFromUrl(
   await fs.mkdir(cacheDir)
 
   // Write the downloaded marketplace file as received
-  writeFileSync_DEPRECATED(cachePath, jsonStringify(response.data, null, 2), {
-    encoding: 'utf-8',
-    flush: true,
-  })
+  atomicWriteFileSync(cachePath, jsonStringify(response.data, null, 2))
 }
 
 /**
