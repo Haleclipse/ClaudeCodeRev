@@ -358,6 +358,73 @@ export type AttachResult =
     }
 
 /**
+ * How an attach to a job the daemon no longer has ends, when the job's state
+ * says it is over or failed; undefined otherwise.
+ */
+async function endedAttachResult(
+  short: string,
+): Promise<AttachResult | undefined> {
+  const jobDir = getJobDir(short)
+  invalidateJobState(jobDir)
+  let state = await readJobState(jobDir).catch(() => null)
+  if (state === null) {
+    logFeatureOk('job_attach')
+    return {
+      kind: 'error',
+      ended: true,
+      msg: 'That session was removed — back to the list',
+    }
+  }
+  if (
+    state.state !== 'done' &&
+    state.state !== 'stopped' &&
+    state.state !== 'blocked' &&
+    state.state !== 'failed'
+  ) {
+    await sleep(50)
+    invalidateJobState(jobDir)
+    state = (await readJobState(jobDir).catch(() => null)) ?? state
+  }
+  if (
+    state.state === 'done' ||
+    state.state === 'stopped' ||
+    state.state === 'blocked'
+  ) {
+    logFeatureOk('job_attach')
+    return {
+      kind: 'error',
+      ended: true,
+      msg:
+        state.state === 'stopped'
+          ? 'That session was stopped — back to the list'
+          : state.state === 'blocked'
+            ? 'That session is blocked — back to the list'
+            : 'That session ended — back to the list',
+    }
+  }
+  // A failed job shows why, whether or not it got through startup
+  if (state.state === 'failed') {
+    const beforeInit = state.detail.includes('before init')
+    logFeatureSad(
+      'job_attach',
+      beforeInit ? 'job_attach_pre_init_crash' : 'job_attach_crash_loop',
+    )
+    return {
+      kind: 'error',
+      ended: true,
+      msg: `Session can't start — ${
+        state.detail
+          .replace(/^.*?before init(?: — )?/, '')
+          .replace(/^Error:\s*/, '') ||
+        state.detail ||
+        'it crashed repeatedly'
+      }`,
+    }
+  }
+  return undefined
+}
+
+/**
  * Attach the terminal to a job. Starts the daemon when it cannot be reached,
  * waits for a respawning session and reconnects after dropped connections.
  * With `alreadyInAlt` the caller holds the alt screen, which is not left here.
@@ -424,53 +491,8 @@ export async function attachToJob(
     if (result.msg?.includes('ENOJOB')) {
       if (ownsScreen) process.stdout.write(leaveAltScreenSequence())
       // The job's state says how it ended
-      const jobDir = getJobDir(short)
-      invalidateJobState(jobDir)
-      let state = await readJobState(jobDir).catch(() => null)
-      if (state === null) {
-        logFeatureOk('job_attach')
-        return {
-          kind: 'error',
-          ended: true,
-          msg: 'That session was removed — back to the list',
-        }
-      }
-      if (
-        state.state !== 'done' &&
-        state.state !== 'stopped' &&
-        state.state !== 'blocked' &&
-        state.state !== 'failed'
-      ) {
-        await sleep(50)
-        invalidateJobState(jobDir)
-        state = (await readJobState(jobDir).catch(() => null)) ?? state
-      }
-      if (
-        state.state === 'done' ||
-        state.state === 'stopped' ||
-        state.state === 'blocked'
-      ) {
-        logFeatureOk('job_attach')
-        return {
-          kind: 'error',
-          ended: true,
-          msg:
-            state.state === 'stopped'
-              ? 'That session was stopped — back to the list'
-              : state.state === 'blocked'
-                ? 'That session is blocked — back to the list'
-                : 'That session ended — back to the list',
-        }
-      }
-      // The session never got through startup: show why
-      if (state.state === 'failed' && state.detail.includes('before init')) {
-        logFeatureSad('job_attach', 'job_attach_pre_init_crash')
-        return {
-          kind: 'error',
-          ended: true,
-          msg: `Session can't start — ${state.detail.replace(/^.*?before init(?: — )?/, '').replace(/^Error:\s*/, '') || state.detail}`,
-        }
-      }
+      const ended = await endedAttachResult(short)
+      if (ended) return ended
       logFeatureSad('job_attach', 'job_attach_crashed')
       return {
         kind: 'error',
@@ -497,6 +519,8 @@ export async function attachToJob(
   }
   if (result.outcome === 'error') {
     if (result.msg?.includes('ENOJOB')) {
+      const ended = await endedAttachResult(short)
+      if (ended) return ended
       logFeatureSad('job_attach', 'job_attach_orphaned')
       return {
         kind: 'error',

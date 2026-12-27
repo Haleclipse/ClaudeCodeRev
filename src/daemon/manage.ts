@@ -62,7 +62,16 @@ export function parseKindArgs(kind: string, argv: string[]): KindArgs {
   let removeTarget: string | undefined
   const flags = new Map<string, string>()
   let json = false
-  const actionIndex = argv.findIndex(arg => !arg.startsWith('-'))
+  // The action is the first argument that is neither a flag nor its value
+  let actionIndex = -1
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!
+    if (!arg.startsWith('-')) {
+      actionIndex = i
+      break
+    }
+    if (arg !== '--json' && arg.startsWith('--') && !arg.includes('=')) i++
+  }
   const word = actionIndex === -1 ? undefined : argv[actionIndex]
   let action: KindArgs['action']
   if (word === undefined || word === 'list') action = 'list'

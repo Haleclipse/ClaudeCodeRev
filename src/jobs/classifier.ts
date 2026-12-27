@@ -469,7 +469,8 @@ export async function markApiFailure(
     message = errorText
       .replace(/^Please run \/login · /, '')
       .replace(/^Failed to authenticate\. /, '')
-      .replace(/ · Please run \/login$/, ''),
+      .replace(/ · Please run \/login$/, '')
+      .replace(/^Not logged in$/, ''),
     detail = truncate(
       redact(message.replace(/\s+/g, ' ').trim()),
       MAX_FIELD_CHARS,

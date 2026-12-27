@@ -155,11 +155,13 @@ export async function spawnBgSession(
   extra?: BgSpawnExtra,
   /** Lets the worker take up the Remote Control session of its job again. */
   reattachEnv?: Record<string, string>,
+  /** The job's short id; by default the start of the session id. */
+  jobShort?: string,
 ): Promise<BgSpawnResult> {
   const rejected = checkBgPermissionMode(argv)
   if (rejected) return { ok: false, error: rejected, reason: 'gate_blocked' }
   const id = sessionId ?? randomUUID()
-  const short = id.slice(0, 8)
+  const short = jobShort ?? id.slice(0, 8)
   const jobDir = getJobDir(short)
   try {
     await mkdir(jobDir, { recursive: true })
@@ -700,6 +702,15 @@ export async function attachHandler(id: string | undefined): Promise<void> {
     result = await attachToSession(short)
   }
   if (result.outcome === 'error' && result.msg?.includes('ENOJOB')) {
+    // A failed job is not woken again
+    const state = await readJobState(getJobDir(short)).catch(() => null)
+    if (state?.state === 'failed') {
+      logFeatureBad('cli_bg_attach', 'wake_failed_state')
+      process.stderr.write(
+        `Session ${short} can't start — ${state.detail || 'it crashed repeatedly'}\n`,
+      )
+      return process.exit(1)
+    }
     process.stderr.write(`Waking session ${short}…\n`)
     const woken = await respawnJob(short).catch(error => ({
       ok: false,
@@ -780,7 +791,10 @@ export async function attachHandler(id: string | undefined): Promise<void> {
     process.stderr.write(`${result.msg.replace(ATTACH_KICKED_PREFIX_RE, '')}\n`)
   }
   if (result.outcome === 'disconnected') {
-    process.stderr.write(`Session ${short} has exited.\n`)
+    const state = await readJobState(getJobDir(short)).catch(() => null)
+    const detail =
+      state?.state === 'failed' && state.detail ? ` (${state.detail})` : ''
+    process.stderr.write(`Session ${short} has exited${detail}.\n`)
   }
   if (result.outcome === 'error') {
     const reason = result.msg?.includes('ERESPAWNING')

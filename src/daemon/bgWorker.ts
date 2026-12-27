@@ -375,6 +375,8 @@ export class BgWorker {
   /** When the latest process of this worker was started. */
   private lastSpawnAt = 0
   private fastCrashStreak = 0
+  /** The exit cause of the latest fast crash. */
+  private lastExitCause?: string
   private backoffTimer: ReturnType<typeof setTimeout> | null = null
   private pidPoll: ReturnType<typeof setInterval> | null = null
   private rv?: RendezvousConnection
@@ -1303,7 +1305,9 @@ export class BgWorker {
       ? Date.now() - this.lastSpawnAt
       : undefined
     // A claimed or adopted process has no start time here and is not counted
-    if (uptimeMs !== undefined && uptimeMs < FAST_CRASH_WINDOW_MS && code !== 0) {
+    const fastCrash =
+      uptimeMs !== undefined && uptimeMs < FAST_CRASH_WINDOW_MS && code !== 0
+    if (fastCrash) {
       this.fastCrashStreak++
     } else {
       this.fastCrashStreak = 0
@@ -1311,7 +1315,15 @@ export class BgWorker {
     const crashLooping = this.fastCrashStreak >= 3,
       // What a process that never connected printed last is quoted with the cause
       output = this.workerReady ? undefined : this.preInitErrorTail(),
-      suffix = output ? ` — ${output}` : ''
+      exitCause =
+        code !== 0
+          ? readAndClearBgExitCause(getJobDir(this.dispatch.short))
+          : undefined,
+      // A fast crash with the same exit cause as the one before it
+      repeatedCause =
+        fastCrash && !!exitCause && exitCause === this.lastExitCause
+    this.lastExitCause = fastCrash ? exitCause : undefined
+    const suffix = output ? ` — ${output}` : exitCause ? ` — ${exitCause}` : ''
     // The outcome this exit leads to, when it ends the worker
     let outcome: SettledOutcome | undefined
     if (this.phase.kind === 'retiring' && this.phase.reason === 'reap') {
@@ -1328,12 +1340,11 @@ export class BgWorker {
     } else if (
       (!this.workerReady && (this.attempt >= 2 || output)) ||
       crashLooping ||
+      repeatedCause ||
       this.attempt >= MAX_ATTEMPTS
     ) {
       outcome = 'crashed'
     }
-    const exitCause =
-      code !== 0 ? readAndClearBgExitCause(getJobDir(this.dispatch.short)) : undefined
     logEvent('tengu_bg_worker_exit', {
       short: this.dispatch
         .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1357,6 +1368,7 @@ export class BgWorker {
       this.transitionTo({ kind: 'spawning' })
       this.attempt = 1
       this.fastCrashStreak = 0
+      this.lastExitCause = undefined
       this.patch({ pid: 0, state: 'starting', detail: 'upgrading' })
       this.procStart = undefined
       void this.buildBridgeReattachEnvFromState().then(env =>
@@ -1372,10 +1384,12 @@ export class BgWorker {
       this.patch({ state: 'crashed', detail: `${cause} before init${suffix}` })
       return this.settle('crashed')
     }
-    if (crashLooping) {
+    if (crashLooping || repeatedCause) {
       this.patch({
         state: 'crashed',
-        detail: `${cause} within ${FAST_CRASH_WINDOW_MS / 1000}s of spawn ×${this.fastCrashStreak}${suffix}`,
+        detail: repeatedCause
+          ? `${cause} ×${this.attempt}${suffix}`
+          : `${cause} within ${FAST_CRASH_WINDOW_MS / 1000}s of spawn ×${this.fastCrashStreak}${suffix}`,
       })
       return this.settle('crashed')
     }
