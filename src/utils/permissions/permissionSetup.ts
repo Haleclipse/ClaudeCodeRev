@@ -49,8 +49,10 @@ import {
   addDirHelpMessage,
   validateDirectoryForWorkspace,
 } from '../../commands/add-dir/validation.js'
-// Side-effect import; no visible usage.
-import '../../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import { AGENT_TOOL_NAME } from '../../tools/AgentTool/constants.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -62,6 +64,7 @@ import {
   getFsImplementation,
   safeResolvePath,
 } from '../../utils/fsOperations.js'
+import { uniq } from '../array.js'
 import { modelSupportsAutoMode } from '../betas.js'
 import { logForDebugging } from '../debug.js'
 import { gracefulShutdown } from '../gracefulShutdown.js'
@@ -374,6 +377,20 @@ const EXTENDED_DANGEROUS_BASH_PATTERNS: readonly string[] = [
   ...ANT_ONLY_EXTENDED_PATTERNS,
 ]
 
+// Category of an overly broad allow rule, for telemetry
+function getOverlyBroadRuleCategory(ruleValue: PermissionRuleValue): string {
+  if (ruleValue.toolName === POWERSHELL_TOOL_NAME) return 'powershell'
+  const content = ruleValue.ruleContent
+  if (content === undefined) return 'bare'
+  if (matchesDangerousBashPattern(content, ANT_ONLY_EXTENDED_PATTERNS)) {
+    return 'cluster'
+  }
+  if (matchesDangerousBashPattern(content, NETWORK_AND_CLOUD_PATTERNS)) {
+    return 'network'
+  }
+  return 'ace'
+}
+
 /**
  * Checks if a Bash allow rule is overly broad (equivalent to YOLO mode).
  * Returns true for tool-level Bash allow rules with no content restriction,
@@ -433,8 +450,8 @@ export function findOverlyBroadBashPermissions(
         ruleValue: rule.ruleValue,
         source: rule.source,
         ruleDisplay: rule.ruleValue.ruleContent
-          ? `${BASH_TOOL_NAME}(${rule.ruleValue.ruleContent})`
-          : `${BASH_TOOL_NAME}(*)`,
+          ? `${rule.ruleValue.toolName}(${rule.ruleValue.ruleContent})`
+          : `${rule.ruleValue.toolName}(*)`,
         sourceDisplay: formatPermissionSource(rule.source),
       })
     }
@@ -447,8 +464,8 @@ export function findOverlyBroadBashPermissions(
         ruleValue: parsed,
         source: 'cliArg',
         ruleDisplay: parsed.ruleContent
-          ? `${BASH_TOOL_NAME}(${parsed.ruleContent})`
-          : `${BASH_TOOL_NAME}(*)`,
+          ? `${parsed.toolName}(${parsed.ruleContent})`
+          : `${parsed.toolName}(*)`,
         sourceDisplay: '--allowed-tools',
       })
     }
@@ -1034,23 +1051,48 @@ export async function initializeToolPermissionContext({
     ]
   }
 
-  // Ant-only: Detect overly broad shell allow rules for all modes.
-  // Bash(*) or PowerShell(*) are equivalent to YOLO mode for that shell.
+  // Report overly broad shell allow rules for all modes. Bash(*) or
+  // PowerShell(*) are equivalent to YOLO mode for that shell; Bash rules that
+  // match the extended dangerous patterns count too. Nothing is removed, and
+  // the returned list stays empty.
   // Skip in CCR/BYOC where --allowed-tools is the intended pre-approval mechanism.
   // Variable name kept for return-field compat; contains both shells.
   let overlyBroadBashPermissions: DangerousPermissionInfo[] = []
   if (
-    process.env.USER_TYPE === 'ant' &&
     !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
     process.env.CLAUDE_CODE_ENTRYPOINT !== 'local-agent'
   ) {
-    overlyBroadBashPermissions = [
-      ...findOverlyBroadBashPermissions(rulesFromDisk, parsedAllowedToolsCli),
+    const overlyBroad = [
+      ...findOverlyBroadBashPermissions(
+        rulesFromDisk,
+        parsedAllowedToolsCli,
+        true,
+      ),
       ...findOverlyBroadPowerShellPermissions(
         rulesFromDisk,
         parsedAllowedToolsCli,
       ),
     ]
+    if (overlyBroad.length > 0) {
+      const categories = overlyBroad.map(info =>
+        getOverlyBroadRuleCategory(info.ruleValue),
+      )
+      // Never reassigned in this build
+      let yoloEquivEnabled = false
+      let willStripEnabled = false
+      logEvent('tengu_ant_overly_broad_bash_detected', {
+        count: overlyBroad.length,
+        categories: uniq(categories)
+          .sort()
+          .join(
+            ',',
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        yoloEquivEnabled,
+        willStrip: overlyBroadBashPermissions.length,
+        // Gated; contents not visible.
+        ...(process.env.USER_TYPE === 'ant' && {}),
+      })
+    }
   }
 
   // Ant-only: Detect dangerous shell permissions for auto mode
