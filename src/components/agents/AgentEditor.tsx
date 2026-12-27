@@ -74,7 +74,8 @@ export function AgentEditor({
     async (changes: SaveChanges = {}) => {
       const { tools: newTools, color: newColor, model: newModel } = changes
       const finalColor = newColor ?? selectedColor
-      const hasToolsChanged = newTools !== undefined
+      const hasToolsChanged =
+        'tools' in changes && !isSameToolList(newTools, agent.tools)
       const hasModelChanged = newModel !== undefined
       const hasColorChanged = finalColor !== agent.color
 
@@ -106,7 +107,7 @@ export function AgentEditor({
             a.agentType === agent.agentType && a.source === agent.source
               ? {
                   ...a,
-                  tools: newTools ?? a.tools,
+                  tools: hasToolsChanged ? newTools : a.tools,
                   color: finalColor,
                   model: newModel ?? a.model,
                 }
@@ -246,4 +247,13 @@ export function AgentEditor({
     default:
       return null
   }
+}
+
+/** Whether two tool lists grant the same tools; unset or `*` means all. */
+function isSameToolList(a: string[] | undefined, b: string[] | undefined) {
+  if (!a || a.includes('*')) return !b || b.includes('*')
+  if (!b || b.includes('*')) return false
+  if (a.length !== b.length) return false
+  const names = new Set(a)
+  return b.every(name => names.has(name))
 }

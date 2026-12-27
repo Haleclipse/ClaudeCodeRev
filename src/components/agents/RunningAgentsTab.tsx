@@ -3,7 +3,7 @@ import * as React from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { PLAY_ICON } from '../../constants/figures.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
-import { Box, Text } from '../../ink.js'
+import { Box, Text, useInterval } from '../../ink.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import { enterTeammateView } from '../../state/teammateViewHelpers.js'
 import type { LocalAgentTaskState } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
@@ -89,11 +89,10 @@ export function RunningAgentsTab({ onExit }: Props): React.ReactNode {
     [runningAgents, completedAgents],
   )
 
-  useEffect(() => {
-    if (runningAgents.length === 0) return
-    const timer = setInterval(set => set(n => n + 1), 1000, setTick)
-    return () => clearInterval(timer)
-  }, [runningAgents.length])
+  useInterval(
+    () => setTick(n => n + 1),
+    runningAgents.length > 0 ? 1000 : null,
+  )
 
   const selectedIndex = allAgents.findIndex(t => t.id === selectedId)
   const selected =
@@ -136,7 +135,13 @@ export function RunningAgentsTab({ onExit }: Props): React.ReactNode {
       onExit()
       return
     }
-    if (e.key === 'x' && selected.status === 'running') {
+    if (
+      e.key === 'x' &&
+      !e.ctrl &&
+      !e.meta &&
+      !e.superKey &&
+      selected.status === 'running'
+    ) {
       e.preventDefault()
       selected.abortController?.abort()
     }
