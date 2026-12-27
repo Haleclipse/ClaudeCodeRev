@@ -711,9 +711,13 @@ export type Attachment =
       sentinel?: boolean
       condition: string
       reason?: string
-      /** On an achieved goal: evaluations taken and time since it was set */
+      /**
+       * On an achieved goal: evaluations taken, and time and output tokens
+       * spent since it was set
+       */
       iterations?: number
       durationMs?: number
+      tokens?: number
     }
   | TeammateMailboxAttachment
   | TeamContextAttachment
