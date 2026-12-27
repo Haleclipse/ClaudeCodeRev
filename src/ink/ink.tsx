@@ -36,11 +36,8 @@ import { FocusManager } from './focus.js'
 import { emptyFrame, type Frame, type FrameEvent } from './frame.js'
 import { dispatchClick, dispatchHover } from './hit-test.js'
 import instances from './instances.js'
-import {
-  countDomNodes,
-  countFiberNodes,
-  LogUpdate,
-} from './log-update.js'
+import { countDomNodes, countFiberNodes } from './live-counts.js'
+import { LogUpdate } from './log-update.js'
 import { nodeCache } from './node-cache.js'
 import { optimize } from './optimizer.js'
 import Output from './output.js'
@@ -285,6 +282,9 @@ export default class Ink {
 
     this.accessibilityMode = isEnvTruthy(process.env.CLAUDE_CODE_ACCESSIBILITY)
     this.nativeCursorVisible = this.accessibilityMode
+    this.liveCountsEnabled = isEnvTruthy(
+      process.env.CLAUDE_CODE_BENCH_LIVE_COUNTS,
+    )
 
     if (this.options.patchConsole) {
       this.restoreConsole = this.patchConsole()
@@ -1077,13 +1077,28 @@ export default class Ink {
         yogaMeasured: yc.measured,
         yogaCacheHits: yc.cacheHits,
         yogaLive: yc.live,
-        ...(process.env.CLAUDE_CODE_FRAME_TIMING_LOG && {
-          domLive: countDomNodes(this.rootNode),
-          fiberLive: countFiberNodes(this.container.current),
-        }),
+        ...(this.liveCountsEnabled &&
+          this.shouldSampleLiveCounts() && {
+            domLive: countDomNodes(this.rootNode),
+            fiberLive: countFiberNodes(this.container.current),
+          }),
       },
       flickers,
     })
+  }
+
+  // Node counts in the frame phases: opt-in, sampled at most once per interval.
+  static readonly LIVE_COUNTS_INTERVAL_MS = 100
+  private readonly liveCountsEnabled: boolean
+  private lastLiveCountSampleAt = 0
+
+  private shouldSampleLiveCounts(): boolean {
+    const now = performance.now()
+    if (now - this.lastLiveCountSampleAt < Ink.LIVE_COUNTS_INTERVAL_MS) {
+      return false
+    }
+    this.lastLiveCountSampleAt = now
+    return true
   }
 
   pause(): void {
