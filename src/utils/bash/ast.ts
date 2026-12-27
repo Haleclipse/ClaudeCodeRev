@@ -2567,7 +2567,7 @@ function tooComplex(node: Node): ParseForSecurityResult {
       ? 'Parse error'
       : DANGEROUS_TYPES.has(node.type)
         ? `Contains ${node.type}`
-        : `Unhandled node type: ${node.type}`
+        : `Contains shell syntax (${node.type}) that cannot be statically analyzed`
   return { kind: 'too-complex', reason, nodeType: node.type }
 }
 
