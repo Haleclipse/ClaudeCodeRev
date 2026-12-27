@@ -422,11 +422,11 @@ export async function installPluginOp(
       if (known && isSourceAllowedByPolicy(known.source)) {
         const declared =
           getDeclaredMarketplaces()[marketplaceName]?.autoUpdate
-        if (
+        const autoUpdate =
           declared !== undefined
             ? declared
             : isMarketplaceAutoUpdate(marketplaceName, known)
-        ) {
+        if (autoUpdate) {
           try {
             await refreshMarketplace(marketplaceName, undefined, {
               skipIfRecent: true,
