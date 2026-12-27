@@ -91,6 +91,13 @@ let hasLoggedInitialLoad = false
 /** Path of the memory entry that carries the managed settings' claudeMd. */
 export const MANAGED_SETTINGS_CLAUDEMD_PATH = '<managed-settings>'
 
+/** Whether `path` names a memory entry that has no file behind it. */
+export function isSyntheticMemoryPath(path: string): boolean {
+  return (
+    path === POLICY_HELPER_MEMORY_PATH || path === MANAGED_SETTINGS_CLAUDEMD_PATH
+  )
+}
+
 const MEMORY_INSTRUCTION_PROMPT =
   'Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.'
 // Recommended max character count for a memory file
@@ -245,13 +252,6 @@ export type MemoryFileInfo = {
   // explicit Read before proceeding.
   contentDiffersFromDisk?: boolean
   rawContent?: string
-}
-
-/** Whether `path` names a memory entry that has no file behind it. */
-export function isSyntheticMemoryPath(path: string): boolean {
-  return (
-    path === POLICY_HELPER_MEMORY_PATH || path === MANAGED_SETTINGS_CLAUDEMD_PATH
-  )
 }
 
 function pathInOriginalCwd(path: string): boolean {
