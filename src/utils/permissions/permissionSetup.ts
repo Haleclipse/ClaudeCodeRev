@@ -1053,13 +1053,28 @@ export async function initializeToolPermissionContext({
     ]
   }
 
-  // Report overly broad shell allow rules for all modes. Bash(*) or
-  // PowerShell(*) are equivalent to YOLO mode for that shell; Bash rules that
-  // match the extended dangerous patterns count too. Nothing is removed, and
-  // the returned list stays empty.
+  // Ant-only: Detect overly broad shell allow rules for all modes.
+  // Bash(*) or PowerShell(*) are equivalent to YOLO mode for that shell.
   // Skip in CCR/BYOC where --allowed-tools is the intended pre-approval mechanism.
   // Variable name kept for return-field compat; contains both shells.
   let overlyBroadBashPermissions: DangerousPermissionInfo[] = []
+  if (
+    process.env.USER_TYPE === 'ant' &&
+    !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
+    process.env.CLAUDE_CODE_ENTRYPOINT !== 'local-agent'
+  ) {
+    overlyBroadBashPermissions = [
+      ...findOverlyBroadBashPermissions(rulesFromDisk, parsedAllowedToolsCli),
+      ...findOverlyBroadPowerShellPermissions(
+        rulesFromDisk,
+        parsedAllowedToolsCli,
+      ),
+    ]
+  }
+
+  // Report overly broad shell allow rules for all users, with the same skips.
+  // Bash rules that match the extended dangerous patterns count too. Only
+  // logs; willStrip is the length of the list above.
   if (
     !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
     process.env.CLAUDE_CODE_ENTRYPOINT !== 'local-agent'
@@ -1092,7 +1107,7 @@ export async function initializeToolPermissionContext({
         yoloEquivEnabled,
         willStrip: overlyBroadBashPermissions.length,
         // Gated; contents not visible.
-        ...(process.env.USER_TYPE === 'ant' && {}),
+        ...(false as any),
       })
     }
   }
