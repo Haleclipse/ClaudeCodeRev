@@ -450,13 +450,30 @@ export async function processSlashCommand(
     }
   }
 
-  const { commandName, args: parsedArgs } = parsed
+  let { commandName, args: parsedArgs } = parsed
   const { isMcp } = parsed
   // Always false here
   const isUnmatchedTemplate = false
+  let command = findCommand(commandName, context.options.commands)
+  // "/plugin-name subcommand ..." names the command "plugin-name:subcommand"
+  if (!command && !isMcp && parsedArgs.trim()) {
+    const rest = parsedArgs.trimStart()
+    const spaceIndex = rest.search(/\s/)
+    const subcommand = spaceIndex === -1 ? rest : rest.slice(0, spaceIndex)
+    const qualifiedName = `${commandName}:${subcommand}`
+    const qualifiedCommand = findCommand(
+      qualifiedName,
+      context.options.commands,
+    )
+    if (qualifiedCommand) {
+      command = qualifiedCommand
+      commandName = qualifiedName
+      parsedArgs =
+        spaceIndex === -1 ? '' : rest.slice(spaceIndex + 1).trimStart()
+    }
+  }
 
   const isBuiltIn = builtInCommandNames().has(commandName)
-  const command = findCommand(commandName, context.options.commands)
   // Bundled skills and official marketplace plugin commands report their own
   // names, like built-ins
   const isBundledSkill =
