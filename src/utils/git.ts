@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from 'fs'
 import { open, readFile, realpath, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join, resolve, sep } from 'path'
-import { getIsRemoteMode } from '../bootstrap/state.js'
+import { getIsRemoteMode, getOriginalCwd } from '../bootstrap/state.js'
 import { hasBinaryExtension, isBinaryContent } from '../constants/files.js'
 import {
   logFeatureOk,
@@ -974,7 +974,12 @@ function isLocalHost(host: string): boolean {
  * 2. Attacker deletes or corrupts .git/HEAD to invalidate the normal git directory
  * 3. When user runs 'git status', Git treats cwd as the git dir and runs the hook
  *
- * @returns true if the cwd looks like a bare/exploited git directory
+ * Without a valid .git in the cwd, ancestors are checked too: up to the
+ * original cwd when the cwd is under it, stopping at a parent that is a normal
+ * repository root.
+ *
+ * @returns true if the cwd or a checked ancestor looks like a bare/exploited
+ * git directory
  */
 /* eslint-disable custom-rules/no-sync-fs -- sync permission-eval check */
 export function isCurrentDirectoryBareGitRepo(): boolean {
@@ -986,7 +991,14 @@ export function isCurrentDirectoryBareGitRepo(): boolean {
     const stats = fs.statSync(gitPath)
     if (stats.isFile()) {
       // worktree/submodule — Git follows the gitdir reference
-      return false
+      if (stats.size <= 4096) {
+        try {
+          const content = readFileSync(gitPath, 'utf8')
+          if (textBefore(content, '\n').startsWith('gitdir:')) return false
+        } catch {
+          // unreadable .git file — fall through
+        }
+      }
     }
     if (stats.isDirectory()) {
       const gitHeadPath = join(gitPath, 'HEAD')
@@ -1007,23 +1019,57 @@ export function isCurrentDirectoryBareGitRepo(): boolean {
     // no .git — fall through to bare-repo indicator check
   }
 
-  // No valid .git/HEAD found. Check if cwd has bare git repo indicators.
   // Be cautious — flag if ANY of these exist without a valid .git reference.
   // Per-indicator try/catch so an error on one doesn't mask another.
-  try {
-    if (fs.statSync(join(cwd, 'HEAD')).isFile()) return true
-  } catch {
-    // no HEAD
+  function hasBareRepoIndicators(dir: string): boolean {
+    for (const [name, kind] of [
+      ['HEAD', 'file'],
+      ['objects', 'dir'],
+      ['refs', 'dir'],
+    ] as const) {
+      try {
+        const stats = fs.statSync(join(dir, name))
+        if (kind === 'file' ? stats.isFile() : stats.isDirectory()) return true
+      } catch {
+        // indicator missing
+      }
+    }
+    return false
   }
-  try {
-    if (fs.statSync(join(cwd, 'objects')).isDirectory()) return true
-  } catch {
-    // no objects/
+
+  function isRepositoryRoot(dir: string): boolean {
+    try {
+      const stats = fs.statSync(join(dir, '.git'))
+      if (stats.isFile()) {
+        if (stats.size > 4096) return false
+        try {
+          const content = readFileSync(join(dir, '.git'), 'utf8')
+          return textBefore(content, '\n').startsWith('gitdir:')
+        } catch {
+          return false
+        }
+      }
+      if (stats.isDirectory()) {
+        return fs.statSync(join(dir, '.git', 'HEAD')).isFile()
+      }
+    } catch {
+      // no .git here
+    }
+    return false
   }
-  try {
-    if (fs.statSync(join(cwd, 'refs')).isDirectory()) return true
-  } catch {
-    // no refs/
+
+  // No valid .git/HEAD found. Check the cwd and its ancestors for bare git
+  // repo indicators.
+  const originalCwd = getOriginalCwd()
+  const underOriginalCwd = (cwd + sep).startsWith(originalCwd + sep)
+  let dir = cwd
+  for (;;) {
+    if (hasBareRepoIndicators(dir)) return true
+    if (underOriginalCwd && dir === originalCwd) break
+    const parent = dirname(dir)
+    if (parent === dir) break
+    if (isRepositoryRoot(parent)) return false
+    dir = parent
   }
   return false
 }

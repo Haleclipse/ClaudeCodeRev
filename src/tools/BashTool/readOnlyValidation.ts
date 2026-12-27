@@ -1,3 +1,4 @@
+import { basename, isAbsolute, posix, relative, resolve, sep } from 'path'
 import type { z } from 'zod/v4'
 import { getOriginalCwd } from '../../bootstrap/state.js'
 import {
@@ -6,6 +7,7 @@ import {
   FIND_OPERAND_FLAGS,
   INTEGER_LITERAL_RE,
   parseForSecurityFromAst,
+  type SimpleCommand,
   TEST_ARITH_CMP_OPS,
 } from '../../utils/bash/ast.js'
 import { getParserModule } from '../../utils/bash/bashParser.js'
@@ -37,6 +39,7 @@ import {
   COMMAND_OPERATION_TYPE,
   PATH_EXTRACTORS,
   type PathCommand,
+  stripWrappersFromArgv,
 } from './pathValidation.js'
 import { sedCommandIsAllowedByAllowlist } from './sedValidation.js'
 
@@ -865,40 +868,6 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
     // Use regex to ensure no positional args after flags
     regex: /^hostname(?:\s+(?:-[a-zA-Z]|--[a-zA-Z-]+))*\s*$/,
   },
-  // info command - moved from READONLY_COMMANDS because -o/--output writes to files
-  // Also --dribble writes keystrokes to file, --init-file loads custom config
-  // We only allow safe display/navigation options
-  info: {
-    safeFlags: {
-      // Navigation/display options (safe)
-      '-f': 'string', // --file - specify manual file to read
-      '--file': 'string',
-      '-d': 'string', // --directory - search path
-      '--directory': 'string',
-      '-n': 'string', // --node - specify node
-      '--node': 'string',
-      '-a': 'none', // --all
-      '--all': 'none',
-      '-k': 'string', // --apropos - search
-      '--apropos': 'string',
-      '-w': 'none', // --where - show location
-      '--where': 'none',
-      '--location': 'none',
-      '--show-options': 'none',
-      '--vi-keys': 'none',
-      '--subnodes': 'none',
-      '-h': 'none',
-      '--help': 'none',
-      '--usage': 'none',
-      '--version': 'none',
-    },
-    // Dangerous flags NOT included (blocked by omission):
-    // -o / --output - writes output to file
-    // --dribble - records keystrokes to file
-    // --init-file - loads custom config (potential code execution)
-    // --restore - replays keystrokes from file
-  },
-
   lsof: {
     safeFlags: {
       '-?': 'none',
@@ -2112,7 +2081,7 @@ function commandHasAnyGit(command: string): boolean {
  * could execute malicious hooks from the created files.
  */
 const GIT_INTERNAL_PATTERNS = [
-  /^HEAD$/,
+  /^head$/,
   /^objects(?:\/|$)/,
   /^refs(?:\/|$)/,
   /^hooks(?:\/|$)/,
@@ -2122,8 +2091,9 @@ const GIT_INTERNAL_PATTERNS = [
  * Checks if a path is a git-internal path (HEAD, objects/, refs/, hooks/).
  */
 function isGitInternalPath(path: string): boolean {
-  // Normalize path by removing leading ./ or /
-  const normalized = path.replace(/^\.?\//, '')
+  let normalized = posix.normalize(path.replace(/\/+/g, '/'))
+  // Normalize path by removing leading ./ or / and lowercasing
+  normalized = normalized.replace(/^\.?\//, '').toLowerCase()
   return GIT_INTERNAL_PATTERNS.some(pattern => pattern.test(normalized))
 }
 
@@ -2136,10 +2106,10 @@ const NON_CREATING_WRITE_COMMANDS = new Set(['rm', 'rmdir', 'sed'])
  * (write/create operations excluding deletion and in-place modification).
  */
 function extractWritePathsFromSubcommand(subcommand: string): string[] {
-  const tokens = parseCommandArgv(subcommand)
+  const tokens = stripWrappersFromArgv(parseCommandArgv(subcommand))
   if (tokens.length === 0) return []
 
-  const baseCmd = tokens[0]
+  const baseCmd = tokens[0]?.replace(/[\\'"]/g, '')
   if (!baseCmd) return []
 
   // Only consider commands that can create files at target paths
@@ -2175,7 +2145,7 @@ function extractWritePathsFromSubcommand(subcommand: string): string[] {
  * @param command The full command string to check
  * @returns true if any subcommand writes to git-internal paths
  */
-function commandWritesToGitInternalPaths(command: string): boolean {
+export function commandWritesToGitInternalPaths(command: string): boolean {
   const subcommands = splitCommand_DEPRECATED(command)
 
   for (const subcmd of subcommands) {
@@ -2183,21 +2153,115 @@ function commandWritesToGitInternalPaths(command: string): boolean {
 
     // Check write paths from path-based commands (mkdir, touch, cp, mv)
     const writePaths = extractWritePathsFromSubcommand(trimmed)
+    const baseCmd = stripWrappersFromArgv(
+        parseCommandArgv(trimmed),
+      )[0]?.replace(/[\\'"]/g, ''),
+      isCopyOrMove = baseCmd === 'cp' || baseCmd === 'mv',
+      destination = writePaths.at(-1),
+      intoCwd =
+        destination !== undefined &&
+        (destination === '.' || destination === './' || destination === '')
     for (const path of writePaths) {
       if (isGitInternalPath(path)) {
         return true
       }
-    }
-
-    // Check output redirections (e.g., echo x > hooks/pre-commit)
-    const { redirections } = extractOutputRedirections(trimmed)
-    for (const { target } of redirections) {
-      if (isGitInternalPath(target)) {
-        return true
+      // cp / mv into the current directory: check each source's file name too
+      if (isCopyOrMove && intoCwd && path !== destination) {
+        const name = path.replace(/\/+$/, '').split('/').pop() ?? ''
+        if (isGitInternalPath(name)) {
+          return true
+        }
       }
     }
   }
 
+  // Check output redirections (e.g., echo x > hooks/pre-commit)
+  const { redirections } = extractOutputRedirections(command)
+  for (const { target } of redirections) {
+    if (isGitInternalPath(target)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/**
+ * Whether a write to `target`, resolved from `cwd`, lands on a git-internal
+ * path: matched relative to `cwd` when under it, by file name when outside
+ * `cwd` but still under the original cwd.
+ */
+function isGitInternalWriteTarget(target: string, cwd: string): boolean {
+  if (target === '') return false
+  const resolved = resolve(cwd, target)
+
+  function matchesUnder(base: string): boolean {
+    const rel = relative(base, resolved)
+    if (rel === '' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
+      return false
+    }
+    const normalized = rel.split(sep).join('/').toLowerCase()
+    return GIT_INTERNAL_PATTERNS.some(pattern => pattern.test(normalized))
+  }
+
+  if (matchesUnder(cwd)) return true
+  if (!relative(cwd, resolved).startsWith('..' + sep)) return false
+  const originalCwd = getOriginalCwd(),
+    fromOriginalCwd = relative(originalCwd, resolved)
+  if (
+    fromOriginalCwd === '' ||
+    fromOriginalCwd.startsWith('..' + sep) ||
+    isAbsolute(fromOriginalCwd)
+  ) {
+    return false
+  }
+  const name = basename(resolved).toLowerCase()
+  return GIT_INTERNAL_PATTERNS.some(pattern => pattern.test(name))
+}
+
+// Redirect operators the parsed-command check below does not treat as writes
+const PARSED_INPUT_REDIRECT_OPS = new Set(['<', '<<', '<<<', '<&'])
+
+/**
+ * The same check over parsed commands: redirect targets other than input
+ * redirects, and the paths of commands that can create files.
+ */
+export function parsedCommandsWriteToGitInternalPaths(
+  commands: readonly (SimpleCommand | undefined)[],
+  cwd: string,
+): boolean {
+  for (const cmd of commands) {
+    if (!cmd) continue
+    for (const redirect of cmd.redirects) {
+      if (PARSED_INPUT_REDIRECT_OPS.has(redirect.op)) continue
+      if (isGitInternalWriteTarget(redirect.target, cwd)) return true
+    }
+    const argv = stripWrappersFromArgv(cmd.argv),
+      baseCmd = argv[0]
+    if (!baseCmd || !(baseCmd in COMMAND_OPERATION_TYPE)) continue
+    const opType = COMMAND_OPERATION_TYPE[baseCmd as PathCommand]
+    if (
+      (opType !== 'write' && opType !== 'create') ||
+      NON_CREATING_WRITE_COMMANDS.has(baseCmd)
+    ) {
+      continue
+    }
+    const paths = PATH_EXTRACTORS[baseCmd as PathCommand](argv.slice(1))
+    for (const path of paths) {
+      if (isGitInternalWriteTarget(path, cwd)) return true
+    }
+    if (
+      (baseCmd === 'cp' || baseCmd === 'mv') &&
+      paths.length >= 2 &&
+      resolve(cwd, paths.at(-1)!) === cwd
+    ) {
+      for (let i = 0; i < paths.length - 1; i++) {
+        const source = paths[i]!
+        if (/[*?[]/.test(source)) return true
+        if (isGitInternalWriteTarget(basename(source), cwd)) return true
+      }
+    }
+  }
   return false
 }
 

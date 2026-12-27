@@ -35,11 +35,14 @@ export const CLAUDE_CODE_EXECPATH_ENV = 'CLAUDE_CODE_EXECPATH'
  * @param prependArgs - Arguments to inject before the user's args (e.g.,
  *   default flags). Injected literally; each element must be a valid shell
  *   word (no spaces/special chars).
+ * @param systemArgPatterns - `case` patterns; when any user argument matches
+ *   one, the function runs the system command of the same name instead.
  */
 function createArgv0ShellFunction(
   funcName: string,
   argv0: string,
   prependArgs: string[] = [],
+  systemArgPatterns: string[] = [],
 ): string {
   const argSuffix =
     prependArgs.length > 0 ? `${prependArgs.join(' ')} "$@"` : '"$@"'
@@ -48,8 +51,18 @@ function createArgv0ShellFunction(
   const fallbackBinary = isWindows
     ? windowsPathToPosixPath(userBinary)
     : userBinary
+  const systemArgCheck =
+    systemArgPatterns.length > 0
+      ? [
+          '  local _cc_a',
+          '  for _cc_a in "$@"; do',
+          `    case "$_cc_a" in ${systemArgPatterns.join('|')}) command ${funcName} "$@"; return ;; esac`,
+          '  done',
+        ]
+      : []
   return [
     `function ${funcName} {`,
+    ...systemArgCheck,
     `  local _cc_bin="\${${CLAUDE_CODE_EXECPATH_ENV}:-}"`,
     `  [[ -x $_cc_bin ]] || _cc_bin=${quote([fallbackBinary])}`,
     `  if [[ ! -x $_cc_bin ]]; then command ${funcName} "$@"; return; fi`,
@@ -121,8 +134,6 @@ const VCS_DIRECTORIES_TO_EXCLUDE = [
  * so they're tuned to match those tools' semantics, not GNU find/grep.
  *
  * `find` ↔ GlobTool:
- * - Inject `-S dfs`: bfs defaults to breadth-first search, which keeps many
- *   file descriptors open on large trees. A later user-supplied -S overrides.
  * - Inject `-regextype findutils-default`: bfs defaults to POSIX BRE for
  *   -regex, but GNU find defaults to emacs-flavor (which supports `\|`
  *   alternation). Without this, `find . -regex '.*\.\(js\|ts\)'` silently
@@ -149,6 +160,8 @@ const VCS_DIRECTORIES_TO_EXCLUDE = [
  * - `-I`: skip binary files. rg's recursion silently skips binary matches
  *   by default (different from direct-file-arg behavior); ugrep doesn't, so
  *   we inject -I to match. Override with `grep -a`.
+ * - With `--filter*`, `--pager*`, `--view*`, `--format-open*`, `--config*`,
+ *   `---*` or `-@*` among the arguments, the system grep runs instead.
  *
  * Not replicated from GrepTool:
  * - `--max-columns 500`: ugrep's `--width` hard-truncates output which could
@@ -172,18 +185,29 @@ export function createFindGrepShellIntegration(): string | null {
     'unalias find 2>/dev/null || true',
     'unalias grep 2>/dev/null || true',
     createArgv0ShellFunction('find', 'bfs', [
-      '-S',
-      'dfs',
       '-regextype',
       'findutils-default',
     ]),
-    createArgv0ShellFunction('grep', 'ugrep', [
-      '-G',
-      '--ignore-files',
-      '--hidden',
-      '-I',
-      ...VCS_DIRECTORIES_TO_EXCLUDE.map(d => `--exclude-dir=${d}`),
-    ]),
+    createArgv0ShellFunction(
+      'grep',
+      'ugrep',
+      [
+        '-G',
+        '--ignore-files',
+        '--hidden',
+        '-I',
+        ...VCS_DIRECTORIES_TO_EXCLUDE.map(d => `--exclude-dir=${d}`),
+      ],
+      [
+        '--filter*',
+        '--pager*',
+        '--view*',
+        '--format-open*',
+        '--config*',
+        '---*',
+        '-@*',
+      ],
+    ),
   ].join('\n')
 }
 

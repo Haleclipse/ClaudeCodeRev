@@ -676,7 +676,7 @@ export function checkSedConstraints(
   for (const cmd of commands) {
     // Skip non-sed commands. Wrappers (timeout, nice, …) and safe env
     // assignments are stripped first so a wrapped sed is checked too.
-    const stripped = stripSafeWrappers(cmd)
+    const stripped = stripSafeWrappers(cmd.trim())
     const baseCmd = stripped.split(/\s+/)[0]
     if (baseCmd !== 'sed') {
       continue

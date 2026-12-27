@@ -242,7 +242,7 @@ const REDIRECT_OPS: Record<string, Redirect['op']> = {
  * Reject both — the escaped-brace case is rare and trivially rewritten
  * with single quotes.
  */
-const BRACE_EXPANSION_RE = /\{[^{}\s]*(,|\.\.)[^{}\s]*\}/
+const BRACE_EXPANSION_RE = /\{[^\s]*(,|\.\.)[^\s]*\}/
 
 /** A brace body holding a backslash-escaped `}` or `{`. */
 const ESCAPED_CLOSE_BRACE_RE = /\{[^{]*\\}/
@@ -526,7 +526,8 @@ function collectCommands(
     // Fix: snapshot incoming scope at entry. After these separators, reset to
     // the snapshot — vars set in clauses between separators don't leak. `scope`
     // for clauses BETWEEN `&&`/`;` chains shares state (common `VAR=x && cmd
-    // $VAR`). `scope` crosses `||`/`|`/`&` as the pre-structure snapshot only.
+    // $VAR`). `scope` crosses `||`/`|`/`&` as the pre-structure snapshot only;
+    // on the `||` side, vars the left side changed or unset are placeholders.
     //
     // `&&` and `;` DO carry scope: `VAR=x && cmd $VAR` is sequential, VAR is set.
     //
@@ -572,11 +573,20 @@ function collectCommands(
           if (child.type === '||') {
             orTainted ??= new Set()
             for (const name of varScope.keys()) orTainted.add(name)
+            const base = snapshot ?? varScope
+            scope = new Map(base)
+            for (const [name, value] of varScope) {
+              if (base.get(name) !== value) scope.set(name, VAR_PLACEHOLDER)
+            }
+            for (const name of base.keys()) {
+              if (!varScope.has(name)) scope.set(name, VAR_PLACEHOLDER)
+            }
+          } else {
+            // For pipeline: varScope is untouched (we started with a copy).
+            // For list/program: snapshot is non-null (pre-scan set it).
+            // `|`/`|&` only appear under `pipeline` nodes; `||`/`&` under list.
+            scope = new Map(snapshot ?? varScope)
           }
-          // For pipeline: varScope is untouched (we started with a copy).
-          // For list/program: snapshot is non-null (pre-scan set it).
-          // `|`/`|&` only appear under `pipeline` nodes; `||`/`&` under list.
-          scope = new Map(snapshot ?? varScope)
         } else if (orTainted !== null) {
           for (const name of orTainted) varScope.set(name, VAR_PLACEHOLDER)
           orTainted = null
@@ -597,10 +607,21 @@ function collectCommands(
     // `! cmd` inverts exit code only — doesn't execute code or affect
     // argv. Recurse into the wrapped command. Common in CI: `! grep err`,
     // `! test -f lock`, `! git diff --quiet`.
+    const before = commands.length
     for (const child of node.children) {
       if (!child) continue
       if (child.type === '!') continue
-      return collectCommands(child, commands, varScope)
+      const err = collectCommands(child, commands, varScope)
+      if (err) return err
+    }
+    // Nothing collected: stand in with `true`
+    if (commands.length === before) {
+      commands.push({
+        argv: ['true'],
+        envVars: [],
+        redirects: [],
+        text: node.text,
+      })
     }
     return null
   }
@@ -876,6 +897,12 @@ function collectCommands(
     // Scrub mode: while loops are always too-complex (if is unaffected).
     if (node.type === 'while_statement' && isScrubEnabled()) {
       return tooComplex(node)
+    }
+    // `while` / `until`: the names the body assigns are set to VAR_PLACEHOLDER
+    // in the enclosing scope before the condition is walked
+    if (node.type === 'while_statement') {
+      const body = node.children.find(c => c?.type === 'do_group')
+      if (body) markLoopAssignments(varScope, body)
     }
     let seenThen = false
     for (const child of node.children) {
@@ -1159,9 +1186,9 @@ function walkTestExpr(
 
 /**
  * A `redirected_statement` wraps a command (or pipeline) plus one or more
- * `file_redirect`/`heredoc_redirect` nodes. Extract redirects, walk the
- * inner command, attach redirects to the LAST command (the one whose output
- * is being redirected).
+ * `file_redirect`/`heredoc_redirect` nodes. Walk the inner command, then
+ * extract the redirects and attach them to the LAST command (the one whose
+ * output is being redirected).
  */
 function walkRedirectedStatement(
   node: Node,
@@ -1170,18 +1197,15 @@ function walkRedirectedStatement(
 ): ParseForSecurityResult | null {
   const redirects: Redirect[] = []
   let innerCommand: Node | null = null
+  const fileRedirects: Node[] = []
+  const heredocRedirects: Node[] = []
 
   for (const child of node.children) {
     if (!child) continue
     if (child.type === 'file_redirect') {
-      // Thread `commands` so $() in redirect targets (e.g., `> $(mktemp)`)
-      // extracts the inner command for permission checking.
-      const r = walkFileRedirect(child, commands, varScope)
-      if ('kind' in r) return r
-      redirects.push(r)
+      fileRedirects.push(child)
     } else if (child.type === 'heredoc_redirect') {
-      const r = walkHeredocRedirect(child)
-      if (r) return r
+      heredocRedirects.push(child)
     } else if (
       child.type === 'command' ||
       child.type === 'pipeline' ||
@@ -1197,15 +1221,42 @@ function walkRedirectedStatement(
   }
 
   if (!innerCommand) {
+    for (const child of fileRedirects) {
+      // Thread `commands` so $() in redirect targets (e.g., `> $(mktemp)`)
+      // extracts the inner command for permission checking.
+      const r = walkFileRedirect(child, commands, varScope)
+      if ('kind' in r) return r
+      redirects.push(r)
+    }
+    for (const child of heredocRedirects) {
+      const r = walkHeredocRedirect(child)
+      if (r) return r
+    }
     // `> file` alone is valid bash (truncates file). Represent as a command
     // with empty argv so downstream sees the write.
     commands.push({ argv: [], envVars: [], redirects, text: node.text })
     return null
   }
 
+  // Redirect targets are resolved against the scope from before the inner
+  // command, or against the scope after it for a structural node (list,
+  // pipeline)
+  const scopeBefore = STRUCTURAL_TYPES.has(innerCommand.type)
+    ? null
+    : new Map(varScope)
   const before = commands.length
   const err = collectCommands(innerCommand, commands, varScope)
   if (err) return err
+  const redirectScope = scopeBefore ?? varScope
+  for (const child of fileRedirects) {
+    const r = walkFileRedirect(child, commands, redirectScope)
+    if ('kind' in r) return r
+    redirects.push(r)
+  }
+  for (const child of heredocRedirects) {
+    const r = walkHeredocRedirect(child)
+    if (r) return r
+  }
   if (redirects.length > 0) {
     if (commands.length > before) {
       const last = commands.at(-1)
@@ -1743,6 +1794,21 @@ function walkArgument(
         const part = walkArgument(child, innerCommands, varScope)
         if (typeof part !== 'string') return part
         result += part
+      }
+      // The same two zsh patterns, on the joined parts
+      if (ZSH_TILDE_BRACKET_RE.test(result)) {
+        return {
+          kind: 'too-complex',
+          reason: 'zsh ~[ dynamic directory syntax (post-collapse)',
+          nodeType: 'concatenation',
+        }
+      }
+      if (ZSH_EQUALS_EXPANSION_RE.test(result)) {
+        return {
+          kind: 'too-complex',
+          reason: 'zsh =cmd expansion (post-collapse)',
+          nodeType: 'concatenation',
+        }
       }
       return result
     }
@@ -2577,6 +2643,7 @@ export const FIND_OPERAND_FLAGS = new Set([
   '-newer',
   '-anewer',
   '-cnewer',
+  '-mnewer',
   '-perm',
   '-user',
   '-group',
@@ -2749,6 +2816,7 @@ const BARE_SUBSCRIPT_NAME_BUILTINS = new Set(['read', 'unset'])
 const EXEC_AFFECTING_VARS = new Set([
   'path',
   'home',
+  'tmpprefix',
   'bash_env',
   'env',
   'cdpath',

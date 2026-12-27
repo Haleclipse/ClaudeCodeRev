@@ -53,6 +53,7 @@ import { validatePath } from '../../utils/permissions/pathValidation.js'
 import { permissionRuleValueToString } from '../../utils/permissions/permissionRuleParser.js'
 import {
   createPermissionRequestMessage,
+  findSafetyCheckReason,
   getRuleByContentsForTool,
 } from '../../utils/permissions/permissions.js'
 import {
@@ -76,6 +77,10 @@ import {
   checkPathConstraints,
   stripWrappersFromArgv as stripWrappersFromPathArgv,
 } from './pathValidation.js'
+import {
+  commandWritesToGitInternalPaths,
+  parsedCommandsWriteToGitInternalPaths,
+} from './readOnlyValidation.js'
 import { checkSedConstraints } from './sedValidation.js'
 import { shouldUseSandbox } from './shouldUseSandbox.js'
 
@@ -621,10 +626,20 @@ export function stripSafeWrappers(command: string): string {
   // not as an env var assignment. Stripping env vars here would create a
   // mismatch between what the parser sees and what actually executes.
   // (HackerOne #3543050)
+
+  // Drops quotes and backslashes from the first word, so `\rm`, `r''m` and
+  // `"git"` read as the command name
+  function unquoteFirstWord(value: string): string {
+    const match = value.match(/^([^\s]+)([\s\S]*)$/)
+    if (!match) return value
+    return match[1]!.replace(/[\\'"]/g, '') + match[2]
+  }
+
   previousStripped = ''
   while (stripped !== previousStripped) {
     previousStripped = stripped
     stripped = stripCommentLines(stripped)
+    stripped = unquoteFirstWord(stripped)
 
     for (const pattern of SAFE_WRAPPER_PATTERNS) {
       stripped = stripped.replace(pattern, '')
@@ -2470,6 +2485,7 @@ export async function bashToolHasPermission(
       bashToolHasPermission(i, context, getCommandSubcommandPrefixFn),
     { isNormalizedCdCommand, isNormalizedGitCommand },
     astRoot,
+    astCommands,
     subcommands => areAllCdStringsNoop(subcommands, getCwd()),
   )
   if (commandOperatorResult.behavior !== 'passthrough') {
@@ -2614,6 +2630,26 @@ export async function bashToolHasPermission(
         decisionReason,
         message: createPermissionRequestMessage(BashTool.name, decisionReason),
       }
+    }
+  }
+
+  // git together with a write to a git-internal path (HEAD, objects/, refs/,
+  // hooks/) in the same command
+  if (
+    subcommands.some(cmd => isNormalizedGitCommand(cmd.trim())) &&
+    (parsedCommandsWriteToGitInternalPaths(astCommandsByIdx, effectiveCwd) ||
+      commandWritesToGitInternalPaths(input.command))
+  ) {
+    const decisionReason = {
+      type: 'other' as const,
+      reason:
+        'This command creates git repository structure files (HEAD/objects/refs/hooks) and then runs git, which can execute hooks/fsmonitor from the created files.',
+      bashMissKind: 'cd-git-compound',
+    }
+    return {
+      behavior: 'ask',
+      decisionReason,
+      message: createPermissionRequestMessage(BashTool.name, decisionReason),
     }
   }
 
@@ -2804,12 +2840,11 @@ export async function bashToolHasPermission(
     return result
   }
 
-  // Check subcommand permission results
-  const subcommandResults: Map<string, PermissionResult> = new Map()
+  // Check subcommand permission results, one per position
+  const results: PermissionResult[] = []
   for (let i = 0; i < subcommands.length; i++) {
     const subcommand = subcommands[i]!
-    subcommandResults.set(
-      subcommand,
+    results.push(
       await checkCommandAndSuggestRules(
         {
           // Pass through input params like `sandbox`
@@ -2825,14 +2860,30 @@ export async function bashToolHasPermission(
     )
   }
 
+  // For decisionReason, results are keyed by subcommand text; repeats of the
+  // same text keep the most severe one, preferring a safetyCheck reason
+  const severity = { deny: 3, ask: 2, passthrough: 1, allow: 0 },
+    subcommandResults: Map<string, PermissionResult> = new Map()
+  for (let i = 0; i < subcommands.length; i++) {
+    const subcommand = subcommands[i]!,
+      permissionResult = results[i]!,
+      existing = subcommandResults.get(subcommand),
+      rank = severity[permissionResult.behavior],
+      existingRank = existing ? severity[existing.behavior] : -1
+    if (
+      !existing ||
+      rank > existingRank ||
+      (rank === existingRank &&
+        findSafetyCheckReason(permissionResult.decisionReason) !== undefined &&
+        findSafetyCheckReason(existing.decisionReason) === undefined)
+    ) {
+      subcommandResults.set(subcommand, permissionResult)
+    }
+  }
+
   // Allow if all subcommands are allowed
   // Note that this is different than 6b because we are checking the command injection results.
-  if (
-    subcommands.every(subcommand => {
-      const permissionResult = subcommandResults.get(subcommand)
-      return permissionResult?.behavior === 'allow'
-    })
-  ) {
+  if (results.every(_ => _.behavior === 'allow')) {
     // Keep subcommandResults as PermissionResult for decisionReason
     return {
       behavior: 'allow',
@@ -2847,7 +2898,9 @@ export async function bashToolHasPermission(
   // Otherwise, ask for permission
   const collectedRules: Map<string, PermissionRuleValue> = new Map()
 
-  for (const [subcommand, permissionResult] of subcommandResults) {
+  for (let i = 0; i < results.length; i++) {
+    const subcommand = subcommands[i]!,
+      permissionResult = results[i]!
     if (
       permissionResult.behavior === 'ask' ||
       permissionResult.behavior === 'passthrough'

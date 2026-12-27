@@ -1,4 +1,5 @@
 import type { z } from 'zod/v4'
+import type { SimpleCommand } from '../../utils/bash/ast.js'
 import { splitCommand_DEPRECATED } from '../../utils/bash/commands.js'
 import {
   buildParsedCommandFromRoot,
@@ -6,10 +7,15 @@ import {
   ParsedCommand,
 } from '../../utils/bash/ParsedCommand.js'
 import { type Node, PARSE_ABORTED } from '../../utils/bash/parser.js'
+import { getCwd } from '../../utils/cwd.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
 import type { PermissionUpdate } from '../../utils/permissions/PermissionUpdateSchema.js'
 import { createPermissionRequestMessage } from '../../utils/permissions/permissions.js'
 import { BashTool } from './BashTool.js'
+import {
+  commandWritesToGitInternalPaths,
+  parsedCommandsWriteToGitInternalPaths,
+} from './readOnlyValidation.js'
 
 export type CommandIdentityCheckers = {
   isNormalizedCdCommand: (command: string) => boolean
@@ -23,6 +29,7 @@ async function segmentedCommandPermissionResult(
     input: z.infer<typeof BashTool.inputSchema>,
   ) => Promise<PermissionResult>,
   checkers: CommandIdentityCheckers,
+  astCommands?: SimpleCommand[],
   isCdNoop?: (subcommands: string[]) => Promise<boolean>,
 ): Promise<PermissionResult> {
   const segmentResults = new Map<string, PermissionResult>()
@@ -99,6 +106,26 @@ async function segmentedCommandPermissionResult(
         if (checkers.isNormalizedGitCommand(trimmed)) {
           hasGit = true
         }
+      }
+    }
+    // git together with a write to a git-internal path (HEAD, objects/, refs/,
+    // hooks/) anywhere in the command
+    if (
+      hasGit &&
+      (astCommands
+        ? parsedCommandsWriteToGitInternalPaths(astCommands, getCwd())
+        : commandWritesToGitInternalPaths(input.command))
+    ) {
+      const decisionReason = {
+        type: 'other' as const,
+        reason:
+          'This command creates git repository structure files (HEAD/objects/refs/hooks) and then runs git, which can execute hooks/fsmonitor from the created files.',
+        bashMissKind: 'cd-git-compound',
+      }
+      return {
+        behavior: 'ask',
+        decisionReason,
+        message: createPermissionRequestMessage(BashTool.name, decisionReason),
       }
     }
     if (hasCd && hasGit) {
@@ -198,6 +225,7 @@ export async function checkCommandOperatorPermissions(
   ) => Promise<PermissionResult>,
   checkers: CommandIdentityCheckers,
   astRoot: Node | null | typeof PARSE_ABORTED,
+  astCommands?: SimpleCommand[],
   isCdNoop?: (subcommands: string[]) => Promise<boolean>,
 ): Promise<PermissionResult> {
   const parsed =
@@ -212,6 +240,7 @@ export async function checkCommandOperatorPermissions(
     bashToolHasPermissionFn,
     checkers,
     parsed,
+    astCommands,
     isCdNoop,
   )
 }
@@ -227,6 +256,7 @@ async function bashToolCheckCommandOperatorPermissions(
   ) => Promise<PermissionResult>,
   checkers: CommandIdentityCheckers,
   parsed: IParsedCommand,
+  astCommands?: SimpleCommand[],
   isCdNoop?: (subcommands: string[]) => Promise<boolean>,
 ): Promise<PermissionResult> {
   // 1. Check for unsafe compound commands (subshells, command groups).
@@ -273,6 +303,7 @@ async function bashToolCheckCommandOperatorPermissions(
     segments,
     bashToolHasPermissionFn,
     checkers,
+    astCommands,
     isCdNoop,
   )
 }
