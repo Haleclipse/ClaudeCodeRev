@@ -50,6 +50,25 @@ export function parseIntEnv(
 }
 
 /**
+ * The turn limit: `maxTurns` (--max-turns) when given, otherwise
+ * CLAUDE_CODE_MAX_TURNS, which has to be a positive integer.
+ */
+export function resolveMaxTurns(
+  maxTurns: number | undefined,
+): number | undefined {
+  if (maxTurns !== undefined) return maxTurns
+  const raw = process.env.CLAUDE_CODE_MAX_TURNS?.trim()
+  if (!raw) return
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(
+      `CLAUDE_CODE_MAX_TURNS must be a positive integer; got "${raw}"`,
+    )
+  }
+  return parsed
+}
+
+/**
  * --bare / CLAUDE_CODE_SIMPLE — skip hooks, LSP, plugin sync, skill dir-walk,
  * attribution, background prefetches, and ALL keychain/credential reads.
  * Auth is strictly ANTHROPIC_API_KEY env or apiKeyHelper from --settings.
