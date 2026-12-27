@@ -197,8 +197,9 @@ export async function getAnthropicClient({
     // Bearer (Bedrock API key) auth: AWS_BEARER_TOKEN_BEDROCK, or — when AWS
     // auth is skipped — the Authorization already in the default headers
     // (ANTHROPIC_CUSTOM_HEADERS, ANTHROPIC_AUTH_TOKEN or apiKeyHelper)
-    const bearer = process.env.AWS_BEARER_TOKEN_BEDROCK
-      ? `Bearer ${process.env.AWS_BEARER_TOKEN_BEDROCK}`
+    const token = process.env.AWS_BEARER_TOKEN_BEDROCK?.trim()
+    const bearer = token
+      ? `Bearer ${token}`
       : skipAuth
         ? defaultHeaderParts.value
         : undefined
@@ -314,19 +315,18 @@ export async function getAnthropicClient({
     // When AWS auth is skipped, the Authorization already in the default
     // headers is used as a Bearer apiKey
     const bearer = skipAuth ? defaultHeaderParts.value : undefined
+    const token = process.env.AWS_BEARER_TOKEN_BEDROCK?.trim()
     // Without a bearer token, sign requests with AWS credentials (same
     // refresh path as Bedrock)
     const cachedCredentials =
-      !process.env.AWS_BEARER_TOKEN_BEDROCK && !skipAuth
-        ? await refreshAndGetAwsCredentials()
-        : null
+      !token && !skipAuth ? await refreshAndGetAwsCredentials() : null
     return new AnthropicBedrockMantle({
       ...ARGS,
       // AWS_BEARER_TOKEN_BEDROCK also goes out as a Bearer Authorization header
-      defaultHeaders: process.env.AWS_BEARER_TOKEN_BEDROCK
+      defaultHeaders: token
         ? {
             ...defaultHeaderParts.rest,
-            Authorization: `Bearer ${process.env.AWS_BEARER_TOKEN_BEDROCK}`,
+            Authorization: `Bearer ${token}`,
           }
         : { ...defaultHeaderParts.rest, Authorization: null },
       awsRegion: getAWSRegionForModel(model),
