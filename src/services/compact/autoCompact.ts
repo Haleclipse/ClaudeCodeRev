@@ -464,7 +464,11 @@ export async function* autoCompactIfNeeded(
       toolUseContext,
     )
 
-    runPostCompactCleanup(querySource, toolUseContext.setAppState)
+    runPostCompactCleanup(
+      querySource,
+      toolUseContext.setAppState,
+      toolUseContext.agentId,
+    )
 
     return {
       wasCompacted: true,

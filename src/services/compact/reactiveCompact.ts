@@ -283,7 +283,11 @@ export async function tryReactiveCompact(params: {
   })
   toolUseContext.setSDKStatus?.(null, { compactResult: 'success' })
 
-  runPostCompactCleanup(querySource, toolUseContext.setAppState)
+  runPostCompactCleanup(
+    querySource,
+    toolUseContext.setAppState,
+    toolUseContext.agentId,
+  )
   suppressCompactWarning()
   resetMicrocompactState()
 

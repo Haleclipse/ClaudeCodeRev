@@ -4,6 +4,7 @@ import type { QuerySource } from '../../constants/querySource.js'
 import { clearSystemPromptSections } from '../../constants/systemPromptSections.js'
 import { getUserContext } from '../../context.js'
 import type { AppState } from '../../state/AppStateStore.js'
+import type { AgentId } from '../../types/ids.js'
 import { clearSpeculativeChecks } from '../../tools/BashTool/bashPermissions.js'
 import {
   clearClassifierApprovals,
@@ -39,10 +40,14 @@ const loopFireModule = feature('LOOP_DYNAMIC')
  * would corrupt the MAIN thread's state. All compaction callers should
  * pass querySource — undefined is only safe for callers that are
  * genuinely main-thread-only (/compact, /clear).
+ *
+ * agentId: the compacting agent, whose precomputed compaction is dropped
+ * (the main thread's when omitted).
  */
 export function runPostCompactCleanup(
   querySource?: QuerySource,
   setAppState?: (f: (prev: AppState) => AppState) => void,
+  agentId?: AgentId,
 ): void {
   // Subagents (agent:*) run in the same process and share module-level
   // state with the main thread. Only reset main-thread module-level state
@@ -54,9 +59,7 @@ export function runPostCompactCleanup(
     querySource === 'sdk'
 
   resetMicrocompactState()
-  if (isMainThreadCompact) {
-    discardPrecompute(undefined, 'post_compact_cleanup')
-  }
+  discardPrecompute(agentId, 'post_compact_cleanup')
   if (feature('CONTEXT_COLLAPSE')) {
     if (isMainThreadCompact) {
       /* eslint-disable @typescript-eslint/no-require-imports */
