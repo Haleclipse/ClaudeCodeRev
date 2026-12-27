@@ -3133,9 +3133,11 @@ async function run(): Promise<CommanderCommand> {
         Object.keys(getGlobalConfig().cachedGrowthBookFeatures ?? {}).length ===
           0
       ) {
+        profileCheckpoint('before_growthbook_init')
         await withTimeout(initializeGrowthBook(), 1500, 'gb-before-tools').catch(
           () => {},
         )
+        profileCheckpoint('after_growthbook_init')
       }
       logForDebugging('[STARTUP] Loading commands and agents...')
       const commandsStart = Date.now()
@@ -3364,6 +3366,7 @@ async function run(): Promise<CommanderCommand> {
           event:
             'startup' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           durationMs: Math.round(process.uptime() * 1000),
+          resumed: !!(options.resume || options.continue),
         })
 
         logForDebugging('[STARTUP] Running showSetupScreens()...')
