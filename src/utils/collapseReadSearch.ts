@@ -302,25 +302,7 @@ export function getSearchOrReadFromContent(
   return null
 }
 
-/**
- * Checks if a tool is a search/read operation (for backwards compatibility).
- */
-function isToolSearchOrRead(
-  toolName: string,
-  toolInput: unknown,
-  tools: Tools,
-): boolean {
-  return getToolSearchOrReadInfo(toolName, toolInput, tools).isCollapsible
-}
-
-/**
- * Get the tool name, input, and search/read info from a message if it's a collapsible tool use.
- * Returns null if the message is not a collapsible tool use.
- */
-function getCollapsibleToolInfo(
-  msg: RenderableMessage,
-  tools: Tools,
-): {
+type CollapsibleToolInfo = {
   name: string
   input: unknown
   isSearch: boolean
@@ -331,28 +313,99 @@ function getCollapsibleToolInfo(
   isAbsorbedSilently: boolean
   mcpServerName?: string
   isBash?: boolean
-} | null {
+  toolUseIds: string[]
+  toolUseCount: number
+  /** The paths of a plain read; null for any other kind of use */
+  readPaths: ReadPathInfo[] | null
+}
+
+type ReadPathInfo = {
+  path: string
+  isTeamMem: boolean
+  isAutoManagedMemory: boolean
+}
+
+// Classifications by tool list, then by message
+const toolInfoCache = new WeakMap<
+  Tools,
+  WeakMap<RenderableMessage, CollapsibleToolInfo | null>
+>()
+
+/** getCollapsibleToolInfo, computed once per tool list and message. */
+function getCachedCollapsibleToolInfo(
+  msg: RenderableMessage,
+  tools: Tools,
+): CollapsibleToolInfo | null {
+  let byMessage = toolInfoCache.get(tools)
+  if (!byMessage) {
+    byMessage = new WeakMap()
+    toolInfoCache.set(tools, byMessage)
+  }
+  const cached = byMessage.get(msg)
+  if (cached !== undefined) return cached
+  const info = getCollapsibleToolInfo(msg, tools)
+  byMessage.set(msg, info)
+  return info
+}
+
+/**
+ * Get the tool name, input, search/read info, tool_use ids and, for plain
+ * reads, the file paths of a message that is a collapsible tool use.
+ * Returns null if the message is not a collapsible tool use.
+ */
+function getCollapsibleToolInfo(
+  msg: RenderableMessage,
+  tools: Tools,
+): CollapsibleToolInfo | null {
+  let info:
+    | Omit<CollapsibleToolInfo, 'toolUseIds' | 'toolUseCount' | 'readPaths'>
+    | null = null
   if (msg.type === 'assistant') {
     const content = msg.message.content[0]
-    const info = getSearchOrReadFromContent(content, tools)
-    if (info && content?.type === 'tool_use') {
-      return { name: content.name, input: content.input, ...info }
+    const searchOrRead = getSearchOrReadFromContent(content, tools)
+    if (searchOrRead && content?.type === 'tool_use') {
+      info = { name: content.name, input: content.input, ...searchOrRead }
     }
-  }
-  if (msg.type === 'grouped_tool_use') {
+  } else if (msg.type === 'grouped_tool_use') {
     // For grouped tool uses, check the first message's input
     const firstContent = msg.messages[0]?.message.content[0]
-    const info = getSearchOrReadFromContent(
+    const searchOrRead = getSearchOrReadFromContent(
       firstContent
         ? { type: 'tool_use', name: msg.toolName, input: firstContent.input }
         : undefined,
       tools,
     )
-    if (info && firstContent?.type === 'tool_use') {
-      return { name: msg.toolName, input: firstContent.input, ...info }
+    if (searchOrRead && firstContent?.type === 'tool_use') {
+      info = {
+        name: msg.toolName,
+        input: firstContent.input,
+        ...searchOrRead,
+      }
     }
   }
-  return null
+  if (!info) return null
+
+  const isPlainRead =
+    !info.isMemoryWrite &&
+    !info.isAbsorbedSilently &&
+    !info.mcpServerName &&
+    !(isFullscreenEnvEnabled() && info.isBash) &&
+    !info.isList &&
+    !info.isSearch
+  let readPaths: ReadPathInfo[] | null = null
+  if (isPlainRead) {
+    readPaths = getFilePathsFromReadMessage(msg).map(path => ({
+      path,
+      isTeamMem: teamMemOps?.isTeamMemFile(path) ?? false,
+      isAutoManagedMemory: isAutoManagedMemoryFile(path),
+    }))
+  }
+  return {
+    ...info,
+    toolUseIds: getToolUseIdsFromMessage(msg),
+    toolUseCount: countToolUses(msg),
+    readPaths,
+  }
 }
 
 /**
@@ -362,35 +415,6 @@ function isTextBreaker(msg: RenderableMessage): boolean {
   if (msg.type === 'assistant') {
     const content = msg.message.content[0]
     if (content?.type === 'text' && content.text.trim().length > 0) {
-      return true
-    }
-  }
-  return false
-}
-
-/**
- * Check if a message is a non-collapsible tool use that should break a group.
- * This includes tool uses like Edit, Write, etc.
- */
-function isNonCollapsibleToolUse(
-  msg: RenderableMessage,
-  tools: Tools,
-): boolean {
-  if (msg.type === 'assistant') {
-    const content = msg.message.content[0]
-    if (
-      content?.type === 'tool_use' &&
-      !isToolSearchOrRead(content.name, content.input, tools)
-    ) {
-      return true
-    }
-  }
-  if (msg.type === 'grouped_tool_use') {
-    const firstContent = msg.messages[0]?.message.content[0]
-    if (
-      firstContent?.type === 'tool_use' &&
-      !isToolSearchOrRead(msg.toolName, firstContent.input, tools)
-    ) {
       return true
     }
   }
@@ -438,25 +462,17 @@ function shouldSkipMessage(msg: RenderableMessage): boolean {
 }
 
 /**
- * Type predicate: Check if a message is a collapsible tool use.
+ * Type predicate: Check if a message starts with a tool use; whether it
+ * collapses is for getCollapsibleToolInfo to say.
  */
 function isCollapsibleToolUse(
   msg: RenderableMessage,
-  tools: Tools,
 ): msg is CollapsibleMessage {
   if (msg.type === 'assistant') {
-    const content = msg.message.content[0]
-    return (
-      content?.type === 'tool_use' &&
-      isToolSearchOrRead(content.name, content.input, tools)
-    )
+    return msg.message.content[0]?.type === 'tool_use'
   }
   if (msg.type === 'grouped_tool_use') {
-    const firstContent = msg.messages[0]?.message.content[0]
-    return (
-      firstContent?.type === 'tool_use' &&
-      isToolSearchOrRead(msg.toolName, firstContent.input, tools)
-    )
+    return msg.messages[0]?.message.content[0]?.type === 'tool_use'
   }
   return false
 }
@@ -817,18 +833,14 @@ export function collapseReadSearchGroups(
   }
 
   for (const msg of messages) {
-    if (isCollapsibleToolUse(msg, tools)) {
-      // This is a collapsible tool use - type predicate narrows to CollapsibleMessage
-      const toolInfo = getCollapsibleToolInfo(msg, tools)
-      if (!toolInfo) {
-        flushGroup()
-        result.push(msg)
-        continue
-      }
-
+    const toolInfo = isCollapsibleToolUse(msg)
+      ? getCachedCollapsibleToolInfo(msg, tools)
+      : null
+    if (toolInfo) {
+      // This is a collapsible tool use
+      const count = toolInfo.toolUseCount
       if (toolInfo.isMemoryWrite) {
         // Memory file write/edit — check if it's team memory
-        const count = countToolUses(msg)
         if (
           feature('TEAMMEM') &&
           teamMemOps?.isTeamMemoryWriteOrEdit(toolInfo.name, toolInfo.input)
@@ -845,7 +857,6 @@ export function collapseReadSearchGroups(
       } else if (toolInfo.mcpServerName) {
         // MCP calls — counted separately so the summary says
         // "Called slack N times" instead of "Read N files".
-        const count = countToolUses(msg)
         currentGroup.mcpCallCount = (currentGroup.mcpCallCount ?? 0) + count
         currentGroup.mcpServerNames?.add(toolInfo.mcpServerName)
         const input = toolInfo.input as { query?: string } | undefined
@@ -855,7 +866,6 @@ export function collapseReadSearchGroups(
       } else if (isFullscreenEnvEnabled() && toolInfo.isBash) {
         // Non-search/read Bash command — counted separately so the summary
         // says "Ran N bash commands" instead of breaking the group.
-        const count = countToolUses(msg)
         currentGroup.bashCount = (currentGroup.bashCount ?? 0) + count
         const input = toolInfo.input as { command?: string } | undefined
         if (input?.command) {
@@ -866,21 +876,20 @@ export function collapseReadSearchGroups(
             commandAsHint(input.command)
           // Remember tool_use_id → command so the result (arriving next) can
           // be scanned for commit SHA / PR URL.
-          for (const id of getToolUseIdsFromMessage(msg)) {
+          for (const id of toolInfo.toolUseIds) {
             currentGroup.bashCommands?.set(id, input.command)
           }
         }
       } else if (toolInfo.isList) {
         // Directory-listing bash commands (ls, tree, du) — counted separately
         // so the summary says "Listed N directories" instead of "Read N files".
-        currentGroup.listCount += countToolUses(msg)
+        currentGroup.listCount += count
         const input = toolInfo.input as { command?: string } | undefined
         if (input?.command) {
           currentGroup.latestDisplayHint = commandAsHint(input.command)
         }
       } else if (toolInfo.isSearch) {
         // Use the isSearch flag from the tool to properly categorize bash search commands
-        const count = countToolUses(msg)
         currentGroup.searchCount += count
         // Check if the search targets memory files (via path or glob pattern)
         if (
@@ -901,21 +910,21 @@ export function collapseReadSearchGroups(
         }
       } else {
         // For reads, track unique file paths instead of counting operations
-        const filePaths = getFilePathsFromReadMessage(msg)
-        for (const filePath of filePaths) {
-          currentGroup.readFilePaths.add(filePath)
-          if (feature('TEAMMEM') && teamMemOps?.isTeamMemFile(filePath)) {
-            currentGroup.teamMemoryReadFilePaths?.add(filePath)
-          } else if (isAutoManagedMemoryFile(filePath)) {
-            currentGroup.memoryReadFilePaths.add(filePath)
+        const reads = toolInfo.readPaths ?? []
+        for (const read of reads) {
+          currentGroup.readFilePaths.add(read.path)
+          if (read.isTeamMem) {
+            currentGroup.teamMemoryReadFilePaths?.add(read.path)
+          } else if (read.isAutoManagedMemory) {
+            currentGroup.memoryReadFilePaths.add(read.path)
           } else {
             // Non-memory file read — update display hint
-            currentGroup.latestDisplayHint = getDisplayPath(filePath)
+            currentGroup.latestDisplayHint = getDisplayPath(read.path)
           }
         }
         // If no file paths found (e.g., Bash read commands like ls, cat), count the operations
-        if (filePaths.length === 0) {
-          currentGroup.readOperationCount += countToolUses(msg)
+        if (reads.length === 0) {
+          currentGroup.readOperationCount += count
           // Use the Bash command as the display hint (truncated for readability)
           const input = toolInfo.input as { command?: string } | undefined
           if (input?.command) {
@@ -925,11 +934,11 @@ export function collapseReadSearchGroups(
       }
 
       // Track tool use IDs for matching results
-      for (const id of getToolUseIdsFromMessage(msg)) {
+      for (const id of toolInfo.toolUseIds) {
         currentGroup.toolUseIds.add(id)
       }
 
-      currentGroup.messages.push(msg)
+      currentGroup.messages.push(msg as CollapsibleMessage)
     } else if (isCollapsibleToolResult(msg, currentGroup.toolUseIds)) {
       currentGroup.messages.push(msg)
       // Scan bash results for commit SHAs / PR URLs to surface in the summary
@@ -975,16 +984,8 @@ export function collapseReadSearchGroups(
       } else {
         result.push(msg)
       }
-    } else if (isTextBreaker(msg)) {
-      // Assistant text breaks the group
-      flushGroup()
-      result.push(msg)
-    } else if (isNonCollapsibleToolUse(msg, tools)) {
-      // Non-collapsible tool use breaks the group
-      flushGroup()
-      result.push(msg)
     } else {
-      // User messages with non-collapsible tool results break the group
+      // Assistant text, other tool uses and their results break the group
       flushGroup()
       result.push(msg)
     }
