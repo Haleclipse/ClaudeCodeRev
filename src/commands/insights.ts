@@ -469,7 +469,7 @@ function stringOrEmpty(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-function extractToolStats(log: LogOption): {
+export function extractToolStats(log: LogOption): {
   toolCounts: Record<string, number>
   languages: Record<string, number>
   gitCommits: number
