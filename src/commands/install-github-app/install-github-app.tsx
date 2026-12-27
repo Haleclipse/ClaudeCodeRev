@@ -8,6 +8,7 @@ import { GITHUB_ACTION_SETUP_DOCS_URL } from '../../constants/github-app.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box } from '../../ink.js'
+import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { getAnthropicApiKey, isAnthropicAuthEnabled } from '../../utils/auth.js'
 import { openBrowser } from '../../utils/browser.js'
@@ -62,6 +63,17 @@ function InstallGitHubApp(props: {
         : 'new') as 'existing' | 'new' | 'oauth',
   })
   useExitOnCtrlCDWithKeybindings()
+  // Esc leaves the dialog, except on the success, error and OAuth steps
+  useKeybindings(
+    { 'confirm:no': () => props.onDone('Installation cancelled by user') },
+    {
+      context: 'Settings',
+      isActive:
+        state.step !== 'success' &&
+        state.step !== 'error' &&
+        state.step !== 'oauth-flow',
+    },
+  )
 
   useEffect(() => {
     logEvent('tengu_install_github_app_started', {})
