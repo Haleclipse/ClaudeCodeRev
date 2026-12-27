@@ -10,6 +10,11 @@ import type { DOMElement } from '../dom.js'
  * cursor — so parking it at the text input's caret makes CJK input
  * appear inline and lets accessibility tools follow the input.
  *
+ * The cursor is shown there only with `visible` (text inputs pass it).
+ * Without it the cursor is parked there hidden, so list pointers, tab
+ * headers and option rows do not make it blink. Accessibility mode shows it
+ * either way.
+ *
  * Returns a ref callback to attach to the Box that contains the input.
  * The declared (line, column) is interpreted relative to that Box's
  * nodeCache rect (populated by renderNodeToOutput).
@@ -26,10 +31,12 @@ export function useDeclaredCursor({
   line,
   column,
   active,
+  visible = false,
 }: {
   line: number
   column: number
   active: boolean
+  visible?: boolean
 }): (element: DOMElement | null) => void {
   const setCursorDeclaration = useContext(CursorDeclarationContext)
   const nodeRef = useRef<DOMElement | null>(null)
@@ -54,7 +61,12 @@ export function useDeclaredCursor({
   useLayoutEffect(() => {
     const node = nodeRef.current
     if (active && node) {
-      setCursorDeclaration({ relativeX: column, relativeY: line, node })
+      setCursorDeclaration({
+        relativeX: column,
+        relativeY: line,
+        node,
+        visible,
+      })
     } else {
       setCursorDeclaration(null, node)
     }

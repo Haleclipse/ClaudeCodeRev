@@ -947,11 +947,22 @@ export default class Ink {
     const parked = this.displayCursor
 
     // Preserve the empty-diff zero-write fast path: skip all cursor writes
-    // when nothing rendered AND the park target is unchanged.
+    // when nothing rendered AND neither the park target nor the cursor's
+    // visibility changed.
     const targetMoved =
       target !== null &&
       (parked === null || parked.x !== target.x || parked.y !== target.y)
-    if (hasDiff || targetMoved || (target === null && parked !== null)) {
+    const visibilityChanged =
+      this.options.nativeCursor &&
+      target !== null &&
+      decl !== null &&
+      (decl.visible || this.accessibilityMode) !== this.nativeCursorVisible
+    if (
+      hasDiff ||
+      targetMoved ||
+      visibilityChanged ||
+      (target === null && parked !== null)
+    ) {
       // Main-screen preamble: log-update's relative moves assume the
       // physical cursor is at prevFrame.cursor. If last frame parked it
       // elsewhere, move back before the diff runs. Alt-screen's CSI H
@@ -987,13 +998,17 @@ export default class Ink {
         }
         this.displayCursor = target
         // Hide the cursor while the frame is written and moved, then show it
-        // at the declared position.
+        // at the declared position when the declaration is visible.
         if (this.options.nativeCursor) {
+          const showCursor =
+            (decl !== null && decl.visible) || this.accessibilityMode
           if (this.nativeCursorVisible) {
             optimized.unshift({ type: 'cursorHide' })
           }
-          optimized.push({ type: 'cursorShow' })
-          this.nativeCursorVisible = true
+          if (showCursor) {
+            optimized.push({ type: 'cursorShow' })
+          }
+          this.nativeCursorVisible = showCursor
         }
       } else {
         // Declaration cleared (input blur, unmount). Restore physical cursor

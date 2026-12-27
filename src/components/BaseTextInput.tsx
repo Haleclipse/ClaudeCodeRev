@@ -51,6 +51,7 @@ export function BaseTextInput({
     line: cursorLine,
     column: cursorColumn,
     active: Boolean(props.focus && props.showCursor && terminalFocus),
+    visible: true,
   })
   // The same Box is also the focus target for keyboard and paste events.
   const boxRef = useRef<DOMElement | null>(null)

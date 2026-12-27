@@ -8,6 +8,8 @@ export type CursorDeclaration = {
   readonly relativeY: number
   /** The ink-box DOMElement whose yoga layout provides the absolute origin */
   readonly node: DOMElement
+  /** Show the cursor there in native cursor mode (hidden otherwise) */
+  readonly visible: boolean
 }
 
 /**
