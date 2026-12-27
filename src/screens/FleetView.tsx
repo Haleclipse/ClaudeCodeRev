@@ -4836,7 +4836,9 @@ export function FleetView({
 /** The level cursor shown in the prompt while recording. */
 function VoiceCursorChar(): React.ReactNode {
   const [, cursor] = useVoiceCursor()
-  return cursor ? <Text color={cursor.hex}>{cursor.char}</Text> : null
+  return cursor ? (
+    <Text color={cursor.hex as `#${string}`}>{cursor.char}</Text>
+  ) : null
 }
 
 /** The `?` panel. */

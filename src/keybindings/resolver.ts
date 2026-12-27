@@ -122,7 +122,7 @@ export function getBindingDisplayText(
   bindings: ParsedBinding[],
 ): string | null | undefined {
   const chord = getEffectiveChord(action, context, bindings)
-  return chord ? chordToString(chord) : chord
+  return chord ? chordToString(chord) : (chord as null | undefined)
 }
 
 /**
