@@ -113,6 +113,7 @@ export const PREAPPROVED_HOSTS = new Set([
   'www.terraform.io', // Terraform
   'www.ansible.com', // Ansible
   'vercel.com/docs', // Vercel
+  'docs.stripe.com', // Stripe
   'docs.netlify.com', // Netlify
   'devcenter.heroku.com', // Heroku
 
