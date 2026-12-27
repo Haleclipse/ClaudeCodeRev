@@ -600,7 +600,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // Asks that come from an ask rule (tool-wide, content-specific, or on a
       // subcommand of a compound command) skip those paths the same way, so
       // the user sees the prompt they asked for, and so do asks for tools the
-      // organization caps at ask.
+      // organization caps at ask and plan mode's write asks.
       // Sandbox override asks (leaving the sandbox) go to the classifier, but
       // not through the acceptEdits fast-path; without a way to prompt they are
       // denied here like the safetyChecks above.
@@ -612,11 +612,13 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         result.decisionReason?.type === 'sandboxOverride'
       const isAskRule = isAskRuleDecisionReason(result.decisionReason)
       const isOrgAsk = tool.mcpInfo?.effectiveMaxPermission === 'ask'
+      const isPlanModeAsk = isPlanModeDecisionReason(result.decisionReason)
       if (
         nonApprovableSafetyCheck ||
         isSandboxOverride ||
         isAskRule ||
-        isOrgAsk
+        isOrgAsk ||
+        isPlanModeAsk
       ) {
         if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
@@ -629,13 +631,20 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             },
           }
         }
-        if (nonApprovableSafetyCheck || isAskRule || isOrgAsk) {
+        if (
+          nonApprovableSafetyCheck ||
+          isAskRule ||
+          isOrgAsk ||
+          isPlanModeAsk
+        ) {
           logEvent('tengu_auto_mode_fallback_to_ask', {
             reason: (nonApprovableSafetyCheck
               ? 'safety_check'
               : isAskRule
                 ? 'ask_rule'
-                : 'org_ask_ceiling') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                : isPlanModeAsk
+                  ? 'plan_mode_floor'
+                  : 'org_ask_ceiling') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             toolName: sanitizeToolNameForAnalytics(tool.name),
           })
           return result
@@ -1218,6 +1227,13 @@ function isAskRuleDecisionReason(
   return false
 }
 
+/** Whether a decision reason is the plan mode ask for a file write. */
+function isPlanModeDecisionReason(
+  reason: PermissionDecisionReason | undefined,
+): boolean {
+  return reason?.type === 'mode' && reason.mode === 'plan'
+}
+
 /**
  * Check only the rule-based steps of the permission pipeline: everything that
  * fires before step 2a. In bypassPermissions mode the full pipeline still
@@ -1454,16 +1470,18 @@ async function hasPermissionsToUseToolInner(
         )
       : undefined
 
-  // 1g. Safety checks (e.g. .git/, .claude/, .vscode/, shell configs) and
-  // sandbox override asks (leaving the sandbox) prompt outside bypass mode;
-  // in bypass mode only the dangerous rm / rmdir checks above do.
+  // 1g. Safety checks (e.g. .git/, .claude/, .vscode/, shell configs),
+  // sandbox override asks (leaving the sandbox) and plan mode's write asks
+  // prompt outside bypass mode; in bypass mode only the dangerous rm / rmdir
+  // checks above do.
   // checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these paths.
   if (
     toolPermissionResult?.behavior === 'ask' &&
     (dangerousRemovalReason ||
       (!shouldBypassPermissions &&
         (findSafetyCheckReason(toolPermissionResult.decisionReason) ||
-          toolPermissionResult.decisionReason?.type === 'sandboxOverride')))
+          toolPermissionResult.decisionReason?.type === 'sandboxOverride' ||
+          isPlanModeDecisionReason(toolPermissionResult.decisionReason))))
   ) {
     return toolPermissionResult
   }

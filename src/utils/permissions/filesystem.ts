@@ -1294,10 +1294,15 @@ export function checkReadPermissionForTool(
 
   // 5. Edit access implies read access (but only if no read-specific deny/ask rules exist)
   // We check this after read-specific rules so that explicit read restrictions take precedence
+  // Plan mode's write block does not apply to reads: derive as in default mode
+  const editContext =
+    toolPermissionContext.mode === 'plan'
+      ? { ...toolPermissionContext, mode: 'default' as const }
+      : toolPermissionContext
   const editResult = checkWritePermissionForTool(
     tool,
     input,
-    toolPermissionContext,
+    editContext,
     pathsToCheck,
   )
   if (editResult.behavior === 'allow') {
@@ -1430,7 +1435,7 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
   // 1.6. Check for .claude/** allow rules BEFORE safety checks
   // This allows session-level permissions to bypass the safety blocks for .claude/
   // We only allow this for session-level rules to prevent users from accidentally
-  // permanently granting broad access to their .claude/ folder.
+  // permanently granting broad access to their .claude/ folder. Not in plan mode.
   //
   // matchingRuleForInput returns the first match across all sources. If the user
   // also has a broader Edit(.claude) rule in userSettings (e.g. from sandbox
@@ -1464,7 +1469,8 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
           GLOBAL_CLAUDE_FOLDER_PERMISSION_PATTERN.slice(0, -2),
         )) &&
       !ruleContent.includes('..') &&
-      ruleContent.endsWith('/**')
+      ruleContent.endsWith('/**') &&
+      toolPermissionContext.mode !== 'plan'
     ) {
       return {
         behavior: 'allow',
@@ -1551,6 +1557,16 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
         reason: safetyCheck.message,
         classifierApprovable: safetyCheck.classifierApprovable,
       },
+    }
+  }
+
+  // 2.8. In plan mode, ask before any write that reaches this point (plan
+  // files and other internal editable paths were allowed above)
+  if (toolPermissionContext.mode === 'plan') {
+    return {
+      behavior: 'ask',
+      message: `Cannot write to ${path} while in plan mode.`,
+      decisionReason: { type: 'mode', mode: 'plan' },
     }
   }
 
