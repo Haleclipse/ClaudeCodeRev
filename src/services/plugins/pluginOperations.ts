@@ -40,6 +40,7 @@ import {
   updateInstallationPathOnDisk,
 } from '../../utils/plugins/installedPluginsManager.js'
 import {
+  getDeclaredMarketplaces,
   getMarketplace,
   getPluginById,
   loadKnownMarketplacesConfig,
@@ -79,9 +80,10 @@ import {
   type ResolvedVersionTag,
   resolveVersionRange,
 } from '../../utils/plugins/pluginVersioning.js'
-import type {
-  PluginMarketplaceEntry,
-  PluginScope,
+import {
+  isMarketplaceAutoUpdate,
+  type PluginMarketplaceEntry,
+  type PluginScope,
 } from '../../utils/plugins/schemas.js'
 import {
   getSettingsForSource,
@@ -409,9 +411,36 @@ export async function installPluginOp(
   let foundPlugin: PluginMarketplaceEntry | undefined
   let foundMarketplace: string | undefined
   let marketplaceInstallLocation: string | undefined
+  let refreshed = false
 
   if (marketplaceName) {
-    const pluginInfo = await getPluginById(plugin)
+    let pluginInfo = await getPluginById(plugin)
+    // A marketplace kept up to date on its own is refreshed before giving up
+    if (!pluginInfo) {
+      const known = (await loadKnownMarketplacesConfig())[marketplaceName]
+      if (known && isSourceAllowedByPolicy(known.source)) {
+        const declared =
+          getDeclaredMarketplaces()[marketplaceName]?.autoUpdate
+        if (
+          declared !== undefined
+            ? declared
+            : isMarketplaceAutoUpdate(marketplaceName, known)
+        ) {
+          try {
+            await refreshMarketplace(marketplaceName, undefined, {
+              skipIfRecent: true,
+            })
+            refreshed = true
+            pluginInfo = await getPluginById(plugin)
+          } catch (error) {
+            logForDebugging(
+              `Failed to refresh marketplace '${marketplaceName}' before install; using cached data: ${errorMessage(error)}`,
+              { level: 'warn' },
+            )
+          }
+        }
+      }
+    }
     if (pluginInfo) {
       foundPlugin = pluginInfo.entry
       foundMarketplace = marketplaceName
@@ -441,9 +470,10 @@ export async function installPluginOp(
     const location = marketplaceName
       ? `marketplace "${marketplaceName}"`
       : 'any configured marketplace'
-    const hint = marketplaceName
-      ? `. Your local copy may be out of date — try \`claude plugin marketplace update ${marketplaceName}\`.`
-      : ''
+    const hint =
+      marketplaceName && !refreshed
+        ? `. Your local copy may be out of date — try \`claude plugin marketplace update ${marketplaceName}\`.`
+        : ''
     return {
       success: false,
       message: `Plugin "${pluginName}" not found in ${location}${hint}`,
