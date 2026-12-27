@@ -8,7 +8,7 @@ import { getClaudeConfigHomeDir } from './envUtils.js'
 import { toError } from './errors.js'
 import { logError } from './log.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
-import { gt } from './semver.js'
+import { gt, gte } from './semver.js'
 import { textBefore } from './stringUtils.js'
 
 const MAX_RELEASE_NOTES_SHOWN = 5
@@ -309,9 +309,14 @@ export async function checkForReleaseNotes(
   // Ensure the in-memory cache is populated for subsequent sync reads
   const cachedChangelog = await getStoredChangelog()
 
-  // If the version has changed or we don't have a cached changelog, fetch a new one
+  // If the version has changed, we don't have a cached changelog, or the cached
+  // one has no entry for the current version or later, fetch a new one
   // This happens in the background and doesn't block the UI
-  if (lastSeenVersion !== currentVersion || !cachedChangelog) {
+  if (
+    lastSeenVersion !== currentVersion ||
+    !cachedChangelog ||
+    isChangelogBehind(cachedChangelog, currentVersion)
+  ) {
     fetchAndStoreChangelog().catch(error => logError(toError(error)))
   }
 
@@ -359,4 +364,17 @@ export function checkForReleaseNotesSync(
     hasReleaseNotes: releaseNotes.length > 0,
     releaseNotes,
   }
+}
+
+// Whether the changelog has no version at or above `version`
+function isChangelogBehind(changelog: string, version: string): boolean {
+  const current = coerce(version)
+  if (!current) return false
+  return !Object.keys(parseChangelog(changelog)).some(entry => {
+    try {
+      return gte(entry, current.version)
+    } catch {
+      return false
+    }
+  })
 }
