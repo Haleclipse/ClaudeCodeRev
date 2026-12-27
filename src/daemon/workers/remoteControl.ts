@@ -78,8 +78,6 @@ export const runRemoteControlWorker: DaemonWorkerRun = async (
   auth,
 ) => {
   const entry = remoteControlEntrySchema().parse(config)
-  const { enableConfigs } = await import('../../utils/config.js')
-  enableConfigs()
   const { initializeErrorLogSink } = await import('../../utils/errorLogSink.js')
   const { initializeAnalyticsSink } = await import(
     '../../services/analytics/sink.js'

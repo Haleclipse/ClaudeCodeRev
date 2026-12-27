@@ -22,7 +22,10 @@ import { resetSettingsCache } from './settingsCache.js'
 import type { PolicySettingsOrigin } from './settingsCascade.js'
 import { settingsChanged } from './settingsChanged.js'
 import { type SettingsJson, SettingsSchema } from './types.js'
-import { filterInvalidSettingsEntries } from './validation.js'
+import {
+  filterInvalidSettingsEntries,
+  type ValidationError,
+} from './validation.js'
 
 /** Emitted after a periodic refresh replaces the helper's output. */
 export const policyHelperRefreshed = createSignal()
@@ -50,7 +53,7 @@ type PolicyHelperOutput = {
 }
 
 type PolicyHelperRun =
-  | { output: PolicyHelperOutput }
+  | { output: PolicyHelperOutput; warnings: ValidationError[] }
   | {
       error: string
       code:
@@ -64,7 +67,9 @@ type PolicyHelperRun =
 let applied: {
   config: PolicyHelperConfig
   output: PolicyHelperOutput
+  warnings: ValidationError[]
 } | null = null
+let hasRun = false
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 let isRefreshing = false
 
@@ -75,14 +80,17 @@ const ADMIN_ORIGINS: ReadonlySet<PolicySettingsOrigin> = new Set([
 ] as const)
 
 /**
- * Runs the helper named by the base policy settings. A config delivered by any
- * other source than plist, HKLM or the managed settings file is ignored.
- * Returns the message to fail startup with, or null.
+ * Runs the helper named by the base policy settings, once per process; later
+ * calls return null. A config delivered by any other source than plist, HKLM or
+ * the managed settings file is ignored. Returns the message to fail startup
+ * with, or null.
  */
 export async function loadPolicyHelper(
   settings: SettingsJson | null,
   origin: PolicySettingsOrigin | null,
 ): Promise<string | null> {
+  if (hasRun) return null
+  hasRun = true
   const config = settings?.policyHelper
   if (!config) return null
   if (origin === null || !ADMIN_ORIGINS.has(origin)) {
@@ -102,7 +110,7 @@ export async function loadPolicyHelper(
     logFeatureBad('settings_policy_helper', run.code)
     return `policyHelper failed: ${run.error}`
   }
-  applied = { config, output: run.output }
+  applied = { config, output: run.output, warnings: run.warnings }
   resetSettingsCache()
   startPolicyHelperRefresh(config)
   logForDebugging(
@@ -127,6 +135,11 @@ export function getPolicyHelperAppendSystemPrompt(): string | null {
 
 export function hasPolicyHelperOutput(): boolean {
   return applied !== null
+}
+
+/** Entries of the helper's managedSettings that failed validation. */
+export function getPolicyHelperWarnings(): ValidationError[] {
+  return applied?.warnings ?? []
 }
 
 async function executePolicyHelper(
@@ -170,9 +183,10 @@ async function executePolicyHelper(
     }
   }
   const output: PolicyHelperOutput = {}
+  let warnings: ValidationError[] = []
   if (envelope.data.managedSettings !== undefined) {
     const data = clone(envelope.data.managedSettings)
-    const warnings = filterInvalidSettingsEntries(data, 'policyHelper')
+    warnings = filterInvalidSettingsEntries(data, 'policyHelper')
     for (const warning of warnings) {
       logForDebugging(`policyHelper: ${warning.message}`, { level: 'warn' })
     }
@@ -193,7 +207,7 @@ async function executePolicyHelper(
   if (envelope.data.appendSystemPrompt !== undefined) {
     output.appendSystemPrompt = envelope.data.appendSystemPrompt
   }
-  return { output }
+  return { output, warnings }
 }
 
 function validatePolicyHelperPath(path: string): string | null {
@@ -228,6 +242,7 @@ function startPolicyHelperRefresh(config: PolicyHelperConfig): void {
           }
           if (applied) {
             applied.output = run.output
+            applied.warnings = run.warnings
             resetSettingsCache()
             try {
               settingsChanged.emit('policySettings')

@@ -244,8 +244,6 @@ export const runScheduledWorker: DaemonWorkerRun = async (
   auth,
 ) => {
   const { tasks, maxConcurrent } = scheduledSectionSchema().parse(config)
-  const { enableConfigs } = await import('../../utils/config.js')
-  enableConfigs()
   const { initializeErrorLogSink } = await import('../../utils/errorLogSink.js')
   const { initializeAnalyticsSink } = await import(
     '../../services/analytics/sink.js'

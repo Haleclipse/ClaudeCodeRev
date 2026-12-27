@@ -60,6 +60,8 @@ export type SettingsDeps = {
   hkcu?: () => ManagedSourceResult
   /** managedSettings output of the policyHelper */
   helper?: () => SettingsJson | null
+  /** entries of that output that failed validation */
+  helperWarnings?: () => ValidationError[]
   wslInherits?: () => boolean
   file?: () => {
     settings: SettingsJson | null
@@ -701,7 +703,9 @@ function loadPolicySettings(deps: SettingsDeps): {
   errors: ValidationError[]
 } {
   const helperSettings = deps.helper?.()
-  if (helperSettings) return { settings: helperSettings, errors: [] }
+  if (helperSettings) {
+    return { settings: helperSettings, errors: deps.helperWarnings?.() ?? [] }
+  }
   const { admin, parentSlice, errors } = loadPolicyTiers(deps)
   if (!admin && !parentSlice) {
     const hkcu = deps.hkcu?.()

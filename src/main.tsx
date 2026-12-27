@@ -143,7 +143,10 @@ import {
   getNonDefaultSettingKeys,
   getSetEnvVarNames,
 } from './utils/launchTelemetry.js'
-import { applyConfigEnvironmentVariables } from './utils/managedEnv.js'
+import {
+  applyConfigEnvironmentVariables,
+  applySafeConfigEnvironmentVariables,
+} from './utils/managedEnv.js'
 import { createSystemMessage, createUserMessage } from './utils/messages.js'
 import { getPlatform } from './utils/platform.js'
 import { getBaseRenderOptions } from './utils/renderOptions.js'
@@ -337,6 +340,7 @@ import {
 import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js'
 import {
   getPolicyHelperAppendSystemPrompt,
+  hasPolicyHelperOutput,
   loadPolicyHelper,
   policyHelperRefreshed,
 } from './utils/settings/policyHelper.js'
@@ -1450,6 +1454,9 @@ async function run(): Promise<CommanderCommand> {
         getBasePolicySettingsOrigin(),
       )
       if (policyHelperError) return cliError(policyHelperError)
+      // The environment variables of the helper's output apply before the
+      // command runs
+      if (hasPolicyHelperOutput()) applySafeConfigEnvironmentVariables()
       policyHelperRefreshed.subscribe(clearMemoryFileCaches)
     }
 

@@ -142,10 +142,15 @@ async function main(): Promise<void> {
 
   // Fast-path for `--daemon-worker=<kind>` (internal — supervisor spawns this).
   // Must come before the daemon subcommand check: spawned per-worker, so
-  // perf-sensitive. No enableConfigs(), no analytics sinks at this layer —
-  // workers are lean. If a worker kind needs configs/auth (assistant will),
-  // it calls them inside its run() fn.
+  // perf-sensitive. No analytics sinks at this layer — workers are lean; the
+  // settings and policyHelper are loaded here, and a helper failure is only
+  // written to stderr.
   if (feature('DAEMON') && args[0] === '--daemon-worker') {
+    const { loadFastPathPolicy } = await import(
+      '../utils/settings/fastPathPolicy.js'
+    )
+    const policyError = await loadFastPathPolicy()
+    if (policyError) process.stderr.write(`${policyError}\n`)
     const { runDaemonWorker } = await import('../daemon/workerRegistry.js')
     await runDaemonWorker(args[1])
     return
@@ -180,12 +185,16 @@ async function main(): Promise<void> {
       args[0] === 'bridge')
   ) {
     profileCheckpoint('cli_bridge_path')
-    const { enableConfigs } = await import('../utils/config.js')
-    enableConfigs()
-    const { applySafeConfigEnvironmentVariables } = await import(
-      '../utils/managedEnv.js'
+    const { loadFastPathPolicy } = await import(
+      '../utils/settings/fastPathPolicy.js'
     )
-    applySafeConfigEnvironmentVariables()
+    {
+      const policyError = await loadFastPathPolicy()
+      if (policyError) {
+        const { exitWithError } = await import('../utils/process.js')
+        exitWithError(policyError)
+      }
+    }
 
     const {
       getBridgeDisabledReason,
@@ -247,12 +256,11 @@ async function main(): Promise<void> {
   // Fast-path for `claude daemon [subcommand]`: long-running supervisor.
   if (feature('DAEMON') && args[0] === 'daemon') {
     profileCheckpoint('cli_daemon_path')
-    const { enableConfigs } = await import('../utils/config.js')
-    enableConfigs()
-    const { applySafeConfigEnvironmentVariables } = await import(
-      '../utils/managedEnv.js'
+    const { ensureFastPathSettingsLoaded } = await import(
+      '../utils/settings/fastPathPolicy.js'
     )
-    applySafeConfigEnvironmentVariables()
+    // daemonMain runs the policyHelper for the subcommands that need it
+    await ensureFastPathSettingsLoaded()
     const { initSinks } = await import('../utils/sinks.js')
     initSinks()
     const { daemonMain } = await import('../daemon/main.js')
@@ -275,12 +283,21 @@ async function main(): Promise<void> {
       args.includes('--background'))
   ) {
     profileCheckpoint('cli_bg_path')
-    const { enableConfigs } = await import('../utils/config.js')
-    enableConfigs()
-    const { applySafeConfigEnvironmentVariables } = await import(
-      '../utils/managedEnv.js'
+    const { loadFastPathPolicy } = await import(
+      '../utils/settings/fastPathPolicy.js'
     )
-    applySafeConfigEnvironmentVariables()
+    {
+      const policyError = await loadFastPathPolicy(),
+        warnOnly = ['logs', 'stop', 'kill', 'rm'].includes(args[0] ?? '')
+      if (policyError) {
+        // These go on after a helper failure; the others do not
+        if (warnOnly) process.stderr.write(`${policyError}\n`)
+        else {
+          const { exitWithError } = await import('../utils/process.js')
+          exitWithError(policyError)
+        }
+      }
+    }
     const fleetGate = await import('../cli/fleetGate.js')
     await fleetGate.ensureFleetGateHydrated()
     if (!fleetGate.isAgentsFleetEnabled()) {
@@ -380,17 +397,22 @@ async function main(): Promise<void> {
       '../utils/config.js'
     )
     let openAgentsView = false
+    let defaultToAgentsView = false
     // A config that cannot be read leaves it to the normal startup
     try {
       enableConfigs()
-      openAgentsView =
-        isAgentsCommand || getGlobalConfig().defaultToAgentsView === true
+      defaultToAgentsView = getGlobalConfig().defaultToAgentsView === true
+      openAgentsView = isAgentsCommand || defaultToAgentsView
     } catch {}
     if (openAgentsView) {
-      const { applySafeConfigEnvironmentVariables } = await import(
-        '../utils/managedEnv.js'
+      const { loadFastPathPolicy } = await import(
+        '../utils/settings/fastPathPolicy.js'
       )
-      applySafeConfigEnvironmentVariables()
+      const policyError = await loadFastPathPolicy()
+      if (policyError) {
+        const { exitWithError } = await import('../utils/process.js')
+        exitWithError(policyError)
+      }
       const { isAgentsFleetEnabled, ensureFleetGateHydrated } = await import(
         '../cli/fleetGate.js'
       )
@@ -413,7 +435,7 @@ async function main(): Promise<void> {
         initializeAnalyticsSink()
         initialize1PEventLogging()
         const { logEvent } = await import('../services/analytics/index.js')
-        logEvent('tengu_fleetview', {})
+        logEvent('tengu_fleetview', { defaultToAgentsView })
         setIsInteractive(true)
         setupGracefulShutdown()
         const { mountFleetView } = await import('../screens/FleetView.js')

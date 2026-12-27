@@ -34,6 +34,7 @@ import {
 } from './mdm/settings.js'
 import {
   getPolicyHelperManagedSettings,
+  getPolicyHelperWarnings,
   hasPolicyHelperOutput,
 } from './policyHelper.js'
 import {
@@ -82,6 +83,7 @@ const defaultDeps: SettingsDeps = {
   mdm: () => getMdmSettings(),
   hkcu: () => getHkcuSettings(),
   helper: () => getPolicyHelperManagedSettings(),
+  helperWarnings: () => getPolicyHelperWarnings(),
   wslInherits: () => getWslInheritsWindowsSettings(),
   file: () => loadManagedFileSettingsWith(defaultDeps),
   onFsError: error => logError(error),

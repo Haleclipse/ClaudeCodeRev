@@ -30,6 +30,7 @@ import { safeParseJSON } from '../utils/json.js'
 import { logError } from '../utils/log.js'
 import { lockCurrentVersion } from '../utils/nativeInstaller/index.js'
 import { getPlatform } from '../utils/platform.js'
+import { runFastPathPolicyHelper } from '../utils/settings/fastPathPolicy.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { plural } from '../utils/stringUtils.js'
@@ -318,8 +319,14 @@ export async function daemonMain(args: string[]): Promise<void> {
     parsed.sub === 'hub' && !isDaemonWorkerRegistryEnabled()
       ? 'status'
       : parsed.sub
-  if (!UNGATED_SUBCOMMANDS.has(sub) && !isDaemonCliEnabled()) {
-    return fleetGateRejected('daemon')
+  // The helper runs first: the gate below reads settings
+  if (!UNGATED_SUBCOMMANDS.has(sub)) {
+    const policyError = await runFastPathPolicyHelper()
+    if (policyError) {
+      process.stderr.write(`${policyError}\n`)
+      process.exit(1)
+    }
+    if (!isDaemonCliEnabled()) return fleetGateRejected('daemon')
   }
   if (REGISTRY_SUBCOMMANDS.has(sub) && !isDaemonWorkerRegistryEnabled()) {
     return fleetGateRejected(`daemon ${sub}`)
@@ -353,9 +360,7 @@ export async function daemonMain(args: string[]): Promise<void> {
     }
     case 'run': {
       if (isBackgroundAgentsDisabled()) {
-        writeError(
-          'claude daemon: background agents disabled (ZDR/3P/opt-out)',
-        )
+        writeError('claude daemon: background agents disabled (3P/opt-out)')
         return process.exit(0)
       }
       process.title = 'claude daemon'
