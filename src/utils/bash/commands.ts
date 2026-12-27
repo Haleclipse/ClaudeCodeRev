@@ -51,6 +51,49 @@ export function splitCommand_DEPRECATED(command: string): string[] {
 }
 
 /**
+ * The texts of the simple commands and assignments in a command, split as
+ * splitCommand_DEPRECATED splits it. Null when the command can't be split:
+ * over-length or unparseable input, or any structure other than lists,
+ * pipelines, negation and redirects (loops, conditionals, subshells,
+ * declarations, function definitions …).
+ */
+export function splitIntoSimpleCommands(command: string): string[] | null {
+  if (!command || command.length > MAX_COMMAND_LENGTH) return null
+  const root = getParserModule().parse(command)
+  if (!root) return null
+
+  const parts: string[] = []
+  let supported = true
+  const visit = (node: TsNode): void => {
+    if (!supported) return
+    if (SEPARATOR_NODE_TYPES.has(node.type) || node.type === 'comment') return
+    if (node.type === 'redirected_statement') {
+      for (const child of node.children) {
+        if (!child.type.endsWith('_redirect')) visit(child)
+      }
+      return
+    }
+    if (LIST_NODE_TYPES.has(node.type)) {
+      for (const child of node.children) visit(child)
+      return
+    }
+    if (node.type === 'negated_command') {
+      for (const child of node.children) {
+        if (child.type !== '!') visit(child)
+      }
+      return
+    }
+    if (node.type === 'command' || node.type === 'variable_assignment') {
+      parts.push(node.text)
+      return
+    }
+    supported = false
+  }
+  visit(root)
+  return supported ? parts : null
+}
+
+/**
  * Parses a single simple command into its argv (command name + arguments,
  * quotes stripped, leading env assignments skipped). Returns [] when the
  * command can't be parsed or contains no simple command.

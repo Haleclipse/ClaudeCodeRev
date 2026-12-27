@@ -2571,6 +2571,21 @@ function tooComplex(node: Node): ParseForSecurityResult {
   return { kind: 'too-complex', reason, nodeType: node.type }
 }
 
+/**
+ * Command names that sandbox auto-allow never accepts for a too-complex
+ * command: eval-like builtins, zsh module builtins, commands that run their
+ * arguments, rm and rmdir.
+ */
+export function isNeverAutoAllowedCommand(name: string): boolean {
+  return (
+    EVAL_LIKE_BUILTINS.has(name) ||
+    ZSH_DANGEROUS_BUILTINS.has(name) ||
+    EXEC_WRAPPER_COMMANDS.has(name) ||
+    name === 'rm' ||
+    name === 'rmdir'
+  )
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Post-argv semantic checks
 //
@@ -2612,7 +2627,7 @@ const ZSH_DANGEROUS_BUILTINS = new Set([
  * find actions that run commands or write / delete files. A `Bash(find:*)`
  * prefix rule must not auto-allow them.
  */
-const FIND_ACTION_FLAGS = new Set([
+export const FIND_ACTION_FLAGS = new Set([
   '-exec',
   '-execdir',
   '-ok',
@@ -2888,6 +2903,19 @@ function altersCommandExecution(name: string): boolean {
     lower.startsWith('ld_') ||
     lower.startsWith('dyld_') ||
     lower.startsWith('bash_func_')
+  )
+}
+
+/**
+ * Whether assigning `name` changes how later commands are looked up or run, or
+ * evaluates the value (integer variables).
+ */
+export function isDangerousAssignmentTarget(name: string): boolean {
+  return (
+    altersCommandExecution(name) ||
+    name === 'IFS' ||
+    name === 'PS4' ||
+    INTEGER_ATTR_VARS.has(name)
   )
 }
 

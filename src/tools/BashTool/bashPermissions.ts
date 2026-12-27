@@ -12,10 +12,14 @@ import type { PendingClassifierCheck } from '../../types/permissions.js'
 import { count } from '../../utils/array.js'
 import {
   checkSemantics,
+  FIND_ACTION_FLAGS,
+  isDangerousAssignmentTarget,
+  isNeverAutoAllowedCommand,
   nodeTypeId,
   type ParseForSecurityResult,
   parseForSecurityFromAst,
   type SimpleCommand,
+  TEST_ARITH_CMP_OPS,
 } from '../../utils/bash/ast.js'
 import {
   type CommandPrefixResult,
@@ -23,6 +27,7 @@ import {
   getCommandSubcommandPrefix,
   parseCommandArgv,
   splitCommand_DEPRECATED,
+  splitIntoSimpleCommands,
 } from '../../utils/bash/commands.js'
 import { parseCommandRaw } from '../../utils/bash/parser.js'
 import { getCwd } from '../../utils/cwd.js'
@@ -1646,6 +1651,152 @@ function trySandboxAutoAllow(
   return sandboxAutoAllowResult
 }
 
+// Builtins whose operands can hold an array subscript
+const SUBSCRIPT_EVAL_BUILTINS = new Set([
+  'printf',
+  'test',
+  'read',
+  'wait',
+  'unset',
+])
+// Wrappers that stripWrappersFromPathArgv normally removes; a command still
+// named one of these was not unwrapped
+const UNSTRIPPED_WRAPPERS = new Set([
+  'time',
+  'nohup',
+  'timeout',
+  'nice',
+  'stdbuf',
+  'env',
+  'command',
+  'builtin',
+  'noglob',
+])
+
+/**
+ * Sandbox auto-allow for a command the AST walk rejected as too complex: the
+ * command is split into simple commands, each checked against deny and ask
+ * rules and against the names and arguments that are never auto-allowed. Null
+ * when auto-allow does not apply. Commands inside substitutions and
+ * expansions are not split out.
+ */
+function trySandboxAutoAllowTooComplex(
+  input: z.infer<typeof BashTool.inputSchema>,
+  toolPermissionContext: ToolPermissionContext,
+  nodeType: string | undefined,
+): PermissionResult | null {
+  if (
+    !SandboxManager.isSandboxingEnabled() ||
+    !SandboxManager.isAutoAllowBashIfSandboxedEnabled() ||
+    !shouldUseSandbox(input)
+  ) {
+    return null
+  }
+  // A rejection without a node type comes from the pre-parse checks
+  if (
+    nodeType === undefined ||
+    nodeType === 'PARSE_ABORT' ||
+    nodeType === 'ERROR'
+  ) {
+    return null
+  }
+  if (/(?<!<)<<(?!<)/.test(input.command)) return null
+  if (/\/proc\/.*\/environ/.test(input.command)) return null
+
+  const parts = splitIntoSimpleCommands(input.command)
+  if (parts === null || parts.length === 0) return null
+
+  let firstAskRule: PermissionRule | undefined
+  for (const part of parts) {
+    const { matchingDenyRules, matchingAskRules } = matchingRulesForInput(
+      { ...input, command: part },
+      toolPermissionContext,
+      'prefix',
+    )
+    if (matchingDenyRules[0] !== undefined) {
+      return {
+        behavior: 'deny',
+        message: `Permission to use ${BashTool.name} with command ${input.command.trim()} has been denied.`,
+        decisionReason: {
+          type: 'rule',
+          rule: matchingDenyRules[0],
+        },
+      }
+    }
+    firstAskRule ??= matchingAskRules[0]
+  }
+
+  for (const part of parts) {
+    const words = part.trim().split(/\s+/).filter(Boolean)
+    const rest = skipLeadingAssignments(words)
+    if (rest === null) return null
+    if (rest.length === 0) continue
+    const argv = stripWrappersFromPathArgv(rest)
+    const stripped = rest.slice(0, rest.length - argv.length)
+    if (stripped.some(word => /["'`$\\(){}|;&<>*?[\]]/.test(word))) return null
+    if (
+      stripped.some(word => {
+        const match = word.match(/^([A-Za-z_]\w*)\+?=/)
+        return match !== null && isDangerousAssignmentTarget(match[1]!)
+      })
+    ) {
+      return null
+    }
+    const name = argv[0]
+    if (
+      name === undefined ||
+      !/^[A-Za-z0-9._/~+][A-Za-z0-9._/~+-]*$/.test(name) ||
+      isNeverAutoAllowedCommand(name) ||
+      UNSTRIPPED_WRAPPERS.has(name) ||
+      (SUBSCRIPT_EVAL_BUILTINS.has(name) &&
+        argv.some(word => word.includes('['))) ||
+      (name === 'test' &&
+        argv.some(word => word === '-t' || TEST_ARITH_CMP_OPS.has(word))) ||
+      name === 'jq' ||
+      (name === 'find' && argv.some(word => FIND_ACTION_FLAGS.has(word)))
+    ) {
+      return null
+    }
+  }
+
+  if (firstAskRule) {
+    return {
+      behavior: 'ask',
+      message: createPermissionRequestMessage(BashTool.name),
+      decisionReason: {
+        type: 'rule',
+        rule: firstAskRule,
+      },
+    }
+  }
+  return {
+    behavior: 'allow',
+    updatedInput: input,
+    decisionReason: {
+      type: 'other',
+      reason: 'Auto-allowed with sandbox (autoAllowBashIfSandboxed enabled)',
+    },
+  }
+}
+
+/**
+ * The words after the leading `NAME=value` assignments. Null when one assigns a
+ * variable that changes how the command runs, or has a value with shell
+ * metacharacters.
+ */
+function skipLeadingAssignments(words: string[]): string[] | null {
+  let i = 0
+  while (i < words.length) {
+    const word = words[i]!
+    const match = word.match(/^([A-Za-z_][A-Za-z0-9_]*)\+?=(.*)$/)
+    if (match === null) break
+    if (isDangerousAssignmentTarget(match[1]!)) return null
+    if (/["'`$\\(){}|;&<>*?[\]]/.test(match[2]!)) return null
+    i++
+  }
+  return i === 0 ? words : words.slice(i)
+}
+
 /**
  * Checks if a command should be auto-allowed when sandboxed.
  * Returns early if there are explicit deny/ask rules that should be respected.
@@ -2269,6 +2420,12 @@ export async function bashToolHasPermission(
       appState.toolPermissionContext,
     )
     if (earlyExit !== null) return earlyExit
+    const sandboxResult = trySandboxAutoAllowTooComplex(
+      input,
+      appState.toolPermissionContext,
+      astResult.nodeType,
+    )
+    if (sandboxResult !== null) return sandboxResult
     const decisionReason: PermissionDecisionReason = {
       type: 'other' as const,
       reason: astResult.reason,
