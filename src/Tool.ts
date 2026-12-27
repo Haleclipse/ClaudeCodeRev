@@ -499,10 +499,37 @@ export function toolMatchesName(
   return tool.name === name || (tool.aliases?.includes(name) ?? false)
 }
 
+// Per tool list: the name and alias lookup built for it, and whether it has been
+// searched before. A list is scanned on its first search and indexed on the next.
+const toolLookupsByList = new WeakMap<Tools, Map<string, Tool>>()
+const searchedToolLists = new WeakSet<Tools>()
+
+/** Indexes tools by name and alias; the first tool to claim a key keeps it. */
+function buildToolLookup(tools: Tools): Map<string, Tool> {
+  const lookup = new Map<string, Tool>()
+  for (const tool of tools) {
+    if (!lookup.has(tool.name)) lookup.set(tool.name, tool)
+    if (tool.aliases) {
+      for (const alias of tool.aliases) {
+        if (!lookup.has(alias)) lookup.set(alias, tool)
+      }
+    }
+  }
+  return lookup
+}
+
 /**
  * Finds a tool by name or alias from a list of tools.
  */
 export function findToolByName(tools: Tools, name: string): Tool | undefined {
+  const lookup = toolLookupsByList.get(tools)
+  if (lookup) return lookup.get(name)
+  if (searchedToolLists.has(tools)) {
+    const built = buildToolLookup(tools)
+    toolLookupsByList.set(tools, built)
+    return built.get(name)
+  }
+  searchedToolLists.add(tools)
   return tools.find(t => toolMatchesName(t, name))
 }
 
