@@ -19,14 +19,35 @@ function isRemainingLeanPromptModel(_model: string): boolean {
   return false
 }
 
-// Lean-prompt models named by the client data: the canonical name contains a
-// simple_system_prompt key whose value is true
+// Lean-prompt models named by the client data (the canonical name contains a
+// simple_system_prompt key whose value is true) or by the tengu_velvet_cascade
+// config (the canonical name contains one of its `models` entries)
 function isClientDataLeanPromptModel(model: string): boolean {
-  const models = getGlobalConfig().clientDataCache?.simple_system_prompt
-  if (typeof models !== 'object' || models === null) return false
   const canonical = getCanonicalName(model)
-  return Object.entries(models).some(
-    ([name, enabled]) => enabled === true && canonical.includes(name),
+  const models = getGlobalConfig().clientDataCache?.simple_system_prompt
+  if (
+    typeof models === 'object' &&
+    models !== null &&
+    Object.entries(models).some(
+      ([name, enabled]) => enabled === true && canonical.includes(name),
+    )
+  ) {
+    return true
+  }
+  const config = getFeatureValue_CACHED_MAY_BE_STALE<unknown>(
+    'tengu_velvet_cascade',
+    null,
+  )
+  if (
+    typeof config !== 'object' ||
+    config === null ||
+    !('models' in config) ||
+    !Array.isArray(config.models)
+  ) {
+    return false
+  }
+  return config.models.some(
+    name => typeof name === 'string' && canonical.includes(name),
   )
 }
 
@@ -43,7 +64,8 @@ function isLeanPromptModel(model: string): boolean {
 /**
  * Whether this model gets the lean tool descriptions, system prompt and memory
  * prompt: a lean-prompt model with CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT set, named
- * by the client data, or with the tengu_vellum_lantern flag on; a falsy value
+ * by the client data or tengu_velvet_cascade, or with the tengu_vellum_lantern
+ * flag on; a falsy value
  * (0 / false / no / off) of the variable turns it off regardless. Memoized per
  * model.
  */
