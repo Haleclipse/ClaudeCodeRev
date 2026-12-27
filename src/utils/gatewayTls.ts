@@ -3,11 +3,11 @@
  * proxy when one applies.
  */
 
-import * as http from 'http'
-import * as https from 'https'
+import { request as httpRequest } from 'http'
+import { request as httpsRequest } from 'https'
 import type { Socket } from 'net'
 import type { Duplex } from 'stream'
-import * as tls from 'tls'
+import { connect as tlsConnect } from 'tls'
 import { getCACertificates } from './caCerts.js'
 import { errorMessage } from './errors.js'
 import { getMTLSConfig } from './mtls.js'
@@ -39,7 +39,7 @@ export async function fetchTlsFingerprint(
       : undefined
 
   return new Promise((resolve, reject) => {
-    const connection = tls.connect(
+    const connection = tlsConnect(
       {
         host: hostname,
         port,
@@ -87,7 +87,7 @@ function openProxyTunnel(
 ): Promise<Socket> {
   const proxy = new URL(proxyUrl)
   const isHttps = proxy.protocol === 'https:'
-  const request = isHttps ? https.request : http.request
+  const request = isHttps ? httpsRequest : httpRequest
   const headers: Record<string, string> = { Host: `${hostname}:${port}` }
   if (proxy.username) {
     const credentials = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`
