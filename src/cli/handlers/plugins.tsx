@@ -39,6 +39,7 @@ import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { logError } from '../../utils/log.js'
+import { getMainLoopModel } from '../../utils/model/model.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import { formatDependencyCountSuffix } from '../../utils/plugins/dependencyResolver.js'
 import { getInstallCounts } from '../../utils/plugins/installCounts.js'
@@ -63,6 +64,7 @@ import { loadPluginMcpServers } from '../../utils/plugins/mcpPluginIntegration.j
 import { resolveMissingDependencies } from '../../utils/plugins/missingDependencies.js'
 import { parseMarketplaceInput } from '../../utils/plugins/parseMarketplaceInput.js'
 import {
+  buildPluginId,
   parsePluginIdentifier,
   scopeToSettingSource,
 } from '../../utils/plugins/pluginIdentifier.js'
@@ -1251,4 +1253,163 @@ export async function pluginUpdateHandler(
   }
 
   await updatePluginCli(plugin, scope)
+}
+
+// plugin details
+export async function pluginDetailsHandler(
+  root: Root,
+  plugin: string,
+  options: { cowork?: boolean; json?: boolean; models?: string[] },
+): Promise<void> {
+  if (options.cowork) setUseCoworkPlugins(true)
+  logEvent('tengu_plugin_details_command', {})
+
+  const { getPluginInventory, computePluginTokenCost, scaleCharsToTokens } =
+    await import('../../utils/plugins/pluginInventory.js')
+  const { formatTokenEstimate } = await import('../../utils/format.js')
+  const { enabled, disabled } = await loadAllPlugins()
+  const wanted = parsePluginIdentifier(plugin)
+  const loaded = [...enabled, ...disabled].find(p =>
+    wanted.marketplace
+      ? p.source === buildPluginId(wanted.name, wanted.marketplace)
+      : p.name === wanted.name,
+  )
+  if (!loaded) {
+    logFeatureBad('cli_plugin_details', 'not_found')
+    root.render(
+      <RenderOnceAndExit>
+        <Text>{`Plugin "${plugin}" not found. Run \`claude plugin list\` to see installed plugins, or pass --plugin-dir <path> to load one from disk.`}</Text>
+      </RenderOnceAndExit>,
+    )
+    await root.waitUntilExit()
+    process.exit(1)
+  }
+
+  const pluginMarketplace = loaded.source.split('@')[1] ?? 'inline'
+  const models = options.models?.length ? options.models : [getMainLoopModel()]
+  let cost
+  try {
+    const found = await getPluginInventory(loaded, pluginMarketplace)
+    cost = await computePluginTokenCost(found, models, loaded.name)
+  } catch (error) {
+    logError(error)
+    logFeatureBad('cli_plugin_details', 'inventory_failed')
+    root.render(
+      <RenderOnceAndExit>
+        <Text>{`${figures.cross} Could not load details for "${loaded.name}": ${errorMessage(error)}`}</Text>
+      </RenderOnceAndExit>,
+    )
+    await root.waitUntilExit()
+    process.exit(1)
+  }
+  const { tokens, inventory } = cost
+
+  if (options.json) {
+    logFeatureOk('cli_plugin_details')
+    root.render(
+      <RenderOnceAndExit>
+        <Text>
+          {jsonStringify(
+            {
+              plugin: loaded.name,
+              version: loaded.manifest.version ?? null,
+              source: loaded.source,
+              sha: loaded.sha ?? null,
+              tokens,
+              components: inventory,
+            },
+            null,
+            2,
+          )}
+        </Text>
+      </RenderOnceAndExit>,
+    )
+    await root.waitUntilExit()
+    return
+  }
+
+  const lines: string[] = []
+  lines.push(`${loaded.name} ${loaded.manifest.version ?? ''}`.trimEnd())
+  if (loaded.manifest.description) {
+    lines.push(`  ${loaded.manifest.description}`)
+  }
+  lines.push(`  Source: ${loaded.source}`)
+  lines.push('')
+  lines.push('Component inventory')
+  const groups: [string, string[]][] = [
+    [
+      'Skills',
+      [...inventory.skills, ...inventory.commands].map(c => c.name).sort(),
+    ],
+    ['Agents', inventory.agents.map(c => c.name)],
+    ['Hooks', inventory.hooks],
+    ['MCP servers', inventory.mcpServers],
+  ]
+  for (const [title, names] of groups) {
+    const note =
+      title === 'Hooks'
+        ? '  (harness-only — no model context cost)'
+        : title === 'MCP servers'
+          ? '  (tool schemas resolved at runtime; not counted)'
+          : ''
+    lines.push(
+      `  ${title} (${names.length})${names.length > 0 ? `  ${names.join(', ')}` : ''}${names.length > 0 ? note : ''}`,
+    )
+  }
+  lines.push('')
+
+  const components = [
+    ...inventory.skills,
+    ...inventory.agents,
+    ...inventory.commands,
+  ].filter(c => c.chars != null)
+  const totalChars = {
+    always_on: components.reduce((sum, c) => sum + c.chars!.always_on, 0),
+    on_invoke: components.reduce((sum, c) => sum + c.chars!.on_invoke, 0),
+  }
+  const counted = tokens[models[0]!]
+  const alwaysOn =
+    counted?.always_on ??
+    scaleCharsToTokens(totalChars.always_on, totalChars.always_on, undefined)
+  lines.push('Projected token cost')
+  lines.push(
+    `  Always-on:   ~${alwaysOn.toLocaleString()} tok   added to every session`,
+  )
+  if (components.length > 0) {
+    lines.push('')
+    lines.push('Per-component (rounded)')
+    const width = Math.max(...components.map(c => c.name.length), 9)
+    lines.push(
+      `  ${'component'.padEnd(width)}  ${'always-on'.padStart(9)}  ${'on-invoke'.padStart(9)}`,
+    )
+    for (const component of components) {
+      const componentAlwaysOn = scaleCharsToTokens(
+        component.chars!.always_on,
+        totalChars.always_on,
+        counted?.always_on,
+      )
+      const componentOnInvoke = scaleCharsToTokens(
+        component.chars!.on_invoke,
+        totalChars.on_invoke,
+        counted?.on_invoke,
+      )
+      lines.push(
+        `  ${component.name.padEnd(width)}  ${formatTokenEstimate(componentAlwaysOn).padStart(9)}  ${formatTokenEstimate(componentOnInvoke).padStart(9)}`,
+      )
+    }
+    lines.push('')
+    lines.push('  On-invoke cost is paid each time a skill or agent fires.')
+    lines.push('  Token counts are estimates and may differ from actual usage.')
+  }
+  if (counted) {
+    logFeatureOk('cli_plugin_details')
+  } else {
+    logFeatureSad('cli_plugin_details', 'count_tokens_unreachable')
+  }
+  root.render(
+    <RenderOnceAndExit>
+      <Text>{lines.join('\n')}</Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
 }
