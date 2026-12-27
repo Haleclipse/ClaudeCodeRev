@@ -34,7 +34,7 @@ import {
 } from '../settings/settings.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { getAPIProvider, isFirstPartyLikeProvider } from './providers.js'
-import { isOpus47FastModeEnabled } from '../fastMode.js'
+import { isFastModeSupportedByModel } from '../fastMode.js'
 import { LIGHTNING_BOLT } from '../../constants/figures.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import { type ModelAlias, isModelAlias } from './aliases.js'
@@ -366,13 +366,16 @@ export function getClaudeAiUserDefaultModelDescription(
     isTeamPremiumSubscriber() ||
     isEnterprisePAYGSubscriber()
   ) {
-    const showFastPricing = fastMode && isOpus47FastModeEnabled()
+    const opus = getDefaultOpusModel()
+    const opusName =
+      getMarketingNameForModel(normalizeModelStringForAPI(opus)) ?? 'Opus'
+    const showFastPricing = fastMode && isFastModeSupportedByModel(opus)
     if (isOpus1mMergeEnabled()) {
-      return `Opus 4.7 with 1M context · Most capable for complex work${showFastPricing ? getOpusPricingSuffix(true) : ''}`
+      return `${opusName} with 1M context · Most capable for complex work${showFastPricing ? getOpusPricingSuffix(true) : ''}`
     }
-    return `Opus 4.7 · Most capable for complex work${showFastPricing ? getOpusPricingSuffix(true) : ''}`
+    return `${opusName} · Most capable for complex work${showFastPricing ? getOpusPricingSuffix(true) : ''}`
   }
-  return 'Sonnet 4.6 · Best for everyday tasks'
+  return `${getMarketingNameForModel(normalizeModelStringForAPI(getDefaultSonnetModel())) ?? 'Sonnet'} · Best for everyday tasks`
 }
 
 export function renderDefaultModelSetting(
