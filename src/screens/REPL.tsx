@@ -748,7 +748,7 @@ function TranscriptModeFooter({
           {searchBadge
             ? 'n/N to navigate'
             : virtualScroll
-              ? `${figures.arrowUp}${figures.arrowDown} scroll · [ to print output · v to ${editorAction}`
+              ? `${figures.arrowUp}${figures.arrowDown} scroll · v to ${editorAction} · ? for shortcuts`
               : suppressShowAll
                 ? `v to ${editorAction}`
                 : `${showAllShortcut} to ${showAllInTranscript ? 'collapse' : 'show all'}`}
@@ -786,6 +786,55 @@ function TranscriptFooterStatus({
     )
   }
   return <Text dimColor>verbose </Text>
+}
+
+/** The `?` panel of transcript mode, listing its keys. */
+export function TranscriptHelpMenu(): React.ReactNode {
+  const toggleShortcut = useShortcutDisplay(
+    'app:toggleTranscript',
+    'Global',
+    'ctrl+o',
+  )
+  const exitShortcut = useShortcutDisplay('transcript:exit', 'Transcript', 'q')
+  const editorName = getExternalEditorShortName()
+  return (
+    <Box
+      noSelect
+      borderTopDimColor
+      borderBottom={false}
+      borderLeft={false}
+      borderRight={false}
+      borderStyle="single"
+      marginTop={1}
+      paddingLeft={2}
+      width="100%"
+      flexDirection="row"
+      gap={4}
+    >
+      <Box flexDirection="column">
+        <Text dimColor>
+          {`${figures.arrowUp}${figures.arrowDown} j/k`.padEnd(9)}scroll
+        </Text>
+        <Text dimColor>{'ctrl+u/d'.padEnd(9)}half page</Text>
+        <Text dimColor>{'space b'.padEnd(9)}page</Text>
+        <Text dimColor>{'g/G'.padEnd(9)}top/bottom</Text>
+        <Text dimColor>{'{/}'.padEnd(9)}prev/next prompt</Text>
+      </Box>
+      <Box flexDirection="column">
+        <Text dimColor>{'/'.padEnd(5)}search</Text>
+        <Text dimColor>{'n/N'.padEnd(5)}next/prev match</Text>
+        <Text dimColor>{'['.padEnd(5)}print to scrollback</Text>
+        <Text dimColor>
+          {'v'.padEnd(5)}open in {editorName ?? 'editor'}
+        </Text>
+      </Box>
+      <Box flexDirection="column">
+        <Text dimColor>{toggleShortcut.padEnd(7)}toggle transcript</Text>
+        <Text dimColor>{exitShortcut.padEnd(7)}exit</Text>
+        <Text dimColor>{'?'.padEnd(7)}close help</Text>
+      </Box>
+    </Box>
+  )
 }
 
 /** less-style / bar. 1-row, same border-top styling as TranscriptModeFooter
@@ -1178,6 +1227,8 @@ export function REPL({
   // ephemeral, reset on transcript exit. Diagnostic escape hatch so
   // terminal/tmux native cmd-F can search the full flat render.
   const [dumpMode, setDumpMode] = useState(false)
+  // The `?` key panel, shown in place of the transcript footer
+  const [transcriptHelpOpen, setTranscriptHelpOpen] = useState(false)
   // v-for-editor render progress. Inline in the footer — notifications
   // render inside PromptInput which isn't mounted in transcript.
   const [editorStatus, setEditorStatus] = useState('')
@@ -6284,7 +6335,7 @@ export function REPL({
     }
   }, [transcriptCols, searchQuery, searchOpen, setHighlight])
 
-  // Transcript keys (/, n/N, [, v) go to a focusable Box that keeps focus
+  // Transcript keys (?, /, n/N, {/}, [, v) go to a focusable Box that keeps focus
   // while the transcript is open and the search bar is closed (a mouse click
   // does not take it away), and gives it up otherwise. tabIndex -1 keeps it
   // out of Tab navigation. Bare letters
@@ -6303,12 +6354,18 @@ export function REPL({
     // (highlights, n/N) is just state. Esc/q/ctrl+c → transcript:exit
     // (ungated). Highlights clear on exit via the screen-change effect.
     // [ kills virtual scroll, so after [ there's nothing to search or jump in.
+    if (e.key === '?' && !dumpMode) {
+      setTranscriptHelpOpen(open => !open)
+      e.preventDefault()
+      return
+    }
     if (e.key === '/' && !dumpMode) {
       // Capture scrollTop NOW — typing is a preview, 0-matches snaps
       // back here. Synchronous ref write, fires before the bar's
       // mount-effect calls setSearchQuery.
       jumpRef.current?.setAnchor()
       setSearchOpen(true)
+      setTranscriptHelpOpen(false)
       e.preventDefault()
       return
     }
@@ -6327,11 +6384,26 @@ export function REPL({
       e.preventDefault()
       return
     }
+    // { / }: previous / next user prompt, one step per repeat
+    if (
+      !dumpMode &&
+      (c === '{' || c === '}') &&
+      e.key === c.repeat(e.key.length)
+    ) {
+      const fn =
+        c === '}'
+          ? jumpRef.current?.nextMessage
+          : jumpRef.current?.prevMessage
+      if (fn) for (let i = 0; i < e.key.length; i++) fn()
+      e.preventDefault()
+      return
+    }
     if (e.key === '[' && !dumpMode) {
       // Force dump-to-scrollback. Also expand + uncap — no point dumping
       // a subset. Terminal/tmux cmd-F can now find anything.
       setDumpMode(true)
       setShowAllInTranscript(true)
+      setTranscriptHelpOpen(false)
       e.preventDefault()
       return
     }
@@ -6341,6 +6413,7 @@ export function REPL({
       // hand off. openFileInExternalEditor handles alt-screen
       // suspend/resume for terminal editors; GUI editors spawn detached.
       e.preventDefault()
+      setTranscriptHelpOpen(false)
       // Drop double-taps: the render is async and a second press before it
       // completes would run a second parallel render (double memory, two
       // tempfiles, two editor spawns). editorGenRef only guards
@@ -6407,6 +6480,7 @@ export function REPL({
       editorGenRef.current++
       clearTimeout(editorTimerRef.current)
       setDumpMode(false)
+      setTranscriptHelpOpen(false)
       setEditorStatus('')
     }
   }, [inTranscript])
@@ -6621,6 +6695,8 @@ export function REPL({
                   }}
                   setHighlight={setHighlight}
                 />
+              ) : transcriptHelpOpen ? (
+                <TranscriptHelpMenu />
               ) : (
                 <TranscriptModeFooter
                   showAllInTranscript={showAllInTranscript}

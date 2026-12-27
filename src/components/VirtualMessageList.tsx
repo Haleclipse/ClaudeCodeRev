@@ -59,6 +59,10 @@ export type JumpHandle = {
   setSearchQuery: (q: string) => void
   nextMatch: () => void
   prevMatch: () => void
+  /** Jump to the next / previous user prompt, starting from the one last
+   *  jumped to, else from the message at the top of the viewport. */
+  nextMessage: () => void
+  prevMessage: () => void
   /** Capture current scrollTop as the incsearch anchor. Typing jumps
    *  around as preview; 0-matches snaps back here. Enter/n/N never
    *  restore (they don't call setSearchQuery with empty). Next / call
@@ -306,6 +310,18 @@ export function VirtualMessageList({
     getItemTop,
     messages,
     scrollToIndex,
+  }
+
+  // Where the last prompt jump landed; disarmSearch clears it
+  const promptCursorRef = useRef<number | null>(null)
+
+  // Next message with a user prompt, going `delta` from `from`; -1 if none
+  function findPromptFrom(from: number, delta: 1 | -1): number {
+    const { messages } = jumpState.current
+    for (let i = from + delta; i >= 0 && i < messages.length; i += delta) {
+      if (stickyPromptText(messages[i]!) !== null) return i
+    }
+    return -1
   }
 
   // Pending seek request. jump() sets this + bumps seekGen. The seek
@@ -559,6 +575,46 @@ export function VirtualMessageList({
   }
   stepRef.current = step
 
+  // Index of the message at the top of the viewport; -1 with nothing to show
+  function topMessageIndex(): number {
+    const s = scrollRef.current
+    const { offsets, start, getItemTop, messages } = jumpState.current
+    const count = messages.length
+    if (!s || count === 0) return -1
+    const top = s.getScrollTop() + HEADROOM
+    const startTop = getItemTop(start)
+    // The first mounted item is above the line: walk the mounted items
+    if (startTop >= 0 && startTop <= top) {
+      let last = start
+      for (let i = start; i < count; i++) {
+        const itemTop = getItemTop(i)
+        if (itemTop < 0 || itemTop > top) break
+        last = i
+      }
+      return last
+    }
+    // Else search the offsets, shifted into the same coordinates
+    const origin = startTop >= 0 ? startTop - offsets[start]! : 0
+    const target = top - origin
+    let lo = 0
+    let hi = count - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (offsets[mid]! <= target) lo = mid
+      else hi = mid - 1
+    }
+    return lo
+  }
+
+  // Scroll to message i, mounted or not
+  function scrollToMessage(i: number): void {
+    const s = scrollRef.current
+    const { messages, getItemTop, scrollToIndex } = jumpState.current
+    if (!s || i < 0 || i >= messages.length) return
+    if (getItemTop(i) >= 0) s.scrollTo(targetFor(i))
+    else scrollToIndex(i)
+  }
+
   useImperativeHandle(
     jumpRef,
     () => ({
@@ -566,6 +622,34 @@ export function VirtualMessageList({
       jumpToIndex: (i: number) => {
         const s = scrollRef.current
         if (s) s.scrollTo(targetFor(i))
+      },
+      nextMessage: () => {
+        const from = promptCursorRef.current ?? topMessageIndex()
+        if (from < 0) return
+        const next = findPromptFrom(from, 1)
+        if (next < 0) return
+        scrollToMessage(next)
+        promptCursorRef.current = next
+      },
+      prevMessage: () => {
+        const cursor = promptCursorRef.current
+        const from = cursor ?? topMessageIndex()
+        if (from < 0) return
+        if (
+          cursor === null &&
+          stickyPromptText(jumpState.current.messages[from]!) === null
+        ) {
+          const above = findPromptFrom(from, -1)
+          if (above >= 0) {
+            scrollToMessage(above)
+            promptCursorRef.current = above
+          }
+          return
+        }
+        const prev = findPromptFrom(from, -1)
+        if (prev < 0) return
+        scrollToMessage(prev)
+        promptCursorRef.current = prev
       },
       setSearchQuery: (q: string) => {
         // New search invalidates everything.
@@ -653,6 +737,7 @@ export function VirtualMessageList({
         scanRequestRef.current = null
         elementPositions.current = { msgIdx: -1, positions: [] }
         startPtrRef.current = -1
+        promptCursorRef.current = null
       },
       warmSearchIndex: async () => {
         if (indexWarmed.current) return 0
