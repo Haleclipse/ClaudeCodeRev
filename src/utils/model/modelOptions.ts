@@ -142,7 +142,7 @@ function getCustomOpusOption(): ModelOption | undefined {
 
 function getOpus41Option(): ModelOption {
   return {
-    value: 'opus',
+    value: getModelStrings().opus41,
     label: 'Opus 4.1',
     description: `Opus 4.1 · Legacy`,
     descriptionForModel: 'Opus 4.1 - legacy version',
@@ -606,7 +606,16 @@ export function getModelOptions(fastMode = false): ModelOption[] {
     return filterModelOptionsByAllowlist(options)
   } else if (customModel === 'opusplan') {
     return filterModelOptionsByAllowlist([...options, getOpusPlanOption()])
-  } else if (customModel === 'opus' && isFirstPartyLikeProvider()) {
+  } else if (customModel === 'opus') {
+    if (!isFirstPartyLikeProvider()) {
+      // The alias takes the default Opus row's place instead of adding one
+      const defaultOpus = getDefaultOpusModel()
+      return filterModelOptionsByAllowlist(
+        options.map(o =>
+          o.value === defaultOpus ? { ...o, value: 'opus' } : o,
+        ),
+      )
+    }
     return filterModelOptionsByAllowlist([
       ...options,
       getMaxOpusOption(false),
