@@ -38,7 +38,7 @@ export function hasBridgeEntitlement(): boolean {
   // inline string literals from external builds.
   return feature('BRIDGE_MODE')
     ? isFirstPartyProvider() &&
-        isSubscriber() &&
+        isClaudeAISubscriber() &&
         getFeatureValue_CACHED_MAY_BE_STALE('tengu_ccr_bridge', false)
     : false
 }
@@ -86,7 +86,7 @@ export async function isBridgeEnabledBlocking(): Promise<boolean> {
   return feature('BRIDGE_MODE')
     ? isFirstPartyProvider() &&
         !isRunningInRemoteEnvironment() &&
-        isSubscriber() &&
+        isClaudeAISubscriber() &&
         (await checkGate_CACHED_OR_BLOCKING('tengu_ccr_bridge'))
     : false
 }
@@ -119,7 +119,7 @@ export async function getBridgeDisabledReason(): Promise<string | null> {
     if (!hasClaudeAIInferenceScope()) {
       return 'Remote Control requires a claude.ai subscription. Run `claude auth login` to sign in with your claude.ai account.'
     }
-    if (!isSubscriber()) {
+    if (!isClaudeAISubscriber()) {
       return getSubscriptionAuthReason()
     }
     if (!hasProfileScope()) {
@@ -160,7 +160,7 @@ export function getBridgeAuthDebugInfo(): string {
       `  hasOAuthAccessToken=${!!tokens?.accessToken}`,
       `  oauthScopes=${tokens?.scopes?.join(',') ?? 'none'}`,
       `  hasClaudeAIInferenceScope=${hasClaudeAIInferenceScope()}`,
-      `  isClaudeAISubscriber=${isSubscriber()}`,
+      `  isClaudeAISubscriber=${isClaudeAISubscriber()}`,
       `  hasProfileScope=${hasProfileScope()}`,
       `  oauthAccount.organizationUuid=${getOauthAccountInfo()?.organizationUuid ? 'set' : 'unset'}`,
       `  ANTHROPIC_API_KEY=${presence(process.env.ANTHROPIC_API_KEY)}`,
@@ -226,7 +226,7 @@ function hasClaudeAIInferenceScope(): boolean {
     return false
   }
 }
-function isSubscriber(): boolean {
+function isClaudeAISubscriber(): boolean {
   try {
     return authModule.isClaudeAISubscriber()
   } catch {
