@@ -3,7 +3,7 @@ import { basename, sep } from 'path'
 import React from 'react'
 import type { Attachment } from 'src/utils/attachments.js'
 import { getDisplayPath } from 'src/utils/file.js'
-import { formatFileSize } from 'src/utils/format.js'
+import { formatDuration, formatFileSize } from 'src/utils/format.js'
 import { getContentText } from 'src/utils/messages.js'
 import type { Theme } from 'src/utils/theme.js'
 import { BLACK_CIRCLE } from '../../constants/figures.js'
@@ -452,8 +452,15 @@ export function AttachmentMessage({
           --resume to continue
         </Line>
       )
-    case 'goal_status':
-      if (attachment.cleared) return null
+    case 'goal_status': {
+      if (attachment.sentinel) return null
+      // An achieved goal also tells how long and how many turns it took
+      const summary =
+        attachment.met &&
+        attachment.durationMs !== undefined &&
+        attachment.iterations !== undefined
+          ? ` (${formatDuration(attachment.durationMs, { mostSignificantOnly: true })} · ${attachment.iterations} ${attachment.iterations === 1 ? 'turn' : 'turns'})`
+          : ''
       return (
         <Box flexDirection="column" marginTop={1}>
           <Box flexDirection="row">
@@ -461,10 +468,17 @@ export function AttachmentMessage({
               status={attachment.met ? 'success' : 'pending'}
               withSpace
             />
-            <Text color={attachment.met ? 'success' : 'inactive'}>
+            <Text dimColor={!attachment.met}>
               {attachment.met ? 'Goal achieved' : 'Goal not yet met'} —{' '}
               {attachment.condition}
             </Text>
+            {summary ? <Text dimColor>{summary}</Text> : null}
+            {!verbose && attachment.reason ? (
+              <Text>
+                {' '}
+                <CtrlOToExpand />
+              </Text>
+            ) : null}
           </Box>
           {verbose && attachment.reason ? (
             <Box paddingLeft={2}>
@@ -475,6 +489,7 @@ export function AttachmentMessage({
           ) : null}
         </Box>
       )
+    }
     case 'hook_system_message':
       return (
         <Line>

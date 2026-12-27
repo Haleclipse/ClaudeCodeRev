@@ -56,16 +56,18 @@ export function GoalStatusIndicator({
 
   if (!active) return null
 
+  // Shown from the first minute on
+  const elapsedMs = Date.now() - setAt
   const elapsed =
-    Date.now() - setAt < 60_000
-      ? '<1m'
-      : formatDuration(Date.now() - setAt, { mostSignificantOnly: true })
+    elapsedMs < 60_000
+      ? ''
+      : ` (${formatDuration(elapsedMs, { mostSignificantOnly: true })})`
 
   return (
     <Box flexShrink={0}>
       {withSeparator ? <Text dimColor> · </Text> : null}
       <Text color={pulseColors?.[frame] ?? 'permission'}>
-        {GOAL_ICON} /goal active ({elapsed})
+        {GOAL_ICON} /goal active{elapsed}
       </Text>
     </Box>
   )
