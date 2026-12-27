@@ -790,11 +790,34 @@ async function handleRequest(
         cancelRepaint()
         release(true)
       })
+      // On Windows a new client takes over from the ones already attached
+      if (getPlatform() === 'windows') {
+        for (const attacher of worker.attachers.values()) attacher.kick()
+      }
       const attacherKey = message.attachId ?? socket
       worker.attachers.set(attacherKey, {
         cols: message.cols,
         rows: message.rows,
         caps: message.caps as AttacherCaps | undefined,
+        kick: () => {
+          logEvent('tengu_bg_attach_kick', {})
+          if (repaintTimer) {
+            clearInterval(repaintTimer)
+            repaintTimer = undefined
+          }
+          clearTimeout(timer)
+          cancelRepaint()
+          unsubscribeStream()
+          unsubscribeRepaintDone()
+          socket.removeAllListeners('data')
+          if (!socket.destroyed) {
+            socket.write(
+              buildDetachSequence('EKICKED: Session opened in another window'),
+            )
+            socket.end()
+          }
+          worker.attachers.delete(attacherKey)
+        },
       })
       worker.noteActivity()
       worker.seedFocus(true)
@@ -810,12 +833,13 @@ async function handleRequest(
         if (repaintTimer) clearInterval(repaintTimer)
         cancelRepaint()
         release(false)
-        const remainder = decoder.end()
-        if (remainder) worker.write(remainder)
         unsubscribeStream()
         unsubscribeSettle()
         unsubscribeRepaintDone()
-        worker.attachers.delete(attacherKey)
+        // A kicked client is already gone from the table
+        if (!worker.attachers.delete(attacherKey)) return
+        const remainder = decoder.end()
+        if (remainder) worker.write(remainder)
         if (worker.attachers.size > 0) {
           // The terminal follows the latest remaining client
           const size = [...worker.attachers.values()].at(-1)!

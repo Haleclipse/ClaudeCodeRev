@@ -10,6 +10,7 @@ import { sendControlRequest, subscribeToWorker } from '../daemon/link.js'
 import { ensureDaemon } from '../daemon/onDemand.js'
 import {
   ATTACH_GIVE_UP_RE,
+  ATTACH_KICKED_PREFIX_RE,
   ATTACH_RETRY_RE,
   DAEMON_PROTOCOL_VERSION,
   type Dispatch,
@@ -774,7 +775,7 @@ export async function attachHandler(id: string | undefined): Promise<void> {
     return process.exit(1)
   }
   if (result.outcome === 'detached' && result.msg) {
-    process.stderr.write(`${result.msg}\n`)
+    process.stderr.write(`${result.msg.replace(ATTACH_KICKED_PREFIX_RE, '')}\n`)
   }
   if (result.outcome === 'disconnected') {
     process.stderr.write(`Session ${short} has exited.\n`)

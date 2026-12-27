@@ -9,6 +9,7 @@ import { ensureDaemon } from '../daemon/onDemand.js'
 import { getDaemonPtySockPath } from '../daemon/paths.js'
 import {
   ATTACH_GIVE_UP_RE,
+  ATTACH_KICKED_PREFIX_RE,
   ATTACH_RETRY_RE,
   DAEMON_PROTOCOL_VERSION,
 } from '../daemon/protocol.js'
@@ -344,7 +345,7 @@ export async function replyToJob(
 }
 
 export type AttachResult =
-  | { kind: 'detached' }
+  | { kind: 'detached'; msg?: string }
   | { kind: 'error'; msg: string; orphaned?: boolean }
 
 /**
@@ -503,6 +504,13 @@ export async function attachToJob(
   }
   logForDebugging('[PERF:bg-attach-end]')
   logFeatureOk('job_attach')
+  // Another client took the session over
+  if (result.msg && ATTACH_KICKED_PREFIX_RE.test(result.msg)) {
+    return {
+      kind: 'detached',
+      msg: result.msg.replace(ATTACH_KICKED_PREFIX_RE, ''),
+    }
+  }
   return { kind: 'detached' }
 }
 

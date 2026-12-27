@@ -93,6 +93,8 @@ export const dispatchSchema = lazySchema(() =>
 export const ATTACH_RETRY_RE = /ERESPAWNING|ESTARTING/
 /** A detach message or attach error after which attaching is given up. */
 export const ATTACH_GIVE_UP_RE = /ESTALLED|EUNVERIFIED/
+/** Prefix of the detach message to a client a newer attach replaced. */
+export const ATTACH_KICKED_PREFIX_RE = /^EKICKED:\s*/
 
 /** A worker process of the daemon. */
 export const workerRecordSchema = lazySchema(() =>

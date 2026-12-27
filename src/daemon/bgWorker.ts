@@ -353,10 +353,11 @@ export class BgWorker {
   readonly onSettle = createSignal<[SettledOutcome]>()
   /** The session finished a repaint it was asked for. */
   readonly onRepaintDone = createSignal()
-  /** Terminal size of each attached client, and the terminal it runs in. */
+  /** Terminal size of each attached client, the terminal it runs in, and how
+   *  to disconnect it. */
   readonly attachers = new Map<
     unknown,
-    { cols: number; rows: number; caps?: AttacherCaps }
+    { cols: number; rows: number; caps?: AttacherCaps; kick: () => void }
   >()
   private pty?: PtyHandle
   private procStart?: string
