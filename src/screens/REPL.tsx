@@ -5732,7 +5732,10 @@ export function REPL({
           )
           const mod = await command.load()
           const result = await mod.call(args, context)
-          const output = result.type === 'text' ? result.value : undefined
+          const output =
+            result.type === 'text' || result.type === 'query'
+              ? result.value
+              : undefined
           setMessages(prev => [
             ...prev,
             createCommandInputMessage(
