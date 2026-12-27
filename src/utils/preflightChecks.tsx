@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import { Spinner } from '../components/Spinner.js'
 import { getOauthConfig } from '../constants/oauth.js'
-import { writeExitCause } from '../daemon/workerExitCause.js'
+import { setBgExitCause } from '../daemon/workerExitCause.js'
 import { useTimeout } from '../ink/hooks/use-timeout.js'
 import { Box, Text } from '../ink.js'
 import { getSSLErrorHint } from '../services/api/errorUtils.js'
@@ -107,7 +107,7 @@ export function PreflightStep({
       onSuccess()
     } else if (result && !result.success) {
       const timer = setTimeout(() => {
-        writeExitCause('preflight_endpoint')
+        setBgExitCause('preflight_endpoint')
         process.exit(1)
       }, 100)
       return () => clearTimeout(timer)

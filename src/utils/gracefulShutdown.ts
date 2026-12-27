@@ -11,7 +11,7 @@ import {
   isSessionPersistenceDisabled,
 } from '../bootstrap/state.js'
 import { EXIT_CODE_SUPERVISED_ERROR } from '../daemon/exitCodes.js'
-import { writeExitCause } from '../daemon/workerExitCause.js'
+import { setBgExitCause } from '../daemon/workerExitCause.js'
 import instances from '../ink/instances.js'
 import { resetTerminalModes } from '../ink/resetTerminalModes.js'
 import { leaveAltScreenSequence } from '../ink/terminal.js'
@@ -305,7 +305,7 @@ export const setupGracefulShutdown = memoize(() => {
         { level: 'error' },
       )
       if (isBgSession() && !isShuttingDown()) {
-        writeExitCause('uncaught:' + error.name)
+        setBgExitCause('uncaught:' + error.name)
       }
       void gracefulShutdown(EXIT_CODE_SUPERVISED_ERROR)
       return
@@ -347,7 +347,7 @@ export const setupGracefulShutdown = memoize(() => {
     }
     // A background session does not stay up after an uncaught exception
     if (isBgSession() && !isShuttingDown()) {
-      writeExitCause('uncaught:' + error.name)
+      setBgExitCause('uncaught:' + error.name)
       void gracefulShutdown(1)
     }
   })
@@ -382,13 +382,13 @@ export const setupGracefulShutdown = memoize(() => {
         { level: 'error' },
       )
       if (isBgSession() && !isShuttingDown()) {
-        writeExitCause('unhandled:' + errorName)
+        setBgExitCause('unhandled:' + errorName)
       }
       void gracefulShutdown(EXIT_CODE_SUPERVISED_ERROR)
       return
     }
     if (isBgSession() && !isShuttingDown()) {
-      writeExitCause('unhandled:' + errorName)
+      setBgExitCause('unhandled:' + errorName)
       void gracefulShutdown(1)
     }
   })

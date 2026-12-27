@@ -51,7 +51,7 @@ import {
   connectRendezvous,
   type RendezvousConnection,
 } from './rendezvousClient.js'
-import { consumeExitCause } from './workerExitCause.js'
+import { readAndClearBgExitCause } from './workerExitCause.js'
 
 /** Delay before a worker that exited abnormally is started again. */
 const RESPAWN_DELAY_MS = 10000
@@ -1333,7 +1333,7 @@ export class BgWorker {
       outcome = 'crashed'
     }
     const exitCause =
-      code !== 0 ? consumeExitCause(getJobDir(this.dispatch.short)) : undefined
+      code !== 0 ? readAndClearBgExitCause(getJobDir(this.dispatch.short)) : undefined
     logEvent('tengu_bg_worker_exit', {
       short: this.dispatch
         .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

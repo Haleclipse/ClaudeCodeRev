@@ -9,7 +9,7 @@ import { join } from 'path'
 const EXIT_CAUSE_FILE = 'exit-cause'
 
 /** `jobDir` defaults to `CLAUDE_JOB_DIR`; without one nothing is written. */
-export function writeExitCause(cause: string, jobDir?: string): void {
+export function setBgExitCause(cause: string, jobDir?: string): void {
   const dir = jobDir ?? process.env.CLAUDE_JOB_DIR
   if (!dir) return
   try {
@@ -17,7 +17,7 @@ export function writeExitCause(cause: string, jobDir?: string): void {
   } catch {}
 }
 
-export function consumeExitCause(jobDir: string): string | undefined {
+export function readAndClearBgExitCause(jobDir: string): string | undefined {
   const file = join(jobDir, EXIT_CAUSE_FILE)
   try {
     const cause = readFileSync(file, 'utf8')
