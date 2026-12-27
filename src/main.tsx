@@ -472,6 +472,8 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
 import { toCompatSessionId } from './bridge/sessionIdCompat.js'
 import { migrateAutoUpdatesToSettings } from './migrations/migrateAutoUpdatesToSettings.js'
 import { migrateBypassPermissionsAcceptedToSettings } from './migrations/migrateBypassPermissionsAcceptedToSettings.js'
+// Side-effect import; no visible usage.
+import './migrations/migrateConfigUnused.js'
 import { migrateEnableAllProjectMcpServersToSettings } from './migrations/migrateEnableAllProjectMcpServersToSettings.js'
 import { migrateLegacyOpusToCurrent } from './migrations/migrateLegacyOpusToCurrent.js'
 import { migrateLegacySeenNotifications } from './migrations/migrateLegacySeenNotifications.js'
@@ -4389,7 +4391,7 @@ async function run(): Promise<CommanderCommand> {
           }
 
           maybeActivateBrief(options)
-          maybeActivateGatedFeature(options)
+          await maybeActivateGatedFeature(options)
 
           logEvent('tengu_continue', {
             success: true,
@@ -5311,7 +5313,7 @@ async function run(): Promise<CommanderCommand> {
             : undefined)
         if (resumeData) {
           maybeActivateBrief(options)
-          maybeActivateGatedFeature(options)
+          await maybeActivateGatedFeature(options)
 
           await launchRepl(
             root,
@@ -5358,7 +5360,7 @@ async function run(): Promise<CommanderCommand> {
 
         profileCheckpoint('action_after_hooks')
         maybeActivateBrief(options)
-        maybeActivateGatedFeature(options)
+        await maybeActivateGatedFeature(options)
         // Persist the current mode for fresh sessions so future resumes know what mode was used
         if (feature('COORDINATOR_MODE')) {
           saveMode(
@@ -6506,7 +6508,7 @@ async function logTenguInit({
 
 // Gated activation hook called next to maybeActivateBrief; its body is not
 // present in the external build.
-function maybeActivateGatedFeature(_options: unknown): void {}
+async function maybeActivateGatedFeature(_options: unknown): Promise<void> {}
 
 function maybeActivateBrief(options: unknown): void {
   if (!(feature('KAIROS') || feature('KAIROS_BRIEF'))) return
