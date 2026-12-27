@@ -781,9 +781,11 @@ function renderNodeToOutput(
         // spacer) making scrollTop >= prevMaxScroll true by artifact, not
         // because the user was at bottom.
         const grew = scrollHeight >= prevScrollHeight
+        const followGrowth = node.attributes['followGrowth'] !== false
         const atBottom =
           sticky ||
           (stickyAttribute !== false &&
+            followGrowth &&
             grew &&
             scrollTopBeforeFollow >= prevMaxScroll)
         if (atBottom && (node.pendingScrollDelta ?? 0) >= 0) {

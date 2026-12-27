@@ -34,6 +34,7 @@ import type { Message } from '../types/message.js'
 import { openBrowser, openPath } from '../utils/browser.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { recordJumpToBottomClick } from '../utils/scrollStats.js'
+import { getConfigSetting } from '../utils/settings/configSettings.js'
 import { plural } from '../utils/stringUtils.js'
 import { Badge } from './design-system/Badge.js'
 import { Divider } from './design-system/Divider.js'
@@ -352,13 +353,23 @@ export function FullscreenLayout({
       scrollRef?.current?.subscribe(listener) ?? (() => {}),
     [scrollRef],
   )
+  const autoScrollEnabled = getConfigSetting('autoScrollEnabled', true).value
   const pillVisible = useSyncExternalStore(subscribe, () => {
     const s = scrollRef?.current
-    const dividerY = dividerYRef?.current
-    if (!s || dividerY == null) return false
+    if (!s) return false
     const viewportBottom =
       s.getScrollTop() + s.getPendingDelta() + s.getViewportHeight()
-    return viewportBottom < dividerY && viewportBottom < s.getScrollHeight()
+    const dividerY = dividerYRef?.current
+    if (dividerY != null) {
+      return viewportBottom < dividerY && viewportBottom < s.getScrollHeight()
+    }
+    // Without auto-scroll a box can sit unpinned short of the end with no
+    // divider recorded
+    return (
+      !autoScrollEnabled &&
+      !s.isSticky() &&
+      viewportBottom < s.getScrollHeight()
+    )
   })
   // Wire up hyperlink click handling — in fullscreen mode, mouse tracking
   // intercepts clicks before the terminal can open OSC 8 links natively.
@@ -423,6 +434,7 @@ export function FullscreenLayout({
             flexDirection="column"
             paddingTop={padCollapsed ? 0 : 1}
             stickyScroll
+            followGrowth={autoScrollEnabled}
           >
             <ScrollChromeContext value={chromeCtx}>
               {scrollable}

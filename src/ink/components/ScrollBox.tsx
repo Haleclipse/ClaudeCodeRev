@@ -82,6 +82,11 @@ export type ScrollBoxProps = Except<
    * a box sitting at the bottom doesn't follow growing content.
    */
   stickyScroll?: boolean
+  /**
+   * False keeps a box sitting at the bottom from following growing content
+   * by position; a sticky box still follows.
+   */
+  followGrowth?: boolean
 }
 
 /**
@@ -98,6 +103,7 @@ function ScrollBox({
   children,
   ref,
   stickyScroll,
+  followGrowth,
   ...style
 }: PropsWithChildren<ScrollBoxProps>): React.ReactNode {
   const domRef = useRef<DOMElement>(null)
@@ -264,6 +270,7 @@ function ScrollBox({
         overflowY: 'scroll',
       }}
       {...(stickyScroll !== undefined && { stickyScroll })}
+      {...(followGrowth !== undefined && { followGrowth })}
     >
       <Box flexDirection="column" flexGrow={1} flexShrink={0} width="100%">
         {children}

@@ -42,6 +42,7 @@ import {
   recordScroll,
   recordScrollbackTopReached,
 } from '../utils/scrollStats.js'
+import { getConfigSetting } from '../utils/settings/configSettings.js'
 import { useInputSelection } from './PromptInput/inputSelectionContext.js'
 
 type Props = {
@@ -975,6 +976,17 @@ export function dragScrollDirection(
   return want
 }
 
+// Scroll to the end. With auto-scroll on, scrollToBottom() pins the box so it
+// follows new content; with it off, only move there.
+function scrollToEnd(s: ScrollBoxHandle): boolean {
+  if (getConfigSetting('autoScrollEnabled', true).value) {
+    s.scrollToBottom()
+  } else {
+    s.scrollTo(Math.max(0, s.getScrollHeight() - s.getViewportHeight()))
+  }
+  return true
+}
+
 // Keyboard page jumps: scrollTo() writes scrollTop directly and clears
 // pendingScrollDelta — one frame, no drain. scrollBy() accumulates into
 // pendingScrollDelta which the renderer drains over several frames
@@ -989,18 +1001,15 @@ export function jumpBy(
 ): boolean {
   const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
   const target = s.getScrollTop() + s.getPendingDelta() + delta
-  if (target >= max) {
-    s.scrollToBottom()
-    return true
-  }
+  if (target >= max) return scrollToEnd(s)
   if (target <= 0 && isTracked) recordScrollbackTopReached()
   s.scrollTo(Math.max(0, target))
   return false
 }
 
-// Wheel-down past maxScroll re-enables sticky so wheeling at the bottom
-// naturally re-pins (matches typical chat-app behavior). Returns the
-// resulting sticky state so callers can propagate it.
+// Wheel-down past maxScroll re-enables sticky (with auto-scroll on) so
+// wheeling at the bottom naturally re-pins (matches typical chat-app
+// behavior). Returns the resulting sticky state so callers can propagate it.
 function scrollDown(s: ScrollBoxHandle, amount: number): boolean {
   const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
   // Include pendingDelta: scrollBy accumulates into pendingScrollDelta
@@ -1008,10 +1017,7 @@ function scrollDown(s: ScrollBoxHandle, amount: number): boolean {
   // a batch of wheel events. Without this, wheeling to the bottom never
   // re-enables sticky scroll.
   const effectiveTop = s.getScrollTop() + s.getPendingDelta()
-  if (effectiveTop + amount >= max) {
-    s.scrollToBottom()
-    return true
-  }
+  if (effectiveTop + amount >= max) return scrollToEnd(s)
   s.scrollBy(amount)
   return false
 }
