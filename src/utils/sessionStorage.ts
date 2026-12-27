@@ -3119,13 +3119,16 @@ export async function fetchLogs(limit?: number): Promise<LogOption[]> {
   ])
 
   let result = logs
+  if (result.length === 0 && NON_PLAIN_PATH_CHARS.test(originalCwd)) {
+    result = await getLogsByRecordedProjectPath(originalCwd, projectDir, limit)
+  }
   if (aliasDirs.length > 0) {
     const aliasLogs = (
       await Promise.all(aliasDirs.map(dir => getSessionFilesLite(dir, limit)))
     )
       .flat()
       .map(log => ({ ...log, isAlias: true }))
-    result = deduplicateLogsBySessionId(logs.concat(aliasLogs))
+    result = deduplicateLogsBySessionId(result.concat(aliasLogs))
     if (limit !== undefined) result = result.slice(0, limit)
   }
 
@@ -5258,9 +5261,18 @@ async function getStatOnlyLogsForWorktrees(
   if (worktreePaths.length <= 1) {
     const projectDir = getProjectDir(originalCwd)
     const logs = await getSessionFilesLite(projectDir, undefined, originalCwd)
-    return aliasLogs.length > 0
-      ? deduplicateLogsBySessionId(logs.concat(aliasLogs))
-      : logs
+    const recordedLogs =
+      logs.length === 0 && NON_PLAIN_PATH_CHARS.test(originalCwd)
+        ? await getLogsByRecordedProjectPath(originalCwd, projectDir, limit)
+        : []
+    if (aliasLogs.length > 0 || recordedLogs.length > 0) {
+      return deduplicateLogsBySessionId([
+        ...logs,
+        ...recordedLogs,
+        ...aliasLogs,
+      ])
+    }
+    return logs
   }
 
   // On Windows, drive letter case can differ between git worktree list
@@ -5320,9 +5332,135 @@ async function getStatOnlyLogsForWorktrees(
     ),
   )
 
+  // Worktrees with no session of their own are also looked up by recorded path
+  const countByWorktree = new Map<string, number>()
+  for (let i = 0; i < matched.length; i++) {
+    const wtPath = matched[i]!.wtPath
+    countByWorktree.set(
+      wtPath,
+      (countByWorktree.get(wtPath) ?? 0) + allLogs[i]!.length,
+    )
+  }
+  const emptyWorktrees = worktreePaths.filter(
+    wt => NON_PLAIN_PATH_CHARS.test(wt) && (countByWorktree.get(wt) ?? 0) === 0,
+  )
+  const recordedLogs =
+    emptyWorktrees.length > 0
+      ? await Promise.all(
+          emptyWorktrees.map(async wt => {
+            let resolved = wt
+            try {
+              resolved = (await realpath(wt)).normalize('NFC')
+            } catch {}
+            return getLogsByRecordedProjectPath(
+              resolved,
+              getProjectDir(wt),
+              limit,
+              true,
+            )
+          }),
+        )
+      : []
+
   // Deduplicate by sessionId — the same session can appear in multiple
   // worktree project dirs. Keep the entry with the newest modified time.
-  return deduplicateLogsBySessionId(allLogs.flat().concat(aliasLogs))
+  return deduplicateLogsBySessionId(
+    allLogs.flat().concat(recordedLogs.flat(), aliasLogs),
+  )
+}
+
+// A path with any character outside this set (underscore, dot, space,
+// non-ASCII, ...) is also looked up by the projectPath sessions recorded
+const NON_PLAIN_PATH_CHARS = /[^a-zA-Z0-9/\\:-]/
+
+/**
+ * Stat-only logs from every project dir other than `skipDir` whose newest
+ * session records `projectPath` (or, with `includeSubdirs`, a path below it).
+ */
+async function getLogsByRecordedProjectPath(
+  projectPath: string,
+  skipDir: string,
+  limit: number | undefined,
+  includeSubdirs = false,
+): Promise<LogOption[]> {
+  const projectsDir = getProjectsDir()
+  let dirents: Dirent[]
+  try {
+    dirents = await readdir(projectsDir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+
+  const normalizeSeparators = (path: string) => {
+    return path.replaceAll('\\', '/')
+  }
+  const target = normalizeSeparators(projectPath)
+
+  const matches = await Promise.all(
+    dirents.map(async dirent => {
+      if (!dirent.isDirectory()) return null
+      const dir = join(projectsDir, dirent.name)
+      if (dir === skipDir) return null
+
+      const sessionFiles = await getSessionFilesWithMtime(dir)
+      const newest = [...sessionFiles.values()].sort(
+        (a, b) => b.mtime - a.mtime,
+      )[0]
+      if (!newest) return null
+
+      const buf = Buffer.allocUnsafe(LITE_READ_BUF_SIZE)
+      try {
+        const meta = await readLiteMetadata(newest.path, newest.size, buf)
+        if (
+          meta.projectPath &&
+          (() => {
+            const recorded = normalizeSeparators(meta.projectPath)
+            return (
+              recorded === target ||
+              (includeSubdirs && recorded.startsWith(target + '/'))
+            )
+          })()
+        ) {
+          return { sessionFiles }
+        }
+      } catch {}
+      return null
+    }),
+  )
+
+  const logs: LogOption[] = []
+  for (const match of matches) {
+    if (!match) continue
+    let entries = [...match.sessionFiles.entries()].sort(
+      (a, b) => b[1].mtime - a[1].mtime,
+    )
+    if (limit && entries.length > limit) {
+      entries = entries.slice(0, limit)
+    }
+    for (const [sessionId, fileInfo] of entries) {
+      logs.push({
+        date: new Date(fileInfo.mtime).toISOString(),
+        messages: [],
+        isLite: true,
+        fullPath: fileInfo.path,
+        value: 0,
+        created: new Date(fileInfo.ctime),
+        modified: new Date(fileInfo.mtime),
+        firstPrompt: '',
+        messageCount: 0,
+        fileSize: fileInfo.size,
+        isSidechain: false,
+        sessionId,
+        projectPath,
+      })
+    }
+  }
+
+  const sorted = sortLogs(logs)
+  sorted.forEach((log, i) => {
+    log.value = i
+  })
+  return sorted
 }
 
 /**
