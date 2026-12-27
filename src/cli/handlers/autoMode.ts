@@ -63,10 +63,11 @@ const CRITIQUE_SYSTEM_PROMPT =
   '\n' +
   'Claude Code has an "auto mode" that uses an AI classifier to decide whether ' +
   'tool calls should be auto-approved or require user confirmation. Users can ' +
-  'write custom rules in three categories:\n' +
+  'write custom rules in four categories:\n' +
   '\n' +
   '- **allow**: Actions the classifier should auto-approve\n' +
-  '- **soft_deny**: Actions the classifier should block (require user confirmation)\n' +
+  '- **soft_deny**: Destructive/irreversible actions the classifier should block unless clear user intent authorizes them\n' +
+  '- **hard_deny**: Security-boundary actions the classifier should block unconditionally (user intent does not clear these)\n' +
   "- **environment**: Context about the user's setup that helps the classifier make decisions\n" +
   '\n' +
   "Your job is to critique the user's custom rules for clarity, completeness, " +
@@ -92,6 +93,7 @@ export async function autoModeCritiqueHandler(
   const hasCustomRules =
     hasNonDefaultRules(config?.allow) ||
     hasNonDefaultRules(config?.soft_deny) ||
+    hasNonDefaultRules(config?.hard_deny) ||
     hasNonDefaultRules(config?.environment)
 
   if (!hasCustomRules) {
@@ -103,7 +105,7 @@ export async function autoModeCritiqueHandler(
           Text,
           null,
           'No custom auto mode rules found.\n\n' +
-            'Add rules to your settings file under autoMode.{allow, soft_deny, environment}.\n' +
+            'Add rules to your settings file under autoMode.{allow, soft_deny, hard_deny, environment}.\n' +
             'Run `claude auto-mode defaults` to see the default rules for reference.',
         ),
       ),
@@ -125,6 +127,11 @@ export async function autoModeCritiqueHandler(
       'soft_deny',
       config?.soft_deny ?? [],
       defaults.soft_deny,
+    ) +
+    formatRulesForCritique(
+      'hard_deny',
+      config?.hard_deny ?? [],
+      defaults.hard_deny,
     ) +
     formatRulesForCritique(
       'environment',

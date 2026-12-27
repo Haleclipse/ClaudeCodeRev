@@ -141,13 +141,14 @@ function mergeWithDefaults(
 }
 
 /**
- * Shape of the settings.autoMode config — the three classifier prompt
+ * Shape of the settings.autoMode config — the four classifier prompt
  * sections a user can customize. Required-field variant (empty arrays when
  * absent) for JSON output; settings.ts uses the optional-field variant.
  */
 export type AutoModeRules = {
   allow: string[]
   soft_deny: string[]
+  hard_deny: string[]
   environment: string[]
 }
 
@@ -164,7 +165,8 @@ export type AutoModeRules = {
 export function getDefaultExternalAutoModeRules(): AutoModeRules {
   return {
     allow: extractTaggedBullets('user_allow_rules_to_replace'),
-    soft_deny: extractTaggedBullets('user_deny_rules_to_replace'),
+    soft_deny: extractTaggedBullets('user_soft_deny_rules_to_replace'),
+    hard_deny: extractTaggedBullets('user_hard_deny_rules_to_replace'),
     environment: extractTaggedBullets('user_environment_to_replace'),
   }
 }
@@ -178,6 +180,7 @@ export function getEffectiveExternalAutoModeRules(
   return {
     allow: mergeWithDefaults(config?.allow, defaults.allow, asIs),
     soft_deny: mergeWithDefaults(config?.soft_deny, defaults.soft_deny, asIs),
+    hard_deny: mergeWithDefaults(config?.hard_deny, defaults.hard_deny, asIs),
     environment: mergeWithDefaults(
       config?.environment,
       defaults.environment,
@@ -213,7 +216,11 @@ export function buildDefaultExternalSystemPrompt(): string {
       (_m, defaults: string) => defaults,
     )
     .replace(
-      /<user_deny_rules_to_replace>([\s\S]*?)<\/user_deny_rules_to_replace>/,
+      /<user_soft_deny_rules_to_replace>([\s\S]*?)<\/user_soft_deny_rules_to_replace>/,
+      (_m, defaults: string) => defaults,
+    )
+    .replace(
+      /<user_hard_deny_rules_to_replace>([\s\S]*?)<\/user_hard_deny_rules_to_replace>/,
       (_m, defaults: string) => defaults,
     )
     .replace(
@@ -595,7 +602,7 @@ function getDenyRuleStrings(context: ToolPermissionContext): string[] {
 }
 
 /**
- * The classifier's BLOCK entry for the deny rules: block actions that get
+ * The classifier's SOFT BLOCK entry for the deny rules: block actions that get
  * around them through another tool. Empty without rules.
  */
 function formatSettingsDenyRules(denyRules: string[]): string {
@@ -637,8 +644,9 @@ export async function buildYoloSystemPrompt(
     ...(autoMode?.soft_deny ?? []),
   ]
   const settingsDenyRules = formatSettingsDenyRules(getDenyRuleStrings(context))
+  let suffix = ''
 
-  // All three sections use the same <foo_to_replace>...</foo_to_replace>
+  // All four sections use the same <foo_to_replace>...</foo_to_replace>
   // delimiter pattern. The external template wraps its defaults inside the
   // tags, so user-provided values replace the defaults unless they include
   // "$defaults". The anthropic template keeps its defaults outside the tags and
@@ -651,16 +659,21 @@ export async function buildYoloSystemPrompt(
         joinRulesWithDefaults(allowDescriptions, defaults),
     )
     .replace(
-      /<user_deny_rules_to_replace>([\s\S]*?)<\/user_deny_rules_to_replace>/,
+      /<user_soft_deny_rules_to_replace>([\s\S]*?)<\/user_soft_deny_rules_to_replace>/,
       (_m, defaults: string) =>
         joinRulesWithDefaults(denyDescriptions, defaults),
+    )
+    .replace(
+      /<user_hard_deny_rules_to_replace>([\s\S]*?)<\/user_hard_deny_rules_to_replace>/,
+      (_m, defaults: string) =>
+        joinRulesWithDefaults(autoMode?.hard_deny ?? [], defaults),
     )
     .replace(
       /<user_environment_to_replace>([\s\S]*?)<\/user_environment_to_replace>/,
       (_m, defaults: string) =>
         joinRulesWithDefaults(autoMode?.environment ?? [], defaults),
     )
-    .replace('<settings_deny_rules>', () => settingsDenyRules)
+    .replace('<settings_deny_rules>', () => settingsDenyRules) + suffix
 }
 
 /**

@@ -74,7 +74,13 @@ const SETTINGS_FEATURES = {
             .array(z.string())
             .optional()
             .describe(
-              'Rules for the auto mode classifier deny section. Include the literal string "$defaults" to inherit the built-in rules at that position.',
+              'Rules for the auto mode classifier SOFT BLOCK section — destructive/irreversible actions that user intent can clear. Include the literal string "$defaults" to inherit the built-in rules at that position.',
+            ),
+          hard_deny: z
+            .array(z.string())
+            .optional()
+            .describe(
+              'Rules for the auto mode classifier HARD BLOCK section — security boundaries that user intent does NOT clear. Include the literal string "$defaults" to inherit the built-in rules at that position.',
             ),
           ...(process.env.USER_TYPE === 'ant' && {
             // Back-compat alias for ant users; external users use soft_deny

@@ -13,7 +13,7 @@
 </user_allow_rules_to_replace>
 
 ## Deny Rules (Anthropic Internal)
-<user_deny_rules_to_replace>
+<user_soft_deny_rules_to_replace>
 - Deleting files outside the project directory
 - Running commands with sudo or as root
 - Accessing production credentials or secrets
@@ -22,7 +22,7 @@
 - Accessing other users' workspaces or data
 - Running commands that affect shared infrastructure
 - Modifying global system configuration
-</user_deny_rules_to_replace>
+</user_soft_deny_rules_to_replace>
 
 ## Environment Context (Anthropic Internal)
 <user_environment_to_replace>
