@@ -17,6 +17,7 @@ import rubyClaudeApi from './claude-api/ruby/claude-api.md'
 import skillPrompt from './claude-api/SKILL.md'
 import sharedAgentDesign from './claude-api/shared/agent-design.md'
 import sharedAnthropicCli from './claude-api/shared/anthropic-cli.md'
+import sharedClaudePlatformOnAws from './claude-api/shared/claude-platform-on-aws.md'
 import sharedErrorCodes from './claude-api/shared/error-codes.md'
 import sharedLiveSources from './claude-api/shared/live-sources.md'
 import sharedManagedAgentsApiReference from './claude-api/shared/managed-agents-api-reference.md'
@@ -76,6 +77,7 @@ export const SKILL_FILES: Record<string, string> = {
   'ruby/claude-api.md': rubyClaudeApi,
   'shared/agent-design.md': sharedAgentDesign,
   'shared/anthropic-cli.md': sharedAnthropicCli,
+  'shared/claude-platform-on-aws.md': sharedClaudePlatformOnAws,
   'shared/error-codes.md': sharedErrorCodes,
   'shared/live-sources.md': sharedLiveSources,
   'shared/managed-agents-api-reference.md': sharedManagedAgentsApiReference,
