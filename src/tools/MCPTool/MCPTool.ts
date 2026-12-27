@@ -16,7 +16,13 @@ export const inputSchema = lazySchema(() => z.object({}).passthrough())
 type InputSchema = ReturnType<typeof inputSchema>
 
 export const outputSchema = lazySchema(() =>
-  z.string().describe('MCP tool execution result'),
+  z
+    .union([
+      z.string(),
+      z.array(z.object({ type: z.string() }).passthrough()),
+      z.undefined(),
+    ])
+    .describe('MCP tool execution result'),
 )
 type OutputSchema = ReturnType<typeof outputSchema>
 
@@ -67,11 +73,11 @@ export const MCPTool = buildTool({
   renderToolResultMessage,
   isResultTruncated(output: Output): boolean {
     // MCP results may be content-block arrays rather than a string
-    const result: unknown = output
-    if (typeof result === 'string') return isOutputLineTruncated(result)
-    if (Array.isArray(result)) {
-      return result.some(
-        block => block.type === 'text' && isOutputLineTruncated(block.text),
+    if (typeof output === 'string') return isOutputLineTruncated(output)
+    if (Array.isArray(output)) {
+      return output.some(
+        block =>
+          block.type === 'text' && isOutputLineTruncated(block.text as string),
       )
     }
     return false
