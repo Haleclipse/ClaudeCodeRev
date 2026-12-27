@@ -26,7 +26,7 @@ const FRAME_PREFIX = `${FRAME_ICON}  `
  * The frame links of the footer (AppState.frameUrls): one line of the newest
  * names, or with `expanded` one row per link with its URL.
  */
-export const FrameLinks = memo(function FrameLinks({
+export const TerminalFrameLinks = memo(function TerminalFrameLinks({
   expanded,
 }: {
   expanded: boolean

@@ -27,7 +27,7 @@ import {
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { StatusLine, statusLineShouldDisplay } from '../StatusLine.js'
 // Side-effect import; no visible usage.
-import '../FrameLinks.js'
+import '../TerminalFrameLinks.js'
 import { Notifications } from './Notifications.js'
 import { PromptInputFooterLeftSide } from './PromptInputFooterLeftSide.js'
 import {
