@@ -197,7 +197,10 @@ export async function attachToSession(
           decModeTracker.snapshot().map(decreset).reverse().join('') +
           SHOW_CURSOR +
           '\x1b[0m' +
+          // Keep the cursor where it is: the scroll region reset homes it
+          '\x1b7' +
           RESET_SCROLL_REGION +
+          '\x1b8' +
           (isProgressReportingAvailable() ? CLEAR_ITERM2_PROGRESS : '') +
           (holdScreen ? '' : leaveAltScreenSequence()),
       )
