@@ -4,7 +4,7 @@ import { Box, Text } from '../ink.js'
 import type { ContextData } from '../utils/analyzeContext.js'
 import { generateContextSuggestions } from '../utils/contextSuggestions.js'
 import { getDisplayPath } from '../utils/file.js'
-import { formatTokens } from '../utils/format.js'
+import { formatTokenEstimate, formatTokens } from '../utils/format.js'
 import { getPublicModelDisplayName } from '../utils/model/model.js'
 import {
   getSourceDisplayName,
@@ -532,7 +532,9 @@ export function ContextVisualization({
                         <Tree.Node key={i}>
                           <Text>
                             {skill.name}:{' '}
-                            <Text dimColor>{formatTokens(skill.tokens)} tokens</Text>
+                            <Text dimColor>
+                              {formatTokenEstimate(skill.tokens)} tokens
+                            </Text>
                           </Text>
                         </Tree.Node>
                       ))}
