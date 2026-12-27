@@ -1,5 +1,6 @@
 import chalk from 'chalk'
 import cliBoxes, { type Boxes, type BoxStyle } from 'cli-boxes'
+import sliceAnsi from '../utils/sliceAnsi.js'
 import { applyColor } from './colorize.js'
 import type { DOMNode } from './dom.js'
 import type Output from './output.js'
@@ -53,7 +54,15 @@ function embedTextInBorder(
   const borderLength = borderLine.length
 
   if (textLength >= borderLength - 2) {
-    return ['', text.substring(0, borderLength), '']
+    // Clip by display columns; a wide character on the edge takes one more off
+    let clipped = sliceAnsi(text, 0, borderLength)
+    if (stringWidth(clipped) > borderLength) {
+      clipped = sliceAnsi(text, 0, borderLength - 1)
+    }
+    const fill = borderChar.repeat(
+      Math.max(0, borderLength - stringWidth(clipped)),
+    )
+    return ['', clipped, fill]
   }
 
   let position: number
