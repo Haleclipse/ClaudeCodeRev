@@ -76,6 +76,7 @@ import { OffscreenFreeze } from './OffscreenFreeze.js'
 import type { ToolUseConfirm } from './permissions/PermissionRequest.js'
 import { StatusNotices } from './StatusNotices.js'
 import { InVirtualListContext } from './messageActions.js'
+import { isToolErrorTruncated } from './toolErrorTruncation.js'
 import type { JumpHandle } from './VirtualMessageList.js'
 
 // Memoed logo header: this box is the FIRST sibling before all MessageRows
@@ -489,7 +490,7 @@ const MessagesImpl = ({
   renderRange,
 }: Props): React.ReactNode => {
   // A brief view preference left over while Brief is unavailable is ignored
-  const isBriefOnly = briefViewPreferred && (isBriefEnabled?.() ?? false)
+  const isBriefOnly = briefViewPreferred && isBriefEnabled!()
   const { columns, rows } = useTerminalSize()
   const toggleShowAllShortcut = useShortcutDisplay(
     'transcript:toggleShowAll',
@@ -871,12 +872,13 @@ const MessagesImpl = ({
     [expandedKeys],
   )
   // Only hover/click messages where the verbose toggle reveals more:
-  // collapsed read/search groups, or tool results that self-report truncation
-  // via isResultTruncated. Callback must be stable across message updates: if
-  // its identity (or return value) flips during streaming, onMouseEnter
-  // attaches after the mouse is already inside → hover never fires. tools is
-  // session-stable; lookups is read via ref so the callback doesn't churn on
-  // every new message.
+  // collapsed read/search groups, goal status rows with a reason, failed tool
+  // results taller than their collapsed view, or tool results that self-report
+  // truncation via isResultTruncated. Callback must be stable across message
+  // updates: if its identity (or return value) flips during streaming,
+  // onMouseEnter attaches after the mouse is already inside → hover never
+  // fires. tools is session-stable; lookups is read via ref so the callback
+  // doesn't churn on every new message.
   const lookupsRef = useRef(lookups)
   lookupsRef.current = lookups
   // Terminal width for isResultTruncated (wrapped-line count), also read
@@ -886,6 +888,11 @@ const MessagesImpl = ({
   const isItemClickable = useCallback(
     (msg: RenderableMessage): boolean => {
       if (msg.type === 'collapsed_read_search') return true
+      if (msg.type === 'attachment') {
+        return (
+          msg.attachment?.type === 'goal_status' && !!msg.attachment.reason
+        )
+      }
       if (msg.type === 'assistant') {
         const b = msg.message.content[0] as unknown as AdvisorBlock | undefined
         return (
@@ -897,8 +904,9 @@ const MessagesImpl = ({
       }
       if (msg.type !== 'user') return false
       const b = msg.message.content[0]
-      if (b?.type !== 'tool_result' || b.is_error || !msg.toolUseResult)
-        return false
+      if (b?.type !== 'tool_result') return false
+      if (b.is_error) return isToolErrorTruncated(b.content)
+      if (!msg.toolUseResult) return false
       const name = lookupsRef.current.toolUseByToolUseID.get(
         b.tool_use_id,
       )?.name
