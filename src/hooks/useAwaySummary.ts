@@ -98,8 +98,9 @@ async function consumeRecapTrigger(
  * session has at least MIN_REAL_USER_TURNS real user turns and, after a
  * previous away_summary, at least MIN_REAL_USER_TURNS_SINCE_SUMMARY more
  * (skipped with { force: true }), (e) the latest message is not already
- * an away_summary, and (f) the prompt input is empty (also skipped with
- * { force: true }).
+ * an away_summary, (f) the prompt input is empty (also skipped with
+ * { force: true }), and (g) the session is not at or near the rate limit (also
+ * skipped with { force: true }).
  *
  * Focus state 'unknown' (terminal doesn't support DECSET 1004) is a no-op.
  */

@@ -237,11 +237,12 @@ export async function toolToAPISchema(
     // Enable fine-grained tool streaming via per-tool API field.
     // Without FGTS, the API buffers entire tool input parameters before sending
     // input_json_delta events, causing multi-minute hangs on large tool inputs.
-    // On for direct api.anthropic.com (tengu_fgts) and for Vertex / Bedrock
-    // models whose config lists the provider, without a custom base URL:
-    // proxies (LiteLLM etc.) may reject the field with 400. See GH#32742,
-    // PR #21729. A truthy CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING turns
-    // it on for any provider and base URL, a falsy one off.
+    // For the first-party provider FGTS takes tengu_fgts and the direct
+    // api.anthropic.com base URL: proxies (LiteLLM etc.) may reject the field
+    // with 400 (see GH#32742, PR #21729). For Vertex / Bedrock it is on for
+    // models whose config lists the provider, without a custom base URL. A
+    // truthy CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING turns it on for any
+    // provider and base URL, a falsy one off.
     const fineGrainedEnv =
       process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING
     if (

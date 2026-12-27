@@ -2364,9 +2364,8 @@ function resolveSimpleExpansion(
 }
 
 /**
- * Mark every variable a loop body may assign as unknown before the body is
- * walked, so that no reference in it resolves to the value from before the
- * loop.
+ * Before a loop body is walked, sets VAR_PLACEHOLDER for the names that
+ * markAssignedVars finds in it.
  */
 function markLoopAssignments(
   varScope: Map<string, string>,
@@ -2375,8 +2374,11 @@ function markLoopAssignments(
   markAssignedVars(body, varScope)
 }
 
-// Sets VAR_PLACEHOLDER for the assignment targets, loop variables and
-// read/mapfile/readarray names anywhere under node, function bodies excepted
+// Sets VAR_PLACEHOLDER for the first variable_name child of variable_assignment
+// and for_statement nodes and for the variable_name children of read / mapfile /
+// readarray commands, anywhere under node, function bodies excepted. A plain
+// name given to these commands parses as a word node, which the last case does
+// not match
 function markAssignedVars(node: Node, varScope: Map<string, string>): void {
   if (node.type === 'function_definition') return
   if (node.type === 'variable_assignment') {

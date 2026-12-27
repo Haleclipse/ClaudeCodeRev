@@ -157,8 +157,7 @@ function quoteWindowsArg(arg: string): string {
   return quoted + '"'
 }
 
-// A single-quoted PowerShell string. PowerShell also ends one at the curly
-// single quotes, which are refused.
+// A single-quoted PowerShell string. Curly single quotes are refused.
 function quotePowerShellLiteral(value: string): string {
   if (/[\u2018\u2019\u201A\u201B]/.test(value)) {
     throw new Error('unsupported Unicode single-quote in command line')

@@ -52,7 +52,11 @@ export function killTask(taskId: string, taskRegistry: TaskRegistry): void {
 /**
  * Kill all running bash tasks spawned by a given agent.
  * Called from runAgent.ts finally block so background processes don't outlive
- * the agent that started them (prevents 10-day fake-logs.sh zombies).
+ * the agent that started them (prevents 10-day fake-logs.sh zombies). That step
+ * is skipped (keepaliveGated) when a background agent completes with keepalive
+ * reasons: its background shells are then left to finish, and a command a
+ * subagent starts in the background is killed after
+ * CLAUDE_SUBAGENT_BG_SHELL_MAX_MS.
  */
 export function killShellTasksForAgent(
   agentId: AgentId,

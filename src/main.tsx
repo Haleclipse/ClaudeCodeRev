@@ -633,8 +633,9 @@ function logSessionTelemetry(): void {
     .catch(err => logError(err))
 }
 
-// Counts of the user's own auto mode rules: non-empty lines per category and
-// words across all three. Only the counts are reported, not the rule text.
+// Counts of the configured auto mode rules (other than the defaults token):
+// non-empty lines per category and words across all three. Only the counts are
+// reported, not the rule text.
 function getAutoModeRuleTelemetry() {
   const config = getAutoModeConfig()
   const lines = { allow: 0, soft_deny: 0, environment: 0 }

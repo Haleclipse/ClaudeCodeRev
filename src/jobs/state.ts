@@ -678,9 +678,12 @@ export function isSettledJob(record: {
 }
 
 /**
- * Record the end of the job of a session without a worker as `state`, unless it
- * has already settled; a blocked job is not marked failed. A failed job keeps
- * its detail, with `reason` when it has none.
+ * Record the end of a session's job as `state`, unless it has already settled.
+ * The supervisor records failed for a worker it finds gone and for a session it
+ * reaps from a roster gap; a blocked job is not marked failed, and a failed job
+ * keeps its detail, with `reason` when it has none. `daemon stop` records
+ * stopped for the sessions it reaps, after trying to kill them and whether or
+ * not that succeeded; the detail is then "stopped".
  */
 export function settleJob(
   short: string,

@@ -1198,6 +1198,10 @@ export async function* runAgent({
       // Kill any background bash tasks this agent spawned. Without this, a
       // `run_in_background` shell loop (e.g. test fixture fake-logs.sh) outlives
       // the agent as a PPID=1 zombie once the main session eventually exits.
+      // Skipped (keepaliveGated) when a background agent completes with
+      // keepalive reasons: its background shells are then left to finish, and a
+      // command a subagent starts in the background is killed after
+      // CLAUDE_SUBAGENT_BG_SHELL_MAX_MS.
       {
         name: 'shellTasks',
         keepaliveGated: true,
