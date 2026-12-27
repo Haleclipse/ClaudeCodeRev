@@ -25,7 +25,7 @@ export function redactIfDisabled(content: string): string {
 
 export async function logOTelEvent(
   eventName: string,
-  metadata: { [key: string]: string | number | undefined } = {},
+  metadata: { [key: string]: string | number | boolean | undefined } = {},
 ): Promise<void> {
   const eventLogger = getEventLogger()
   if (!eventLogger) {

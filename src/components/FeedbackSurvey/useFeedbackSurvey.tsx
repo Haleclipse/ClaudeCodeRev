@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDynamicConfig } from 'src/hooks/useDynamicConfig.js'
-import { isFeedbackSurveyDisabled } from 'src/services/analytics/config.js'
+import {
+  isFeedbackSurveyDisabled,
+  isFeedbackSurveyForOtelEnabled,
+} from 'src/services/analytics/config.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -11,6 +14,7 @@ import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getLastAssistantMessage } from '../../utils/messages.js'
 import { getMainLoopModel } from '../../utils/model/model.js'
+import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { logOTelEvent } from '../../utils/telemetry/events.js'
 import {
@@ -149,6 +153,7 @@ export function useFeedbackSurvey(
         event_type: 'appeared',
         appearance_id: appearanceId,
         survey_type: surveyType,
+        enabled_via_override: isFeedbackSurveyForOtelEnabled(),
       })
     },
     [updateLastShownTime, surveyType],
@@ -174,6 +179,7 @@ export function useFeedbackSurvey(
         appearance_id: appearanceId,
         response: selected,
         survey_type: surveyType,
+        enabled_via_override: isFeedbackSurveyForOtelEnabled(),
       })
     },
     [updateLastShownTime, surveyType],
@@ -188,6 +194,10 @@ export function useFeedbackSurvey(
 
       // Don't show if user previously chose "Don't ask again"
       if (getGlobalConfig().transcriptShareDismissed) {
+        return false
+      }
+
+      if (isEssentialTrafficOnly()) {
         return false
       }
 
@@ -228,6 +238,7 @@ export function useFeedbackSurvey(
         event_type: 'transcript_prompt_appeared',
         appearance_id: appearanceId,
         survey_type: surveyType,
+        enabled_via_override: isFeedbackSurveyForOtelEnabled(),
       })
     },
     [surveyType],
@@ -335,18 +346,6 @@ export function useFeedbackSurvey(
       return false
     }
 
-    // Force display for testing
-    if (
-      isEnvTruthy(process.env.CLAUDE_FORCE_DISPLAY_SURVEY) &&
-      !feedbackSurvey.timeLastShown
-    ) {
-      return true
-    }
-
-    if (!isModelAllowed) {
-      return false
-    }
-
     if (isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY)) {
       return false
     }
@@ -357,6 +356,18 @@ export function useFeedbackSurvey(
 
     // Check if product feedback is allowed by org policy
     if (!isPolicyAllowed('allow_product_feedback')) {
+      return false
+    }
+
+    // Force display for testing
+    if (
+      isEnvTruthy(process.env.CLAUDE_FORCE_DISPLAY_SURVEY) &&
+      !feedbackSurvey.timeLastShown
+    ) {
+      return true
+    }
+
+    if (!isModelAllowed) {
       return false
     }
 

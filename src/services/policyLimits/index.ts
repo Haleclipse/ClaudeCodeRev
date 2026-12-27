@@ -41,6 +41,7 @@ import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import { isFeedbackSurveyForOtelEnabled } from '../analytics/config.js'
 import {
   logFeatureBad,
   logFeatureOk,
@@ -567,14 +568,20 @@ const ESSENTIAL_TRAFFIC_DENY_ON_MISS = new Set(['allow_product_feedback'])
  * Returns true if the policy is unknown, unavailable, or explicitly allowed (fail open).
  * Exception: policies in ESSENTIAL_TRAFFIC_DENY_ON_MISS fail closed when the
  * cache is unavailable and the account is eligible for policy limits or
- * essential-traffic-only mode is active.
+ * essential-traffic-only mode is active. The essential-traffic case does not
+ * apply to allow_product_feedback when the survey is enabled for OTEL.
  */
 export function isPolicyAllowed(policy: string): boolean {
   const restrictions = getRestrictions()
   if (!restrictions) {
     if (
       ESSENTIAL_TRAFFIC_DENY_ON_MISS.has(policy) &&
-      (isPolicyLimitsEligible() || isEssentialTrafficOnly())
+      (isPolicyLimitsEligible() ||
+        (isEssentialTrafficOnly() &&
+          !(
+            policy === 'allow_product_feedback' &&
+            isFeedbackSurveyForOtelEnabled()
+          )))
     ) {
       return false
     }

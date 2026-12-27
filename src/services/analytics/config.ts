@@ -38,6 +38,11 @@ export function isAnalyticsDisabled(): boolean {
   )
 }
 
+// The feedback survey can be re-enabled for OTEL collection with telemetry off
+export function isFeedbackSurveyForOtelEnabled(): boolean {
+  return isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL)
+}
+
 /**
  * Check if the feedback survey should be suppressed.
  *
@@ -47,5 +52,6 @@ export function isAnalyticsDisabled(): boolean {
  * OTEL.
  */
 export function isFeedbackSurveyDisabled(): boolean {
+  if (isFeedbackSurveyForOtelEnabled()) return false
   return process.env.NODE_ENV === 'test' || isTelemetryDisabled()
 }

@@ -13,6 +13,7 @@ import { classifyAxiosError, errorMessage } from '../../utils/errors.js'
 import { getHead } from '../../utils/git.js'
 import { getAuthHeaders, getUserAgent } from '../../utils/http.js'
 import { normalizeMessagesForAPI } from '../../utils/messages.js'
+import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import {
   redact,
   redactObject,
@@ -47,6 +48,10 @@ export async function submitTranscriptShare(
   trigger: TranscriptShareTrigger,
   appearanceId: string,
 ): Promise<TranscriptShareResult> {
+  if (isEssentialTrafficOnly()) {
+    logFeatureBad('feedback_transcript_share', 'essential_traffic_only')
+    return { success: false, errorCode: 'essential_traffic_only' }
+  }
   if (!isPolicyAllowed('allow_product_feedback')) {
     logFeatureBad('feedback_transcript_share', 'policy_blocked')
     return { success: false, errorCode: 'policy_blocked' }
