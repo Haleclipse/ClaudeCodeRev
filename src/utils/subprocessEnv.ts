@@ -4,11 +4,10 @@ import { homedir } from 'os'
 import { dirname, join, posix } from 'path'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
-import { whichBwrap } from './sandbox/binaryPaths.js'
+import { whichBwrap, whichSync } from './sandbox/binaryPaths.js'
 import { jsonParse } from './slowOperations.js'
 import { getTempDir } from './tempfile.js'
 import { getToolchainProxyEnv } from './toolchainProxyEnv.js'
-import { whichSync } from './which.js'
 
 let scrubEnabled: boolean | undefined
 

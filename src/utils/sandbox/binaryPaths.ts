@@ -22,3 +22,6 @@ export function whichBwrap(): string | null {
   if (bwrapPath) return whichSync(bwrapPath)
   return whichSync('bwrap')
 }
+
+// subprocessEnv.ts imports whichSync from here.
+export { whichSync }
