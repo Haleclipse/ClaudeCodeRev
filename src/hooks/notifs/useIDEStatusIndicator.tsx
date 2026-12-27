@@ -73,7 +73,7 @@ export function useIDEStatusIndicator({
     ) {
       return
     }
-    return clock.setTimeout(() => {
+    const cancel = clock.setTimeout(() => {
       void detectIDEs(true).then(infos => {
         const ideName = infos[0]?.name
         if (ideName && !hasShownHintRef.current) {
@@ -94,6 +94,7 @@ export function useIDEStatusIndicator({
         }
       })
     }, 3000)
+    return cancel
   }, [
     addNotification,
     removeNotification,
