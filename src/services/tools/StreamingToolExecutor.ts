@@ -5,11 +5,20 @@ import {
   withMemoryCorrectionHint,
 } from 'src/utils/messages.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
-import { findToolByName, type Tools, type ToolUseContext } from '../../Tool.js'
+import {
+  findToolByName,
+  type ToolNotification,
+  type Tools,
+  type ToolUseContext,
+} from '../../Tool.js'
 import type { AssistantMessage, Message } from '../../types/message.js'
 import { createChildAbortController } from '../../utils/abortController.js'
 import { SHELL_TOOL_NAMES } from '../../utils/shell/shellToolUtils.js'
-import { getReplOnlyToolHint, runToolUse } from './toolExecution.js'
+import {
+  getReplOnlyToolHint,
+  isToolEvent,
+  runToolUse,
+} from './toolExecution.js'
 
 type MessageUpdate = {
   message?: Message
@@ -28,6 +37,8 @@ type TrackedTool = {
   results: Message[]
   // Progress messages are stored separately and yielded immediately
   pendingProgress: Message[]
+  // Events passed through to the query stream, yielded ahead of progress
+  pendingBridgeEvents: ToolNotification[]
   contextModifiers?: Array<(context: ToolUseContext) => ToolUseContext>
 }
 
@@ -89,6 +100,7 @@ export class StreamingToolExecutor {
         status: 'completed',
         isConcurrencySafe: true,
         pendingProgress: [],
+        pendingBridgeEvents: [],
         results: [
           createUserMessage({
             content: [
@@ -124,6 +136,7 @@ export class StreamingToolExecutor {
       status: 'queued',
       isConcurrencySafe,
       pendingProgress: [],
+      pendingBridgeEvents: [],
       results: [],
     })
 
@@ -334,6 +347,14 @@ export class StreamingToolExecutor {
       let thisToolErrored = false
 
       for await (const update of generator) {
+        if (isToolEvent(update)) {
+          tool.pendingBridgeEvents.push(update)
+          if (this.progressAvailableResolve) {
+            this.progressAvailableResolve()
+            this.progressAvailableResolve = undefined
+          }
+          continue
+        }
         // Check if we were aborted by a sibling tool error or user interruption.
         // Only add the synthetic error if THIS tool didn't produce the error.
         const abortReason = this.getAbortReason(tool)
@@ -418,12 +439,15 @@ export class StreamingToolExecutor {
    * Maintains order where necessary
    * Also yields any pending progress messages immediately
    */
-  *getCompletedResults(): Generator<MessageUpdate, void> {
+  *getCompletedResults(): Generator<MessageUpdate | ToolNotification, void> {
     if (this.discarded) {
       return
     }
 
     for (const tool of this.tools) {
+      while (tool.pendingBridgeEvents.length > 0) {
+        yield tool.pendingBridgeEvents.shift()!
+      }
       // Always yield pending progress messages immediately, regardless of tool status
       while (tool.pendingProgress.length > 0) {
         const progressMessage = tool.pendingProgress.shift()!
@@ -449,17 +473,22 @@ export class StreamingToolExecutor {
   }
 
   /**
-   * Check if any tool has pending progress messages
+   * Check if any tool has pending progress messages or events
    */
   private hasPendingProgress(): boolean {
-    return this.tools.some(t => t.pendingProgress.length > 0)
+    return this.tools.some(
+      t => t.pendingProgress.length > 0 || t.pendingBridgeEvents.length > 0,
+    )
   }
 
   /**
    * Wait for remaining tools and yield their results as they complete
    * Also yields progress messages as they become available
    */
-  async *getRemainingResults(): AsyncGenerator<MessageUpdate, void> {
+  async *getRemainingResults(): AsyncGenerator<
+    MessageUpdate | ToolNotification,
+    void
+  > {
     if (this.discarded) {
       return
     }

@@ -1,9 +1,17 @@
 import type { ToolUseBlock } from '@anthropic-ai/sdk/resources/index.mjs'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
-import { findToolByName, type ToolUseContext } from '../../Tool.js'
+import {
+  findToolByName,
+  type ToolNotification,
+  type ToolUseContext,
+} from '../../Tool.js'
 import type { AssistantMessage, Message } from '../../types/message.js'
 import { all } from '../../utils/generators.js'
-import { type MessageUpdateLazy, runToolUse } from './toolExecution.js'
+import {
+  isToolEvent,
+  type MessageUpdateLazy,
+  runToolUse,
+} from './toolExecution.js'
 
 function getMaxToolUseConcurrency(): number {
   const parsed = parseInt(process.env.CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY || '', 10)
@@ -20,7 +28,7 @@ export async function* runTools(
   assistantMessages: AssistantMessage[],
   canUseTool: CanUseToolFn,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<MessageUpdate, void> {
+): AsyncGenerator<MessageUpdate | ToolNotification, void> {
   let currentContext = toolUseContext
   for (const { isConcurrencySafe, blocks } of partitionToolCalls(
     toolUseMessages,
@@ -38,6 +46,10 @@ export async function* runTools(
         canUseTool,
         currentContext,
       )) {
+        if (isToolEvent(update)) {
+          yield update
+          continue
+        }
         if (update.contextModifier) {
           const { toolUseID, modifyContext } = update.contextModifier
           if (!queuedContextModifiers[toolUseID]) {
@@ -68,6 +80,10 @@ export async function* runTools(
         canUseTool,
         currentContext,
       )) {
+        if (isToolEvent(update)) {
+          yield update
+          continue
+        }
         if (update.newContext) {
           currentContext = update.newContext
         }
@@ -119,7 +135,7 @@ async function* runToolsSerially(
   assistantMessages: AssistantMessage[],
   canUseTool: CanUseToolFn,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<MessageUpdate, void> {
+): AsyncGenerator<MessageUpdate | ToolNotification, void> {
   let currentContext = toolUseContext
 
   for (const toolUse of toolUseMessages) {
@@ -133,6 +149,10 @@ async function* runToolsSerially(
       canUseTool,
       currentContext,
     )) {
+      if (isToolEvent(update)) {
+        yield update
+        continue
+      }
       if (update.contextModifier) {
         currentContext = update.contextModifier.modifyContext(currentContext)
       }
@@ -150,7 +170,7 @@ async function* runToolsConcurrently(
   assistantMessages: AssistantMessage[],
   canUseTool: CanUseToolFn,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<MessageUpdateLazy, void> {
+): AsyncGenerator<MessageUpdateLazy | ToolNotification, void> {
   yield* all(
     toolUseMessages.map(async function* (toolUse) {
       yield* runToolUse(

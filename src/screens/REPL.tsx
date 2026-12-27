@@ -169,11 +169,9 @@ import type { SSHSession } from '../ssh/createSSHSession.js'
 import { useMoreRight } from '../moreright/useMoreRight.js'
 import { SpinnerWithVerb, BriefIdleStatus } from '../components/Spinner.js'
 import {
+  applyCompactProgress,
   clearSpinnerOverrides,
-  setCompactingState,
   setSpinnerMode,
-  setSpinnerOverrideColor,
-  setSpinnerOverrideMessage,
   spinnerStore,
 } from '../components/Spinner/spinnerStore.js'
 import {
@@ -3829,30 +3827,7 @@ export function REPL({
               }
             : undefined,
         setStreamMode: setSpinnerMode,
-        onCompactProgress: event => {
-          switch (event.type) {
-            case 'hooks_start':
-              setSpinnerOverrideColor(
-                'claudeBlue_FOR_SYSTEM_SPINNER',
-                'claudeBlueShimmer_FOR_SYSTEM_SPINNER',
-              )
-              setSpinnerOverrideMessage(
-                event.hookType === 'pre_compact'
-                  ? 'Running PreCompact hooks\u2026'
-                  : event.hookType === 'post_compact'
-                    ? 'Running PostCompact hooks\u2026'
-                    : 'Running SessionStart hooks\u2026',
-              )
-              break
-            case 'compact_start':
-              setSpinnerOverrideMessage('Compacting conversation')
-              setCompactingState(true, event.hintText ?? null)
-              break
-            case 'compact_end':
-              clearSpinnerOverrides()
-              break
-          }
-        },
+        onCompactProgress: applyCompactProgress,
         setInProgressToolUseIDs,
         setHasInterruptibleToolInProgress: (v: boolean) => {
           hasInterruptibleToolInProgressRef.current = v
@@ -4068,17 +4043,38 @@ export function REPL({
           })
           void removeTranscriptMessage(tombstonedMessage.uuid)
         },
+        onNotification: addNotification,
         onStreamingThinking: setStreamingThinking,
         onApiMetrics,
         onStreamingText,
+        // Automatic compaction reports through the query stream
+        onCompactEvent: compactEvent => {
+          switch (compactEvent.type) {
+            case 'compact_progress':
+              applyCompactProgress(compactEvent.event)
+              return
+            case 'stream_mode':
+              setSpinnerMode(compactEvent.mode)
+              return
+            case 'response_length':
+              if (compactEvent.op === 'reset') resetResponseLength()
+              else addResponseLength(compactEvent.delta)
+              return
+            case 'sdk_status':
+              // For SDK hosts only
+              return
+          }
+        },
       })
     },
     [
       dispatchMessageOp,
       addResponseLength,
+      resetResponseLength,
       setStreamingToolUses,
       setStreamingThinking,
       onStreamingText,
+      addNotification,
     ],
   )
 

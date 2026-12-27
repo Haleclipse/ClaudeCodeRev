@@ -674,10 +674,10 @@ export async function runForkedAgent({
       skipCacheWrite,
       forkPointUuid,
     })) {
-      // Extract real usage from message_delta stream events (final usage per API call)
-      if (message.type === 'stream_event') {
+      if (isNonMessageEvent(message)) {
+        // Extract real usage from message_delta stream events (final usage per API call)
         if (
-          'event' in message &&
+          message.type === 'stream_event' &&
           message.event?.type === 'message_delta' &&
           message.event.usage
         ) {
@@ -686,7 +686,12 @@ export async function runForkedAgent({
         }
         continue
       }
-      if (isNonMessageEvent(message)) {
+      // Neither are these messages of the conversation
+      if (
+        message.type === 'tombstone' ||
+        message.type === 'tool_use_summary' ||
+        message.type === 'notification'
+      ) {
         continue
       }
       if (message.type === 'assistant') turnCount++
@@ -695,25 +700,27 @@ export async function runForkedAgent({
         `Forked agent [${forkLabel}] received message: type=${message.type}`,
       )
 
-      outputMessages.push(message as Message)
-      onMessage?.(message as Message)
+      outputMessages.push(message)
+      onMessage?.(message)
 
       // Record transcript for recordable message types (same pattern as runAgent.ts)
-      const msg = message as Message
       if (
         agentId &&
-        (msg.type === 'assistant' ||
-          msg.type === 'user' ||
-          msg.type === 'progress')
+        (message.type === 'assistant' ||
+          message.type === 'user' ||
+          message.type === 'progress')
       ) {
-        await recordSidechainTranscript([msg], agentId, lastRecordedUuid).catch(
-          err =>
-            logForDebugging(
-              `Forked agent [${forkLabel}] failed to record transcript: ${err}`,
-            ),
+        await recordSidechainTranscript(
+          [message],
+          agentId,
+          lastRecordedUuid,
+        ).catch(err =>
+          logForDebugging(
+            `Forked agent [${forkLabel}] failed to record transcript: ${err}`,
+          ),
         )
-        if (msg.type !== 'progress') {
-          lastRecordedUuid = msg.uuid
+        if (message.type !== 'progress') {
+          lastRecordedUuid = message.uuid
         }
       }
     }

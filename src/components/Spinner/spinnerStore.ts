@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { createStore } from '../../state/store.js'
+import type { CompactProgressEvent } from '../../Tool.js'
 import type { Theme } from '../../utils/theme.js'
 import type { SpinnerMode } from './types.js'
 
@@ -81,4 +82,30 @@ export function clearSpinnerOverrides(): void {
           compactingHintText: null,
         },
   )
+}
+
+/** Show the progress of a compaction on the spinner line */
+export function applyCompactProgress(event: CompactProgressEvent): void {
+  switch (event.type) {
+    case 'hooks_start':
+      setSpinnerOverrideColor(
+        'claudeBlue_FOR_SYSTEM_SPINNER',
+        'claudeBlueShimmer_FOR_SYSTEM_SPINNER',
+      )
+      setSpinnerOverrideMessage(
+        event.hookType === 'pre_compact'
+          ? 'Running PreCompact hooks\u2026'
+          : event.hookType === 'post_compact'
+            ? 'Running PostCompact hooks\u2026'
+            : 'Running SessionStart hooks\u2026',
+      )
+      return
+    case 'compact_start':
+      setSpinnerOverrideMessage('Compacting conversation')
+      setCompactingState(true, event.hintText ?? null)
+      return
+    case 'compact_end':
+      clearSpinnerOverrides()
+      return
+  }
 }

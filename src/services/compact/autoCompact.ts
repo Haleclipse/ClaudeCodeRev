@@ -4,7 +4,7 @@ import {
   getSdkBetas,
 } from '../../bootstrap/state.js'
 import type { QuerySource } from '../../constants/querySource.js'
-import type { ToolUseContext } from '../../Tool.js'
+import type { ToolNotification, ToolUseContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
 import { getContextWindowForModel } from '../../utils/context.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -16,11 +16,13 @@ import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
 import { getCanonicalName } from '../../utils/model/model.js'
 import { getConfigSetting } from '../../utils/settings/configSettings.js'
+import { Stream } from '../../utils/stream.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { logFeatureSad } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
+import type { CompactEvent } from '../api/loopEvents.js'
 import {
   type CompactionResult,
   compactConversation,
@@ -371,20 +373,23 @@ export async function shouldAutoCompact(
   return pressure.level === 'compact' || pressure.level === 'blocked'
 }
 
-export async function autoCompactIfNeeded(
+export async function* autoCompactIfNeeded(
   messages: Message[],
   toolUseContext: ToolUseContext,
   cacheSafeParams: CacheSafeParams,
   querySource?: QuerySource,
   tracking?: AutoCompactTrackingState,
   snipTokensFreed?: number,
-): Promise<{
-  wasCompacted: boolean
-  compactionResult?: CompactionResult
-  consecutiveFailures?: number
-  consecutiveRapidRefills?: number
-  rapidRefillBreakerTripped?: boolean
-}> {
+): AsyncGenerator<
+  CompactEvent | ToolNotification,
+  {
+    wasCompacted: boolean
+    compactionResult?: CompactionResult
+    consecutiveFailures?: number
+    consecutiveRapidRefills?: number
+    rapidRefillBreakerTripped?: boolean
+  }
+> {
   if (isEnvTruthy(process.env.DISABLE_COMPACT)) {
     return { wasCompacted: false }
   }
@@ -443,16 +448,20 @@ export async function autoCompactIfNeeded(
   const hintText = getAutoCompactWindowHint(model, autoCompactWindow)
 
   try {
-    const compactionResult = await compactConversation(
-      messages,
+    const compactionResult = yield* yieldCompactEvents(
+      context =>
+        compactConversation(
+          messages,
+          context,
+          cacheSafeParams,
+          true, // Suppress user questions for autocompact
+          undefined, // No custom instructions for autocompact
+          true, // isAutoCompact
+          recompactionInfo,
+          stripNonEssential,
+          hintText,
+        ),
       toolUseContext,
-      cacheSafeParams,
-      true, // Suppress user questions for autocompact
-      undefined, // No custom instructions for autocompact
-      true, // isAutoCompact
-      recompactionInfo,
-      stripNonEssential,
-      hintText,
     )
 
     runPostCompactCleanup(querySource, toolUseContext.setAppState)
@@ -505,4 +514,59 @@ function getAutoCompactWindowHint(
   const modelWindow = getContextWindowForModel(model, getSdkBetas())
   if (source !== 'auto' || configured >= modelWindow) return null
   return `Compacting at auto window (${formatTokens(configured)} tokens) · /autocompact to configure`
+}
+
+/**
+ * Run a compaction with the UI and SDK callbacks of the context turned into
+ * events: they are yielded while it runs, and its result is returned. A
+ * notification with JSX or a `fold` cannot travel as an event and still goes
+ * to the context's `addNotification`.
+ */
+async function* yieldCompactEvents<T>(
+  compact: (context: ToolUseContext) => Promise<T>,
+  toolUseContext: ToolUseContext,
+): AsyncGenerator<CompactEvent | ToolNotification, T> {
+  const events = new Stream<CompactEvent | ToolNotification>()
+  const context: ToolUseContext = {
+    ...toolUseContext,
+    onCompactProgress: event =>
+      events.enqueue({ type: 'compact_progress', event }),
+    setSDKStatus: (status, metadata) =>
+      events.enqueue({ type: 'sdk_status', status, metadata }),
+    setStreamMode: mode => events.enqueue({ type: 'stream_mode', mode }),
+    resetResponseLength: () =>
+      events.enqueue({ type: 'response_length', op: 'reset' }),
+    addResponseLength: delta =>
+      events.enqueue({ type: 'response_length', op: 'add', delta }),
+    addNotification: notification => {
+      if (
+        'text' in notification &&
+        !('jsx' in notification) &&
+        notification.fold === undefined
+      ) {
+        events.enqueue({
+          type: 'notification',
+          notification: {
+            key: notification.key,
+            text: notification.text,
+            priority: notification.priority,
+            color: notification.color,
+            timeoutMs: notification.timeoutMs,
+          },
+        })
+      } else {
+        toolUseContext.addNotification?.(notification)
+      }
+    },
+  }
+  let result: T
+  void compact(context).then(
+    value => {
+      result = value
+      events.done()
+    },
+    error => events.error(error),
+  )
+  yield* events
+  return result!
 }

@@ -1280,6 +1280,26 @@ export class QueryEngine {
       }
 
       switch (message.type) {
+        case 'sdk_status':
+          yield {
+            type: 'system' as const,
+            subtype: 'status' as const,
+            status: message.status,
+            ...(message.metadata?.compactResult !== undefined && {
+              compact_result: message.metadata.compactResult,
+            }),
+            ...(message.metadata?.compactError !== undefined && {
+              compact_error: message.metadata.compactError,
+            }),
+            session_id: getSessionId(),
+            uuid: randomUUID(),
+          }
+          continue
+        // Only the interactive UI shows these
+        case 'compact_progress':
+        case 'stream_mode':
+        case 'response_length':
+          continue
         case 'tombstone': {
           // Tombstone messages are control signals for removing messages
           const idx = messages.findLastIndex(
@@ -1441,6 +1461,29 @@ export class QueryEngine {
             }
           }
           break
+        case 'notification': {
+          // Only text notifications travel as events
+          const notification = message.notification as Extract<
+            typeof message.notification,
+            { text: string }
+          >
+          yield {
+            type: 'system' as const,
+            subtype: 'notification' as const,
+            key: notification.key,
+            text: notification.text,
+            priority: notification.priority,
+            ...(notification.color !== undefined && {
+              color: notification.color,
+            }),
+            ...(notification.timeoutMs !== undefined && {
+              timeout_ms: notification.timeoutMs,
+            }),
+            uuid: randomUUID(),
+            session_id: getSessionId(),
+          }
+          break
+        }
         case 'system': {
           // Snip boundary: replay on our store to remove zombie messages and
           // stale markers. The yielded boundary is a signal, not data to push —

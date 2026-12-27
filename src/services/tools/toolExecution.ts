@@ -34,6 +34,7 @@ import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import {
   findToolByName,
   type Tool,
+  type ToolNotification,
   type ToolProgress,
   type ToolProgressData,
   type Tools,
@@ -98,7 +99,6 @@ import type {
   PermissionResult,
 } from '../../utils/permissions/PermissionResult.js'
 import { WORKSPACE_BASH_TOOL_NAME } from '../../utils/permissions/permissionRuleParser.js'
-import { enqueueSdkEvent } from '../../utils/sdkEventQueue.js'
 import {
   startSessionActivity,
   stopSessionActivity,
@@ -362,6 +362,14 @@ function getNextImagePasteId(messages: Message[]): number {
   return maxId + 1
 }
 
+/**
+ * Whether a tool execution update is an event passed through to the consumers
+ * of the query stream rather than a result
+ */
+export function isToolEvent(update: object): update is ToolNotification {
+  return 'type' in update
+}
+
 export type MessageUpdateLazy<M extends Message = Message> = {
   message: M
   contextModifier?: {
@@ -440,7 +448,7 @@ export async function* runToolUse(
   assistantMessage: AssistantMessage,
   canUseTool: CanUseToolFn,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<MessageUpdateLazy, void> {
+): AsyncGenerator<MessageUpdateLazy | ToolNotification, void> {
   const toolName = toolUse.name
   // First try to find in the available tools (what the model sees)
   let tool = findToolByName(toolUseContext.options.tools, toolName)
@@ -664,13 +672,13 @@ function streamedCheckPermissionsAndCallTool(
   requestId: string | undefined,
   mcpServerType: McpServerType,
   mcpServerBaseUrl: ReturnType<typeof getLoggingSafeMcpBaseUrl>,
-): AsyncIterable<MessageUpdateLazy> {
+): AsyncIterable<MessageUpdateLazy | ToolNotification> {
   // This is a bit of a hack to get progress events and final results
   // into a single async iterable.
   //
   // Ideally the progress reporting and tool call reporting would
   // be via separate mechanisms.
-  const stream = new Stream<MessageUpdateLazy>()
+  const stream = new Stream<MessageUpdateLazy | ToolNotification>()
   checkPermissionsAndCallTool(
     tool,
     toolUseID,
@@ -684,24 +692,8 @@ function streamedCheckPermissionsAndCallTool(
     mcpServerBaseUrl,
     progress => {
       // A notification goes to the host and SDK stream, not the transcript
-      if (progress.type === 'notification') {
-        const notification = progress.notification
-        toolUseContext.addNotification?.(notification)
-        if ('text' in notification) {
-          enqueueSdkEvent({
-            type: 'system',
-            subtype: 'notification',
-            key: notification.key,
-            text: notification.text,
-            priority: notification.priority,
-            ...(notification.color !== undefined && {
-              color: notification.color,
-            }),
-            ...(notification.timeoutMs !== undefined && {
-              timeout_ms: notification.timeoutMs,
-            }),
-          })
-        }
+      if (progress.type !== 'progress') {
+        stream.enqueue(progress)
         return
       }
       logEvent('tengu_tool_use_progress', {

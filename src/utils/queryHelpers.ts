@@ -6,6 +6,7 @@ import {
 } from 'src/bootstrap/state.js'
 import type { SDKMessage } from 'src/entrypoints/agentSdkTypes.js'
 import type { CanUseToolFn } from '../hooks/useCanUseTool.js'
+import { isToolEvent } from '../services/tools/toolExecution.js'
 import { runTools } from '../services/tools/toolOrchestration.js'
 import { findToolByName, type Tool, type Tools } from '../Tool.js'
 import { FILE_EDIT_TOOL_NAME } from '../tools/FileEditTool/constants.js'
@@ -297,6 +298,7 @@ export async function* resumeDeferredTool(
     canUseTool,
     processUserInputContext,
   )) {
+    if (isToolEvent(update)) continue
     if (update.message) {
       mutableMessages.push(update.message)
       if (persistSession) {
@@ -444,6 +446,7 @@ export async function* handleOrphanedPermission(
     canUseTool,
     processUserInputContext,
   )) {
+    if (isToolEvent(update)) continue
     if (update.message) {
       mutableMessages.push(update.message)
       if (persistSession) {

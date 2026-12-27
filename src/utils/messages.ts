@@ -37,8 +37,15 @@ import {
   getPdfTooLargeErrorMessage,
   getRequestTooLargeErrorMessage,
 } from '../services/api/errors.js'
+import { type CompactEvent, isCompactEvent } from '../services/api/loopEvents.js'
+import { isNonMessageEvent } from '../services/api/nonMessageEvents.js'
 import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
-import type { AnyObject, Progress, ToolInputJSONSchema } from '../Tool.js'
+import type {
+  AnyObject,
+  Progress,
+  ToolInputJSONSchema,
+  ToolNotification,
+} from '../Tool.js'
 import { isConnectorTextBlock } from '../types/connectorText.js'
 import type {
   APISystemMessage,
@@ -3456,7 +3463,9 @@ export function handleMessageFromStream(
     | TombstoneMessage
     | StreamEvent
     | RequestStartEvent
-    | ToolUseSummaryMessage,
+    | ToolUseSummaryMessage
+    | CompactEvent
+    | ToolNotification,
   handlers: {
     onMessage: (message: Message) => void
     onUpdateLength: (length: number) => void
@@ -3470,6 +3479,10 @@ export function handleMessageFromStream(
     ) => void
     onApiMetrics?: (metrics: ApiMetricsEvent) => void
     onStreamingText?: (f: (current: string | null) => string | null) => void
+    /** The compaction events of the query stream */
+    onCompactEvent?: (event: CompactEvent) => void
+    /** A notification to show in the host */
+    onNotification?: (notification: ToolNotification['notification']) => void
   },
 ): void {
   const {
@@ -3481,11 +3494,9 @@ export function handleMessageFromStream(
     onStreamingThinking,
     onApiMetrics,
     onStreamingText,
+    onCompactEvent,
   } = handlers
-  if (
-    message.type !== 'stream_event' &&
-    message.type !== 'stream_request_start'
-  ) {
+  if (!isNonMessageEvent(message)) {
     // Handle tombstone messages - remove the targeted message instead of adding
     if (message.type === 'tombstone') {
       onTombstone?.(message.message)
@@ -3493,6 +3504,10 @@ export function handleMessageFromStream(
     }
     // Tool use summary messages are SDK-only, ignore them in stream handling
     if (message.type === 'tool_use_summary') {
+      return
+    }
+    if (message.type === 'notification') {
+      handlers.onNotification?.(message.notification)
       return
     }
     // Capture complete thinking blocks for real-time display in transcript mode
@@ -3513,6 +3528,11 @@ export function handleMessageFromStream(
     // transition from streaming text → final message atomic (no gap, no duplication).
     onStreamingText?.(() => null)
     onMessage(message)
+    return
+  }
+
+  if (isCompactEvent(message)) {
+    onCompactEvent?.(message)
     return
   }
 

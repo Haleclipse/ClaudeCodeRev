@@ -24,12 +24,14 @@ import {
   fetchToolsForClient,
 } from '../../services/mcp/client.js'
 import { getMcpConfigByName } from '../../services/mcp/config.js'
+import type { CompactEvent } from '../../services/api/loopEvents.js'
 import type {
   MCPServerConnection,
   ScopedMcpServerConfig,
 } from '../../services/mcp/types.js'
 import type {
   Tool,
+  ToolNotification,
   ToolPermissionContext,
   Tools,
   ToolUseContext,
@@ -260,6 +262,8 @@ type QueryMessage =
   | Message
   | ToolUseSummaryMessage
   | TombstoneMessage
+  | CompactEvent
+  | ToolNotification
 
 /**
  * Type guard to check if a message from query() is a recordable Message type.

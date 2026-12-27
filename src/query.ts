@@ -4,6 +4,7 @@ import type {
   ToolUseBlock,
 } from '@anthropic-ai/sdk/resources/index.mjs'
 import type { CanUseToolFn } from './hooks/useCanUseTool.js'
+import type { CompactEvent } from './services/api/loopEvents.js'
 import { FallbackTriggeredError } from './services/api/withRetry.js'
 import {
   countRapidRefills,
@@ -49,7 +50,11 @@ import {
   validateImagesForAPI,
 } from './utils/imageValidation.js'
 import { ImageResizeError } from './utils/imageResizer.js'
-import { findToolByName, type ToolUseContext } from './Tool.js'
+import {
+  findToolByName,
+  type ToolNotification,
+  type ToolUseContext,
+} from './Tool.js'
 import { asSystemPrompt, type SystemPrompt } from './utils/systemPromptType.js'
 import type {
   AssistantMessage,
@@ -141,6 +146,7 @@ import {
 import type { QuerySource } from './constants/querySource.js'
 import { createDumpPromptsFetch } from './services/api/dumpPrompts.js'
 import { StreamingToolExecutor } from './services/tools/StreamingToolExecutor.js'
+import { isToolEvent } from './services/tools/toolExecution.js'
 import { queryCheckpoint } from './utils/queryProfiler.js'
 import { runTools } from './services/tools/toolOrchestration.js'
 import { applyToolResultBudget } from './utils/toolResultStorage.js'
@@ -346,7 +352,9 @@ export async function* query(
   | RequestStartEvent
   | Message
   | TombstoneMessage
-  | ToolUseSummaryMessage,
+  | ToolUseSummaryMessage
+  | CompactEvent
+  | ToolNotification,
   Terminal
 > {
   const consumedCommandUuids: string[] = []
@@ -394,7 +402,9 @@ async function* queryLoop(
   | RequestStartEvent
   | Message
   | TombstoneMessage
-  | ToolUseSummaryMessage,
+  | ToolUseSummaryMessage
+  | CompactEvent
+  | ToolNotification,
   Terminal
 > {
   // Immutable params — never reassigned during the query loop.
@@ -608,7 +618,7 @@ async function* queryLoop(
       consecutiveFailures,
       consecutiveRapidRefills,
       rapidRefillBreakerTripped,
-    } = await deps.autocompact(
+    } = yield* deps.autocompact(
       messagesForQuery,
       toolUseContext,
       {
@@ -1109,6 +1119,10 @@ async function* queryLoop(
               !toolUseContext.abortController.signal.aborted
             ) {
               for (const result of streamingToolExecutor.getCompletedResults()) {
+                if (isToolEvent(result)) {
+                  yield result
+                  continue
+                }
                 if (result.message) {
                   yield result.message
                   // Virtual messages are yielded but not sent to the API
@@ -1293,6 +1307,10 @@ async function* queryLoop(
         // Consume remaining results - executor generates synthetic tool_results for
         // aborted tools since it checks the abort signal in executeTool()
         for await (const update of streamingToolExecutor.getRemainingResults()) {
+          if (isToolEvent(update)) {
+            yield update
+            continue
+          }
           if (update.message) {
             yield update.message
           }
@@ -1773,6 +1791,10 @@ async function* queryLoop(
       : runTools(toolUseBlocks, assistantMessages, canUseTool, toolUseContext)
 
     for await (const update of toolUpdates) {
+      if (isToolEvent(update)) {
+        yield update
+        continue
+      }
       if (update.message) {
         yield update.message
 
