@@ -19,7 +19,7 @@ import type {
   TaskContext,
   TaskHandle,
 } from '../../Task.js'
-import { createTaskStateBase } from '../../Task.js'
+import { createTaskStateBase, type TaskStateBase } from '../../Task.js'
 import type { AgentId } from '../../types/ids.js'
 import { getCwd } from '../../utils/cwd.js'
 import { tailFile } from '../../utils/fsOperations.js'
@@ -550,7 +550,7 @@ export function backgroundTaskByToolUseId(
   abortSpeculation?: () => void,
 ): boolean {
   for (const [taskId, task] of Object.entries(taskRegistry.all())) {
-    if (task.toolUseId !== toolUseId) continue
+    if ((task as TaskStateBase).toolUseId !== toolUseId) continue
     if (isLocalShellTask(task) && !task.isBackgrounded && task.shellCommand) {
       return backgroundTask(taskId, taskRegistry, abortSpeculation)
     }
