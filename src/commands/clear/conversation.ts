@@ -197,17 +197,6 @@ export async function clearConversation({
           trackedFiles: new Set(),
           snapshotSequence: 0,
         },
-        // Reset MCP state to default to trigger re-initialization.
-        // Preserve pluginReconnectKey so /clear doesn't cause a no-op
-        // (it's only bumped by /reload-plugins).
-        mcp: {
-          clients: [],
-          tools: [],
-          commands: [],
-          resources: {},
-          resourceTemplates: {},
-          pluginReconnectKey: prev.mcp.pluginReconnectKey,
-        },
       }
     })
   }
