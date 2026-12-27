@@ -147,9 +147,47 @@ export function getProjectPathForScope(scope: PluginScope): string | undefined {
  * enablement active — the plugin keeps running.
  */
 export function isPluginEnabledAtProjectScope(pluginId: string): boolean {
+  const enabledPlugins =
+    getSettingsForSource('projectSettings')?.enabledPlugins
+  if (!enabledPlugins) return false
+  const key = findPluginKey(Object.keys(enabledPlugins), pluginId)
+  return key !== undefined && enabledPlugins[key] === true
+}
+
+/** Plugin identifiers compare case-insensitively. */
+function pluginIdsEqual(a: string, b: string): boolean {
+  return a === b || a.toLowerCase() === b.toLowerCase()
+}
+
+// The exact key, otherwise the first one differing only in case
+function findPluginKey(keys: string[], pluginId: string): string | undefined {
   return (
-    getSettingsForSource('projectSettings')?.enabledPlugins?.[pluginId] === true
+    keys.find(key => key === pluginId) ??
+    keys.find(key => pluginIdsEqual(key, pluginId))
   )
+}
+
+/**
+ * The stored spelling of a plugin ID: from installed_plugins.json, then from
+ * enabledPlugins in local, project and user settings. Returns the input when
+ * none mentions it.
+ */
+export function resolvePluginIdKey(pluginId: string): string {
+  const installedData = loadInstalledPluginsV2()
+  const installedKey = findPluginKey(
+    Object.keys(installedData.plugins),
+    pluginId,
+  )
+  if (installedKey) return installedKey
+  for (const scope of ['local', 'project', 'user'] as const) {
+    const enabledPlugins = getSettingsForSource(
+      scopeToSettingSource(scope),
+    )?.enabledPlugins
+    if (!enabledPlugins) continue
+    const key = findPluginKey(Object.keys(enabledPlugins), pluginId)
+    if (key) return key
+  }
+  return pluginId
 }
 
 // ============================================================================
@@ -206,6 +244,7 @@ function findPluginInSettings(plugin: string): {
   scope: InstallableScope
 } | null {
   const hasMarketplace = plugin.includes('@')
+  const lowerPlugin = plugin.toLowerCase()
   // Most specific first — first match wins
   const searchOrder: InstallableScope[] = ['local', 'project', 'user']
 
@@ -216,7 +255,11 @@ function findPluginInSettings(plugin: string): {
     if (!enabledPlugins) continue
 
     for (const key of Object.keys(enabledPlugins)) {
-      if (hasMarketplace ? key === plugin : key.startsWith(`${plugin}@`)) {
+      if (
+        hasMarketplace
+          ? pluginIdsEqual(key, plugin)
+          : key.toLowerCase().startsWith(`${lowerPlugin}@`)
+      ) {
         return { pluginId: key, scope }
       }
     }
@@ -234,12 +277,17 @@ function findPluginByIdentifier(
   const { name, marketplace } = parsePluginIdentifier(plugin)
 
   return plugins.find(p => {
-    // Check exact name match
-    if (p.name === plugin || p.name === name) return true
+    // Check name match, ignoring case
+    if (pluginIdsEqual(p.name, plugin) || pluginIdsEqual(p.name, name)) {
+      return true
+    }
 
     // If marketplace specified, check if it matches the source
     if (marketplace && p.source) {
-      return p.name === name && p.source.includes(`@${marketplace}`)
+      return (
+        pluginIdsEqual(p.name, name) &&
+        p.source.toLowerCase().includes(`@${marketplace.toLowerCase()}`)
+      )
     }
 
     return false
@@ -256,15 +304,20 @@ function resolveDelistedPluginId(
 ): { pluginId: string; pluginName: string } | null {
   const { name } = parsePluginIdentifier(plugin)
   const installedData = loadInstalledPluginsV2()
+  const installedKeys = Object.keys(installedData.plugins)
+  const exactKey = findPluginKey(installedKeys, plugin)
 
-  // Try exact match first, then search by name
-  if (installedData.plugins[plugin]?.length) {
-    return { pluginId: plugin, pluginName: name }
+  // Try the full ID first, then search by name
+  if (exactKey && installedData.plugins[exactKey]?.length) {
+    return { pluginId: exactKey, pluginName: name }
   }
 
-  const matchingKey = Object.keys(installedData.plugins).find(key => {
+  const matchingKey = installedKeys.find(key => {
     const { name: keyName } = parsePluginIdentifier(key)
-    return keyName === name && (installedData.plugins[key]?.length ?? 0) > 0
+    return (
+      pluginIdsEqual(keyName, name) &&
+      (installedData.plugins[key]?.length ?? 0) > 0
+    )
   })
 
   if (matchingKey) {
@@ -284,7 +337,8 @@ export function getPluginInstallationFromV2(pluginId: string): {
   projectPath?: string
 } {
   const installedData = loadInstalledPluginsV2()
-  const installations = installedData.plugins[pluginId]
+  const key = findPluginKey(Object.keys(installedData.plugins), pluginId)
+  const installations = key ? installedData.plugins[key] : undefined
 
   if (!installations || installations.length === 0) {
     return { scope: 'user' }
@@ -533,13 +587,25 @@ export async function uninstallPluginOp(
   if (foundPlugin) {
     // Find the matching settings key for this plugin (may differ from `plugin`
     // if user gave short name but settings has plugin@marketplace)
+    const settingsKeys = Object.keys(settings?.enabledPlugins ?? {})
+    const lowerName = foundPlugin.name.toLowerCase()
+    const hasMarketplace = plugin.includes('@')
     pluginId =
-      Object.keys(settings?.enabledPlugins ?? {}).find(
+      settingsKeys.find(
         k =>
           k === plugin ||
           k === foundPlugin.name ||
           k.startsWith(`${foundPlugin.name}@`),
-      ) ?? (plugin.includes('@') ? plugin : foundPlugin.name)
+      ) ??
+      settingsKeys.find(k => {
+        const lowerKey = k.toLowerCase()
+        return (
+          pluginIdsEqual(k, plugin) ||
+          lowerKey === lowerName ||
+          (!hasMarketplace && lowerKey.startsWith(`${lowerName}@`))
+        )
+      }) ??
+      (hasMarketplace ? plugin : foundPlugin.name)
     pluginName = foundPlugin.name
   } else {
     // Plugin not found via marketplace lookup — it may have been delisted.
@@ -559,6 +625,8 @@ export async function uninstallPluginOp(
   // Check if the plugin is installed in this scope (in V2 file)
   const projectPath = getProjectPathForScope(scope)
   const installedData = loadInstalledPluginsV2()
+  pluginId =
+    findPluginKey(Object.keys(installedData.plugins), pluginId) ?? pluginId
   const installations = installedData.plugins[pluginId]
   const scopeInstallation = installations?.find(
     i => i.scope === scope && i.projectPath === projectPath,
@@ -594,7 +662,9 @@ export async function uninstallPluginOp(
   const newEnabledPlugins: Record<string, boolean | string[] | undefined> = {
     ...settings?.enabledPlugins,
   }
-  newEnabledPlugins[pluginId] = undefined
+  const settingsKey =
+    findPluginKey(Object.keys(newEnabledPlugins), pluginId) ?? pluginId
+  newEnabledPlugins[settingsKey] = undefined
   updateSettingsForSource(settingSource, {
     enabledPlugins: newEnabledPlugins,
   })
@@ -620,7 +690,7 @@ export async function uninstallPluginOp(
   // pluginConfigs.mcpServers is written ungated so its cleanup must run
   // ungated too.
   if (isLastScope) {
-    deletePluginOptions(pluginId)
+    await deletePluginOptions(pluginId)
     if (deleteDataDir) {
       await deletePluginDataDir(pluginId)
     }
@@ -917,9 +987,21 @@ export async function updatePluginOp(
   scope: PluginScope,
 ): Promise<PluginUpdateResult> {
   // Parse the plugin identifier to get the full plugin ID
-  const { name: pluginName, marketplace: marketplaceName } =
+  const { name: pluginName, marketplace: parsedMarketplaceName } =
     parsePluginIdentifier(plugin)
-  const pluginId = marketplaceName ? `${pluginName}@${marketplaceName}` : plugin
+  let marketplaceName = parsedMarketplaceName
+  let pluginId = marketplaceName ? `${pluginName}@${marketplaceName}` : plugin
+
+  // Use the installed record's spelling of the ID and marketplace
+  const diskData = loadInstalledPluginsFromDisk()
+  const installedKey = findPluginKey(Object.keys(diskData.plugins), pluginId)
+  if (installedKey) {
+    pluginId = installedKey
+    ;({ marketplace: marketplaceName } = parsePluginIdentifier(pluginId))
+  }
+  const installations = installedKey
+    ? diskData.plugins[installedKey]
+    : undefined
   let refreshWarning: string | undefined
 
   // Refresh remote (git / github / url) marketplaces first so the update sees
@@ -956,7 +1038,7 @@ export async function updatePluginOp(
   }
 
   // Get plugin info from marketplace
-  const pluginInfo = await getPluginById(plugin)
+  const pluginInfo = await getPluginById(pluginId)
   if (!pluginInfo) {
     return {
       success: false,
@@ -967,10 +1049,6 @@ export async function updatePluginOp(
   }
 
   const { entry, marketplaceInstallLocation } = pluginInfo
-
-  // Get installations from disk
-  const diskData = loadInstalledPluginsFromDisk()
-  const installations = diskData.plugins[pluginId]
 
   if (!installations || installations.length === 0) {
     return {

@@ -50,6 +50,7 @@ import {
   getPluginInstallationFromV2,
   isInstallableScope,
   isPluginEnabledAtProjectScope,
+  resolvePluginIdKey,
   uninstallPluginOp,
   updatePluginOp,
 } from '../../services/plugins/pluginOperations.js'
@@ -614,6 +615,16 @@ export function ManagePlugins({
     },
   })
   const [selectedPlugin, setSelectedPlugin] = useState<PluginState | null>(null)
+  // The selected plugin's ID as installed_plugins.json or settings spell it
+  const selectedPluginId = useMemo(
+    () =>
+      selectedPlugin
+        ? resolvePluginIdKey(
+            `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`,
+          )
+        : null,
+    [selectedPlugin],
+  )
 
   // Data state
   const [marketplaces, setMarketplaces] = useState<MarketplaceInfo[]>([])
@@ -754,7 +765,9 @@ export function ManagePlugins({
     const pluginsWithChildren: PluginWithChildren[] = []
 
     for (const state of pluginStates) {
-      const pluginId = `${state.plugin.name}@${state.marketplace}`
+      const pluginId = resolvePluginIdKey(
+        `${state.plugin.name}@${state.marketplace}`,
+      )
       const isEnabled = mergedSettings?.enabledPlugins?.[pluginId] !== false
       const errors = pluginErrors.filter(
         e =>
@@ -1013,7 +1026,10 @@ export function ManagePlugins({
 
   // Favorites live in the global config; keep a local copy for rendering
   const [favoriteIds, setFavoriteIds] = useState(
-    () => new Set(getGlobalConfig().favoritePlugins ?? []),
+    () =>
+      new Set(
+        (getGlobalConfig().favoritePlugins ?? []).map(resolvePluginIdKey),
+      ),
   )
   const toggleFavorite = useCallback((id: string) => {
     setFavoriteIds(prev => {
@@ -1192,7 +1208,7 @@ export function ManagePlugins({
         const marketplaceInfos: MarketplaceInfo[] = []
         for (const [name, plugins] of Object.entries(pluginsByMarketplace)) {
           const enabledCount = count(plugins, p => {
-            const pluginId = `${p.name}@${name}`
+            const pluginId = resolvePluginIdKey(`${p.name}@${name}`)
             return mergedSettings?.enabledPlugins?.[pluginId] !== false
           })
           const disabledCount = plugins.length - enabledCount
@@ -1218,11 +1234,10 @@ export function ManagePlugins({
         const allStates: PluginState[] = []
         for (const marketplace of marketplaceInfos) {
           for (const plugin of marketplace.installedPlugins) {
-            const pluginId = `${plugin.name}@${marketplace.name}`
             // Built-in plugins don't have V2 install entries — skip the lookup.
             const scope = plugin.isBuiltin
               ? 'builtin'
-              : getPluginInstallationFromV2(pluginId).scope
+              : getPluginInstallationFromV2(plugin.source).scope
 
             allStates.push({
               plugin,
@@ -1265,8 +1280,7 @@ export function ManagePlugins({
         )
         if (plugin) {
           // Get scope from V2 data for proper operation handling
-          const pluginId = `${plugin.name}@${marketplace.name}`
-          const { scope } = getPluginInstallationFromV2(pluginId)
+          const { scope } = getPluginInstallationFromV2(plugin.source)
 
           const pluginState: PluginState = {
             plugin,
@@ -1351,7 +1365,7 @@ export function ManagePlugins({
     setProcessError(null)
 
     try {
-      const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+      const pluginId = selectedPluginId!
       let reverseDependents: string[] | undefined
 
       // enable/disable omit scope — pluginScope is the install scope from
@@ -1438,10 +1452,9 @@ export function ManagePlugins({
       // 'enable'`: install enables on install, so the menu shows "Disable"
       // first. PluginOptionsFlow itself checks getUnconfiguredOptions — if
       // nothing needs filling, it calls onDone('skipped') immediately.
-      const pluginIdNow = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
       const settingsAfter = getSettings_DEPRECATED()
       const enabledAfter =
-        settingsAfter?.enabledPlugins?.[pluginIdNow] !== false
+        settingsAfter?.enabledPlugins?.[selectedPluginId!] !== false
       if (operation !== 'uninstall' && operation !== 'update' && enabledAfter) {
         setIsProcessing(false)
         setViewState({ type: 'plugin-options' })
@@ -1508,7 +1521,7 @@ export function ManagePlugins({
     const item = row.item
     if (item.type === 'flagged-plugin') return
     if (item.type === 'plugin') {
-      const pluginId = `${item.plugin.name}@${item.marketplace}`
+      const pluginId = item.id
       const mergedSettings = getSettings_DEPRECATED()
       const currentPending = pendingToggles.get(pluginId)
       const isEnabled = mergedSettings?.enabledPlugins?.[pluginId] !== false
@@ -1675,7 +1688,7 @@ export function ManagePlugins({
     if (viewState !== 'plugin-details' || !selectedPlugin) return []
 
     const mergedSettings = getSettings_DEPRECATED()
-    const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+    const pluginId = selectedPluginId!
     const isEnabled = mergedSettings?.enabledPlugins?.[pluginId] !== false
     const isBuiltin = selectedPlugin.marketplace === 'builtin'
 
@@ -1765,7 +1778,7 @@ export function ManagePlugins({
                 return
               }
 
-              const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+              const pluginId = selectedPluginId!
               const result = await loadMcpbFile(
                 mcpbPath,
                 selectedPlugin.plugin.path,
@@ -1951,7 +1964,7 @@ export function ManagePlugins({
         if (!selectedPlugin) return
         setIsProcessing(true)
         setProcessError(null)
-        const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+        const pluginId = selectedPluginId!
         // Write `false` directly — disablePluginOp's cross-scope guard would
         // reject this (plugin isn't in localSettings yet; the override IS the
         // point).
@@ -1997,7 +2010,7 @@ export function ManagePlugins({
   function handleDataCleanupKeyDown(e: KeyboardEvent): void {
     if (e.ctrl || e.meta || isProcessing) return
     if (!selectedPlugin) return
-    const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+    const pluginId = selectedPluginId!
     const pluginScope = selectedPlugin.scope
     // Dialog is only reachable from the uninstall case (which guards on
     // isBuiltin), but TS can't track that across viewState transitions.
@@ -2112,7 +2125,7 @@ export function ManagePlugins({
     viewState.type === 'plugin-options' &&
     selectedPlugin
   ) {
-    const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+    const pluginId = selectedPluginId!
     function finish(msg: string): void {
       setResult(msg)
       // Plugin is enabled regardless of whether config was saved or
@@ -2152,16 +2165,16 @@ export function ManagePlugins({
     viewState.type === 'configuring-options' &&
     selectedPlugin
   ) {
-    const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+    const pluginId = selectedPluginId!
     return (
       <PluginOptionsDialog
         title={`Configure ${selectedPlugin.plugin.name}`}
         subtitle="Plugin options"
         configSchema={viewState.schema}
         initialValues={loadPluginOptions(pluginId)}
-        onSave={values => {
+        onSave={async values => {
           try {
-            savePluginOptions(pluginId, values, viewState.schema)
+            await savePluginOptions(pluginId, values, viewState.schema)
             clearAllCaches()
             setResult(
               'Configuration saved. Run /reload-plugins for changes to take effect.',
@@ -2180,7 +2193,7 @@ export function ManagePlugins({
 
   // Configuration view
   if (viewState === 'configuring' && configNeeded && selectedPlugin) {
-    const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+    const pluginId = selectedPluginId!
 
     async function handleSave(config: UserConfigValues) {
       if (!configNeeded || !selectedPlugin) return
@@ -2366,9 +2379,7 @@ export function ManagePlugins({
         <Box marginTop={1} flexDirection="column">
           <Text>Delete it along with the plugin?</Text>
           <Text dimColor>
-            {pluginDataDirPath(
-              `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`,
-            )}
+            {pluginDataDirPath(selectedPluginId!)}
           </Text>
         </Box>
         {processError && (
@@ -2399,7 +2410,7 @@ export function ManagePlugins({
   // Plugin details view
   if (viewState === 'plugin-details' && selectedPlugin) {
     const mergedSettings = getSettings_DEPRECATED() // Use merged settings to respect all layers
-    const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+    const pluginId = selectedPluginId!
     const isEnabled = mergedSettings?.enabledPlugins?.[pluginId] !== false
 
     // Compute plugin errors section
