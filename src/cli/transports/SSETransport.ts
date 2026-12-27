@@ -15,8 +15,6 @@ import type { Transport } from './Transport.js'
 
 const RECONNECT_BASE_DELAY_MS = 1000
 const RECONNECT_MAX_DELAY_MS = 30_000
-/** Time budget for reconnection attempts before giving up (10 minutes). */
-const RECONNECT_GIVE_UP_MS = 600_000
 /** Server sends keepalives every 15s; treat connection as dead after 45s of silence. */
 const LIVENESS_TIMEOUT_MS = 45_000
 
@@ -478,7 +476,7 @@ export class SSETransport implements Transport {
   }
 
   /**
-   * Handle connection errors with exponential backoff and time budget.
+   * Handle connection errors with exponential backoff.
    */
   private handleConnectionError(): void {
     this.clearLivenessTimer()
@@ -495,56 +493,44 @@ export class SSETransport implements Transport {
     }
 
     const elapsed = now - this.reconnectStartTime
-    if (elapsed < RECONNECT_GIVE_UP_MS) {
-      // Clear any existing timer
-      if (this.reconnectTimer) {
-        clearTimeout(this.reconnectTimer)
-        this.reconnectTimer = null
-      }
 
-      // Refresh headers before reconnecting
-      if (this.refreshHeaders) {
-        const freshHeaders = this.refreshHeaders()
-        Object.assign(this.headers, freshHeaders)
-        logForDebugging('SSETransport: Refreshed headers for reconnect')
-      }
-
-      this.state = 'reconnecting'
-      this.reconnectAttempts++
-
-      const baseDelay = Math.min(
-        RECONNECT_BASE_DELAY_MS * Math.pow(2, this.reconnectAttempts - 1),
-        RECONNECT_MAX_DELAY_MS,
-      )
-      // Add ±25% jitter
-      const delay = Math.max(
-        0,
-        baseDelay + baseDelay * 0.25 * (2 * Math.random() - 1),
-      )
-
-      logForDebugging(
-        `SSETransport: Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts}, ${Math.round(elapsed / 1000)}s elapsed)`,
-      )
-      logForDiagnosticsNoPII('error', 'cli_sse_reconnect_attempt', {
-        reconnectAttempts: this.reconnectAttempts,
-      })
-
-      this.reconnectTimer = setTimeout(() => {
-        this.reconnectTimer = null
-        void this.connect()
-      }, delay)
-    } else {
-      logForDebugging(
-        `SSETransport: Reconnection time budget exhausted after ${Math.round(elapsed / 1000)}s`,
-        { level: 'error' },
-      )
-      logForDiagnosticsNoPII('error', 'cli_sse_reconnect_exhausted', {
-        reconnectAttempts: this.reconnectAttempts,
-        elapsedMs: elapsed,
-      })
-      this.state = 'closed'
-      this.onCloseCallback?.()
+    // Clear any existing timer
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
     }
+
+    // Refresh headers before reconnecting
+    if (this.refreshHeaders) {
+      const freshHeaders = this.refreshHeaders()
+      Object.assign(this.headers, freshHeaders)
+      logForDebugging('SSETransport: Refreshed headers for reconnect')
+    }
+
+    this.state = 'reconnecting'
+    this.reconnectAttempts++
+
+    const baseDelay = Math.min(
+      RECONNECT_BASE_DELAY_MS * Math.pow(2, this.reconnectAttempts - 1),
+      RECONNECT_MAX_DELAY_MS,
+    )
+    // Add ±25% jitter
+    const delay = Math.max(
+      0,
+      baseDelay + baseDelay * 0.25 * (2 * Math.random() - 1),
+    )
+
+    logForDebugging(
+      `SSETransport: Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts}, ${Math.round(elapsed / 1000)}s elapsed)`,
+    )
+    logForDiagnosticsNoPII('error', 'cli_sse_reconnect_attempt', {
+      reconnectAttempts: this.reconnectAttempts,
+    })
+
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      void this.connect()
+    }, delay)
   }
 
   /**

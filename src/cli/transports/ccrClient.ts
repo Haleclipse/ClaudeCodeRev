@@ -78,6 +78,9 @@ export class CCRInitError extends Error {
  */
 const MAX_CONSECUTIVE_AUTH_FAILURES = 10
 
+/** 404s since the last successful write before the session is taken as gone. */
+const MAX_CONSECUTIVE_NOT_FOUND = 3
+
 type EventPayload = {
   uuid: string
   type: string
@@ -287,6 +290,7 @@ export class CCRClient {
   private heartbeatInFlight = false
   private closed = false
   private consecutiveAuthFailures = 0
+  private consecutiveNotFound = 0
   private currentState: SessionStateValue | null = null
   private readonly sessionBaseUrl: string
   private readonly sessionId: string
@@ -616,10 +620,22 @@ export class CCRClient {
 
       if (response.ok) {
         this.consecutiveAuthFailures = 0
+        this.consecutiveNotFound = 0
         return { ok: true }
       }
       if (response.status === 409) {
         this.handleEpochMismatch()
+      }
+      if (response.status === 404) {
+        this.consecutiveNotFound++
+        if (this.consecutiveNotFound >= MAX_CONSECUTIVE_NOT_FOUND) {
+          logForDebugging(
+            `CCRClient: ${this.consecutiveNotFound} consecutive 404s — session gone, exiting`,
+            { level: 'error' },
+          )
+          logForDiagnosticsNoPII('error', 'cli_worker_session_not_found')
+          this.onEpochMismatch()
+        }
       }
       if (response.status === 401 || response.status === 403) {
         // A 401 with an expired JWT is deterministic — no retry will

@@ -704,8 +704,8 @@ export async function initEnvLessBridgeCore(
       logForDebugging(`[remote-bridge] v2 transport closed (code=${code})`)
       logEvent('tengu_bridge_repl_ws_closed', { code, v2: true })
       // onClose fires only for TERMINAL failures: 401 (JWT invalid),
-      // 4090 (CCR epoch mismatch), 4091 (CCR init failed), or SSE 10-min
-      // reconnect budget exhausted. Transient disconnects are handled
+      // 4090 (CCR epoch mismatch), 4091 (CCR init failed), or a permanent SSE
+      // HTTP rejection (403/404). Transient disconnects are handled
       // transparently inside SSETransport. 401 and 4091 we can recover from
       // (fetch fresh JWT, rebuild transport); all other codes are dead-ends.
       if ((code === 401 || code === 4091) && !authRecoveryInFlight) {
