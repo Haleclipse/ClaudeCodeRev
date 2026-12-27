@@ -44,8 +44,16 @@ import { lazySchema } from '../../utils/lazySchema.js'
 import { logError } from '../../utils/log.js'
 import { getImageLimits } from '../../utils/model/imageLimits.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
+import {
+  matchWildcardPattern,
+  permissionRuleExtractPrefix,
+} from '../../utils/permissions/shellRuleMatching.js'
 import { getPlatform } from '../../utils/platform.js'
 import { maybeRecordPluginHint } from '../../utils/plugins/hintRecommendation.js'
+import {
+  getAllCommands,
+  parsePowerShellCommand,
+} from '../../utils/powershell/parser.js'
 import { exec } from '../../utils/Shell.js'
 import type { ExecResult } from '../../utils/ShellCommand.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
@@ -462,6 +470,29 @@ export const PowerShellTool = buildTool({
   },
   toAutoClassifierInput(input) {
     return input.command
+  },
+  // Hook `if` conditions are matched against each command in the line, under
+  // its own name and under its canonical cmdlet name
+  async preparePermissionMatcher({ command }) {
+    const parsed = await parsePowerShellCommand(command)
+    // An unparseable command matches every condition, so the hook runs
+    if (!parsed.valid) return () => true
+    const candidates = getAllCommands(parsed).flatMap(cmd => {
+      const text = [cmd.name, ...cmd.args].join(' ')
+      const canonical = [resolveToCanonical(cmd.name), ...cmd.args].join(' ')
+      return text.toLowerCase() === canonical ? [text] : [text, canonical]
+    })
+    return pattern => {
+      const prefix = permissionRuleExtractPrefix(pattern)
+      return candidates.some(candidate => {
+        if (prefix !== null) {
+          const lowerPrefix = prefix.toLowerCase()
+          const lower = candidate.toLowerCase()
+          return lower === lowerPrefix || lower.startsWith(`${lowerPrefix} `)
+        }
+        return matchWildcardPattern(pattern, candidate, true, true)
+      })
+    }
   },
 
   get inputSchema(): InputSchema {
