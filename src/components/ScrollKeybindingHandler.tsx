@@ -174,11 +174,12 @@ export function shouldClearSelectionOnKey(key: Key): boolean {
   return true
 }
 
+// `{` and `}` (previous / next prompt) count as pager keys too
 function isModalPagerKey(input: string, key: Key): boolean {
   if (key.upArrow || key.downArrow || key.home || key.end) return true
   if (input.length !== 1) return false
   if (key.ctrl) return 'udbfnp'.includes(input)
-  return 'jkgGb '.includes(input)
+  return 'jkgGb {}'.includes(input)
 }
 
 export type WheelAccelState = {
