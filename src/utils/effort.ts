@@ -395,7 +395,7 @@ export function getEffortLevelDescription(level: EffortLevel): string {
   }
 }
 
-/** Models named in the descriptions of the xhigh and max levels. */
+/** The models user-facing text names for the xhigh and max levels. */
 export const XHIGH_EFFORT_MODELS = 'Opus 4.7 only'
 export const MAX_EFFORT_MODELS = 'Opus 4.6/4.7, Sonnet 4.6'
 
