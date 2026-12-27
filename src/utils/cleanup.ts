@@ -1,6 +1,7 @@
 import * as fs from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
+import { DUMP_PROMPTS_MAX_AGE_DAYS } from '../constants/dumpPrompts.js'
 import { sweepExpiredDrafts } from '../jobs/fleetViewDraft.js'
 import { isSettledJob, readJobState } from '../jobs/state.js'
 import { logEvent } from '../services/analytics/index.js'
@@ -70,12 +71,16 @@ function isRetentionCleanupAllowed(): boolean {
 // Returns null (skip cleanup) for cleanupPeriodDays 0. The schema now requires
 // >= 1; this is the defensive side — 0 used to compute a cutoff of "now",
 // i.e. treat every transcript as expired.
-function getCutoffDate(): Date | null {
+// maxDays caps the retention period.
+function getCutoffDate(maxDays?: number): Date | null {
   const settings = getSettings_DEPRECATED() || {}
-  const cleanupPeriodDays =
+  let cleanupPeriodDays =
     settings.cleanupPeriodDays ?? DEFAULT_CLEANUP_PERIOD_DAYS
   if (cleanupPeriodDays === 0) {
     return null
+  }
+  if (maxDays !== undefined && maxDays < cleanupPeriodDays) {
+    cleanupPeriodDays = maxDays
   }
   const cleanupPeriodMs = cleanupPeriodDays * 24 * 60 * 60 * 1000
   return new Date(Date.now() - cleanupPeriodMs)
@@ -351,13 +356,15 @@ export async function cleanupOldSessionFiles(): Promise<CleanupResult> {
  * @param extension File extension to filter (e.g., '.md', '.jsonl'); '' matches
  *   every file
  * @param removeEmptyDir Whether to remove the directory if empty after cleanup
+ * @param maxAgeDays Longest retention of these files, in days
  */
 async function cleanupSingleDirectory(
   dirPath: string,
   extension: string,
   removeEmptyDir: boolean = true,
+  maxAgeDays?: number,
 ): Promise<CleanupResult> {
-  const cutoffDate = getCutoffDate()
+  const cutoffDate = getCutoffDate(maxAgeDays)
   const result: CleanupResult = { messages: 0, errors: 0 }
   if (cutoffDate === null) {
     return result
@@ -476,6 +483,8 @@ function cleanupOldDumpPrompts(): Promise<CleanupResult> {
   return cleanupSingleDirectory(
     join(getClaudeConfigHomeDir(), 'dump-prompts'),
     '.jsonl',
+    true,
+    DUMP_PROMPTS_MAX_AGE_DAYS,
   )
 }
 
