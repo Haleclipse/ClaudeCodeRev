@@ -7479,6 +7479,8 @@ export function REPL({
                         />
                       )}
                       {showIssueFlagBanner && <IssueFlagBanner />}
+                      {/* Gated; contents not visible. */}
+                      {null}
                       <PromptInput
                         debug={debug}
                         ideSelection={ideSelection}
