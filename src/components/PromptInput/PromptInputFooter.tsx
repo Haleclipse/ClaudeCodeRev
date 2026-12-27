@@ -24,6 +24,8 @@ import {
 } from '../CoordinatorAgentStatus.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { StatusLine, statusLineShouldDisplay } from '../StatusLine.js'
+// Side-effect import; no visible usage.
+import '../FrameLinks.js'
 import { Notifications } from './Notifications.js'
 import { PromptInputFooterLeftSide } from './PromptInputFooterLeftSide.js'
 import {
@@ -142,8 +144,9 @@ function PromptInputFooter({
     tasksSelected && (coordinatorTaskCount === 0 || coordinatorTaskIndex < 0)
 
   // Hide `? for shortcuts` if the user has a custom status line, or during ctrl-r
+  const statusLineShown = statusLineShouldDisplay(settings)
   const suppressHint =
-    suppressHintFromProps || statusLineShouldDisplay(settings) || isSearching
+    suppressHintFromProps || statusLineShown || isSearching
   // Fullscreen: portal data to FullscreenLayout — see promptOverlayContext.tsx
   const hasSuggestionsContent =
     suggestions.length > 0 || !!suggestionsEmptyMessage
@@ -167,6 +170,9 @@ function PromptInputFooter({
     ],
   )
   useSetPromptOverlay(overlayData)
+  // Gated; what it reads is not visible.
+  // biome-ignore lint/correctness/useHookAtTopLevel: the condition is a constant
+  const frameExpanded = !!(0 as number) ? useAppState(() => false) : false
 
   if (hasSuggestionsContent && !isFullscreen) {
     return (
@@ -202,7 +208,7 @@ function PromptInputFooter({
             !isShort &&
             !exitMessage.show &&
             !isPasting &&
-            statusLineShouldDisplay(settings) && (
+            statusLineShown && (
               <StatusLine
                 messagesRef={messagesRef}
                 lastAssistantMessageId={lastAssistantMessageId}
@@ -218,7 +224,7 @@ function PromptInputFooter({
             // then show the vim mode itself
             hideVimModeIndicator={
               !isShort &&
-              statusLineShouldDisplay(settings) &&
+              statusLineShown &&
               (settings?.statusLine?.hideVimModeIndicator ?? false)
             }
             mode={mode}
@@ -244,6 +250,7 @@ function PromptInputFooter({
         <FooterRightColumn
           bridgeSelected={bridgeSelected}
           modeLabels={modeLabels}
+          frameExpanded={frameExpanded}
           notifications={
             isFullscreen ? null : (
               <Notifications
@@ -327,6 +334,7 @@ type FooterRightColumnProps = {
   notifications: ReactNode
   bridgeSelected: boolean
   modeLabels: (string | false)[]
+  frameExpanded: boolean
 }
 
 // Notifications on top, then one row with the bridge status and mode labels
@@ -334,6 +342,7 @@ function FooterRightColumn({
   notifications,
   bridgeSelected,
   modeLabels,
+  frameExpanded,
 }: FooterRightColumnProps): React.ReactNode {
   return (
     <Box
@@ -349,6 +358,8 @@ function FooterRightColumn({
           <Text dimColor>{modeLabels.join(' & ')}</Text>
         )}
       </Box>
+      {/* Gated; contents not visible. */}
+      {!!(0 as number) && frameExpanded ? <Text /> : null}
     </Box>
   )
 }
