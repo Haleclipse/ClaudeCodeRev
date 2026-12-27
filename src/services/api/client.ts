@@ -1,6 +1,7 @@
 import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
 import memoize from 'lodash-es/memoize.js'
+import { getAgentContext } from 'src/utils/agentContext.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getAnthropicApiKey,
@@ -124,6 +125,7 @@ export async function getAnthropicClient({
   const containerId = process.env.CLAUDE_CODE_CONTAINER_ID
   const remoteSessionId = process.env.CLAUDE_CODE_REMOTE_SESSION_ID
   const clientApp = process.env.CLAUDE_AGENT_SDK_CLIENT_APP
+  const agentContext = getAgentContext()
   const customHeaders = getCustomHeaders()
   const isBg = isBgSession()
   const defaultHeaders: { [key: string]: string } = {
@@ -135,6 +137,13 @@ export async function getAnthropicClient({
     ...(remoteSessionId && { 'x-claude-remote-session-id': remoteSessionId }),
     // SDK consumers can identify their app/library for backend analytics
     ...(clientApp && { 'x-client-app': clientApp }),
+    // Which subagent or teammate the request is for, and its parent
+    ...(agentContext?.agentId && {
+      'x-claude-code-agent-id': agentContext.agentId,
+    }),
+    ...(agentContext?.parentAgentId && {
+      'x-claude-code-parent-agent-id': agentContext.parentAgentId,
+    }),
   }
 
   // Log API client configuration for HFI debugging
