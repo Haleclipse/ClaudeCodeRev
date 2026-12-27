@@ -3048,7 +3048,6 @@ function safeKeys(obj: Record<string, unknown> | undefined | null): string[] {
 export function buildInsightsResponsePrompt({
   insightsJson,
   reportUrl,
-  uploadHint,
   htmlPath,
   facetsDir,
   header,
@@ -3056,7 +3055,6 @@ export function buildInsightsResponsePrompt({
 }: {
   insightsJson: string
   reportUrl: string
-  uploadHint: string
   htmlPath: string
   facetsDir: string
   header: string
@@ -3078,7 +3076,7 @@ Output the text between <message> tags verbatim as your entire response. Do not 
 
 <message>
 Your shareable insights report is ready:
-${reportUrl}${uploadHint}
+${reportUrl}
 
 Want to dig into any section or try one of the suggestions?
 </message>`
@@ -3122,7 +3120,6 @@ const usageReport: Command = {
     )
 
     let reportUrl = `file://${htmlPath}`
-    let uploadHint = ''
 
     if (process.env.USER_TYPE === 'ant') {
       // Try to upload to S3
@@ -3143,11 +3140,8 @@ const usageReport: Command = {
           stdio: 'pipe', // Suppress output
         })
       } catch {
-        // Upload failed - fall back to local file and show upload command
+        // Upload failed - fall back to local file
         reportUrl = `file://${htmlPath}`
-        uploadHint = `\nAutomatic upload failed. Are you on the boron namespace? Try \`use-bo\` and ensure you've run \`sso\`.
-To share, run: ff cp ${htmlPath} ${s3Path}
-Then access at: ${s3Url}`
       }
     }
 
@@ -3207,7 +3201,6 @@ ${remoteInfo}
         text: buildInsightsResponsePrompt({
           insightsJson: jsonStringify(insights, null, 2),
           reportUrl,
-          uploadHint,
           htmlPath,
           facetsDir: getFacetsDir(),
           header,
