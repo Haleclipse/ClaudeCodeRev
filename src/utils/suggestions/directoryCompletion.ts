@@ -37,6 +37,8 @@ type ParsedPath = {
 // Cache configuration
 const CACHE_SIZE = 500
 const CACHE_TTL = 5 * 60 * 1000 // 5 minutes
+// Most entries kept from one directory scan
+const MAX_SCAN_ENTRIES = 5_000
 
 // Initialize LRU cache for directory scans
 const directoryCache = new LRUCache<string, DirectoryEntry[]>({
@@ -104,7 +106,7 @@ export async function scanDirectory(
         path: join(dirPath, entry.name),
         type: 'directory' as const,
       }))
-      .slice(0, 100) // Limit results for MVP
+      .slice(0, MAX_SCAN_ENTRIES) // Limit results for MVP
 
     // Cache the results
     directoryCache.set(dirPath, directories)
@@ -194,7 +196,7 @@ export async function scanDirectoryForPaths(
         if (a.type !== 'directory' && b.type === 'directory') return 1
         return a.name.localeCompare(b.name)
       })
-      .slice(0, 100)
+      .slice(0, MAX_SCAN_ENTRIES)
 
     pathCache.set(cacheKey, paths)
     return paths
