@@ -15,7 +15,7 @@ import {
   getCurrentWorktreeSession,
   keepWorktree,
   killTmuxSession,
-  setActiveWorktreeSession,
+  persistWorktreeSession,
 } from '../utils/worktree.js'
 import { clearLastWorktreeName } from '../utils/worktreeSession.js'
 import { Select } from './CustomSelect/select.js'
@@ -92,7 +92,7 @@ export function WorktreeExitDialog({
         !worktreeSession.hookBased &&
         gitStatus.code !== 0
       ) {
-        setActiveWorktreeSession(null)
+        persistWorktreeSession(null)
         clearLastWorktreeName()
         returnToOriginalCwd(worktreeSession.originalCwd)
         const tmuxNote = worktreeSession.tmuxSessionName
