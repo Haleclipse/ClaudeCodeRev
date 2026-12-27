@@ -99,47 +99,39 @@ export function GlobalKeybindingHandlers({
 
   // Toggle transcript mode (ctrl+o). Two-way prompt ↔ transcript.
   // Brief view has its own dedicated toggle on ctrl+shift+b.
-  const isBriefOnly =
-    feature('KAIROS') || feature('KAIROS_BRIEF')
-      ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-        useAppState(s => s.isBriefOnly)
-      : false
+  const isBriefOnly = useAppState(s => s.isBriefOnly)
   // Clear a brief view left on while Brief mode is unavailable
   useEffect(() => {
-    if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
-      /* eslint-disable @typescript-eslint/no-require-imports */
-      const { isBriefEnabled } =
-        require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
-      /* eslint-enable @typescript-eslint/no-require-imports */
-      const clearStaleBriefView = (): void => {
-        if (isBriefEnabled()) return
-        setAppState(prev => {
-          if (!prev.isBriefOnly) return prev
-          return { ...prev, isBriefOnly: false }
-        })
-      }
-      clearStaleBriefView()
-      return onGrowthBookRefresh(clearStaleBriefView)
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const { isBriefEnabled } =
+      require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    const clearStaleBriefView = (): void => {
+      if (isBriefEnabled()) return
+      setAppState(prev => {
+        if (!prev.isBriefOnly) return prev
+        return { ...prev, isBriefOnly: false }
+      })
     }
+    clearStaleBriefView()
+    return onGrowthBookRefresh(clearStaleBriefView)
   }, [setAppState])
   const handleToggleTranscript = () => {
-    if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
-      // Escape hatch: GB kill-switch while defaultView=chat was persisted
-      // can leave isBriefOnly stuck on, showing a blank filterForBriefTool
-      // view. Users will reach for ctrl+o — clear the stuck state first.
-      // Only needed in the prompt screen — transcript mode already ignores
-      // isBriefOnly (Messages.tsx filter is gated on !isTranscriptMode).
-      /* eslint-disable @typescript-eslint/no-require-imports */
-      const { isBriefEnabled } =
-        require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
-      /* eslint-enable @typescript-eslint/no-require-imports */
-      if (!isBriefEnabled() && isBriefOnly && screen !== 'transcript') {
-        setAppState(prev => {
-          if (!prev.isBriefOnly) return prev
-          return { ...prev, isBriefOnly: false }
-        })
-        return
-      }
+    // Escape hatch: GB kill-switch while defaultView=chat was persisted
+    // can leave isBriefOnly stuck on, showing a blank filterForBriefTool
+    // view. Users will reach for ctrl+o — clear the stuck state first.
+    // Only needed in the prompt screen — transcript mode already ignores
+    // isBriefOnly (Messages.tsx filter is gated on !isTranscriptMode).
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const { isBriefEnabled } =
+      require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    if (!isBriefEnabled() && isBriefOnly && screen !== 'transcript') {
+      setAppState(prev => {
+        if (!prev.isBriefOnly) return prev
+        return { ...prev, isBriefOnly: false }
+      })
+      return
     }
 
     const isEnteringTranscript = screen !== 'transcript'
@@ -182,24 +174,22 @@ export function GlobalKeybindingHandlers({
   // transition always allowed so the same key that got you in gets you
   // out even if the GB kill-switch fires mid-session.
   const handleToggleBrief = () => {
-    if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
-      /* eslint-disable @typescript-eslint/no-require-imports */
-      const { isBriefEnabled } =
-        require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
-      /* eslint-enable @typescript-eslint/no-require-imports */
-      if (!isBriefEnabled() && !isBriefOnly) return
-      const next = !isBriefOnly
-      logEvent('tengu_brief_mode_toggled', {
-        enabled: next,
-        gated: false,
-        source:
-          'keybinding' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-      setAppState(prev => {
-        if (prev.isBriefOnly === next) return prev
-        return { ...prev, isBriefOnly: next }
-      })
-    }
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const { isBriefEnabled } =
+      require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    if (!isBriefEnabled() && !isBriefOnly) return
+    const next = !isBriefOnly
+    logEvent('tengu_brief_mode_toggled', {
+      enabled: next,
+      gated: false,
+      source:
+        'keybinding' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    setAppState(prev => {
+      if (prev.isBriefOnly === next) return prev
+      return { ...prev, isBriefOnly: next }
+    })
   }
 
   // Register keybinding handlers
@@ -209,12 +199,9 @@ export function GlobalKeybindingHandlers({
   useKeybinding('app:toggleTranscript', handleToggleTranscript, {
     context: 'Global',
   })
-  if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
-    // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-    useKeybinding('app:toggleBrief', handleToggleBrief, {
-      context: 'Global',
-    })
-  }
+  useKeybinding('app:toggleBrief', handleToggleBrief, {
+    context: 'Global',
+  })
 
   // Register teammate keybinding
   useKeybinding(
@@ -238,6 +225,9 @@ export function GlobalKeybindingHandlers({
         return
       }
       getTerminalPanel().toggle()
+      // Gated; contents not visible. The line only keeps addNotification among
+      // the values the callback is memoized on in the bundle
+      if ((0 as number)) return void addNotification
     }
   }
   useKeybinding('app:toggleTerminal', handleToggleTerminal, {

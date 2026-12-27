@@ -42,27 +42,15 @@ export function UserPromptMessage({
   // child renders a label-style layout, and Box backgroundColor paints
   // behind children unconditionally (they can't opt out).
   //
-  // Hooks stay INSIDE feature() ternaries so external builds don't pay
-  // the per-scrollback-message store subscription (useSyncExternalStore
-  // bypasses React.memo). Runtime-gated like isBriefEnabled() but inlined
-  // to avoid pulling BriefTool.ts → prompt.ts tool-name strings into
-  // external builds.
-  const isBriefOnly =
-    feature('KAIROS') || feature('KAIROS_BRIEF')
-      ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-        useAppState(s => s.isBriefOnly)
-      : false
-  const viewingAgentTaskId =
-    feature('KAIROS') || feature('KAIROS_BRIEF')
-      ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-        useAppState(s => s.viewingAgentTaskId)
-      : null
+  // Runtime-gated like isBriefEnabled() but inlined to avoid pulling
+  // BriefTool.ts → prompt.ts tool-name strings into external builds.
+  const isBriefOnly = useAppState(s => s.isBriefOnly)
+  const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
   // Hoisted to mount-time — per-message component, re-renders on every scroll.
-  const briefEnvEnabled =
-    feature('KAIROS') || feature('KAIROS_BRIEF')
-      ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-        useMemo(() => isEnvTruthy(process.env.CLAUDE_CODE_BRIEF), [])
-      : false
+  const briefEnvEnabled = useMemo(
+    () => isEnvTruthy(process.env.CLAUDE_CODE_BRIEF),
+    [],
+  )
   const useBriefLayout =
     feature('KAIROS') || feature('KAIROS_BRIEF')
       ? (getKairosActive() ||
