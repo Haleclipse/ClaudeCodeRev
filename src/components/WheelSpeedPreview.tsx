@@ -62,10 +62,10 @@ function buildPreviewLines(count: number): PreviewLine[] {
     paragraphIndex++
     const indent = ' '.repeat(shape.indent)
     for (let i = 0; i < shape.lines && lines.length < count; i++) {
-      const width =
-        i === shape.lines - 1
-          ? 12 + ((paragraphIndex * 11) % 28)
-          : PREVIEW_LINE_WIDTH
+      const isLastLine = i === shape.lines - 1
+      const width = isLastLine
+        ? 12 + ((paragraphIndex * 11) % 28)
+        : PREVIEW_LINE_WIDTH
       const chunk: string[] = []
       let length = 0
       while (length < width) {
