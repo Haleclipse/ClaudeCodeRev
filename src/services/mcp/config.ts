@@ -1425,15 +1425,76 @@ export function parseMcpConfig(params: {
   if (!schemaResult.success) {
     return {
       config: null,
-      errors: schemaResult.error.issues.map(issue => ({
-        ...(filePath && { file: filePath }),
-        path: issue.path.join('.'),
-        message: 'Does not adhere to MCP server configuration schema',
-        mcpErrorMetadata: {
-          scope,
-          severity: 'fatal',
-        },
-      })),
+      errors: schemaResult.error.issues.map((issue): ValidationError => {
+        let message = issue.message
+        let suggestion: string | undefined
+        let serverName: string | undefined
+        // A server entry that matches none of the server schemas
+        if (
+          issue.code === 'invalid_union' &&
+          issue.path.length === 2 &&
+          issue.path[0] === 'mcpServers' &&
+          typeof issue.path[1] === 'string'
+        ) {
+          serverName = issue.path[1]
+          const server = (
+            configObject as { mcpServers?: Record<string, unknown> }
+          )?.mcpServers?.[serverName]
+          const type =
+            server && typeof server === 'object' && 'type' in server
+              ? server.type
+              : undefined
+          if (
+            typeof type === 'string' &&
+            !new Set([
+              'stdio',
+              'sse',
+              'http',
+              'streamable-http',
+              'ws',
+              'sdk',
+              'sse-ide',
+              'ws-ide',
+              'claudeai-proxy',
+            ]).has(type)
+          ) {
+            message = `Unknown MCP server type "${type}" for server "${serverName}"`
+            suggestion =
+              'Valid types are: stdio, sse, http (or streamable-http), ws, sdk'
+          } else {
+            // Report the branch with the fewest errors among those whose type
+            // matched (all branches when none did)
+            const typed = issue.errors.filter(
+              errors => !errors.some(e => e.path[0] === 'type'),
+            )
+            const branches = typed.length > 0 ? typed : issue.errors
+            const details =
+              branches
+                .reduce(
+                  (best, errors) =>
+                    errors.length < best.length ? errors : best,
+                  branches[0] ?? [],
+                )
+                .map(e => {
+                  const text = e.message.replace(/^Invalid input: /, '')
+                  return e.path.length ? `${e.path.join('.')}: ${text}` : text
+                })
+                .join('; ') || issue.message
+            message = `Invalid MCP server config for "${serverName}": ${details}`
+          }
+        }
+        return {
+          ...(filePath && { file: filePath }),
+          path: issue.path.join('.'),
+          message,
+          ...(suggestion && { suggestion }),
+          mcpErrorMetadata: {
+            scope,
+            ...(serverName && { serverName }),
+            severity: 'fatal',
+          },
+        }
+      }),
     }
   }
 

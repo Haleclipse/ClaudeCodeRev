@@ -34,6 +34,14 @@ function McpConfigErrorSection({
     return null
   }
 
+  // Errors from a single file show that file as the location; entries from
+  // another file name it
+  const defaultPath = describeMcpConfigFilePath(scope)
+  const files = new Set(
+    [...parsingErrors, ...warnings].map(e => e.file).filter(Boolean),
+  )
+  const location = files.size === 1 ? [...files][0] : defaultPath
+
   return (
     <Box flexDirection="column" marginTop={1}>
       <Box>
@@ -46,18 +54,20 @@ function McpConfigErrorSection({
       </Box>
       <Box>
         <Text dimColor>Location: </Text>
-        <Text dimColor>{describeMcpConfigFilePath(scope)}</Text>
+        <Text dimColor>{location}</Text>
       </Box>
       <Box marginLeft={1}>
         <Tree variant="tree">
           {parsingErrors.map((error, i) => {
             const serverName = error.mcpErrorMetadata?.serverName
+            const showFile = error.file && error.file !== location
             return (
               <Tree.Node key={`error-${i}`}>
                 <Text>
                   <Text color="error">[Error]</Text>
                   <Text dimColor>
                     {' '}
+                    {showFile && `(${error.file}) `}
                     {serverName && `[${serverName}] `}
                     {error.path && error.path !== '' ? `${error.path}: ` : ''}
                     {error.message}
@@ -68,6 +78,7 @@ function McpConfigErrorSection({
           })}
           {warnings.map((warning, i) => {
             const serverName = warning.mcpErrorMetadata?.serverName
+            const showFile = warning.file && warning.file !== location
 
             return (
               <Tree.Node key={`warning-${i}`}>
@@ -75,6 +86,7 @@ function McpConfigErrorSection({
                   <Text color="warning">[Warning]</Text>
                   <Text dimColor>
                     {' '}
+                    {showFile && `(${warning.file}) `}
                     {serverName && `[${serverName}] `}
                     {warning.path && warning.path !== ''
                       ? `${warning.path}: `
