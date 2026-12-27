@@ -10,6 +10,8 @@ import { errorMessage, getErrnoCode } from './errors.js'
 // null = checked disk, no files exist (don't check again)
 // string = loaded and cached (use cached value)
 let sessionEnvScript: string | null | undefined = undefined
+// Session the cached script was built for; /resume and /clear change it
+let cachedSessionId: string | undefined = undefined
 
 export async function getSessionEnvDirPath(): Promise<string> {
   const sessionEnvDir = join(
@@ -54,10 +56,12 @@ export async function clearCwdEnvFiles(): Promise<void> {
 export function invalidateSessionEnvCache(): void {
   logForDebugging('Invalidating session environment cache')
   sessionEnvScript = undefined
+  cachedSessionId = undefined
 }
 
 export async function getSessionEnvironmentScript(): Promise<string | null> {
-  if (sessionEnvScript !== undefined) {
+  const sessionId = getSessionId()
+  if (sessionEnvScript !== undefined && cachedSessionId === sessionId) {
     return sessionEnvScript
   }
 
@@ -127,10 +131,12 @@ export async function getSessionEnvironmentScript(): Promise<string | null> {
   if (scripts.length === 0) {
     logForDebugging('No session environment scripts found')
     sessionEnvScript = null
+    cachedSessionId = sessionId
     return sessionEnvScript
   }
 
   sessionEnvScript = scripts.join('\n')
+  cachedSessionId = sessionId
   logForDebugging(
     `Session environment script ready (${sessionEnvScript.length} chars total)`,
   )
