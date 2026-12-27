@@ -375,7 +375,11 @@ export function getClaudeAiUserDefaultModelDescription(
     }
     return `${opusName} · Most capable for complex work${showFastPricing ? getOpusPricingSuffix(true) : ''}`
   }
-  return `${getMarketingNameForModel(normalizeModelStringForAPI(getDefaultSonnetModel())) ?? 'Sonnet'} · Best for everyday tasks`
+  const sonnetName =
+    getMarketingNameForModel(
+      normalizeModelStringForAPI(getDefaultSonnetModel()),
+    ) ?? 'Sonnet'
+  return `${sonnetName} · Best for everyday tasks`
 }
 
 export function renderDefaultModelSetting(
