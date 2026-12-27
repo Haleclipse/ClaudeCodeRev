@@ -40,11 +40,11 @@ export function getSettingSourceName(source: SettingSource): string {
 
 /**
  * Get short display name for a setting source (capitalized, for context/skills UI)
- * @param source The setting source or 'plugin'/'built-in'
+ * @param source The setting source or 'plugin'/'built-in'/'mcp'
  * @returns Short capitalized display name like 'User', 'Project', 'Plugin'
  */
 export function getSourceDisplayName(
-  source: SettingSource | 'plugin' | 'built-in',
+  source: SettingSource | 'plugin' | 'built-in' | 'mcp',
 ): string {
   switch (source) {
     case 'userSettings':
@@ -61,6 +61,8 @@ export function getSourceDisplayName(
       return 'Plugin'
     case 'built-in':
       return 'Built-in'
+    case 'mcp':
+      return 'MCP'
   }
 }
 
