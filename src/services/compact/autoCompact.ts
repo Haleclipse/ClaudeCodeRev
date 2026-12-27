@@ -526,7 +526,7 @@ function getAutoCompactWindowHint(
  * notification with JSX or a `fold` cannot travel as an event and still goes
  * to the context's `addNotification`.
  */
-async function* yieldCompactEvents<T>(
+export async function* yieldCompactEvents<T>(
   compact: (context: ToolUseContext) => Promise<T>,
   toolUseContext: ToolUseContext,
 ): AsyncGenerator<CompactEvent | ToolNotification, T> {

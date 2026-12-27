@@ -14,6 +14,7 @@ import {
   MAX_CONSECUTIVE_RAPID_REFILLS,
   RAPID_REFILL_BREAKER_MESSAGE,
   type AutoCompactTrackingState,
+  yieldCompactEvents,
 } from './services/compact/autoCompact.js'
 import { buildPostCompactMessages } from './services/compact/compact.js'
 import {
@@ -342,6 +343,8 @@ type State = {
   maxOutputTokensOverride: number | undefined
   pendingToolUseSummary: Promise<ToolUseSummaryMessage | null> | undefined
   stopHookActive: boolean | undefined
+  // Turns in a row that stop hooks have blocked
+  stopHookBlockingCount: number
   turnCount: number
   // Why the previous iteration continued. Undefined on first iteration.
   // Lets tests assert recovery paths fired without inspecting message contents.
@@ -434,6 +437,7 @@ async function* queryLoop(
     maxOutputTokensOverride: params.maxOutputTokensOverride,
     compactTracking: undefined,
     stopHookActive: params.stopHookActive ?? false,
+    stopHookBlockingCount: 0,
     maxOutputTokensRecoveryCount: 0,
     hasAttemptedReactiveCompact: false,
     turnCount: 1,
@@ -481,6 +485,7 @@ async function* queryLoop(
       maxOutputTokensOverride,
       pendingToolUseSummary,
       stopHookActive,
+      stopHookBlockingCount,
       turnCount,
     } = state
 
@@ -1430,6 +1435,7 @@ async function* queryLoop(
               maxOutputTokensOverride: undefined,
               pendingToolUseSummary: undefined,
               stopHookActive: undefined,
+              stopHookBlockingCount: 0,
               turnCount,
               transition: {
                 reason: 'collapse_drain_retry',
@@ -1473,21 +1479,25 @@ async function* queryLoop(
           hasAttemptedReactiveCompact,
           ptlDetectedAt,
         })
-        const compacted = await tryReactiveCompact({
-          hasAttempted: hasAttemptedReactiveCompact,
-          querySource,
-          aborted: toolUseContext.abortController.signal.aborted,
-          messages: messagesForQuery,
-          cacheSafeParams: {
-            systemPrompt,
-            userContext,
-            systemContext,
-            toolUseContext,
-            forkContextMessages: messagesForQuery,
-          },
-          precomputed: swap,
-          userWaitStartedAt: ptlDetectedAt,
-        })
+        const compacted = yield* yieldCompactEvents(
+          context =>
+            tryReactiveCompact({
+              hasAttempted: hasAttemptedReactiveCompact,
+              querySource,
+              aborted: toolUseContext.abortController.signal.aborted,
+              messages: messagesForQuery,
+              cacheSafeParams: {
+                systemPrompt,
+                userContext,
+                systemContext,
+                toolUseContext: context,
+                forkContextMessages: messagesForQuery,
+              },
+              precomputed: swap,
+              userWaitStartedAt: ptlDetectedAt,
+            }),
+          toolUseContext,
+        )
 
         if (compacted) {
           // task_budget: same carryover as the proactive path above.
@@ -1524,6 +1534,7 @@ async function* queryLoop(
             maxOutputTokensOverride: undefined,
             pendingToolUseSummary: undefined,
             stopHookActive,
+            stopHookBlockingCount: 0,
             turnCount,
             transition: {
               reason: swap
@@ -1592,6 +1603,7 @@ async function* queryLoop(
             maxOutputTokensOverride: undefined,
             pendingToolUseSummary: undefined,
             stopHookActive,
+            stopHookBlockingCount: 0,
             turnCount,
             transition: {
               reason: 'max_output_tokens_recovery',
@@ -1638,6 +1650,7 @@ async function* queryLoop(
             maxOutputTokensOverride: undefined,
             pendingToolUseSummary: undefined,
             stopHookActive,
+            stopHookBlockingCount: 0,
             turnCount,
             transition: { reason: 'malformed_tool_use_retry' },
           }
@@ -1693,6 +1706,18 @@ async function* queryLoop(
         getClassifierJobState(),
       )
 
+      // Stop hooks blocked the turns before this one and let this one end
+      if (
+        stopHookBlockingCount > 0 &&
+        stopHookResult.blockingErrors.length === 0
+      ) {
+        logEvent('tengu_stop_hook_block_count', {
+          count: stopHookBlockingCount,
+          is_subagent: Boolean(toolUseContext.agentId),
+          hit_max_turns: false,
+        })
+      }
+
       if (stopHookResult.preventContinuation) {
         return { reason: 'stop_hook_prevented' }
       }
@@ -1701,6 +1726,11 @@ async function* queryLoop(
         const nextTurnCount = turnCount + 1
         // Check maxTurns before continuing after a blocking stop hook
         if (maxTurns && nextTurnCount > maxTurns) {
+          logEvent('tengu_stop_hook_block_count', {
+            count: stopHookBlockingCount + 1,
+            is_subagent: Boolean(toolUseContext.agentId),
+            hit_max_turns: true,
+          })
           yield createAttachmentMessage({
             type: 'max_turns_reached',
             maxTurns,
@@ -1726,6 +1756,7 @@ async function* queryLoop(
           maxOutputTokensOverride: undefined,
           pendingToolUseSummary: undefined,
           stopHookActive: true,
+          stopHookBlockingCount: stopHookBlockingCount + 1,
           turnCount: nextTurnCount,
           transition: { reason: 'stop_hook_blocking' },
         }
@@ -1764,6 +1795,7 @@ async function* queryLoop(
             maxOutputTokensOverride: undefined,
             pendingToolUseSummary: undefined,
             stopHookActive: undefined,
+            stopHookBlockingCount: 0,
             turnCount,
             transition: { reason: 'token_budget_continuation' },
           }
@@ -2272,6 +2304,7 @@ async function* queryLoop(
       pendingToolUseSummary: nextPendingToolUseSummary,
       maxOutputTokensOverride: undefined,
       stopHookActive,
+      stopHookBlockingCount: 0,
       transition: { reason: 'next_turn' },
     }
     state = next
