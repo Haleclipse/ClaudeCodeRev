@@ -531,11 +531,11 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .boolean()
         .optional()
         .describe('Disable all hooks and statusLine execution'),
-      disableBackgroundAgents: z
+      disableAgentView: z
         .boolean()
         .optional()
         .describe(
-          'Disable the background-agents fleet (`claude agents`, `--bg`, /background, the on-demand daemon). Typically set in managed settings. Equivalent to CLAUDE_CODE_DISABLE_AGENTS_FLEET=1.',
+          'Disable agent view (`claude agents`, `--bg`, /background, the on-demand daemon). Typically set in managed settings. Equivalent to CLAUDE_CODE_DISABLE_AGENT_VIEW=1.',
         ),
       disableRemoteControl: z
         .boolean()
