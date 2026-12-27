@@ -16,6 +16,7 @@ import type { SystemAPIErrorMessage } from 'src/types/message.js'
 import { formatDuration, formatResetTime } from 'src/utils/format.js'
 import { useInterval } from 'usehooks-ts'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
+import { LinkifiedText } from '../LinkifiedText.js'
 import { MessageResponse } from '../MessageResponse.js'
 
 const MAX_API_ERROR_CHARS = 1000
@@ -95,11 +96,11 @@ export function SystemAPIErrorMessage({
   return (
     <MessageResponse>
       <Box flexDirection="column">
-        <Text color="error">
+        <LinkifiedText color="error">
           {truncated
             ? formatted.slice(0, MAX_API_ERROR_CHARS) + '…'
             : formatted}
-        </Text>
+        </LinkifiedText>
         {truncated && <CtrlOToExpand />}
         {retryLine}
       </Box>

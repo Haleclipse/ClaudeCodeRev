@@ -36,6 +36,7 @@ import {
 import { isMacOsKeychainLocked } from '../../utils/secureStorage/macOsKeychainStorage.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
 import { InterruptedByUser } from '../InterruptedByUser.js'
+import { LinkifiedText } from '../LinkifiedText.js'
 import { Markdown } from '../Markdown.js'
 import { MessageResponse } from '../MessageResponse.js'
 import {
@@ -209,13 +210,13 @@ export function AssistantTextMessage({
         return (
           <MessageResponse>
             <Box flexDirection="column">
-              <Text color="error">
+              <LinkifiedText color="error">
                 {text === API_ERROR_MESSAGE_PREFIX
                   ? `${API_ERROR_MESSAGE_PREFIX}: Please wait a moment and try again.`
                   : truncated
                     ? text.slice(0, MAX_API_ERROR_CHARS) + '…'
                     : text}
-              </Text>
+              </LinkifiedText>
               {truncated && <CtrlOToExpand />}
             </Box>
           </MessageResponse>
