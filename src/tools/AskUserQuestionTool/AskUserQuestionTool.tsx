@@ -13,7 +13,9 @@ import { Box, Text } from '../../ink.js'
 import type { Tool } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
+import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
 import {
+  ASK_USER_QUESTION_LEAN_GUIDANCE,
   ASK_USER_QUESTION_TOOL_CHIP_WIDTH,
   ASK_USER_QUESTION_TOOL_NAME,
   ASK_USER_QUESTION_TOOL_PROMPT,
@@ -218,14 +220,21 @@ export const AskUserQuestionTool: Tool<InputSchema, Output> = buildTool({
   async description() {
     return DESCRIPTION
   },
-  async prompt() {
+  async prompt({ model }) {
+    const leanGuidance = isLeanPromptEnabled(model)
+      ? ASK_USER_QUESTION_LEAN_GUIDANCE
+      : ''
     const format = getQuestionPreviewFormat()
     if (format === undefined) {
       // SDK consumer that hasn't opted into a preview format — omit preview
       // guidance (they may not render the field at all).
-      return ASK_USER_QUESTION_TOOL_PROMPT
+      return ASK_USER_QUESTION_TOOL_PROMPT + leanGuidance
     }
-    return ASK_USER_QUESTION_TOOL_PROMPT + PREVIEW_FEATURE_PROMPT[format]
+    return (
+      ASK_USER_QUESTION_TOOL_PROMPT +
+      leanGuidance +
+      PREVIEW_FEATURE_PROMPT[format]
+    )
   },
   get inputSchema(): InputSchema {
     return inputSchema()

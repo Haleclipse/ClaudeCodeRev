@@ -459,7 +459,6 @@ ${CYBER_RISK_INSTRUCTION}
  - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.
  - Tools run behind a user-selected permission mode; a denied call means the user declined it — adjust, don't retry verbatim.
  - \`<system-reminder>\` tags in messages and tool results are injected by the harness, not the user. Hooks may intercept tool calls; treat hook output as user feedback.
- - If the conversation grows long, automatic context compaction will be triggered.
  - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.
  - Reference code as \`file_path:line_number\` — it's clickable.`
 }
@@ -557,8 +556,8 @@ export async function getSystemPrompt(
     systemPromptSection('scratchpad', () => getScratchpadInstructions()),
     systemPromptSection('frc', () => getFunctionResultClearingSection(model)),
     systemPromptSection(
-      'summarize_tool_results',
-      () => SUMMARIZE_TOOL_RESULTS_SECTION,
+      'context_management',
+      () => CONTEXT_MANAGEMENT_SECTION,
     ),
     ...(feature('TOKEN_BUDGET')
       ? [
@@ -970,8 +969,8 @@ function getFunctionResultClearingSection(model: string): string | null {
 Old tool results will be automatically cleared from context to free up space. The ${config.keepRecent} most recent results are always kept.`
 }
 
-const SUMMARIZE_TOOL_RESULTS_SECTION = `# Context management
-When working with tool results, write down any important information you might need later in your response, as the original tool result may be cleared later.`
+const CONTEXT_MANAGEMENT_SECTION = `# Context management
+When the conversation grows long, some or all of the current context is summarized; the summary, along with any remaining unsummarized context, is provided in the next context window so work can continue — you don't need to wrap up early or hand off mid-task.`
 
 function getBriefSection(): string | null {
   // Whenever the tool is available, the model is told to use it. The
