@@ -505,7 +505,10 @@ export function getSnippetForTwoFileDiff(
   const cutoff = full.lastIndexOf('\n', DIFF_SNIPPET_MAX_BYTES)
   const kept =
     cutoff > 0 ? full.slice(0, cutoff) : full.slice(0, DIFF_SNIPPET_MAX_BYTES)
-  const remaining = countCharInString(full, '\n', kept.length) + 1
+  // Count from just past the cut, so the newline at the cut is not a line
+  let skipped = 1
+  let tail = 1
+  const remaining = countCharInString(full, '\n', kept.length + skipped) + tail
   return `${kept}\n\n... [${remaining} lines truncated] ...`
 }
 
