@@ -24,6 +24,12 @@ const SILENCE_THRESHOLD = 0.15
 let smoothedLevel = 0
 let wasRecording = false
 
+/** Forget the level and the last recording state once recording is over. */
+export function resetVoiceCursor(): void {
+  smoothedLevel = 0
+  wasRecording = false
+}
+
 /**
  * The voice-mode cursor: a single-bar waveform of the latest audio level,
  * animated while recording. Returns the ref of the animated box and, while the

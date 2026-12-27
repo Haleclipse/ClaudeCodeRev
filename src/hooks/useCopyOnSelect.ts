@@ -1,10 +1,42 @@
 import { useEffect, useRef } from 'react'
 import { useResolvedTheme } from '../components/design-system/ThemeProvider.js'
+import type { Notification } from '../context/notifications.js'
 import type { useSelection } from '../ink/hooks/use-selection.js'
+import { getClipboardPath } from '../ink/termio/osc.js'
 import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { getGlobalConfig } from '../utils/config.js'
+import { countGraphemes } from '../utils/intl.js'
 
 type Selection = ReturnType<typeof useSelection>
+
+/** The notification for `text` just copied to the clipboard. */
+export function selectionCopiedNotification(text: string) {
+  // getClipboardPath reads env synchronously — predicts what setClipboard
+  // did (native pbcopy / tmux load-buffer / raw OSC 52) so we can tell
+  // the user whether paste will Just Work or needs prefix+].
+  const path = getClipboardPath()
+  const n = countGraphemes(text)
+  const unit = n === 1 ? 'char' : 'chars'
+  let msg: string
+  switch (path) {
+    case 'native':
+      msg = `copied ${n} ${unit} to clipboard`
+      break
+    case 'tmux-buffer':
+      msg = `copied ${n} ${unit} to tmux buffer · paste with prefix + ]`
+      break
+    case 'osc52':
+      msg = `sent ${n} ${unit} via OSC 52 · check terminal clipboard settings if paste fails`
+      break
+  }
+  return {
+    key: 'selection-copied',
+    text: msg,
+    color: 'suggestion',
+    priority: 'immediate',
+    timeoutMs: path === 'native' ? 2000 : 4000,
+  } satisfies Notification
+}
 
 /**
  * Auto-copy the selection to the clipboard when the user finishes dragging
@@ -20,8 +52,7 @@ type Selection = ReturnType<typeof useSelection>
  * drag-finish. copiedRef guards against double-firing on spurious notifies.
  *
  * onCopied is optional — when omitted, copy is silent (clipboard is written
- * but no toast/notification fires). FleetView uses this silent mode; the
- * fullscreen REPL passes showCopiedToast for user feedback.
+ * but no toast/notification fires).
  */
 export function useCopyOnSelect(
   selection: Selection,

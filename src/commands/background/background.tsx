@@ -70,6 +70,8 @@ export async function spawnBackgroundFork(
   via: 'command' | 'left_arrow',
   messages: Message[],
   sessionId?: string,
+  /** Lets the fork take over a Remote Control session. */
+  reattachEnv?: Record<string, string>,
 ): Promise<
   | { ok: true; short: string; handedOff: boolean; hadWorktree: boolean }
   | { ok: false; error: string }
@@ -102,6 +104,7 @@ export async function spawnBackgroundFork(
           }
         : undefined,
     },
+    reattachEnv,
   ).catch(error => ({
     ok: false as const,
     error: `Couldn't background — ${errorMessage(error)}`,

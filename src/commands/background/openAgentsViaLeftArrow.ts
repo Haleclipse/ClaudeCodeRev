@@ -3,7 +3,9 @@
 import { randomUUID } from 'crypto'
 import { rm } from 'fs/promises'
 import { getOriginalCwd } from '../../bootstrap/state.js'
+import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { preSeedReplBgJob } from '../../cli/bg.js'
+import { bridgeReattachEnv } from '../../jobs/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { Message } from '../../types/message.js'
@@ -12,6 +14,7 @@ import type { EffortValue } from '../../utils/effort.js'
 import { logError } from '../../utils/log.js'
 import { relaunchSession } from '../../utils/relaunch.js'
 import { isTranscriptPersistenceDisabled } from '../../utils/sessionStorage.js'
+import { withTimeout } from '../../utils/sleep.js'
 import { getCurrentWorktreeSession } from '../../utils/worktree.js'
 import { deriveBackgroundSeed, spawnBackgroundFork } from './background.js'
 import {
@@ -61,6 +64,13 @@ export async function openAgentsViaLeftArrow(
   } catch (error) {
     return `Cannot open agents — ${error instanceof Error ? error.message : String(error)}`
   }
+  logEvent('tengu_open_agents_via_left', { was_empty: seed === null })
+  // A Remote Control session goes to the background session: hand it over
+  const bridge = getReplBridgeHandle()
+  if (bridge) {
+    await withTimeout(bridge.flush(), 2000, 'bridge flush').catch(() => {})
+    void bridge.teardown({ skipArchive: true })
+  }
   void spawnBackgroundFork(
     jobSeed,
     null,
@@ -68,13 +78,16 @@ export async function openAgentsViaLeftArrow(
     'left_arrow',
     messages,
     sessionId,
+    bridgeReattachEnv(
+      bridge?.bridgeSessionId,
+      bridge?.getLastSequenceNum(),
+    ),
   ).then(result => {
     if (!result.ok) {
       void rm(jobDir, { recursive: true, force: true }).catch(() => {})
       logError(new Error(`background spawn failed: ${result.error}`))
     }
   })
-  logEvent('tengu_open_agents_via_left', { was_empty: seed === null })
   if (
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_leftarrow_inprocess', true)
   ) {

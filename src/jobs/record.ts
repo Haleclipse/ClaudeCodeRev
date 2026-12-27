@@ -229,6 +229,9 @@ export function withPendingReply(state: JobState, text: string): JobState {
 export const RECAP_TRIGGER_FILE = 'recap.trigger'
 export const JOB_NOT_RUNNING_MESSAGE =
   "That session isn't running — respawn it first"
+/** A reply to a peer session without a socket. */
+export const JOB_IN_OTHER_TERMINAL_MESSAGE =
+  "Can't send — that session is running in another terminal"
 
 /**
  * Send `text` to a job: over its UDS socket for a `peer` record, otherwise
@@ -245,8 +248,8 @@ export async function replyToJob(
 ): Promise<string | null> {
   if (record?.backend === 'peer') {
     if (!record.sock) {
-      logFeatureBad('job_reply', 'job_reply_peer_no_sock')
-      return "Can't send — that session is running in another terminal"
+      logFeatureOk('job_reply')
+      return JOB_IN_OTHER_TERMINAL_MESSAGE
     }
     try {
       await sendToUdsSocket(record.sock, text)

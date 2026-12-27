@@ -2,6 +2,7 @@ import React, { type RefObject, useEffect, useRef } from 'react'
 import { useNotifications } from '../context/notifications.js'
 import { useIsSearchOverlayActive } from '../context/overlayContext.js'
 import {
+  selectionCopiedNotification,
   useCopyOnSelect,
   useSelectionBgColor,
 } from '../hooks/useCopyOnSelect.js'
@@ -36,7 +37,6 @@ import {
 } from '../services/tips/tipHistory.js'
 import { getGlobalConfig } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
-import { countGraphemes } from '../utils/intl.js'
 import {
   recordPageJump,
   recordScroll,
@@ -477,28 +477,10 @@ export function ScrollKeybindingHandler({
   useScrollArrowsHint(addNotification)
 
   function showCopiedToast(text: string, isAutoCopy = false): void {
-    // getClipboardPath reads env synchronously — predicts what setClipboard
-    // did (native pbcopy / tmux load-buffer / raw OSC 52) so we can tell
-    // the user whether paste will Just Work or needs prefix+].
-    const path = getClipboardPath()
-    const n = countGraphemes(text)
-    const unit = n === 1 ? 'char' : 'chars'
-    let msg: string
-    switch (path) {
-      case 'native':
-        msg = `copied ${n} ${unit} to clipboard`
-        break
-      case 'tmux-buffer':
-        msg = `copied ${n} ${unit} to tmux buffer · paste with prefix + ]`
-        break
-      case 'osc52':
-        msg = `sent ${n} ${unit} via OSC 52 · check terminal clipboard settings if paste fails`
-        break
-    }
-    let timeoutMs = path === 'native' ? 2000 : 4000
+    const notification = selectionCopiedNotification(text)
     if (
       isAutoCopy &&
-      path === 'native' &&
+      getClipboardPath() === 'native' &&
       getGlobalConfig().copyOnSelect === undefined
     ) {
       if (autoCopyHintCountRef.current === -1) {
@@ -514,17 +496,15 @@ export function ScrollKeybindingHandler({
       }
       if (autoCopyHintCountRef.current < AUTO_COPY_HINT_MAX_PER_SESSION) {
         autoCopyHintCountRef.current++
-        msg += ' · disable auto-copy in /config'
-        timeoutMs = 4000
+        addNotification({
+          ...notification,
+          text: `${notification.text} · disable auto-copy in /config`,
+          timeoutMs: 4000,
+        })
+        return
       }
     }
-    addNotification({
-      key: 'selection-copied',
-      text: msg,
-      color: 'suggestion',
-      priority: 'immediate',
-      timeoutMs,
-    })
+    addNotification(notification)
   }
 
   function copyAndToast(): void {

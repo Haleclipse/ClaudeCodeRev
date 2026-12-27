@@ -29,6 +29,7 @@ import { EXIT_COMMAND_ALIASES } from '../commands/exit/index.js'
 import { resolveLauncher } from '../commands/update/update.js'
 import { getSkillToolCommands } from '../commands.js'
 import { AutoUpdaterWrapper } from '../components/AutoUpdaterWrapper.js'
+import { CurrentNotification } from '../components/CurrentNotification.js'
 import { Byline } from '../components/design-system/Byline.js'
 import { Badge } from '../components/design-system/Badge.js'
 import { DiffStat } from '../components/design-system/DiffStat.js'
@@ -41,6 +42,10 @@ import {
   prependModeCharacterToInput,
 } from '../components/PromptInput/inputModes.js'
 import { PromptInputFooterSuggestions } from '../components/PromptInput/PromptInputFooterSuggestions.js'
+import {
+  VoiceIndicator,
+  VoiceWarmupHint,
+} from '../components/PromptInput/VoiceIndicator.js'
 import { SearchBox } from '../components/SearchBox.js'
 import { getDefaultCharacters } from '../components/Spinner/utils.js'
 import { formatToolUseSummary } from '../components/tasks/RemoteSessionDetailDialog.js'
@@ -49,6 +54,11 @@ import {
   BULLET_OPERATOR,
   FRAME_ICON,
 } from '../constants/figures.js'
+import {
+  NotificationsProvider,
+  useNotifications,
+} from '../context/notifications.js'
+import { useVoiceState } from '../context/voice.js'
 import { holdDaemonLease } from '../daemon/link.js'
 import {
   expandPastedTextRefs,
@@ -56,11 +66,21 @@ import {
   formatPastedTextRef,
   getPastedTextRefNumLines,
 } from '../history.js'
-import { useCopyOnSelect, useSelectionBgColor } from '../hooks/useCopyOnSelect.js'
+import {
+  selectionCopiedNotification,
+  useCopyOnSelect,
+  useSelectionBgColor,
+} from '../hooks/useCopyOnSelect.js'
 import { useDoublePress } from '../hooks/useDoublePress.js'
 import { usePasteHandler } from '../hooks/usePasteHandler.js'
 import { useSearchInput } from '../hooks/useSearchInput.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
+import { resetVoiceCursor, useVoiceCursor } from '../hooks/useVoiceCursor.js'
+import { useVoiceEnabled } from '../hooks/useVoiceEnabled.js'
+import {
+  useVoiceIntegration,
+  useVoiceKeybindingHandler,
+} from '../hooks/useVoiceIntegration.js'
 import { AlternateScreen } from '../ink/components/AlternateScreen.js'
 import type { DOMElement } from '../ink/dom.js'
 import type { ClickEvent } from '../ink/events/click-event.js'
@@ -117,6 +137,7 @@ import {
 import {
   attachToJob,
   deleteJob,
+  JOB_IN_OTHER_TERMINAL_MESSAGE,
   JOB_NOT_RUNNING_MESSAGE,
   listLiveJobIds,
   replyToJob,
@@ -148,12 +169,15 @@ import '../routines/triggers.js'
 import {
   logFeatureBad,
   logFeatureOk,
+  logFeatureSad,
 } from '../services/analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
+// Side-effect import; no visible usage.
+import '../services/policyLimits/index.js'
 import { AppStateProvider } from '../state/AppState.js'
 import { useAppState } from '../state/appStoreContext.js'
 import type { AppState } from '../state/AppStateStore.js'
@@ -2227,7 +2251,7 @@ export function FleetView({
     },
     [groupMode, setGroupMode] = useState<GroupMode>(
       () =>
-        initialGroupMode ?? getGlobalConfig().fleetViewGroupMode ?? 'directory',
+        initialGroupMode ?? getGlobalConfig().fleetViewGroupMode ?? 'state',
     ),
     groupModeRef = useRef(groupMode)
   groupModeRef.current = groupMode
@@ -2302,6 +2326,48 @@ export function FleetView({
     }),
     pastedContentsRef = useRef<Record<number, PastedContent>>({}),
     nextPasteIdRef = useRef(1)
+  // Dictation into the prompt, as in the main input
+  const voiceEnabled = useVoiceEnabled()
+  const insertTextRef =
+    useRef<
+      Parameters<typeof useVoiceIntegration>[0]['insertTextRef']['current']
+    >(null)
+  insertTextRef.current = {
+    cursorOffset,
+    setInputWithCursor: (value: string, cursor: number) => {
+      setQuery(value)
+      setCursorOffset(cursor)
+    },
+    insert: () => {},
+    submit: () => {},
+  }
+  const voice = useVoiceIntegration({
+    setInputValueRaw: setQuery as React.Dispatch<React.SetStateAction<string>>,
+    inputValueRef: queryRef,
+    insertTextRef,
+  })
+  const voiceState = useVoiceState(s => s.voiceState)
+  const voiceWarmingUp = useVoiceState(s => s.voiceWarmingUp)
+  const { handleKeyDown: handleVoiceKeyDown } = useVoiceKeybindingHandler({
+    voiceHandleKeyEvent: voice.handleKeyEvent,
+    voiceCancelRecording: voice.cancelRecording,
+    stripTrailing: voice.stripTrailing,
+    resetAnchor: voice.resetAnchor,
+    // With an empty prompt, space keeps opening the peek panel
+    isActive:
+      (query.trim().length > 0 || voiceState !== 'idle') &&
+      !isPeeking &&
+      renamingId === null &&
+      attachingId === null,
+    inputValueRef: queryRef,
+  })
+  const reducedMotion = useAppState(
+    s => s.settings.prefersReducedMotion ?? false,
+  )
+  const showVoiceCursor = voiceState === 'recording' && !reducedMotion
+  useEffect(() => {
+    if (voiceState !== 'recording') resetVoiceCursor()
+  }, [voiceState])
   // Keep the prompt and the folded groups as a draft for the next run
   useEffect(() => {
     const timer = setTimeout(
@@ -2947,8 +3013,11 @@ export function FleetView({
       cancelled = true
     }
   }, [targetDir])
-  const selection = useSelection()
-  useCopyOnSelect(selection, true)
+  const { addNotification } = useNotifications(),
+    selection = useSelection()
+  useCopyOnSelect(selection, true, text =>
+    addNotification(selectionCopiedNotification(text)),
+  )
   useSelectionBgColor(selection)
   useLayoutEffect(() => {
     const ink = instances.get(process.stdout)
@@ -4321,6 +4390,7 @@ export function FleetView({
       flexGrow={1}
       tabIndex={0}
       autoFocus
+      onKeyDownCapture={handleVoiceKeyDown}
       onKeyDown={handleBoardKeyDown}
       onPaste={onPaste}
       onWheel={(e: WheelEvent) => {
@@ -4509,6 +4579,21 @@ export function FleetView({
         )}
       </ScrollBox>
       <Box flexShrink={0} flexDirection="column" marginTop={1}>
+        {/* Notifications show on the line above the prompt */}
+        <Box
+          position="absolute"
+          marginTop={-1}
+          height={1}
+          width="100%"
+          paddingLeft={2}
+          paddingRight={1}
+          flexDirection="column"
+          alignItems="flex-end"
+          justifyContent="flex-end"
+          overflow="hidden"
+        >
+          <CurrentNotification />
+        </Box>
         {suggestionList}
         <Box
           flexDirection="column"
@@ -4525,6 +4610,12 @@ export function FleetView({
             prefix={parsed ? figures.pointer : undefined}
             prefixDim={!canDispatch}
             highlights={highlights}
+            dimRange={
+              voice.interimRange
+                ? [voice.interimRange.start, voice.interimRange.end]
+                : undefined
+            }
+            cursorChar={showVoiceCursor ? <VoiceCursorChar /> : undefined}
             isFocused={!isPeeking && renamingId === null}
             isTerminalFocused={isTerminalFocused}
             width="100%"
@@ -4583,6 +4674,10 @@ export function FleetView({
             <Text color="error" wrap="truncate-end">
               {error}
             </Text>
+          ) : voiceEnabled && voiceWarmingUp ? (
+            <VoiceWarmupHint />
+          ) : voiceEnabled && voiceState !== 'idle' ? (
+            <VoiceIndicator voiceState={voiceState} />
           ) : hint ? (
             <Text dimColor>{hint}</Text>
           ) : !isPeeking && suggestions.length === 0 ? (
@@ -4722,6 +4817,10 @@ export function FleetView({
               if (failure === null) {
                 logFeatureOk('fleet_view_reply')
                 markAgentsFleetUsed()
+              } else if (failure === JOB_NOT_RUNNING_MESSAGE) {
+                logFeatureSad('fleet_view_reply', 'not_running_no_respawn')
+              } else if (failure === JOB_IN_OTHER_TERMINAL_MESSAGE) {
+                logFeatureOk('fleet_view_reply')
               } else logFeatureBad('fleet_view_reply', 'send_failed')
               void refresh()
               return failure
@@ -4732,6 +4831,12 @@ export function FleetView({
       )}
     </Box>
   )
+}
+
+/** The level cursor shown in the prompt while recording. */
+function VoiceCursorChar(): React.ReactNode {
+  const [, cursor] = useVoiceCursor()
+  return cursor ? <Text color={cursor.hex}>{cursor.char}</Text> : null
 }
 
 /** The `?` panel. */
@@ -4894,21 +4999,29 @@ export async function mountFleetView(root: Root): Promise<void> {
         currentRoot.render(
           <FullscreenGate>
             <AppStateProvider
-              initialState={appState}
+              // Notifications from before the attach are not shown again
+              initialState={
+                appState && {
+                  ...appState,
+                  notifications: { current: null, queue: [] },
+                }
+              }
               onChangeAppState={({ newState }) => {
                 appState = newState
               }}
             >
-              <KeybindingSetup>
-                <FleetView
-                  onAction={resolve}
-                  initialJobId={selectedId}
-                  initialQuery={query}
-                  initialCollapsed={collapsed}
-                  initialError={error}
-                  initialGroupMode={groupMode}
-                />
-              </KeybindingSetup>
+              <NotificationsProvider>
+                <KeybindingSetup>
+                  <FleetView
+                    onAction={resolve}
+                    initialJobId={selectedId}
+                    initialQuery={query}
+                    initialCollapsed={collapsed}
+                    initialError={error}
+                    initialGroupMode={groupMode}
+                  />
+                </KeybindingSetup>
+              </NotificationsProvider>
             </AppStateProvider>
           </FullscreenGate>,
         )
@@ -5000,13 +5113,21 @@ export async function mountFleetView(root: Root): Promise<void> {
           result = await attach(forced.short ?? action.job.id)
         } else result = { kind: 'error', msg: forced.error }
       }
-      if (result.kind === 'error') {
+      if (result.kind === 'error' && !result.ended) {
         error = result.msg
-        logFeatureBad(
-          'fleet_view_open',
-          recovered ? 'orphan_recovery_failed' : 'attach_failed',
-        )
-      } else logFeatureOk('fleet_view_open')
+        if (recovered && result.orphaned) {
+          logFeatureSad('fleet_view_open', 'recovered_then_crashed')
+        } else {
+          logFeatureBad(
+            'fleet_view_open',
+            recovered ? 'orphan_recovery_failed' : 'attach_failed',
+          )
+        }
+      } else {
+        // A job that ended, or a detach with a reason, is reported in the list
+        if (result.msg) error = result.msg
+        logFeatureOk('fleet_view_open')
+      }
       logAgentAction('detach', action.job.state, {
         attachDurationMs: Date.now() - attachedAt,
       })
