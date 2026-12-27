@@ -3,6 +3,7 @@ import {
   ansiCodesToString,
   diffAnsiCodes,
 } from '@alcalzone/ansi-tokenize'
+import { logForDebugging } from '../utils/debug.js'
 import {
   type Point,
   type Rectangle,
@@ -151,6 +152,7 @@ export class StylePool {
   private ids = new Map<string, number>()
   private styles: AnsiCode[][] = []
   private transitionCache = new Map<number, string>()
+  private overflowWarned = false
   readonly none: number
 
   constructor() {
@@ -169,6 +171,15 @@ export class StylePool {
     let id = this.ids.get(key)
     if (id === undefined) {
       const rawId = this.styles.length
+      // A packed cell keeps only 15 bits of the style ID
+      if (rawId > MAX_STYLE_INDEX && !this.overflowWarned) {
+        this.overflowWarned = true
+        logForDebugging(
+          `StylePool exceeded ${MAX_STYLE_INDEX} unique styles — packed style IDs ` +
+            'overflow the 15-bit budget in packWord1, hyperlink/width fields may be corrupt',
+          { level: 'warn' },
+        )
+      }
       this.styles.push(styles.length === 0 ? [] : styles)
       id =
         (rawId << 1) |
@@ -379,6 +390,10 @@ const STYLE_SHIFT = 17
 const HYPERLINK_SHIFT = 2
 const HYPERLINK_MASK = 0x7fff // 15 bits
 const WIDTH_MASK = 3 // 2 bits
+// Largest style ID word1 can hold, and the largest pool index (bit 0 is the
+// visible-on-space flag)
+const MAX_STYLE_ID = (1 << (32 - STYLE_SHIFT)) - 1
+const MAX_STYLE_INDEX = MAX_STYLE_ID >>> 1
 
 // Pack styleId, hyperlinkId, and width into a single Int32
 function packWord1(
