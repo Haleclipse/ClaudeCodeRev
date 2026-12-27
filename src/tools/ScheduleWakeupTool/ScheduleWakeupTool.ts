@@ -118,7 +118,7 @@ export const ScheduleWakeupTool = buildTool({
     return {
       tool_use_id: toolUseID,
       type: 'tool_result',
-      content: `Next wakeup scheduled for ${time} (in ${inSeconds}s)${clampedNote}.`,
+      content: `Next wakeup scheduled for ${time} (in ${inSeconds}s)${clampedNote}. Nothing more to do this turn — the harness re-invokes you when the wakeup fires or a task-notification arrives.`,
     }
   },
 } satisfies ToolDef<InputSchema, Output>)
