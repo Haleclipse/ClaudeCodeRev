@@ -11,6 +11,7 @@ import {
   type ContextData,
 } from '../../utils/analyzeContext.js'
 import { errorMessage } from '../../utils/errors.js'
+import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
 import { renderToAnsiString } from '../../utils/staticRender.js'
 import { formatContextAsMarkdownTable } from './formatContextAsMarkdownTable.js'
@@ -36,7 +37,11 @@ function toApiView(messages: Message[]): Message[] {
 export async function call(
   onDone: LocalJSXCommandOnDone,
   context: LocalJSXCommandContext,
+  args: string,
 ): Promise<React.ReactNode> {
+  // In fullscreen the detail sections are collapsed unless the argument is `all`
+  const collapseDetailSections =
+    isFullscreenEnvEnabled() && args.trim().toLowerCase() !== 'all'
   // An attached remote session reports the usage of its own conversation.
   const remote = getRemoteSessionHandle()
   if (remote) {
@@ -45,7 +50,11 @@ export async function call(
         subtype: 'get_context_usage',
       })) as ContextData
       const output = await renderToAnsiString(
-        <ContextVisualization data={data} isRemote />,
+        <ContextVisualization
+          data={data}
+          isRemote
+          collapseDetailSections={collapseDetailSections}
+        />,
       )
       onDone(output, {
         display: 'system',
@@ -92,7 +101,12 @@ export async function call(
 
   // Render to ANSI string to preserve colors and pass to onDone like local commands do.
   // The meta message carries a Markdown summary of the same data.
-  const output = await renderToAnsiString(<ContextVisualization data={data} />)
+  const output = await renderToAnsiString(
+    <ContextVisualization
+      data={data}
+      collapseDetailSections={collapseDetailSections}
+    />,
+  )
   onDone(output, {
     display: 'system',
     metaMessages: [formatContextAsMarkdownTable(data)],

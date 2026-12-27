@@ -101,7 +101,7 @@ function groupBySource<
       group.sort((a, b) => b.tokens - a.tokens),
     )
   }
-  // Return groups in consistent order
+  // Return groups in consistent order, followed by any other group
   const orderedGroups = new Map<string, T[]>()
   for (const source of SOURCE_DISPLAY_ORDER) {
     const group = groups.get(source)
@@ -109,18 +109,46 @@ function groupBySource<
       orderedGroups.set(source, group)
     }
   }
+  for (const [key, group] of groups) {
+    if (!orderedGroups.has(key)) orderedGroups.set(key, group)
+  }
   return orderedGroups
+}
+
+/** A collapsed detail section: the item count and their tokens on one line */
+function DetailSummary({
+  count,
+  noun,
+  tokens,
+}: {
+  count: number
+  noun: string
+  tokens: number
+}): React.ReactNode {
+  return (
+    <Tree variant="tree">
+      <Tree.Node dimColor>
+        {count} {plural(count, noun)} · {formatTokens(tokens)} tokens
+      </Tree.Node>
+    </Tree>
+  )
 }
 
 interface Props {
   data: ContextData
   /** The data came from an attached remote session. */
   isRemote?: boolean
+  /**
+   * The MCP tool, custom agent, memory file and skill sections show a one-line
+   * summary instead of their lists.
+   */
+  collapseDetailSections?: boolean
 }
 
 export function ContextVisualization({
   data,
   isRemote = false,
+  collapseDetailSections = false,
 }: Props): React.ReactNode {
   const {
     categories,
@@ -157,6 +185,13 @@ export function ContextVisualization({
   const autocompactCategory = categories.find(
     cat => cat.name === RESERVED_CATEGORY_NAME,
   )
+  // Whether any section has a list that collapsing hides
+  const hasDetailSections =
+    mcpTools.length > 0 ||
+    agents.length > 0 ||
+    memoryFiles.length > 0 ||
+    (skills?.tokens ?? 0) > 0 ||
+    ("external" === 'ant' && (systemPromptSections?.length ?? 0) > 0)
 
   return (
     <Box flexDirection="column" paddingLeft={1}>
@@ -278,6 +313,16 @@ export function ContextVisualization({
                 · /mcp{hasDeferredMcpTools ? ' (loaded on-demand)' : ''}
               </Text>
             </Box>
+            {collapseDetailSections ? (
+              <DetailSummary
+                count={mcpTools.length}
+                noun="tool"
+                tokens={mcpTools
+                  .filter(t => !hasDeferredMcpTools || t.isLoaded)
+                  .reduce((total, t) => total + t.tokens, 0)}
+              />
+            ) : (
+              <>
             {/* Show loaded tools first */}
             {mcpTools.some(t => t.isLoaded) && (
               <Box flexDirection="column" marginTop={1}>
@@ -323,6 +368,8 @@ export function ContextVisualization({
                   </Tree.Node>
                 ))}
               </Tree>
+            )}
+              </>
             )}
           </Box>
         )}
@@ -377,12 +424,14 @@ export function ContextVisualization({
           "external" === 'ant' && (
             <Box flexDirection="column" marginTop={1}>
               <Text bold>[ANT-ONLY] System prompt sections</Text>
-              {systemPromptSections.map((section, i) => (
-                <Box key={i}>
-                  <Text>└ {section.name}: </Text>
-                  <Text dimColor>{formatTokens(section.tokens)} tokens</Text>
-                </Box>
-              ))}
+              {collapseDetailSections
+                ? null
+                : systemPromptSections.map((section, i) => (
+                    <Box key={i}>
+                      <Text>└ {section.name}: </Text>
+                      <Text dimColor>{formatTokens(section.tokens)} tokens</Text>
+                    </Box>
+                  ))}
             </Box>
           )}
 
@@ -392,22 +441,30 @@ export function ContextVisualization({
               <Text bold>Custom agents</Text>
               <Text dimColor> · /agents</Text>
             </Box>
-            {Array.from(groupBySource(agents).entries()).map(
-              ([sourceDisplay, sourceAgents]) => (
-                <Box key={sourceDisplay} flexDirection="column" marginTop={1}>
-                  <Text dimColor>{sourceDisplay}</Text>
-                  <Tree variant="tree">
-                    {sourceAgents.map((agent, i) => (
-                      <Tree.Node key={i}>
-                        <Text>
-                          {agent.agentType}:{' '}
-                          <Text dimColor>{formatTokens(agent.tokens)} tokens</Text>
-                        </Text>
-                      </Tree.Node>
-                    ))}
-                  </Tree>
-                </Box>
-              ),
+            {collapseDetailSections ? (
+              <DetailSummary
+                count={agents.length}
+                noun="agent"
+                tokens={agents.reduce((total, a) => total + a.tokens, 0)}
+              />
+            ) : (
+              Array.from(groupBySource(agents).entries()).map(
+                ([sourceDisplay, sourceAgents]) => (
+                  <Box key={sourceDisplay} flexDirection="column" marginTop={1}>
+                    <Text dimColor>{sourceDisplay}</Text>
+                    <Tree variant="tree">
+                      {sourceAgents.map((agent, i) => (
+                        <Tree.Node key={i}>
+                          <Text>
+                            {agent.agentType}:{' '}
+                            <Text dimColor>{formatTokens(agent.tokens)} tokens</Text>
+                          </Text>
+                        </Tree.Node>
+                      ))}
+                    </Tree>
+                  </Box>
+                ),
+              )
             )}
           </Box>
         )}
@@ -418,16 +475,24 @@ export function ContextVisualization({
               <Text bold>Memory files</Text>
               <Text dimColor> · /memory</Text>
             </Box>
-            <Tree variant="tree">
-              {memoryFiles.map((file, i) => (
-                <Tree.Node key={i}>
-                  <Text>
-                    {getDisplayPath(file.path)}:{' '}
-                    <Text dimColor>{formatTokens(file.tokens)} tokens</Text>
-                  </Text>
-                </Tree.Node>
-              ))}
-            </Tree>
+            {collapseDetailSections ? (
+              <DetailSummary
+                count={memoryFiles.length}
+                noun="file"
+                tokens={memoryFiles.reduce((total, f) => total + f.tokens, 0)}
+              />
+            ) : (
+              <Tree variant="tree">
+                {memoryFiles.map((file, i) => (
+                  <Tree.Node key={i}>
+                    <Text>
+                      {getDisplayPath(file.path)}:{' '}
+                      <Text dimColor>{formatTokens(file.tokens)} tokens</Text>
+                    </Text>
+                  </Tree.Node>
+                ))}
+              </Tree>
+            )}
           </Box>
         )}
 
@@ -437,22 +502,30 @@ export function ContextVisualization({
               <Text bold>Skills</Text>
               <Text dimColor> · /skills</Text>
             </Box>
-            {Array.from(groupBySource(skills.skillFrontmatter).entries()).map(
-              ([sourceDisplay, sourceSkills]) => (
-                <Box key={sourceDisplay} flexDirection="column" marginTop={1}>
-                  <Text dimColor>{sourceDisplay}</Text>
-                  <Tree variant="tree">
-                    {sourceSkills.map((skill, i) => (
-                      <Tree.Node key={i}>
-                        <Text>
-                          {skill.name}:{' '}
-                          <Text dimColor>{formatTokens(skill.tokens)} tokens</Text>
-                        </Text>
-                      </Tree.Node>
-                    ))}
-                  </Tree>
-                </Box>
-              ),
+            {collapseDetailSections ? (
+              <DetailSummary
+                count={skills.skillFrontmatter.length}
+                noun="skill"
+                tokens={skills.tokens}
+              />
+            ) : (
+              Array.from(groupBySource(skills.skillFrontmatter).entries()).map(
+                ([sourceDisplay, sourceSkills]) => (
+                  <Box key={sourceDisplay} flexDirection="column" marginTop={1}>
+                    <Text dimColor>{sourceDisplay}</Text>
+                    <Tree variant="tree">
+                      {sourceSkills.map((skill, i) => (
+                        <Tree.Node key={i}>
+                          <Text>
+                            {skill.name}:{' '}
+                            <Text dimColor>{formatTokens(skill.tokens)} tokens</Text>
+                          </Text>
+                        </Tree.Node>
+                      ))}
+                    </Tree>
+                  </Box>
+                ),
+              )
             )}
           </Box>
         )}
@@ -528,6 +601,11 @@ export function ContextVisualization({
                   ))}
               </Box>
             )}
+          </Box>
+        )}
+        {collapseDetailSections && hasDetailSections && (
+          <Box marginTop={1}>
+            <Text dimColor>/context all to expand</Text>
           </Box>
         )}
       </Box>
