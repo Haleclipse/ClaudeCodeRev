@@ -187,8 +187,7 @@ import { useDebounceCallback } from 'usehooks-ts'
 import { getSystemPrompt } from '../constants/prompts.js'
 import { buildEffectiveSystemPrompt } from '../utils/systemPrompt.js'
 import { getSystemContext, getUserContext } from '../context.js'
-import { getMemoryFiles } from '../utils/claudemd.js'
-import { POLICY_HELPER_MEMORY_PATH } from '../utils/settings/policyHelper.js'
+import { getMemoryFiles, isSyntheticMemoryPath } from '../utils/claudemd.js'
 import { getImageLimits } from '../utils/model/imageLimits.js'
 import { getRuntimeMainLoopModel } from '../utils/model/model.js'
 import { startBackgroundHousekeeping } from '../utils/backgroundHousekeeping.js'
@@ -5711,7 +5710,7 @@ export function REPL({
     }
     for (const file of memoryFiles) {
       // The policy helper's instructions have no file on disk
-      if (file.path === POLICY_HELPER_MEMORY_PATH) continue
+      if (isSyntheticMemoryPath(file.path)) continue
       // When the injected content doesn't match disk (stripped HTML comments,
       // stripped frontmatter, MEMORY.md truncation), cache the RAW disk bytes
       // with isPartialView so Edit/Write require a real Read first while
