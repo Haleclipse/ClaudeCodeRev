@@ -13,6 +13,7 @@ import {
 } from './model/providers.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
+import { resolveEffortOption } from './cliOptionResolvers.js'
 import { getTotalOutputTokens } from '../bootstrap/state.js'
 import { isWritableRemoteSession } from '../remote/remoteSessionHandle.js'
 import type { EffortLevel } from 'src/entrypoints/sdk/runtimeTypes.js'
@@ -172,12 +173,6 @@ export function toPersistableEffort(
   return undefined
 }
 
-export function getInitialEffortSetting(): EffortLevel | undefined {
-  // toPersistableEffort filters 'max' for non-ants on read, so a manually
-  // edited settings.json doesn't leak session-scoped max into a fresh session.
-  return toPersistableEffort(getInitialSettings().effortLevel)
-}
-
 /**
  * Decide what effort level (if any) to persist when the user selects a model
  * in ModelPicker. Keeps an explicit prior /effort choice sticky even when it
@@ -316,15 +311,18 @@ export function persistEffortLevel(
  * unpinOpus47LaunchEffort; otherwise falls back to the effort setting.
  */
 export function resolveEffortFlag(flag: unknown): EffortValue | undefined {
-  const parsed = parseEffortValue(flag)
-  if (parsed !== undefined) {
+  if (parseEffortValue(flag) !== undefined) {
     saveGlobalConfig(current =>
       current.unpinOpus47LaunchEffort
         ? current
         : { ...current, unpinOpus47LaunchEffort: true },
     )
   }
-  return parsed ?? getInitialEffortSetting()
+  return resolveEffortOption({
+    cli: { effort: flag },
+    env: process.env,
+    settings: getInitialSettings(),
+  })
 }
 
 /**
