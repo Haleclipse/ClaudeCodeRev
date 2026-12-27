@@ -410,7 +410,7 @@ export async function clearTokenlessOAuthEntry(
   serverConfig: McpSSEServerConfig | McpHTTPServerConfig,
 ): Promise<void> {
   const serverKey = getServerKey(serverName, serverConfig)
-  const entry = getSecureStorage().read()?.mcpOAuth?.[serverKey]
+  const entry = (await getSecureStorage().readAsync())?.mcpOAuth?.[serverKey]
   if (!entry || entry.accessToken || entry.refreshToken) return
   try {
     await getSecureStorage().mutate(current => {
@@ -536,7 +536,7 @@ export async function revokeServerTokens(
   { preserveStepUpState = false }: { preserveStepUpState?: boolean } = {},
 ): Promise<void> {
   const storage = getSecureStorage()
-  const existingData = storage.read()
+  const existingData = await storage.readAsync()
   if (!existingData?.mcpOAuth) {
     logFeatureOk('mcp_oauth_revoke')
     return
@@ -798,14 +798,14 @@ async function performMCPXaaAuth(
     )
   }
 
-  const clientConfig = getMcpClientConfig(serverName, serverConfig)
+  const clientConfig = await getMcpClientConfig(serverName, serverConfig)
   const clientSecret = clientConfig?.clientSecret
   if (!clientSecret) {
     // Diagnostic context for serverKey mismatch debugging. Only computed
     // on the error path so there's no perf cost on success.
     const wantedKey = getServerKey(serverName, serverConfig)
     const haveKeys = Object.keys(
-      getSecureStorage().read()?.mcpOAuthClientConfig ?? {},
+      (await getSecureStorage().readAsync())?.mcpOAuthClientConfig ?? {},
     )
     const headersForLogging = mapValues(serverConfig.headers ?? {}, (v, k) =>
       k.toLowerCase() === 'authorization' ? '[REDACTED]' : v,
@@ -823,12 +823,13 @@ async function performMCPXaaAuth(
 
   // IdP client secret lives in a separate keychain slot (keyed by IdP issuer),
   // NOT the AS secret — different trust domain. Optional: if absent, PKCE-only.
-  const idpClientSecret = getIdpClientSecret(idp.issuer)
+  const idpClientSecret = await getIdpClientSecret(idp.issuer)
 
   // Acquire id_token (cached or via one OIDC browser pop at the IdP).
   // Peek the cache first so we can report idTokenCacheHit in analytics before
   // acquireIdpIdToken potentially writes a fresh one.
-  const idTokenCacheHit = getCachedIdpIdToken(idp.issuer) !== undefined
+  const idTokenCacheHit =
+    (await getCachedIdpIdToken(idp.issuer)) !== undefined
 
   let failureStage: XaaFailureStage = 'idp_login'
   try {
@@ -1034,7 +1035,7 @@ export async function performMCPOAuthFlow(
   // a step-up 401, so we can use it here instead of making an extra probe request.
   const storage = getSecureStorage()
   const serverKey = getServerKey(serverName, serverConfig)
-  const cachedEntry = storage.read()?.mcpOAuth?.[serverKey]
+  const cachedEntry = (await storage.readAsync())?.mcpOAuth?.[serverKey]
   const cachedStepUpScope = cachedEntry?.stepUpScope
   const cachedResourceMetadataUrl =
     cachedEntry?.discoveryState?.resourceMetadataUrl
@@ -1672,7 +1673,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
 
   async clientInformation(): Promise<OAuthClientInformation | undefined> {
     const storage = getSecureStorage()
-    const data = storage.read()
+    const data = await storage.readAsync()
     const serverKey = getServerKey(this.serverName, this.serverConfig)
     const configClientSecret =
       data?.mcpOAuthClientConfig?.[serverKey]?.clientSecret
@@ -2000,7 +2001,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
     const idp = getXaaIdpSettings()
     if (!idp) return undefined // config was removed mid-session
 
-    const idToken = getCachedIdpIdToken(idp.issuer)
+    const idToken = await getCachedIdpIdToken(idp.issuer)
     if (!idToken) {
       logMCPDebug(
         this.serverName,
@@ -2010,7 +2011,10 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
     }
 
     const clientId = this.serverConfig.oauth?.clientId
-    const clientConfig = getMcpClientConfig(this.serverName, this.serverConfig)
+    const clientConfig = await getMcpClientConfig(
+      this.serverName,
+      this.serverConfig,
+    )
     if (!clientId || !clientConfig?.clientSecret) {
       logMCPDebug(
         this.serverName,
@@ -2019,7 +2023,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
       return undefined // shouldn't happen if `mcp add` was correct
     }
 
-    const idpClientSecret = getIdpClientSecret(idp.issuer)
+    const idpClientSecret = await getIdpClientSecret(idp.issuer)
 
     // Discover IdP token endpoint. Could cache (fetchCache.ts already
     // caches /.well-known/ requests), but OIDC metadata is cheap + idempotent.
@@ -2410,7 +2414,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
     }
 
     const storage = getSecureStorage()
-    const data = storage.read()
+    const data = await storage.readAsync()
     const serverKey = getServerKey(this.serverName, this.serverConfig)
 
     const cached = data?.mcpOAuth?.[serverKey]?.discoveryState
@@ -2486,7 +2490,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
       // Re-read tokens after acquiring lock — another process may have refreshed
       clearKeychainCache()
       const storage = getSecureStorage()
-      const data = storage.read()
+      const data = await storage.readAsync()
       const tokenData = data?.mcpOAuth?.[serverKey]
       if (tokenData) {
         const expiresIn =
@@ -2648,7 +2652,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
           )
           clearKeychainCache()
           const storage = getSecureStorage()
-          const data = storage.read()
+          const data = await storage.readAsync()
           const serverKey = getServerKey(this.serverName, this.serverConfig)
           const tokenData = data?.mcpOAuth?.[serverKey]
           if (tokenData) {
@@ -2791,12 +2795,12 @@ export async function clearMcpClientConfig(
   })
 }
 
-export function getMcpClientConfig(
+export async function getMcpClientConfig(
   serverName: string,
   serverConfig: McpSSEServerConfig | McpHTTPServerConfig,
-): { clientSecret?: string } | undefined {
+): Promise<{ clientSecret?: string } | undefined> {
   const storage = getSecureStorage()
-  const data = storage.read()
+  const data = await storage.readAsync()
   const serverKey = getServerKey(serverName, serverConfig)
   return data?.mcpOAuthClientConfig?.[serverKey]
 }

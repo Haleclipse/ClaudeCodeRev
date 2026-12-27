@@ -98,9 +98,11 @@ export function issuerKey(issuer: string): string {
  * Read a cached id_token for the given IdP issuer from secure storage.
  * Returns undefined if missing or within ID_TOKEN_EXPIRY_BUFFER_S of expiring.
  */
-export function getCachedIdpIdToken(idpIssuer: string): string | undefined {
+export async function getCachedIdpIdToken(
+  idpIssuer: string,
+): Promise<string | undefined> {
   const storage = getSecureStorage()
-  const data = storage.read()
+  const data = await storage.readAsync()
   const entry = data?.mcpXaaIdp?.[issuerKey(idpIssuer)]
   if (!entry) return undefined
   const remainingMs = entry.expiresAt - Date.now()
@@ -184,9 +186,11 @@ export async function saveIdpClientSecret(
 /**
  * Read the IdP client secret for the given issuer from secure storage.
  */
-export function getIdpClientSecret(idpIssuer: string): string | undefined {
+export async function getIdpClientSecret(
+  idpIssuer: string,
+): Promise<string | undefined> {
   const storage = getSecureStorage()
-  const data = storage.read()
+  const data = await storage.readAsync()
   return data?.mcpXaaIdpConfig?.[issuerKey(idpIssuer)]?.clientSecret
 }
 
@@ -423,7 +427,7 @@ export async function acquireIdpIdToken(
   return withFeatureHealth('mcp_xaa_idp_login', async () => {
     const { idpIssuer, idpClientId } = opts
 
-    const cached = getCachedIdpIdToken(idpIssuer)
+    const cached = await getCachedIdpIdToken(idpIssuer)
     if (cached) {
       logMCPDebug('xaa', `Using cached id_token for ${idpIssuer}`)
       return cached

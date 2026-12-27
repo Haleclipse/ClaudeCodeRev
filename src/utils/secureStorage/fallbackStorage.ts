@@ -39,24 +39,26 @@ export function createFallbackStorage(
     ): Promise<{ success: boolean; warning?: string }> {
       return mutateSecureStorage(storage, updater)
     },
-    update(data: SecureStorageData): { success: boolean; warning?: string } {
+    async update(
+      data: SecureStorageData,
+    ): Promise<{ success: boolean; warning?: string }> {
       // Capture state before update
-      const primaryDataBefore = primary.read()
+      const primaryDataBefore = await primary.readAsync()
 
-      const result = primary.update(data)
+      const result = await primary.update(data)
 
       if (result.success) {
         // Delete secondary when migrating to primary for the first time
         // This preserves credentials when sharing .claude between host and containers
         // See: https://github.com/anthropics/claude-code/issues/1414
         if (primaryDataBefore === null) {
-          secondary.delete()
+          await secondary.delete()
         }
         logFeatureOk('secure_storage_credentials_write')
         return result
       }
 
-      const fallbackResult = secondary.update(data)
+      const fallbackResult = await secondary.update(data)
 
       if (fallbackResult.success) {
         // Primary write failed but primary may still hold an *older* valid
@@ -66,7 +68,7 @@ export function createFallbackStorage(
         // /login loop (#30337). Best-effort delete; if this also fails the
         // user's keychain is in a bad state we can't fix from here.
         if (primaryDataBefore !== null) {
-          primary.delete()
+          await primary.delete()
         }
         logFeatureSad(
           'secure_storage_credentials_write',
@@ -84,9 +86,11 @@ export function createFallbackStorage(
       )
       return { success: false }
     },
-    delete(): boolean {
-      const primarySuccess = primary.delete()
-      const secondarySuccess = secondary.delete()
+    async delete(): Promise<boolean> {
+      const [primarySuccess, secondarySuccess] = await Promise.all([
+        primary.delete(),
+        secondary.delete(),
+      ])
 
       return primarySuccess || secondarySuccess
     },

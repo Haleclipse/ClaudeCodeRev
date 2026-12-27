@@ -198,7 +198,7 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
         await clearIdpIdToken(idp.issuer)
       }
 
-      const wasCached = getCachedIdpIdToken(idp.issuer) !== undefined
+      const wasCached = (await getCachedIdpIdToken(idp.issuer)) !== undefined
       if (wasCached) {
         return cliOk(
           `Already logged in to ${idp.issuer} (cached id_token still valid). Use --force to re-login.`,
@@ -210,7 +210,7 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
         await acquireIdpIdToken({
           idpIssuer: idp.issuer,
           idpClientId: idp.clientId,
-          idpClientSecret: getIdpClientSecret(idp.issuer),
+          idpClientSecret: await getIdpClientSecret(idp.issuer),
           callbackPort: idp.callbackPort,
           onAuthorizationUrl: url => {
             process.stdout.write(
@@ -229,13 +229,13 @@ export function registerMcpXaaIdpCommand(mcp: Command): void {
   xaaIdp
     .command('show')
     .description('Show the current IdP connection config')
-    .action(() => {
+    .action(async () => {
       const idp = getXaaIdpSettings()
       if (!idp) {
         return cliOk('No XAA IdP connection configured.')
       }
-      const hasSecret = getIdpClientSecret(idp.issuer) !== undefined
-      const hasIdToken = getCachedIdpIdToken(idp.issuer) !== undefined
+      const hasSecret = (await getIdpClientSecret(idp.issuer)) !== undefined
+      const hasIdToken = (await getCachedIdpIdToken(idp.issuer)) !== undefined
       process.stdout.write(`Issuer:        ${idp.issuer}\n`)
       process.stdout.write(`Client ID:     ${idp.clientId}\n`)
       if (idp.callbackPort !== undefined) {

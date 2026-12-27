@@ -9,6 +9,8 @@ export type SecureStorage = {
   mutate(
     updater: (current: SecureStorageData) => SecureStorageData,
   ): Promise<{ success: boolean; warning?: string }>
-  update(data: SecureStorageData): { success: boolean; warning?: string }
-  delete(): boolean
+  update(
+    data: SecureStorageData,
+  ): Promise<{ success: boolean; warning?: string }>
+  delete(): Promise<boolean>
 }

@@ -351,7 +351,7 @@ export async function mcpGetHandler(root: Root, name: string): Promise<void> {
       const parts: string[] = []
       if (server.oauth.clientId) {
         parts.push('client_id configured')
-        const clientConfig = getMcpClientConfig(name, server)
+        const clientConfig = await getMcpClientConfig(name, server)
         if (clientConfig?.clientSecret) parts.push('client_secret configured')
       }
       if (server.oauth.callbackPort)

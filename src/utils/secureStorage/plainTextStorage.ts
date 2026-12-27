@@ -1,6 +1,6 @@
-import { chmodSync } from 'fs'
+import { chmod } from 'fs/promises'
 import { join } from 'path'
-import { atomicWriteFileSync } from '../atomicWrite.js'
+import { atomicWriteFile } from '../atomicWrite.js'
 import { getClaudeConfigHomeDir } from '../envUtils.js'
 import { getErrnoCode } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
@@ -44,21 +44,15 @@ export const plainTextStorage = {
   ): Promise<{ success: boolean; warning?: string }> {
     return mutateSecureStorage(plainTextStorage, updater)
   },
-  update(data: SecureStorageData): { success: boolean; warning?: string } {
-    // sync IO: called from sync context (SecureStorage interface)
+  async update(
+    data: SecureStorageData,
+  ): Promise<{ success: boolean; warning?: string }> {
     try {
       const { storageDir, storagePath } = getStoragePath()
-      try {
-        getFsImplementation().mkdirSync(storageDir)
-      } catch (e: unknown) {
-        const code = getErrnoCode(e)
-        if (code !== 'EEXIST') {
-          throw e
-        }
-      }
+      await getFsImplementation().mkdir(storageDir)
 
-      atomicWriteFileSync(storagePath, jsonStringify(data), 0o600)
-      chmodSync(storagePath, 0o600)
+      await atomicWriteFile(storagePath, jsonStringify(data), 0o600)
+      await chmod(storagePath, 0o600)
       return {
         success: true,
         warning: 'Warning: Storing credentials in plaintext.',
@@ -67,11 +61,10 @@ export const plainTextStorage = {
       return { success: false }
     }
   },
-  delete(): boolean {
-    // sync IO: called from sync context (SecureStorage interface)
+  async delete(): Promise<boolean> {
     const { storagePath } = getStoragePath()
     try {
-      getFsImplementation().unlinkSync(storagePath)
+      await getFsImplementation().unlink(storagePath)
       return true
     } catch (e: unknown) {
       const code = getErrnoCode(e)

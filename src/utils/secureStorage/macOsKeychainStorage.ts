@@ -1,7 +1,7 @@
 import { logForDebugging } from '../debug.js'
 import { execFileNoThrow } from '../execFileNoThrow.js'
 import { execSyncWithDefaults_DEPRECATED } from '../execFileNoThrowPortable.js'
-import { execaSyncSafe } from '../safeExeca.js'
+import { execaSafe, execaSyncSafe } from '../safeExeca.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import {
   CREDENTIALS_SERVICE_SUFFIX,
@@ -14,7 +14,7 @@ import {
 import type { SecureStorage, SecureStorageData } from './types.js'
 import { mutateSecureStorage } from './writeLock.js'
 
-// Timeout for the synchronous keychain read, write and delete commands
+// Timeout for the keychain read, write and delete commands
 const SECURITY_TIMEOUT_MS = 2000
 
 // `security -i` reads stdin with a 4096-byte fgets() buffer (BUFSIZ on darwin).
@@ -107,7 +107,9 @@ export const macOsKeychainStorage = {
   ): Promise<{ success: boolean; warning?: string }> {
     return mutateSecureStorage(macOsKeychainStorage, updater)
   },
-  update(data: SecureStorageData): { success: boolean; warning?: string } {
+  async update(
+    data: SecureStorageData,
+  ): Promise<{ success: boolean; warning?: string }> {
     // Invalidate cache before update
     clearKeychainCache()
 
@@ -132,7 +134,7 @@ export const macOsKeychainStorage = {
 
       let result
       if (command.length <= SECURITY_STDIN_LINE_LIMIT) {
-        result = execaSyncSafe('security', ['-i'], {
+        result = await execaSafe('security', ['-i'], {
           input: command,
           stdio: ['pipe', 'pipe', 'pipe'],
           reject: false,
@@ -143,7 +145,7 @@ export const macOsKeychainStorage = {
           `Keychain payload (${jsonString.length}B JSON) exceeds security -i stdin limit; using argv`,
           { level: 'warn' },
         )
-        result = execaSyncSafe(
+        result = await execaSafe(
           'security',
           [
             'add-generic-password',
@@ -174,7 +176,7 @@ export const macOsKeychainStorage = {
       return { success: false }
     }
   },
-  delete(): boolean {
+  async delete(): Promise<boolean> {
     // Invalidate cache before delete
     clearKeychainCache()
 
@@ -183,9 +185,16 @@ export const macOsKeychainStorage = {
         CREDENTIALS_SERVICE_SUFFIX,
       )
       const username = getUsername()
-      execSyncWithDefaults_DEPRECATED(
-        `security delete-generic-password -a "${username}" -s "${storageServiceName}"`,
-        { timeout: SECURITY_TIMEOUT_MS },
+      await execFileNoThrow(
+        'security',
+        [
+          'delete-generic-password',
+          '-a',
+          username,
+          '-s',
+          storageServiceName,
+        ],
+        { timeout: SECURITY_TIMEOUT_MS, useCwd: false },
       )
       return true
     } catch (_e) {

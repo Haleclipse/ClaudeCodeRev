@@ -60,10 +60,10 @@ export function mutateSecureStorage(
   storage: SecureStorage,
   updater: (current: SecureStorageData) => SecureStorageData,
 ): Promise<{ success: boolean; warning?: string }> {
-  return withStorageWriteLock(() => {
+  return withStorageWriteLock(async () => {
     storage.invalidateCache?.()
-    const current = storage.read() ?? {}
+    const current = (await storage.readAsync()) ?? {}
     const next = updater(current)
-    return next === current ? { success: true } : storage.update(next)
+    return next === current ? { success: true } : await storage.update(next)
   })
 }
