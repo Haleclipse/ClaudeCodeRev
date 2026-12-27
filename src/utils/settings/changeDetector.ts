@@ -259,7 +259,8 @@ export function createSettingsChangeDetector(
    */
   function handleAdd(eventPath: string): void {
     const path = toCanonicalPath(eventPath)
-    if (!getSourceForPath(path)) return
+    const source = getSourceForPath(path)
+    if (!source) return
 
     // Cancel any pending deletion — the file is back
     const pendingTimer = pendingDeletions.get(path)
