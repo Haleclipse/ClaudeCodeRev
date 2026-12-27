@@ -6,7 +6,7 @@ import { logError } from '../../utils/log.js'
 import { getCanonicalName } from '../../utils/model/model.js'
 import { getAPIProvider } from '../../utils/model/providers.js'
 import { MODEL_COSTS } from '../../utils/modelCost.js'
-import { isAnalyticsDisabled } from './config.js'
+import { isAnalyticsDisabled, isDatadogDisabledForByoc } from './config.js'
 import { getEventMetadata } from './metadata.js'
 
 const DATADOG_LOGS_ENDPOINT =
@@ -114,6 +114,7 @@ const DATADOG_ALLOWED_EVENTS = new Set([
   'tengu_bg_dispatch_low_mem',
   'tengu_bg_dispatch_rescued',
   'tengu_bg_dispatch_sigkill_escalate',
+  'tengu_bg_dispatch_stale_drop',
   'tengu_bg_killjob_ctrl_fallback',
   'tengu_bg_orphan_reap',
   'tengu_bg_proto_mismatch',
@@ -216,7 +217,7 @@ function scheduleFlush(): void {
 }
 
 export const initializeDatadog = memoize(async (): Promise<boolean> => {
-  if (isAnalyticsDisabled()) {
+  if (isAnalyticsDisabled() || isDatadogDisabledForByoc()) {
     datadogInitialized = false
     return false
   }

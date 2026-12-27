@@ -21,6 +21,14 @@ function isThirdPartyProviderForAnalytics(): boolean {
   )
 }
 
+// BYOC environments send no Datadog events unless opted in
+export function isDatadogDisabledForByoc(): boolean {
+  return (
+    process.env.CLAUDE_CODE_ENVIRONMENT_KIND === 'byoc' &&
+    !isEnvTruthy(process.env.CLAUDE_CODE_BYOC_ENABLE_DATADOG)
+  )
+}
+
 /**
  * Check if analytics operations should be disabled
  *
