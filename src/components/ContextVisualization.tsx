@@ -74,22 +74,30 @@ function CollapseStatus(): React.ReactNode {
   return null
 }
 
-// Order for displaying source groups: Project > User > Managed > Plugin > Built-in
+// Order for displaying source groups: Project > User > Managed > Plugin > MCP >
+// Built-in, each followed by the groups of its plugins
 const SOURCE_DISPLAY_ORDER = [
   'Project',
   'User',
   'Managed',
   'Plugin',
+  'MCP',
   'Built-in',
 ]
 
 /** Group items by source type for display, sorted by tokens descending within each group */
 function groupBySource<
-  T extends { source: SettingSource | 'plugin' | 'built-in'; tokens: number },
+  T extends {
+    source: SettingSource | 'plugin' | 'built-in'
+    pluginName?: string
+    tokens: number
+  },
 >(items: T[]): Map<string, T[]> {
   const groups = new Map<string, T[]>()
   for (const item of items) {
-    const key = getSourceDisplayName(item.source)
+    const key =
+      getSourceDisplayName(item.source) +
+      (item.pluginName ? ` (${item.pluginName})` : '')
     const existing = groups.get(key) || []
     existing.push(item)
     groups.set(key, existing)
@@ -107,6 +115,12 @@ function groupBySource<
     const group = groups.get(source)
     if (group) {
       orderedGroups.set(source, group)
+    }
+    const pluginKeys = [...groups.keys()]
+      .filter(key => key.startsWith(source + ' ('))
+      .sort()
+    for (const key of pluginKeys) {
+      orderedGroups.set(key, groups.get(key)!)
     }
   }
   for (const [key, group] of groups) {
