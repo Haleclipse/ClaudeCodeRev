@@ -7,6 +7,7 @@ export const usage = {
   aliases: ['cost', 'stats'],
   description: 'Show session cost, plan usage, and activity stats',
   thinClientDispatch: 'control-request',
+  immediate: true,
   requires: { ink: true },
   load: () => import('./usage.js'),
 } satisfies Command
