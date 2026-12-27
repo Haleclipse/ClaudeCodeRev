@@ -43,6 +43,7 @@ import {
   getEnabledSettingSources,
   getSettingSourceDisplayNameCapitalized,
 } from './settings/constants.js'
+import { hasPolicyHelperOutput } from './settings/policyHelper.js'
 import {
   getManagedFileSettingsPresence,
   getPolicySettingsOrigin,
@@ -229,6 +230,7 @@ export function buildSettingSourcesProperties(): Property[] {
 
   // Filter to only sources that actually have settings loaded
   const sourcesWithSettings = enabledSources.filter(source => {
+    if (source === 'policySettings' && hasPolicyHelperOutput()) return true
     const settings = getSettingsForSource(source)
     return settings !== null && Object.keys(settings).length > 0
   })
@@ -238,13 +240,14 @@ export function buildSettingSourcesProperties(): Property[] {
   const sourceNames = sourcesWithSettings
     .map(source => {
       if (source === 'policySettings') {
+        if (hasPolicyHelperOutput()) {
+          return 'Enterprise managed settings (helper)'
+        }
         const origin = getPolicySettingsOrigin()
         if (origin === null) {
           return null // Skip - no policy settings exist
         }
         switch (origin) {
-          case 'helper':
-            return 'Enterprise managed settings (helper)'
           case 'remote':
             return 'Enterprise managed settings (remote)'
           case 'plist':
@@ -295,9 +298,7 @@ export async function buildInstallationHealthDiagnostics(): Promise<
     const invalidFiles = uniq(validationErrors.map(error => error.file))
     const fileList = invalidFiles.join(', ')
 
-    items.push(
-      `Found invalid settings files: ${fileList}. They will be ignored.`,
-    )
+    items.push(`Found invalid entries in: ${fileList}.`)
   }
 
   // Add warnings from doctor diagnostic (includes leftover installations, config mismatches, etc.)
