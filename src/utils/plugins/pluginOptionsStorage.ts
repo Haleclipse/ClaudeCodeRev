@@ -14,6 +14,7 @@
 
 import memoize from 'lodash-es/memoize.js'
 import omitBy from 'lodash-es/omitBy.js'
+import { getProjectRoot } from '../../bootstrap/state.js'
 import type { LoadedPlugin } from '../../types/plugin.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
@@ -327,7 +328,8 @@ export function fillOptionalUserConfigDefaults(
 }
 
 /**
- * Substitute ${CLAUDE_PLUGIN_ROOT} and ${CLAUDE_PLUGIN_DATA} with their paths.
+ * Substitute ${CLAUDE_PLUGIN_ROOT}, ${CLAUDE_PROJECT_DIR} and
+ * ${CLAUDE_PLUGIN_DATA} with their paths.
  * On Windows, normalizes backslashes to forward slashes so shell commands
  * don't interpret them as escape characters.
  *
@@ -348,6 +350,9 @@ export function substitutePluginVariables(
     process.platform === 'win32' ? p.replace(/\\/g, '/') : p
   let out = value.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, () =>
     normalize(plugin.path),
+  )
+  out = out.replace(/\$\{CLAUDE_PROJECT_DIR\}/g, () =>
+    normalize(getProjectRoot()),
   )
   // source can be absent (e.g. hooks where pluginRoot is a skill root without
   // a plugin context). In that case ${CLAUDE_PLUGIN_DATA} is left literal.

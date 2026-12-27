@@ -5,6 +5,7 @@ import type {
   LspServerConfig,
   ScopedLspServerConfig,
 } from '../../services/lsp/types.js'
+import { getProjectRoot } from '../../bootstrap/state.js'
 import { expandEnvVarsInString } from '../../services/mcp/envExpansion.js'
 import type { LoadedPlugin, PluginError } from '../../types/plugin.js'
 import { uniq } from '../array.js'
@@ -261,14 +262,20 @@ export function resolvePluginLspEnvironment(
     resolved.args = resolved.args.map(arg => resolveValue(arg))
   }
 
-  // Resolve environment variables and add CLAUDE_PLUGIN_ROOT / CLAUDE_PLUGIN_DATA
+  // Resolve environment variables and add CLAUDE_PLUGIN_ROOT /
+  // CLAUDE_PLUGIN_DATA / CLAUDE_PROJECT_DIR
   const resolvedEnv: Record<string, string> = {
     CLAUDE_PLUGIN_ROOT: plugin.path,
     CLAUDE_PLUGIN_DATA: getPluginDataDir(plugin.source),
+    CLAUDE_PROJECT_DIR: getProjectRoot(),
     ...(resolved.env || {}),
   }
   for (const [key, value] of Object.entries(resolvedEnv)) {
-    if (key !== 'CLAUDE_PLUGIN_ROOT' && key !== 'CLAUDE_PLUGIN_DATA') {
+    if (
+      key !== 'CLAUDE_PLUGIN_ROOT' &&
+      key !== 'CLAUDE_PLUGIN_DATA' &&
+      key !== 'CLAUDE_PROJECT_DIR'
+    ) {
       resolvedEnv[key] = resolveValue(value)
     }
   }
