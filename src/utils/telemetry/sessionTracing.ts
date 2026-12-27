@@ -6,11 +6,11 @@
  * interaction span, which contains operation spans (LLM requests, tool calls, etc.).
  *
  * Requirements:
- * - Enhanced telemetry is enabled via feature('ENHANCED_TELEMETRY_BETA')
+ * - Enhanced telemetry is enabled by CLAUDE_CODE_ENHANCED_TELEMETRY_BETA or
+ *   ENABLE_ENHANCED_TELEMETRY_BETA
  * - Configure OTEL_TRACES_EXPORTER (console, otlp, etc.)
  */
 
-import { feature } from 'bun:bundle'
 import {
   context as otelContext,
   defaultTextMapGetter,
@@ -139,19 +139,16 @@ function ensureCleanupInterval(): void {
  * Priority: env var override > ant build
  */
 export function isEnhancedTelemetryEnabled(): boolean {
-  if (feature('ENHANCED_TELEMETRY_BETA')) {
-    const env =
-      process.env.CLAUDE_CODE_ENHANCED_TELEMETRY_BETA ??
-      process.env.ENABLE_ENHANCED_TELEMETRY_BETA
-    if (isEnvTruthy(env)) {
-      return true
-    }
-    if (isEnvDefinedFalsy(env)) {
-      return false
-    }
-    return process.env.USER_TYPE === 'ant'
+  const env =
+    process.env.CLAUDE_CODE_ENHANCED_TELEMETRY_BETA ??
+    process.env.ENABLE_ENHANCED_TELEMETRY_BETA
+  if (isEnvTruthy(env)) {
+    return true
   }
-  return false
+  if (isEnvDefinedFalsy(env)) {
+    return false
+  }
+  return process.env.USER_TYPE === 'ant'
 }
 
 /**

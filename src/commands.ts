@@ -69,10 +69,7 @@ import {
 import { feature } from 'bun:bundle'
 // Dead code elimination: conditional imports
 /* eslint-disable @typescript-eslint/no-require-imports */
-const briefCommand =
-  feature('KAIROS') || feature('KAIROS_BRIEF')
-    ? require('./commands/brief.js').default
-    : null
+const briefCommand = require('./commands/brief.js').default
 const bridge = feature('BRIDGE_MODE')
   ? require('./commands/bridge/index.js').default
   : null
@@ -366,7 +363,7 @@ const COMMANDS = memoize((): Command[] => [
   usageNonInteractive,
   usageReport,
   webCmd,
-  ...(briefCommand ? [briefCommand] : []),
+  briefCommand,
   ...(bridge ? [bridge] : []),
   ...(remoteControlServerCommand && isDaemonWorkerRegistryEnabled()
     ? [remoteControlServerCommand]

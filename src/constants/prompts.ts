@@ -574,9 +574,7 @@ export async function getSystemPrompt(
           ),
         ]
       : []),
-    ...(feature('KAIROS') || feature('KAIROS_BRIEF')
-      ? [systemPromptSection('brief', () => getBriefSection())]
-      : []),
+    systemPromptSection('brief', () => getBriefSection()),
     systemPromptSection(`focus_mode${sectionSuffix}`, () =>
       getFocusModeSection(model),
     ),
@@ -976,12 +974,10 @@ const SUMMARIZE_TOOL_RESULTS_SECTION = `# Context management
 When working with tool results, write down any important information you might need later in your response, as the original tool result may be cleared later.`
 
 function getBriefSection(): string | null {
-  if (!(feature('KAIROS') || feature('KAIROS_BRIEF'))) return null
-  if (!BRIEF_PROACTIVE_SECTION) return null
   // Whenever the tool is available, the model is told to use it. The
   // /brief toggle and --brief flag now only control the isBriefOnly
   // display filter — they no longer gate model-facing behavior.
-  if (!briefToolModule?.isBriefEnabled()) return null
+  if (!briefToolModule!.isBriefEnabled()) return null
   return BRIEF_PROACTIVE_SECTION
 }
 

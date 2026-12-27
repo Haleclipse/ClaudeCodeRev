@@ -73,13 +73,7 @@ export function isDeferredTool(tool: Tool): boolean {
   // see without a ToolSearch round-trip. No runtime gate needed here: this
   // tool's isEnabled() IS isBriefEnabled(), so being asked about its deferral
   // status implies the gate already passed.
-  if (
-    (feature('KAIROS') || feature('KAIROS_BRIEF')) &&
-    BRIEF_TOOL_NAME &&
-    tool.name === BRIEF_TOOL_NAME
-  ) {
-    return false
-  }
+  if (tool.name === BRIEF_TOOL_NAME) return false
 
   // SendUserFile is a file-delivery communication channel (sibling of Brief).
   // Must be immediately available without a ToolSearch round-trip.

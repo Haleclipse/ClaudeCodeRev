@@ -41,9 +41,7 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       'ctrl+d': 'app:exit',
       'ctrl+t': 'app:toggleTodos',
       'ctrl+o': 'app:toggleTranscript',
-      ...(feature('KAIROS') || feature('KAIROS_BRIEF')
-        ? { 'ctrl+shift+b': 'app:toggleBrief' as const }
-        : {}),
+      'ctrl+shift+b': 'app:toggleBrief',
       'ctrl+shift+o': 'app:toggleTeammatePreview',
       'ctrl+r': 'history:search',
       // Gated; contents not visible.

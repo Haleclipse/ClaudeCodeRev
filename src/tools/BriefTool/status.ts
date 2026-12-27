@@ -82,14 +82,11 @@ export function isBriefEnabled(): boolean {
  * brief-mode turn ends without a SendUserMessage call.
  */
 export function getBriefEnforceText(): string {
-  if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
-    const override = getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_kairos_brief_stop_hook_text',
-      '',
-    )
-    return typeof override === 'string' && override.length > 0
-      ? override
-      : DEFAULT_BRIEF_ENFORCE_TEXT
-  }
-  return ''
+  const override = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_kairos_brief_stop_hook_text',
+    '',
+  )
+  return typeof override === 'string' && override.length > 0
+    ? override
+    : DEFAULT_BRIEF_ENFORCE_TEXT
 }
