@@ -304,7 +304,7 @@ async function showDiffInIDE(
       process.env.WSL_DISTRO_NAME
     ) {
       const converter = new WindowsToWSLConverter(process.env.WSL_DISTRO_NAME)
-      ideOldPath = converter.toIDEPath(oldFilePath)
+      ideOldPath = await converter.toIDEPath(oldFilePath)
     }
 
     const rpcResult = await callIdeRpc(

@@ -24,7 +24,6 @@ import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
 import {
   execFileNoThrow,
   execFileNoThrowWithCwd,
-  execSyncWithDefaults_DEPRECATED,
 } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
 import { getAncestorPidsAsync } from './genericProcessUtils.js'
@@ -484,7 +483,7 @@ export async function getIdeLockfilesPaths(): Promise<string[]> {
 
     if (windowsHome) {
       const converter = new WindowsToWSLConverter(process.env.WSL_DISTRO_NAME)
-      const wslPath = converter.toLocalPath(windowsHome)
+      const wslPath = await converter.toLocalPath(windowsHome)
       paths.push(resolve(wslPath, '.claude', 'ide'))
     }
 
@@ -732,8 +731,8 @@ export async function detectIDEs(
         isValid = true
       } else {
         // Otherwise, check if the current working directory is within the workspace folders
-        isValid = lockfileInfo.workspaceFolders.some(idePath => {
-          if (!idePath) return false
+        for (const idePath of lockfileInfo.workspaceFolders) {
+          if (!idePath) continue
 
           let localPath = idePath
 
@@ -745,7 +744,7 @@ export async function detectIDEs(
           ) {
             // Check for WSL distro mismatch
             if (!checkWSLDistroMatch(idePath, process.env.WSL_DISTRO_NAME)) {
-              return false
+              continue
             }
 
             // Try both the original path and the converted path
@@ -755,14 +754,15 @@ export async function detectIDEs(
               cwd === resolvedOriginal ||
               cwd.startsWith(resolvedOriginal + pathSeparator)
             ) {
-              return true
+              isValid = true
+              break
             }
 
             // Convert Windows IDE path to WSL local path and check that too
             const converter = new WindowsToWSLConverter(
               process.env.WSL_DISTRO_NAME,
             )
-            localPath = converter.toLocalPath(idePath)
+            localPath = await converter.toLocalPath(idePath)
           }
 
           const resolvedPath = resolve(localPath).normalize('NFC')
@@ -776,16 +776,23 @@ export async function detectIDEs(
               /^[a-zA-Z]:/,
               match => match.toUpperCase(),
             )
-            return (
+            if (
               normalizedCwd === normalizedResolvedPath ||
               normalizedCwd.startsWith(normalizedResolvedPath + pathSeparator)
-            )
+            ) {
+              isValid = true
+              break
+            }
+            continue
           }
 
-          return (
+          if (
             cwd === resolvedPath || cwd.startsWith(resolvedPath + pathSeparator)
-          )
-        })
+          ) {
+            isValid = true
+            break
+          }
+        }
       }
 
       if (!isValid && !includeInvalid) {
@@ -982,7 +989,7 @@ async function getInstalledVSCodeExtensionVersion(
   return null
 }
 
-function getVSCodeIDECommandByParentProcess(): string | null {
+async function getVSCodeIDECommandByParentProcess(): Promise<string | null> {
   try {
     const platform = getPlatform()
 
@@ -1000,10 +1007,10 @@ function getVSCodeIDECommandByParentProcess(): string | null {
 
       // Get the command for this PID
       // this function already returned if not running on macos
-      const command = execSyncWithDefaults_DEPRECATED(
+      const command = (
         // eslint-disable-next-line custom-rules/no-direct-ps-commands
-        `ps -o command= -p ${pid}`,
-      )?.trim()
+        await execFileNoThrow('ps', ['-o', 'command=', '-p', String(pid)])
+      ).stdout.trim()
 
       if (command) {
         // Check for known applications and extract the path up to and including .app
@@ -1033,14 +1040,14 @@ function getVSCodeIDECommandByParentProcess(): string | null {
 
       // Get parent PID
       // this function already returned if not running on macos
-      const ppidStr = execSyncWithDefaults_DEPRECATED(
+      const ppidStr = (
         // eslint-disable-next-line custom-rules/no-direct-ps-commands
-        `ps -o ppid= -p ${pid}`,
-      )?.trim()
+        await execFileNoThrow('ps', ['-o', 'ppid=', '-p', String(pid)])
+      ).stdout.trim()
       if (!ppidStr) {
         break
       }
-      pid = parseInt(ppidStr.trim())
+      pid = parseInt(ppidStr)
     }
 
     return null
@@ -1049,7 +1056,7 @@ function getVSCodeIDECommandByParentProcess(): string | null {
   }
 }
 async function getVSCodeIDECommand(ideType: IdeType): Promise<string | null> {
-  const parentExecutable = getVSCodeIDECommandByParentProcess()
+  const parentExecutable = await getVSCodeIDECommandByParentProcess()
   if (parentExecutable) {
     // Verify the parent executable actually exists
     try {

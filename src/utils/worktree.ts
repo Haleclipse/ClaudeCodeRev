@@ -1,6 +1,5 @@
 import { feature } from 'bun:bundle'
 import chalk from 'chalk'
-import { spawnSync } from 'child_process'
 import {
   copyFile,
   lstat,
@@ -55,6 +54,7 @@ import {
 import { containsPathTraversal } from './path.js'
 import { getPlatform } from './platform.js'
 import { GIT_NO_PROMPT_ENV } from './plugins/gitNonInteractive.js'
+import { execaSafe } from './safeExeca.js'
 import {
   getInitialSettings,
   getRelativeSettingsFilePathForSource,
@@ -1764,11 +1764,8 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
   }
 
   // Check if tmux is available
-  const tmuxCheck = spawnSync('tmux', ['-V'], {
-    encoding: 'utf-8',
-    cwd: getCwd(),
-  })
-  if (tmuxCheck.status !== 0) {
+  const tmuxCheck = await execFileNoThrow('tmux', ['-V'])
+  if (tmuxCheck.code !== 0) {
     const installHint =
       process.platform === 'darwin'
         ? 'Install tmux with: brew install tmux'
@@ -1906,11 +1903,12 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
 
   // Get tmux prefix for user guidance
   let tmuxPrefix = 'C-b' // default
-  const prefixResult = spawnSync('tmux', ['show-options', '-g', 'prefix'], {
-    encoding: 'utf-8',
-    cwd: getCwd(),
-  })
-  if (prefixResult.status === 0 && prefixResult.stdout) {
+  const prefixResult = await execFileNoThrow('tmux', [
+    'show-options',
+    '-g',
+    'prefix',
+  ])
+  if (prefixResult.code === 0 && prefixResult.stdout) {
     const match = prefixResult.stdout.match(/prefix\s+(\S+)/)
     if (match?.[1]) {
       tmuxPrefix = match[1]
@@ -1941,12 +1939,12 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
   }
 
   // Check if session already exists
-  const hasSessionResult = spawnSync(
-    'tmux',
-    ['has-session', '-t', tmuxSessionName],
-    { encoding: 'utf-8', cwd: getCwd() },
-  )
-  const sessionExists = hasSessionResult.status === 0
+  const hasSessionResult = await execFileNoThrow('tmux', [
+    'has-session',
+    '-t',
+    tmuxSessionName,
+  ])
+  const sessionExists = hasSessionResult.code === 0
 
   // Check if we're already inside a tmux session
   const isAlreadyInTmux = Boolean(process.env.TMUX)
@@ -1977,7 +1975,7 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
 
   if (shouldSetupDevPanes) {
     // Create detached session with Claude in first pane
-    spawnSync(
+    await execFileNoThrowWithCwd(
       'tmux',
       [
         'new-session',
@@ -1994,47 +1992,53 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
     )
 
     // Split horizontally and run watch
-    spawnSync(
+    await execFileNoThrowWithCwd(
       'tmux',
       ['split-window', '-h', '-t', tmuxSessionName, '-c', worktreeDir],
       { cwd: worktreeDir },
     )
-    spawnSync(
+    await execFileNoThrowWithCwd(
       'tmux',
       ['send-keys', '-t', tmuxSessionName, 'bun run watch', 'Enter'],
       { cwd: worktreeDir },
     )
 
     // Split vertically and run start
-    spawnSync(
+    await execFileNoThrowWithCwd(
       'tmux',
       ['split-window', '-v', '-t', tmuxSessionName, '-c', worktreeDir],
       { cwd: worktreeDir },
     )
-    spawnSync('tmux', ['send-keys', '-t', tmuxSessionName, 'bun run start'], {
-      cwd: worktreeDir,
-    })
+    await execFileNoThrowWithCwd(
+      'tmux',
+      ['send-keys', '-t', tmuxSessionName, 'bun run start'],
+      { cwd: worktreeDir },
+    )
 
     // Select the first pane (Claude)
-    spawnSync('tmux', ['select-pane', '-t', `${tmuxSessionName}:0.0`], {
-      cwd: worktreeDir,
-    })
+    await execFileNoThrowWithCwd(
+      'tmux',
+      ['select-pane', '-t', `${tmuxSessionName}:0.0`],
+      { cwd: worktreeDir },
+    )
 
     // Attach or switch to the session
     if (isAlreadyInTmux) {
       // Switch to sibling session (avoid nesting)
-      spawnSync('tmux', ['switch-client', '-t', tmuxSessionName], {
+      await execaSafe('tmux', ['switch-client', '-t', tmuxSessionName], {
         stdio: 'inherit',
         cwd: worktreeDir,
+        reject: false,
       })
     } else {
       // Attach to the session
-      spawnSync(
+      await execaSafe(
         'tmux',
         [...tmuxGlobalArgs, 'attach-session', '-t', tmuxSessionName],
         {
           stdio: 'inherit',
           cwd: worktreeDir,
+          reject: false,
         },
       )
     }
@@ -2045,13 +2049,14 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
       // Check if session already exists first
       if (sessionExists) {
         // Just switch to existing session
-        spawnSync('tmux', ['switch-client', '-t', tmuxSessionName], {
+        await execaSafe('tmux', ['switch-client', '-t', tmuxSessionName], {
           stdio: 'inherit',
           cwd: worktreeDir,
+          reject: false,
         })
       } else {
         // Create new detached session
-        spawnSync(
+        await execFileNoThrowWithCwd(
           'tmux',
           [
             'new-session',
@@ -2068,9 +2073,10 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
         )
 
         // Switch to the new session
-        spawnSync('tmux', ['switch-client', '-t', tmuxSessionName], {
+        await execaSafe('tmux', ['switch-client', '-t', tmuxSessionName], {
           stdio: 'inherit',
           cwd: worktreeDir,
+          reject: false,
         })
       }
     } else {
@@ -2088,10 +2094,11 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
         ...newArgs,
       ]
 
-      spawnSync('tmux', tmuxArgs, {
+      await execaSafe('tmux', tmuxArgs, {
         stdio: 'inherit',
         cwd: worktreeDir,
         env: tmuxEnv,
+        reject: false,
       })
     }
   }

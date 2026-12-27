@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'child_process'
+import { spawn } from 'child_process'
 import {
   closeSync,
   constants as fsConstants,
@@ -16,6 +16,7 @@ import { uniq } from './array.js'
 import { isInCwdOverride, pwd, updateCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { errorMessage, isENOENT } from './errors.js'
+import { execFileNoThrow } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
 import { logError } from './log.js'
 import {
@@ -64,24 +65,19 @@ export type ShellConfig = {
   provider: ShellProvider
 }
 
-function isExecutable(shellPath: string): boolean {
+async function isExecutable(shellPath: string): Promise<boolean> {
   try {
     accessSync(shellPath, fsConstants.X_OK)
     return true
   } catch (_err) {
     // Fallback for Nix and other environments where X_OK check might fail
-    try {
-      // Try to execute the shell with --version, which should exit quickly
-      // Use execFileSync to avoid shell injection vulnerabilities
-      execFileSync(shellPath, ['--version'], {
-        timeout: 1000,
-        stdio: 'ignore',
-        windowsHide: true,
-      })
-      return true
-    } catch {
-      return false
-    }
+    // Try to execute the shell with --version, which should exit quickly
+    // Run it with an argument array to avoid shell injection vulnerabilities
+    const { code } = await execFileNoThrow(shellPath, ['--version'], {
+      timeout: 1000,
+      useCwd: false,
+    })
+    return code === 0
   }
 }
 
@@ -95,7 +91,7 @@ export async function findSuitableShell(): Promise<string> {
     // Validate it's a supported shell type
     const isSupported =
       shellOverride.includes('bash') || shellOverride.includes('zsh')
-    if (isSupported && isExecutable(shellOverride)) {
+    if (isSupported && (await isExecutable(shellOverride))) {
       logForDebugging(`Using shell override: ${shellOverride}`)
       return shellOverride
     } else {
@@ -136,11 +132,18 @@ export async function findSuitableShell(): Promise<string> {
   }
 
   // Always prioritize SHELL env variable if it's a supported shell type
-  if (isEnvShellSupported && isExecutable(env_shell)) {
+  if (isEnvShellSupported && (await isExecutable(env_shell))) {
     supportedShells.unshift(env_shell)
   }
 
-  const shellPath = supportedShells.find(shell => shell && isExecutable(shell))
+  // The first candidate that runs
+  let shellPath: string | undefined
+  for (const shell of supportedShells) {
+    if (shell && (await isExecutable(shell))) {
+      shellPath = shell
+      break
+    }
+  }
 
   // If no valid shell found, throw a helpful error
   if (!shellPath) {

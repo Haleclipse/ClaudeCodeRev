@@ -3,20 +3,20 @@
  * Handles conversions between Claude's environment and the IDE's environment
  */
 
-import { execFileSync } from 'child_process'
+import { execFileNoThrow } from './execFileNoThrow.js'
 
 export interface IDEPathConverter {
   /**
    * Convert path from IDE format to Claude's local format
    * Used when reading workspace folders from IDE lockfile
    */
-  toLocalPath(idePath: string): string
+  toLocalPath(idePath: string): Promise<string>
 
   /**
    * Convert path from Claude's local format to IDE format
    * Used when sending paths to IDE (showDiffInIDE, etc.)
    */
-  toIDEPath(localPath: string): string
+  toIDEPath(localPath: string): Promise<string>
 }
 
 /**
@@ -25,7 +25,7 @@ export interface IDEPathConverter {
 export class WindowsToWSLConverter implements IDEPathConverter {
   constructor(private wslDistroName: string | undefined) {}
 
-  toLocalPath(windowsPath: string): string {
+  async toLocalPath(windowsPath: string): Promise<string> {
     if (!windowsPath) return windowsPath
 
     // Check if this is a path from a different WSL distro
@@ -39,37 +39,33 @@ export class WindowsToWSLConverter implements IDEPathConverter {
       }
     }
 
-    try {
-      // Use wslpath to convert Windows paths to WSL paths
-      const result = execFileSync('wslpath', ['-u', windowsPath], {
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'ignore'], // wslpath writes "wslpath: <errortext>" to stderr
-      }).trim()
-
-      return result
-    } catch {
-      // If wslpath fails, fall back to manual conversion
-      return windowsPath
-        .replaceAll('\\', '/') // Convert backslashes to forward slashes
-        .replace(/^([A-Z]):/i, (_, letter) => `/mnt/${letter.toLowerCase()}`)
-    }
+    // Use wslpath to convert Windows paths to WSL paths
+    const { stdout, code } = await execFileNoThrow(
+      'wslpath',
+      ['-u', windowsPath],
+      { useCwd: false },
+    )
+    const result = stdout.trim()
+    if (code === 0 && result) return result
+    // If wslpath fails, fall back to manual conversion
+    return windowsPath
+      .replaceAll('\\', '/') // Convert backslashes to forward slashes
+      .replace(/^([A-Z]):/i, (_, letter) => `/mnt/${letter.toLowerCase()}`)
   }
 
-  toIDEPath(wslPath: string): string {
+  async toIDEPath(wslPath: string): Promise<string> {
     if (!wslPath) return wslPath
 
-    try {
-      // Use wslpath to convert WSL paths to Windows paths
-      const result = execFileSync('wslpath', ['-w', wslPath], {
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'ignore'], // wslpath writes "wslpath: <errortext>" to stderr
-      }).trim()
-
-      return result
-    } catch {
-      // If wslpath fails, return the original path
-      return wslPath
-    }
+    // Use wslpath to convert WSL paths to Windows paths
+    const { stdout, code } = await execFileNoThrow(
+      'wslpath',
+      ['-w', wslPath],
+      { useCwd: false },
+    )
+    const result = stdout.trim()
+    if (code === 0 && result) return result
+    // If wslpath fails, return the original path
+    return wslPath
   }
 }
 

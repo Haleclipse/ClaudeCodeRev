@@ -4,10 +4,11 @@
 // for in-process mic access. Falls back to SoX `rec` or arecord (ALSA)
 // on Linux if the native module is unavailable.
 
-import { type ChildProcess, spawn, spawnSync } from 'child_process'
+import { type ChildProcess, spawn } from 'child_process'
 import { readFile } from 'fs/promises'
 import { logForDebugging } from '../utils/debug.js'
 import { isEnvTruthy, isRunningOnHomespace } from '../utils/envUtils.js'
+import { execFileNoThrow } from '../utils/execFileNoThrow.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
 
@@ -46,19 +47,17 @@ const SILENCE_THRESHOLD = '3%'
 
 // ─── Dependency check ────────────────────────────────────────────────
 
-function hasCommand(cmd: string): boolean {
+async function hasCommand(cmd: string): Promise<boolean> {
   // Spawn the target directly instead of `which cmd`. On Termux/Android
   // `which` is a shell builtin — the external binary is absent or
   // kernel-blocked (EPERM) when spawned from Node. Only reached on
   // non-Windows (win32 returns early from all callers), no PATHEXT issue.
-  // result.error is set iff the spawn itself fails (ENOENT/EACCES); exit
-  // code is irrelevant — an unrecognized --version still means cmd exists.
-  const result = spawnSync(cmd, ['--version'], {
-    stdio: 'ignore',
-    windowsHide: true,
+  // The command counts as present when `--version` exits 0.
+  const result = await execFileNoThrow(cmd, ['--version'], {
     timeout: 3000,
+    useCwd: false,
   })
-  return result.error === undefined
+  return result.code === 0
 }
 
 // Probe whether arecord can actually open a capture device. hasCommand()
@@ -149,9 +148,9 @@ type PackageManagerInfo = {
   displayCommand: string
 }
 
-function detectPackageManager(): PackageManagerInfo | null {
+async function detectPackageManager(): Promise<PackageManagerInfo | null> {
   if (process.platform === 'darwin') {
-    if (hasCommand('brew')) {
+    if (await hasCommand('brew')) {
       return {
         cmd: 'brew',
         args: ['install', 'sox'],
@@ -162,21 +161,21 @@ function detectPackageManager(): PackageManagerInfo | null {
   }
 
   if (process.platform === 'linux') {
-    if (hasCommand('apt-get')) {
+    if (await hasCommand('apt-get')) {
       return {
         cmd: 'sudo',
         args: ['apt-get', 'install', '-y', 'sox'],
         displayCommand: 'sudo apt-get install sox',
       }
     }
-    if (hasCommand('dnf')) {
+    if (await hasCommand('dnf')) {
       return {
         cmd: 'sudo',
         args: ['dnf', 'install', '-y', 'sox'],
         displayCommand: 'sudo dnf install sox',
       }
     }
-    if (hasCommand('pacman')) {
+    if (await hasCommand('pacman')) {
       return {
         cmd: 'sudo',
         args: ['pacman', '-S', '--noconfirm', 'sox'],
@@ -209,17 +208,17 @@ export async function checkVoiceDependencies(): Promise<{
   }
 
   // On Linux, arecord (ALSA utils) is a valid fallback recording backend
-  if (process.platform === 'linux' && hasCommand('arecord')) {
+  if (process.platform === 'linux' && (await hasCommand('arecord'))) {
     return { available: true, missing: [], installCommand: null }
   }
 
   const missing: string[] = []
 
-  if (!hasCommand('rec')) {
+  if (!(await hasCommand('rec'))) {
     missing.push('sox (rec command)')
   }
 
-  const pm = missing.length > 0 ? detectPackageManager() : null
+  const pm = missing.length > 0 ? await detectPackageManager() : null
   return {
     available: missing.length === 0,
     missing,
@@ -289,7 +288,7 @@ export async function checkRecordingAvailability(): Promise<RecordingAvailabilit
   // the binary can exist while the device open() fails (WSL1, Win10-WSL2,
   // headless Linux). WSL2+WSLg (Win11 default) works via PulseAudio RDP
   // pipes — cpal fails (no /proc/asound/cards) but arecord succeeds.
-  if (process.platform === 'linux' && hasCommand('arecord')) {
+  if (process.platform === 'linux' && (await hasCommand('arecord'))) {
     const probe = await probeArecord()
     if (probe.ok) {
       return { available: true, reason: null }
@@ -302,7 +301,7 @@ export async function checkRecordingAvailability(): Promise<RecordingAvailabilit
   }
 
   // Fallback: check for SoX
-  if (!hasCommand('rec')) {
+  if (!(await hasCommand('rec'))) {
     // WSL without arecord AND without SoX: the generic "install SoX"
     // hint below is misleading on WSL1/Win10 (no audio devices at all),
     // but correct on WSL2+WSLg (SoX works via PulseAudio). Since we can't
@@ -316,7 +315,7 @@ export async function checkRecordingAvailability(): Promise<RecordingAvailabilit
     if (getPlatform() === 'wsl') {
       return { available: false, reason: wslNoAudioReason }
     }
-    const pm = detectPackageManager()
+    const pm = await detectPackageManager()
     return {
       available: false,
       reason: pm
@@ -386,7 +385,7 @@ export async function startRecording(
   // would still pick broken arecord. Probe is memoized; zero latency.
   if (
     process.platform === 'linux' &&
-    hasCommand('arecord') &&
+    (await hasCommand('arecord')) &&
     (await probeArecord()).ok
   ) {
     return startArecordRecording(onData, onEnd)
