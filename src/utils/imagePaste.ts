@@ -17,6 +17,7 @@ import {
   maybeResizeAndDownsampleImageBuffer,
 } from './imageResizer.js'
 import { logError } from './log.js'
+import { getPlatform } from './platform.js'
 import { execaSafe, execaShell } from './safeExeca.js'
 import { getUserTempDir } from './tempfile.js'
 
@@ -51,6 +52,15 @@ function getClipboardCommands() {
   const openScreenshotFile = `set fp to open for access POSIX file ${appleScriptPath} with write permission`
   const powerShellPath = `'${screenshotPath.replace(/'/g, "''")}'`
 
+  // Under WSL, extra commands go after the Linux checkImage and saveImage; the
+  // additions are empty here. powerShellExe is Windows PowerShell, found on the
+  // PATH or at its mount path
+  const isWsl = process.platform === 'linux' && getPlatform() === 'wsl'
+  const powerShellExe =
+    '"$(command -v powershell.exe 2>/dev/null || echo /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe)"'
+  const wslCheckImage = isWsl ? '' : ''
+  const wslSaveImage = isWsl ? '' : ''
+
   // Platform-specific clipboard commands
   const commands: Record<
     SupportedPlatform,
@@ -68,9 +78,8 @@ function getClipboardCommands() {
       deleteFile: `rm -f -- ${shellPath}`,
     },
     linux: {
-      checkImage:
-        'xclip -selection clipboard -t TARGETS -o 2>/dev/null | grep -E "image/(png|jpeg|jpg|gif|webp|bmp)" || wl-paste -l 2>/dev/null | grep -E "image/(png|jpeg|jpg|gif|webp|bmp)"',
-      saveImage: `xclip -selection clipboard -t image/png -o > ${shellPath} 2>/dev/null || wl-paste --type image/png > ${shellPath} 2>/dev/null || xclip -selection clipboard -t image/bmp -o > ${shellPath} 2>/dev/null || wl-paste --type image/bmp > ${shellPath}`,
+      checkImage: `xclip -selection clipboard -t TARGETS -o 2>/dev/null | grep -E "image/(png|jpeg|jpg|gif|webp|bmp)" || wl-paste -l 2>/dev/null | grep -E "image/(png|jpeg|jpg|gif|webp|bmp)"${wslCheckImage}`,
+      saveImage: `xclip -selection clipboard -t image/png -o > ${shellPath} 2>/dev/null || wl-paste --type image/png > ${shellPath} 2>/dev/null || xclip -selection clipboard -t image/bmp -o > ${shellPath} 2>/dev/null || wl-paste --type image/bmp > ${shellPath}${wslSaveImage}`,
       getPath:
         'xclip -selection clipboard -t text/plain -o 2>/dev/null || wl-paste 2>/dev/null',
       deleteFile: `rm -f -- ${shellPath}`,
