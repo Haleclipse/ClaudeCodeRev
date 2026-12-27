@@ -1,4 +1,3 @@
-import axios from 'axios'
 import memoize from 'lodash-es/memoize.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -7,18 +6,12 @@ import {
 import { getOauthAccountInfo, isConsumerSubscriber } from 'src/utils/auth.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { gracefulShutdown } from 'src/utils/gracefulShutdown.js'
-import { isEssentialTrafficOnly } from 'src/utils/privacyLevel.js'
 import { writeToStderr } from 'src/utils/process.js'
-import { getOauthConfig } from '../../constants/oauth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
-import {
-  getAuthHeaders,
-  getUserAgent,
-  withOAuth401Retry,
-} from '../../utils/http.js'
+import { withOAuth401Retry } from '../../utils/http.js'
 import { logError } from '../../utils/log.js'
-import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
 import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
+import { firstPartyApi } from '../http/firstParty.js'
 
 // Cache expiration: 24 hours
 const GROVE_CACHE_EXPIRATION_MS = 24 * 60 * 60 * 1000
@@ -45,36 +38,30 @@ export type ApiResult<T> = { success: true; data: T } | { success: false }
 /**
  * Get the current Grove settings for the user account.
  * Returns ApiResult to distinguish between API failure and success.
- * Uses existing OAuth 401 retry, then returns failure if that doesn't help.
  *
  * Memoized for the session to avoid redundant per-render requests.
  * Cache is invalidated in updateGroveSettings() so post-toggle reads are fresh.
  */
 export const getGroveSettings = memoize(
   async (): Promise<ApiResult<AccountSettings>> => {
-    // Grove is a notification feature; during an outage, skipping it is correct.
-    if (isEssentialTrafficOnly()) {
-      return { success: false }
-    }
     try {
-      const response = await withOAuth401Retry(() => {
-        const authHeaders = getAuthHeaders()
-        if (authHeaders.error) {
-          throw new Error(`Failed to get auth headers: ${authHeaders.error}`)
-        }
-        return axios.get<AccountSettings>(
-          `${getOauthConfig().BASE_API_URL}/api/oauth/account/settings`,
-          {
-            headers: {
-              ...authHeaders.headers,
-              'User-Agent': getClaudeCodeUserAgent(),
-            },
-          },
+      const response = await withOAuth401Retry(async () => {
+        const result = await firstPartyApi.get<AccountSettings>(
+          '/api/oauth/account/settings',
         )
+        if (!result.ok) {
+          throw new Error(`Failed to get Grove settings: ${result.reason}`)
+        }
+        return result
       })
       return { success: true, data: response.data }
     } catch (err) {
-      logError(err)
+      if (
+        !(err instanceof Error) ||
+        !/data-residency|essential-traffic-only|no-auth/.test(err.message)
+      ) {
+        logError(err)
+      }
       // Don't cache failures — transient network issues would lock the user
       // out of privacy settings for the entire session (deadlock: dialog needs
       // success to render the toggle, toggle calls updateGroveSettings which
@@ -90,21 +77,15 @@ export const getGroveSettings = memoize(
  */
 export async function markGroveNoticeViewed(): Promise<void> {
   try {
-    await withOAuth401Retry(() => {
-      const authHeaders = getAuthHeaders()
-      if (authHeaders.error) {
-        throw new Error(`Failed to get auth headers: ${authHeaders.error}`)
-      }
-      return axios.post(
-        `${getOauthConfig().BASE_API_URL}/api/oauth/account/grove_notice_viewed`,
+    await withOAuth401Retry(async () => {
+      const result = await firstPartyApi.post(
+        '/api/oauth/account/grove_notice_viewed',
         {},
-        {
-          headers: {
-            ...authHeaders.headers,
-            'User-Agent': getClaudeCodeUserAgent(),
-          },
-        },
       )
+      if (!result.ok) {
+        throw new Error(`Failed to mark Grove notice viewed: ${result.reason}`)
+      }
+      return result
     })
     // This mutates grove_notice_viewed_at server-side — Grove.tsx:87 reads it
     // to decide whether to show the dialog. Without invalidation a same-session
@@ -124,23 +105,14 @@ export async function updateGroveSettings(
   groveEnabled: boolean,
 ): Promise<void> {
   try {
-    await withOAuth401Retry(() => {
-      const authHeaders = getAuthHeaders()
-      if (authHeaders.error) {
-        throw new Error(`Failed to get auth headers: ${authHeaders.error}`)
+    await withOAuth401Retry(async () => {
+      const result = await firstPartyApi.patch('/api/oauth/account/settings', {
+        grove_enabled: groveEnabled,
+      })
+      if (!result.ok) {
+        throw new Error(`Failed to update Grove settings: ${result.reason}`)
       }
-      return axios.patch(
-        `${getOauthConfig().BASE_API_URL}/api/oauth/account/settings`,
-        {
-          grove_enabled: groveEnabled,
-        },
-        {
-          headers: {
-            ...authHeaders.headers,
-            'User-Agent': getClaudeCodeUserAgent(),
-          },
-        },
-      )
+      return result
     })
     // Invalidate memoized settings so the post-toggle confirmation
     // read in privacy-settings.tsx picks up the new value.
@@ -232,30 +204,21 @@ async function fetchAndStoreGroveConfig(accountId: string): Promise<void> {
 /**
  * Get Grove Statsig configuration from the API.
  * Returns ApiResult to distinguish between API failure and success.
- * Uses existing OAuth 401 retry, then returns failure if that doesn't help.
  */
 export const getGroveNoticeConfig = memoize(
   async (): Promise<ApiResult<GroveConfig>> => {
-    // Grove is a notification feature; during an outage, skipping it is correct.
-    if (isEssentialTrafficOnly()) {
-      return { success: false }
-    }
     try {
-      const response = await withOAuth401Retry(() => {
-        const authHeaders = getAuthHeaders()
-        if (authHeaders.error) {
-          throw new Error(`Failed to get auth headers: ${authHeaders.error}`)
-        }
-        return axios.get<GroveConfig>(
-          `${getOauthConfig().BASE_API_URL}/api/claude_code_grove`,
-          {
-            headers: {
-              ...authHeaders.headers,
-              'User-Agent': getUserAgent(),
-            },
-            timeout: 3000, // Short timeout - if slow, skip Grove dialog
-          },
+      const response = await withOAuth401Retry(async () => {
+        const result = await firstPartyApi.get<GroveConfig>(
+          '/api/claude_code_grove',
+          { timeout: 3000 }, // Short timeout - if slow, skip Grove dialog
         )
+        if (!result.ok) {
+          throw new Error(
+            `Failed to fetch Grove notice config: ${result.reason}`,
+          )
+        }
+        return result
       })
 
       // Map the API response to the GroveConfig type

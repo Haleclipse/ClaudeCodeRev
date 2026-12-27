@@ -3,19 +3,17 @@
  * used by the /extra-usage dialog. Each request has a mock branch.
  */
 
-import axios from 'axios'
-import { getOauthConfig } from '../../constants/oauth.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
-import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { sleep } from '../../utils/sleep.js'
-import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
 import {
   logFeatureBad,
   logFeatureOk,
   logFeatureSad,
   withFeatureHealth,
 } from '../analytics/featureHealth.js'
+import { isAxiosError } from '../http/externalHttp.js'
+import { firstPartyApi } from '../http/firstParty.js'
 import { getMockExtraUsage } from '../mockRateLimits.js'
 
 export type PaymentMethod = {
@@ -108,28 +106,11 @@ const MOCK_BUNDLES = {
 
 /** The API's own message when it marks the error as fit for users. */
 export function getUserFacingErrorMessage(error: unknown): string | null {
-  if (!axios.isAxiosError(error)) return null
+  if (!isAxiosError(error)) return null
   const data = error.response?.data
   const apiError = data?.error
   if (apiError?.details?.error_visibility !== 'user_facing') return null
   return apiError.message ?? null
-}
-
-async function prepareExtraUsageRequest() {
-  if (isEssentialTrafficOnly()) {
-    throw new Error(
-      'Extra usage not available in essential-traffic-only mode',
-    )
-  }
-  const { accessToken, orgUUID } = await prepareApiRequest()
-  return {
-    headers: {
-      ...getOAuthHeaders(accessToken),
-      'x-organization-uuid': orgUUID,
-    },
-    orgUUID,
-    baseUrl: getOauthConfig().BASE_API_URL,
-  }
 }
 
 export async function enableExtraUsage(): Promise<boolean> {
@@ -141,17 +122,22 @@ export async function enableExtraUsage(): Promise<boolean> {
     return true
   }
   try {
-    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-    await axios.post(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/setup_overage_billing`,
+    const billing = await firstPartyApi.post(
+      '/api/oauth/organizations/:orgUUID/setup_overage_billing',
       { org_monthly_spend_limit: DEFAULT_SPEND_LIMIT_CENTS },
-      { headers },
+      { auth: 'teleport-org' },
     )
-    await axios.put(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/overage_spend_limit`,
+    if (!billing.ok) {
+      throw new Error(`setup_overage_billing unavailable: ${billing.reason}`)
+    }
+    const limit = await firstPartyApi.put(
+      '/api/oauth/organizations/:orgUUID/overage_spend_limit',
       { is_enabled: true },
-      { headers },
+      { auth: 'teleport-org' },
     )
+    if (!limit.ok) {
+      throw new Error(`overage_spend_limit unavailable: ${limit.reason}`)
+    }
     logFeatureOk('api_overage_enable')
     return true
   } catch (error) {
@@ -174,12 +160,14 @@ export async function updateSpendLimit(
     return true
   }
   try {
-    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-    await axios.put(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/overage_spend_limit`,
+    const result = await firstPartyApi.put(
+      '/api/oauth/organizations/:orgUUID/overage_spend_limit',
       { is_enabled: true, monthly_credit_limit: limitCents, currency },
-      { headers },
+      { auth: 'teleport-org' },
     )
+    if (!result.ok) {
+      throw new Error(`overage_spend_limit unavailable: ${result.reason}`)
+    }
     logFeatureOk('api_spend_limit_update')
     return true
   } catch (error) {
@@ -203,9 +191,8 @@ export async function updateAutoReload(
     return true
   }
   try {
-    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-    await axios.put(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/contracts/auto_reload_settings`,
+    const result = await firstPartyApi.put(
+      '/api/oauth/organizations/:orgUUID/contracts/auto_reload_settings',
       {
         enabled,
         ...(thresholdCents !== undefined && {
@@ -216,8 +203,11 @@ export async function updateAutoReload(
         }),
         currency,
       },
-      { headers },
+      { auth: 'teleport-org' },
     )
+    if (!result.ok) {
+      throw new Error(`auto_reload_settings unavailable: ${result.reason}`)
+    }
     logFeatureOk('api_auto_reload_update')
     return true
   } catch (error) {
@@ -238,13 +228,15 @@ export async function fetchPrepaidBalance(): Promise<PrepaidBalance | null> {
     }
   }
   try {
-    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-    const response = await axios.get<PrepaidBalance>(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/prepaid/credits`,
-      { headers, timeout: 5000 },
+    const result = await firstPartyApi.get<PrepaidBalance>(
+      '/api/oauth/organizations/:orgUUID/prepaid/credits',
+      { auth: 'teleport-org', timeout: 5000 },
     )
+    if (!result.ok) {
+      throw new Error(`prepaid/credits unavailable: ${result.reason}`)
+    }
     logFeatureOk('api_prepaid_balance_fetch')
-    return response.data
+    return result.data
   } catch (error) {
     logError(error)
     logFeatureBad('api_prepaid_balance_fetch', 'request_failed')
@@ -280,15 +272,17 @@ export async function fetchPrepaidBundles(): Promise<PrepaidBundles | null> {
     }
   }
   try {
-    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-    const response = await axios.get<PrepaidBundles>(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/prepaid/bundles`,
-      { headers, timeout: 5000 },
+    const result = await firstPartyApi.get<PrepaidBundles>(
+      '/api/oauth/organizations/:orgUUID/prepaid/bundles',
+      { auth: 'teleport-org', timeout: 5000 },
     )
+    if (!result.ok) {
+      throw new Error(`prepaid/bundles unavailable: ${result.reason}`)
+    }
     logFeatureOk('api_bundles_fetch')
-    return response.data
+    return result.data
   } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 404) {
+    if (isAxiosError(error) && error.response?.status === 404) {
       logFeatureOk('api_bundles_fetch')
       return null
     }
@@ -302,12 +296,14 @@ export async function fetchPaymentMethod(): Promise<PaymentMethod | null> {
   return withFeatureHealth('api_payment_method_fetch', async () => {
     const mock = getMockExtraUsage()
     if (mock) return mock.paymentMethod
-    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-    const response = await axios.get<PaymentMethod | null>(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/payment_method`,
-      { headers, timeout: 5000 },
+    const result = await firstPartyApi.get<PaymentMethod | null>(
+      '/api/oauth/organizations/:orgUUID/payment_method',
+      { auth: 'teleport-org', timeout: 5000 },
     )
-    return response.data ?? null
+    if (!result.ok) {
+      throw new Error(`payment_method unavailable: ${result.reason}`)
+    }
+    return result.data ?? null
   })
 }
 
@@ -345,13 +341,17 @@ export async function purchaseCredits(
             expected_price_minor_units: input.bundle.price_minor_units,
           }
         : { amount: input.amountCents }
-    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-    const response = await axios.post<PurchaseResult>(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/contracts/prepaid/credits`,
+    const result = await firstPartyApi.post<PurchaseResult>(
+      '/api/oauth/organizations/:orgUUID/contracts/prepaid/credits',
       body,
-      { headers },
+      { auth: 'teleport-org' },
     )
-    return response.data
+    if (!result.ok) {
+      throw new Error(
+        `prepaid/credits purchase unavailable: ${result.reason}`,
+      )
+    }
+    return result.data
   })
 }
 
@@ -379,16 +379,18 @@ export async function previewTax(
     return null
   }
   try {
-    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-    const response = await axios.post<{
+    const result = await firstPartyApi.post<{
       tax_rate?: number | null
       tax_label?: string | null
     }>(
-      `${baseUrl}/api/oauth/organizations/${orgUUID}/billing/tax_rate`,
+      '/api/oauth/organizations/:orgUUID/billing/tax_rate',
       { product_id: productId, price: amountCents, currency },
-      { headers, timeout: 5000 },
+      { auth: 'teleport-org', timeout: 5000 },
     )
-    const rate = response.data.tax_rate
+    if (!result.ok) {
+      throw new Error(`billing/tax_rate unavailable: ${result.reason}`)
+    }
+    const rate = result.data.tax_rate
     if (rate == null) {
       logFeatureSad('api_purchase_tax_preview', 'no_rate')
       return null
@@ -397,7 +399,7 @@ export async function previewTax(
     return {
       tax_minor_units: Math.round((amountCents * rate) / 100),
       tax_rate_pct: rate,
-      tax_label: response.data.tax_label ?? null,
+      tax_label: result.data.tax_label ?? null,
     }
   } catch (error) {
     logForDebugging(`tax_rate preview unavailable: ${error}`)
@@ -419,10 +421,12 @@ export async function fetchPurchaseStatus(
       stripe_payment_intent_client_secret: null,
     }
   }
-  const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
-  const response = await axios.get<PurchaseStatus>(
-    `${baseUrl}/api/oauth/organizations/${orgUUID}/prepaid/commits/${purchaseId}`,
-    { headers },
+  const result = await firstPartyApi.get<PurchaseStatus>(
+    `/api/oauth/organizations/:orgUUID/prepaid/commits/${purchaseId}`,
+    { auth: 'teleport-org' },
   )
-  return response.data
+  if (!result.ok) {
+    throw new Error(`prepaid/commits status unavailable: ${result.reason}`)
+  }
+  return result.data
 }

@@ -1,14 +1,12 @@
-import axios from 'axios'
-import { getOauthConfig } from '../../constants/oauth.js'
 import {
   getClaudeAIOAuthTokens,
   hasProfileScope,
   isClaudeAISubscriber,
 } from '../../utils/auth.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { getAuthHeaders, withOAuth401Retry } from '../../utils/http.js'
-import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import { withOAuth401Retry } from '../../utils/http.js'
 import { withFeatureHealth } from '../analytics/featureHealth.js'
+import { firstPartyApi } from '../http/firstParty.js'
 import { isOAuthTokenExpired } from '../oauth/client.js'
 
 export type RateLimit = {
@@ -45,24 +43,25 @@ export async function fetchUtilization(): Promise<Utilization | null> {
       return null
     }
 
-    const url = `${getOauthConfig().BASE_API_URL}/api/oauth/usage`
     let attempts = 0
-    // A 401 refreshes the token and retries once; headers are re-read per attempt
-    const response = await withOAuth401Retry(() => {
+    // Auth headers are read anew on each attempt
+    const response = await withOAuth401Retry(async () => {
       attempts++
-      const authResult = getAuthHeaders()
-      if (authResult.error) {
-        throw new Error(`Auth error: ${authResult.error}`)
-      }
-      logForDebugging(`fetchUtilization: GET ${url} (attempt ${attempts})`)
-      return axios.get<Utilization>(url, {
+      logForDebugging(
+        `fetchUtilization: GET /api/oauth/usage (attempt ${attempts})`,
+      )
+      const result = await firstPartyApi.get<Utilization>('/api/oauth/usage', {
+        timeout: 5000, // 5 second timeout
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': getClaudeCodeUserAgent(),
-          ...authResult.headers,
         },
-        timeout: 5000, // 5 second timeout
       })
+      if (!result.ok) {
+        throw new Error(
+          `Auth error: ${result.reason === 'no-auth' ? result.detail : result.reason}`,
+        )
+      }
+      return result
     })
     logForDebugging(
       `fetchUtilization: 200 after ${attempts} attempt(s)${attempts > 1 ? ' (401→refresh→retry succeeded)' : ''}`,

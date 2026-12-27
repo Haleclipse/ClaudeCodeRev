@@ -2,14 +2,12 @@
  * The Claude Code trial included with the Pro plan: its state, starting it,
  * and the labels shown for it.
  */
-import axios from 'axios'
-import { getOauthConfig } from '../constants/oauth.js'
 import { getOauthAccountInfo, getSubscriptionType } from '../utils/auth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
-import { getOAuthHeaders, prepareApiRequest } from '../utils/teleport/api.js'
 import { withFeatureHealth } from './analytics/featureHealth.js'
+import { firstPartyApi } from './http/firstParty.js'
 import {
   getMockProTrialState,
   setMockProTrialState,
@@ -57,15 +55,21 @@ export async function startProTrial(): Promise<ProTrialState> {
       return computeTrialState(true, endsAt)
     }
 
-    const { accessToken, orgUUID } = await prepareApiRequest()
-    const response = await axios.post<{ ends_at: string }>(
-      `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/claude_code/pro_trial`,
+    const result = await firstPartyApi.post<{ ends_at: string }>(
+      '/api/oauth/organizations/:orgUUID/claude_code/pro_trial',
       {},
-      { headers: getOAuthHeaders(accessToken) },
+      { auth: 'teleport-org' },
     )
+    if (!result.ok) {
+      throw new Error(
+        result.reason === 'no-auth'
+          ? result.detail
+          : `Pro trial start unavailable: ${result.reason}`,
+      )
+    }
     logForDebugging('Pro trial started', { level: 'debug' })
-    cacheTrialEndsAt(response.data.ends_at)
-    return computeTrialState(true, response.data.ends_at)
+    cacheTrialEndsAt(result.data.ends_at)
+    return computeTrialState(true, result.data.ends_at)
   })
 }
 

@@ -1,5 +1,3 @@
-import axios from 'axios'
-import { getOauthConfig } from '../../constants/oauth.js'
 import {
   getOauthAccountInfo,
   getSubscriptionType,
@@ -10,12 +8,12 @@ import { formatMinorUnits } from '../../utils/currency.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
-import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
 import {
   logFeatureBad,
   logFeatureOk,
   withFeatureHealth,
 } from '../analytics/featureHealth.js'
+import { firstPartyApi } from '../http/firstParty.js'
 import type {
   ReferralCampaign,
   ReferralEligibilityResponse,
@@ -32,44 +30,44 @@ let fetchInProgress: Promise<ReferralEligibilityResponse | null> | null = null
 export async function fetchReferralEligibility(
   campaign: ReferralCampaign = 'claude_code_guest_pass',
 ): Promise<ReferralEligibilityResponse> {
-  const { accessToken, orgUUID } = await prepareApiRequest()
-
-  const headers = {
-    ...getOAuthHeaders(accessToken),
-    'x-organization-uuid': orgUUID,
+  const result = await firstPartyApi.get<ReferralEligibilityResponse>(
+    `/api/oauth/organizations/:orgUUID/referral/eligibility?campaign=${encodeURIComponent(campaign)}`,
+    {
+      auth: 'teleport-org',
+      timeout: 5000, // 5 second timeout for background fetch
+    },
+  )
+  if (!result.ok) {
+    throw new Error(
+      result.reason === 'no-auth'
+        ? result.detail
+        : `Referral eligibility unavailable: ${result.reason}`,
+    )
   }
 
-  const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/referral/eligibility`
-
-  const response = await axios.get(url, {
-    headers,
-    params: { campaign },
-    timeout: 5000, // 5 second timeout for background fetch
-  })
-
-  return response.data
+  return result.data
 }
 
 export async function fetchReferralRedemptions(
   campaign: string = 'claude_code_guest_pass',
 ): Promise<ReferralRedemptionsResponse> {
   return withFeatureHealth('api_referral_redemptions_fetch', async () => {
-    const { accessToken, orgUUID } = await prepareApiRequest()
-
-    const headers = {
-      ...getOAuthHeaders(accessToken),
-      'x-organization-uuid': orgUUID,
+    const result = await firstPartyApi.get<ReferralRedemptionsResponse>(
+      `/api/oauth/organizations/:orgUUID/referral/redemptions?campaign=${encodeURIComponent(campaign)}`,
+      {
+        auth: 'teleport-org',
+        timeout: 10000, // 10 second timeout
+      },
+    )
+    if (!result.ok) {
+      throw new Error(
+        result.reason === 'no-auth'
+          ? result.detail
+          : `Referral redemptions unavailable: ${result.reason}`,
+      )
     }
 
-    const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/referral/redemptions`
-
-    const response = await axios.get<ReferralRedemptionsResponse>(url, {
-      headers,
-      params: { campaign },
-      timeout: 10000, // 10 second timeout
-    })
-
-    return response.data
+    return result.data
   })
 }
 

@@ -23,5 +23,5 @@ export type OAuthTokenExchangeResponse = { access_token: string; refresh_token?:
 export type ReferralEligibilityResponse = { eligible: boolean; reason?: string }
 export type ReferrerRewardInfo = { amount?: number; currency?: string }
 export type ReferralRedemptionsResponse = { redemptions: unknown[] }
-export type ReferralCampaign = { id: string; name: string; active: boolean }
+export type ReferralCampaign = string
 export type UserRolesResponse = { roles: string[] }
