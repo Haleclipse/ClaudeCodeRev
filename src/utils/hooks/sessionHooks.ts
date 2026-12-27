@@ -1,3 +1,4 @@
+import omit from 'lodash-es/omit.js'
 import { HOOK_EVENTS, type HookEvent } from 'src/entrypoints/agentSdkTypes.js'
 import type { AppState } from 'src/state/AppStateStore.js'
 import type { Message } from 'src/types/message.js'
@@ -24,7 +25,7 @@ export type FunctionHookCallback = (
  */
 export type FunctionHook = {
   type: 'function'
-  id?: string // Optional unique ID
+  id?: string // Optional unique ID for removal
   timeout?: number
   callback: FunctionHookCallback
   errorMessage: string
@@ -138,7 +139,7 @@ export function addSessionHook(
 /**
  * Add a function hook to the session.
  * Function hooks execute TypeScript callbacks in-memory for validation.
- * @returns The hook ID
+ * @returns The hook ID (for removal)
  */
 export function addFunctionHook(
   setAppState: (updater: (prev: AppState) => AppState) => void,
@@ -162,6 +163,51 @@ export function addFunctionHook(
   }
   addHookToSession(setAppState, sessionId, event, matcher, hook)
   return id
+}
+
+/**
+ * Remove a function hook by ID from the session.
+ */
+export function removeFunctionHook(
+  setAppState: (updater: (prev: AppState) => AppState) => void,
+  sessionId: string,
+  event: HookEvent,
+  hookId: string,
+): void {
+  setAppState(prev => {
+    const store = prev.sessionHooks.get(sessionId)
+    if (!store) {
+      return prev
+    }
+
+    const eventMatchers = store.hooks[event] || []
+
+    // Remove the hook with matching ID from all matchers
+    const updatedMatchers = eventMatchers
+      .map(matcher => {
+        const updatedHooks = matcher.hooks.filter(h => {
+          if (h.hook.type !== 'function') return true
+          return h.hook.id !== hookId
+        })
+
+        return updatedHooks.length > 0
+          ? { ...matcher, hooks: updatedHooks }
+          : null
+      })
+      .filter((m): m is SessionHookMatcher => m !== null)
+
+    const newHooks =
+      updatedMatchers.length > 0
+        ? { ...store.hooks, [event]: updatedMatchers }
+        : omit(store.hooks, event)
+
+    prev.sessionHooks.set(sessionId, { hooks: newHooks })
+    return prev
+  })
+
+  logForDebugging(
+    `Removed function hook ${hookId} for event ${event} in session ${sessionId}`,
+  )
 }
 
 /**
