@@ -469,16 +469,20 @@ async function getWatchTargets(): Promise<{
       if (platformPath.join(realDir, platformPath.basename(path)) === target) {
         continue
       }
-      if (targetDir === realDir) {
-        const sibling = platformPath.join(dir, platformPath.basename(target))
-        realpathToCanonical.set(sibling, path)
-        dirToSettingsFiles.get(dir)!.add(sibling)
+      const isSameDir = targetDir === realDir
+      const alias = isSameDir
+        ? platformPath.join(dir, platformPath.basename(target))
+        : target
+      // The target is a settings file of its own: leave it to that source
+      if (getSourceForPath(alias) !== undefined) continue
+      realpathToCanonical.set(alias, path)
+      if (isSameDir) {
+        dirToSettingsFiles.get(dir)!.add(alias)
       } else {
-        realpathToCanonical.set(target, path)
         if (!dirToSettingsFiles.has(targetDir)) {
           dirToSettingsFiles.set(targetDir, new Set())
         }
-        dirToSettingsFiles.get(targetDir)!.add(target)
+        dirToSettingsFiles.get(targetDir)!.add(alias)
         existingDirs.add(targetDir)
       }
     } catch {
