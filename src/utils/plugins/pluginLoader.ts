@@ -1644,12 +1644,7 @@ async function validatePluginPaths(
     if (!exists) {
       logForDebugging(
         `${componentLabel} path ${relPath} ${contextLabel} not found at ${fullPath} for ${pluginName}`,
-        { level: 'warn' },
-      )
-      logError(
-        new Error(
-          `Plugin component file not found: ${fullPath} for ${pluginName}`,
-        ),
+        { level: 'error' },
       )
       errors.push({
         type: 'path-not-found',
@@ -1854,7 +1849,8 @@ export async function createPluginFromPath(
   const loadCommandsDir = !manifest.commands && commandsDirExists
   const loadAgentsDir = !manifest.agents && agentsDirExists
   const loadSkillsDir = skillsDirExists
-  const loadOutputStylesDir = !manifest.outputStyles && outputStylesDirExists
+  const manifestOutputStyles = manifest.outputStyles
+  const loadOutputStylesDir = !manifestOutputStyles && outputStylesDirExists
   const loadThemesDir =
     !(manifest.experimental?.themes ?? manifest.themes) && themesDirExists
   const loadUnusedDir = false
@@ -1932,12 +1928,7 @@ export async function createPluginFromPath(
         } else {
           logForDebugging(
             `Command ${check.commandName} path ${check.metadata.source} specified in manifest but not found at ${check.fullPath} for ${manifest.name}`,
-            { level: 'warn' },
-          )
-          logError(
-            new Error(
-              `Plugin component file not found: ${check.fullPath} for ${manifest.name}`,
-            ),
+            { level: 'error' },
           )
           errors.push({
             type: 'path-not-found',
@@ -2006,12 +1997,7 @@ export async function createPluginFromPath(
         } else {
           logForDebugging(
             `Command path ${check.cmdPath} specified in manifest but not found at ${check.fullPath} for ${manifest.name}`,
-            { level: 'warn' },
-          )
-          logError(
-            new Error(
-              `Plugin component file not found: ${check.fullPath} for ${manifest.name}`,
-            ),
+            { level: 'error' },
           )
           errors.push({
             type: 'path-not-found',
@@ -2097,10 +2083,10 @@ export async function createPluginFromPath(
   }
 
   // Step 4e: Process additional output style paths from manifest
-  if (manifest.outputStyles) {
-    const outputStylePaths = Array.isArray(manifest.outputStyles)
-      ? manifest.outputStyles
-      : [manifest.outputStyles]
+  if (manifestOutputStyles) {
+    const outputStylePaths = Array.isArray(manifestOutputStyles)
+      ? manifestOutputStyles
+      : [manifestOutputStyles]
 
     const validPaths = await validatePluginPaths(
       outputStylePaths,
@@ -2174,7 +2160,6 @@ export async function createPluginFromPath(
           level: 'error',
         },
       )
-      logError(toError(error))
       errors.push({
         type: 'hook-load-failed',
         source,
@@ -2214,11 +2199,6 @@ export async function createPluginFromPath(
             `Hooks file ${hookSpec} specified in manifest but not found at ${hookFilePath} for ${manifest.name}`,
             { level: 'error' },
           )
-          logError(
-            new Error(
-              `Plugin component file not found: ${hookFilePath} for ${manifest.name}`,
-            ),
-          )
           errors.push({
             type: 'path-not-found',
             source,
@@ -2245,7 +2225,7 @@ export async function createPluginFromPath(
           )
           if (strict) {
             const errorMsg = `Duplicate hooks file detected: ${hookSpec} resolves to already-loaded file ${normalizedPath}. The standard hooks/hooks.json is loaded automatically, so manifest.hooks should only reference additional hook files.`
-            logError(new Error(errorMsg))
+            logForDebugging(errorMsg, { level: 'error' })
             errors.push({
               type: 'hook-load-failed',
               source,
@@ -2289,7 +2269,6 @@ export async function createPluginFromPath(
             `Failed to load hooks from ${hookSpec} for ${manifest.name}: ${errorMsg}`,
             { level: 'error' },
           )
-          logError(toError(error))
           errors.push({
             type: 'hook-load-failed',
             source,
@@ -2674,8 +2653,10 @@ async function loadPluginsFromMarketplaces({
       plugins.push(result.value)
     } else if (result.status === 'rejected') {
       const err = toError(result.reason)
-      logError(err)
       const pluginId = marketplacePluginEntries[i]![0]
+      logForDebugging(`Failed to load plugin ${pluginId}: ${err.message}`, {
+        level: 'error',
+      })
       errors.push({
         type: 'generic-error',
         source: pluginId,
@@ -2869,11 +2850,9 @@ async function loadPluginFromMarketplaceEntry(
     const sourcePluginPath = join(marketplaceDir, entry.source)
 
     if (!(await pathExists(sourcePluginPath))) {
-      const error = new Error(`Plugin path not found: ${sourcePluginPath}`)
       logForDebugging(`Plugin path not found: ${sourcePluginPath}`, {
         level: 'error',
       })
-      logError(error)
       errorsOut.push({
         type: 'generic-error',
         source: pluginId,
@@ -3028,7 +3007,6 @@ async function loadPluginFromMarketplaceEntry(
       logForDebugging(`Failed to cache plugin ${entry.name}: ${errorMsg}`, {
         level: 'error',
       })
-      logError(toError(error))
       errorsOut.push({
         type: 'generic-error',
         source: pluginId,
@@ -3161,12 +3139,7 @@ async function finishLoadingPluginFromPath(
           } else {
             logForDebugging(
               `Command ${check.commandName} path ${check.metadata.source} from marketplace entry not found at ${check.fullPath} for ${entry.name}`,
-              { level: 'warn' },
-            )
-            logError(
-              new Error(
-                `Plugin component file not found: ${check.fullPath} for ${entry.name}`,
-              ),
+              { level: 'error' },
             )
             errors.push({
               type: 'path-not-found',
@@ -3217,12 +3190,7 @@ async function finishLoadingPluginFromPath(
           } else {
             logForDebugging(
               `Command path ${check.cmdPath} from marketplace entry not found at ${check.fullPath} for ${entry.name}`,
-              { level: 'warn' },
-            )
-            logError(
-              new Error(
-                `Plugin component file not found: ${check.fullPath} for ${entry.name}`,
-              ),
+              { level: 'error' },
             )
             errors.push({
               type: 'path-not-found',
@@ -3357,14 +3325,10 @@ async function finishLoadingPluginFromPath(
       entry.experimental?.themes)
   ) {
     // In non-strict mode with plugin.json, marketplace entries for commands/agents/skills/hooks/outputStyles/themes are conflicts
-    const error = new Error(
-      `Plugin ${entry.name} has both plugin.json and marketplace manifest entries for commands/agents/skills/hooks/outputStyles/themes. This is a conflict.`,
-    )
     logForDebugging(
       `Plugin ${entry.name} has both plugin.json and marketplace manifest entries for commands/agents/skills/hooks/outputStyles/themes. This is a conflict.`,
       { level: 'error' },
     )
-    logError(error)
     errorsOut.push({
       type: 'generic-error',
       source: pluginId,
@@ -3416,12 +3380,7 @@ async function finishLoadingPluginFromPath(
           } else {
             logForDebugging(
               `Command ${check.commandName} path ${check.metadata.source} from marketplace entry not found at ${check.fullPath} for ${entry.name}`,
-              { level: 'warn' },
-            )
-            logError(
-              new Error(
-                `Plugin component file not found: ${check.fullPath} for ${entry.name}`,
-              ),
+              { level: 'error' },
             )
             errors.push({
               type: 'path-not-found',
@@ -3475,12 +3434,7 @@ async function finishLoadingPluginFromPath(
           } else {
             logForDebugging(
               `Command path ${check.cmdPath} from marketplace entry not found at ${check.fullPath} for ${entry.name}`,
-              { level: 'warn' },
-            )
-            logError(
-              new Error(
-                `Plugin component file not found: ${check.fullPath} for ${entry.name}`,
-              ),
+              { level: 'error' },
             )
             errors.push({
               type: 'path-not-found',

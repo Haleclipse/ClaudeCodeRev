@@ -18,9 +18,8 @@ import { isBuiltinPluginId } from '../../plugins/builtinPlugins.js'
 import type { LoadedPlugin, PluginManifest } from '../../types/plugin.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
-import { errorMessage, isENOENT, toError } from '../../utils/errors.js'
+import { errorMessage, isENOENT } from '../../utils/errors.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
-import { logError } from '../../utils/log.js'
 import { shortenHomePath } from '../../utils/path.js'
 import {
   clearAllCaches,
@@ -502,7 +501,10 @@ export async function installPluginOp(
           break
         }
       } catch (error) {
-        logError(toError(error))
+        logForDebugging(
+          `Failed to load marketplace "${mktName}" while searching for plugin "${pluginName}": ${errorMessage(error)}`,
+          { level: 'error' },
+        )
         continue
       }
     }

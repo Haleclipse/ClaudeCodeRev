@@ -1,5 +1,4 @@
-import { toError } from '../errors.js'
-import { logError } from '../log.js'
+import { logForDebugging } from '../debug.js'
 import { plural } from '../stringUtils.js'
 import { checkGitAvailable } from './gitAvailability.js'
 import { getMarketplace } from './marketplaceManager.js'
@@ -102,7 +101,10 @@ export async function loadMarketplacesWithGracefulDegradation(
       failures.push({ name, error: errorMessage })
 
       // Log for monitoring
-      logError(toError(err))
+      logForDebugging(
+        `Failed to load plugin marketplace ${name}: ${errorMessage}`,
+        { level: 'error' },
+      )
     }
 
     marketplaces.push({

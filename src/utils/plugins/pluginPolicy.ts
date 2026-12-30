@@ -2,14 +2,14 @@
  * Plugin and marketplace policy checks backed by managed settings
  * (policySettings).
  *
- * Kept as a leaf module (only imports settings, log and lodash isEqual) to
+ * Kept as a leaf module (only imports settings, debug and lodash isEqual) to
  * avoid circular dependencies — marketplaceHelpers.ts imports
  * marketplaceManager.ts which transitively reaches most of the plugin
  * subsystem.
  */
 
 import isEqual from 'lodash-es/isEqual.js'
-import { logError } from '../log.js'
+import { logForDebugging } from '../debug.js'
 import { getSettingsForSource } from '../settings/settings.js'
 import type { MarketplaceSource } from './schemas.js'
 
@@ -46,7 +46,9 @@ export function areLocalPluginDirsAllowedByPolicy(): boolean {
     return false
   }
   const allowlist = getStrictKnownMarketplaces()
-  return allowlist === null || allowlist.some(entry => entry.source === 'skills-dir')
+  return (
+    allowlist === null || allowlist.some(entry => entry.source === 'skills-dir')
+  )
 }
 
 /**
@@ -182,7 +184,10 @@ function doesSourceMatchHostPattern(
     return regex.test(host)
   } catch {
     // Invalid regex - log and return false
-    logError(new Error(`Invalid hostPattern regex: ${pattern.hostPattern}`))
+    logForDebugging(
+      `Invalid hostPattern regex in policy settings: ${pattern.hostPattern}`,
+      { level: 'error' },
+    )
     return false
   }
 }
@@ -209,7 +214,10 @@ function doesSourceMatchPathPattern(
     const regex = new RegExp(pattern.pathPattern)
     return regex.test(source.path)
   } catch {
-    logError(new Error(`Invalid pathPattern regex: ${pattern.pathPattern}`))
+    logForDebugging(
+      `Invalid pathPattern regex in policy settings strictKnownMarketplaces: ${pattern.pathPattern}`,
+      { level: 'error' },
+    )
     return false
   }
 }
