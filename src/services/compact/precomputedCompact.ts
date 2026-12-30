@@ -24,7 +24,7 @@ import {
   logEvent,
 } from '../analytics/index.js'
 import {
-  getContextPressureForModel,
+  hasReachedPrecomputeThreshold,
   isAutoCompactEnabled,
   isAutoCompactWindowConfigurable,
 } from './autoCompact.js'
@@ -111,12 +111,11 @@ export function shouldStartPrecompute(params: {
   if (params.lastTransitionReason === 'precomputed_compact_swap') return false
   if (!isPrecomputedCompactEnabled()) return false
   if (!params.isReactiveFallbackEnabled) return false
-  const pressure = getContextPressureForModel(
+  return hasReachedPrecomputeThreshold(
     params.contextTokens,
     params.model,
     params.autoCompactWindow,
   )
-  return pressure.level === 'compact' || pressure.level === 'blocked'
 }
 
 /** Starts the background summary; the caller does not wait for it */

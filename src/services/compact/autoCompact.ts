@@ -39,6 +39,7 @@ import {
   type ContextPressureConfig,
   getAutoCompactThreshold,
   getContextPressure,
+  getReactivePrecomputeThreshold,
 } from './pressure.js'
 import { isReactiveCompactEnabled } from './reactiveCompact.js'
 
@@ -286,6 +287,25 @@ export function getContextPressureForModel(
     config,
     getModelBlockingWindow(model),
   )
+}
+
+// Whether the usage has reached where a summary should be precomputed: earlier
+// than auto-compact itself in reactive mode, unless the window was configured
+export function hasReachedPrecomputeThreshold(
+  tokenUsage: number,
+  model: string,
+  autoCompactWindow?: number,
+): boolean {
+  const config = getContextPressureConfig()
+  // The configured window only applies while auto-compact is on
+  const configuredWindow = config.enabled ? autoCompactWindow : undefined
+  const effectiveWindow = getEffectiveContextWindowSize(model, configuredWindow)
+  const threshold =
+    isReactiveCompactEnabled(model) &&
+    !isAutoCompactWindowUserConfigured(model, autoCompactWindow)
+      ? getReactivePrecomputeThreshold(effectiveWindow, config)
+      : getAutoCompactThreshold(effectiveWindow, config)
+  return tokenUsage >= threshold
 }
 
 export function isAutoCompactEnabled(): boolean {

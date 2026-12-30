@@ -42,6 +42,18 @@ export function getAutoCompactThreshold(
   return autocompactThreshold
 }
 
+// Where reactive compaction starts the precomputed summary: a tenth of the
+// window short of it, or the auto-compact threshold where that is lower
+export function getReactivePrecomputeThreshold(
+  effectiveWindow: number,
+  config: ContextPressureConfig,
+): number {
+  return Math.min(
+    effectiveWindow - Math.round(effectiveWindow * 0.1),
+    getAutoCompactThreshold(effectiveWindow, config),
+  )
+}
+
 // hardWindow is what requests are blocked against; the compact and warning
 // thresholds stay relative to effectiveWindow
 export function getContextPressure(
