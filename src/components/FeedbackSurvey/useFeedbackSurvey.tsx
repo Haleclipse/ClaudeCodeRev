@@ -22,6 +22,7 @@ import {
   type TranscriptShareTrigger,
 } from './submitTranscriptShare.js'
 import type { TranscriptShareResponse } from './TranscriptSharePrompt.js'
+import { useEffortLevelMetadata } from './useEffortLevelMetadata.js'
 import { useSurveyState } from './useSurveyState.js'
 import type { FeedbackSurveyResponse, FeedbackSurveyType } from './utils.js'
 
@@ -102,6 +103,9 @@ export function useFeedbackSurvey(
   submitCountRef.current = submitCount
   const messagesRef = useRef(messages)
   messagesRef.current = messages
+  const effortMetadata = useEffortLevelMetadata()
+  const effortMetadataRef = useRef(effortMetadata)
+  effortMetadataRef.current = effortMetadata
   // Probability gate: roll once when eligibility conditions are met, not on every
   // useMemo re-evaluation. Without this, each dependency change (submitCount,
   // isLoading toggle, etc.) re-rolls Math.random(), making the survey almost
@@ -140,6 +144,7 @@ export function useFeedbackSurvey(
     (appearanceId: string) => {
       updateLastShownTime(Date.now(), submitCountRef.current)
       logEvent('tengu_feedback_survey_event', {
+        ...effortMetadataRef.current,
         event_type:
           'appeared' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         appearance_id:
@@ -163,6 +168,7 @@ export function useFeedbackSurvey(
     (appearanceId: string, selected: FeedbackSurveyResponse) => {
       updateLastShownTime(Date.now(), submitCountRef.current)
       logEvent('tengu_feedback_survey_event', {
+        ...effortMetadataRef.current,
         event_type:
           'responded' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         appearance_id:
@@ -223,6 +229,7 @@ export function useFeedbackSurvey(
           ? 'good_feedback_survey'
           : 'bad_feedback_survey'
       logEvent('tengu_feedback_survey_event', {
+        ...effortMetadataRef.current,
         event_type:
           'transcript_prompt_appeared' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         appearance_id:
@@ -256,6 +263,7 @@ export function useFeedbackSurvey(
           : 'bad_feedback_survey'
 
       logEvent('tengu_feedback_survey_event', {
+        ...effortMetadataRef.current,
         event_type:
           `transcript_share_${selected}` as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         appearance_id:
@@ -282,6 +290,7 @@ export function useFeedbackSurvey(
           appearanceId,
         )
         logEvent('tengu_feedback_survey_event', {
+        ...effortMetadataRef.current,
           event_type: (result.success
             ? 'transcript_share_submitted'
             : 'transcript_share_failed') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -17,6 +17,7 @@ import {
   TranscriptSharePrompt,
 } from './TranscriptSharePrompt.js'
 import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
+import { useEffortLevelMetadata } from './useEffortLevelMetadata.js'
 import type { MemoryEvaluation } from './useMemorySurvey.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
@@ -194,6 +195,9 @@ function FeedbackSurveyThanks({
   onRequestFeedback,
 }: ThanksProps): React.ReactNode {
   const showFollowUp = onRequestFeedback && lastResponse === 'good'
+  const effortMetadata = useEffortLevelMetadata()
+  const effortMetadataRef = useRef(effortMetadata)
+  effortMetadataRef.current = effortMetadata
 
   // Listen for "1" keypress to launch /feedback
   useDebouncedDigitInput({
@@ -205,6 +209,7 @@ function FeedbackSurveyThanks({
     mountDelayMs: 0,
     onDigit: () => {
       logEvent('tengu_feedback_survey_event', {
+        ...effortMetadataRef.current,
         event_type:
           'followup_accepted' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         response:
