@@ -125,7 +125,6 @@ import { createReplContextSetter } from './state/replContexts.js'
 import { makeSetWebBrowserSlice } from './state/webBrowserState.js'
 import { createClassifierApprovalsSetter } from './utils/classifierApprovals.js'
 import type { SessionState } from './utils/sessionState.js'
-import type { TmuxSocket } from './utils/tmuxSocket.js'
 
 // Lazy: MessageSelector.tsx pulls React/ink; only needed for message filtering at query time
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -191,8 +190,6 @@ export type QueryEngineConfig = {
   readFileCache: FileStateCache
   /** Session-scoped env vars for shell commands (ToolUseContext.sessionEnvVars). */
   sessionEnvVars?: Map<string, string>
-  /** ToolUseContext.tmuxSocket for shell commands. */
-  tmuxSocket?: TmuxSocket
   /** ToolUseContext.isolationLatch; a fresh one is created when not given. */
   isolationLatch?: IsolationLatch
   customSystemPrompt?: string | string[]
@@ -268,7 +265,6 @@ export class QueryEngine {
   private discoveredRemoteSkills = new Map<string, unknown>()
   private loadedNestedMemoryPaths = new Set<string>()
   private sessionEnvVars: Map<string, string>
-  private tmuxSocket: TmuxSocket | undefined
   private isolationLatch: IsolationLatch
   private memorySelector = createMemorySelector()
 
@@ -279,7 +275,6 @@ export class QueryEngine {
     this.permissionDenials = []
     this.readFileState = config.readFileCache
     this.sessionEnvVars = config.sessionEnvVars ?? new Map()
-    this.tmuxSocket = config.tmuxSocket
     this.isolationLatch = config.isolationLatch ?? createIsolationLatch()
     this.totalUsage = EMPTY_USAGE
   }
@@ -537,7 +532,6 @@ export class QueryEngine {
       nestedMemoryAttachmentTriggers: new Set<string>(),
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       sessionEnvVars: this.sessionEnvVars,
-      tmuxSocket: this.tmuxSocket,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
@@ -867,7 +861,6 @@ export class QueryEngine {
       nestedMemoryAttachmentTriggers: new Set<string>(),
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       sessionEnvVars: this.sessionEnvVars,
-      tmuxSocket: this.tmuxSocket,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
@@ -1818,7 +1811,6 @@ export async function* ask({
   getReadFileCache,
   setReadFileCache,
   sessionEnvVars,
-  tmuxSocket,
   isolationLatch,
   customSystemPrompt,
   appendSystemPrompt,
@@ -1877,7 +1869,6 @@ export async function* ask({
   getReadFileCache: () => FileStateCache
   setReadFileCache: (cache: FileStateCache) => void
   sessionEnvVars?: Map<string, string>
-  tmuxSocket?: TmuxSocket
   isolationLatch?: IsolationLatch
   abortController?: AbortController
   replayUserMessages?: boolean
@@ -1907,7 +1898,6 @@ export async function* ask({
     initialMessages: mutableMessages,
     readFileCache: cloneFileStateCache(getReadFileCache()),
     sessionEnvVars,
-    tmuxSocket,
     isolationLatch,
     customSystemPrompt,
     appendSystemPrompt,

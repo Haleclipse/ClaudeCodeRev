@@ -465,7 +465,6 @@ import {
 } from '../services/tools/toolIsolationLatch.js'
 import { registerMemoryAttribution } from '../utils/sdkMemoryTelemetry.js'
 import { sleep } from '../utils/sleep.js'
-import type { TmuxSocket } from '../utils/tmuxSocket.js'
 import { isExtractModeActive } from '../memdir/paths.js'
 import { formatTotalCost } from '../cost-tracker.js'
 import { stripAnsi } from '../ink/stripAnsi.js'
@@ -1497,9 +1496,6 @@ function runHeadlessStreaming(
   // Session-scoped env vars for shell commands, shared across ask() calls
   // (ToolUseContext.sessionEnvVars)
   const sessionEnvVars = new Map<string, string>()
-
-  // Passed to ask() as ToolUseContext.tmuxSocket; nothing here assigns it.
-  let tmuxSocket: TmuxSocket | undefined = undefined
 
   // Passed to every ask() as ToolUseContext.isolationLatch: one latch per
   // process, restored from the session record or else from the initial
@@ -2770,7 +2766,6 @@ function runHeadlessStreaming(
                   jsonSchema: getInitJsonSchema() ?? options.jsonSchema,
                   mutableMessages,
                   sessionEnvVars,
-                  tmuxSocket,
                   isolationLatch,
                   getReadFileCache: () =>
                     pendingSeeds.size === 0
