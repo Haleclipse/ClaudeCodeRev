@@ -18,7 +18,6 @@ import { getProjectRoot } from '../../bootstrap/state.js'
 import type { LoadedPlugin } from '../../types/plugin.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
-import { logError } from '../log.js'
 import { getSecureStorage } from '../secureStorage/index.js'
 import {
   getSettings_DEPRECATED,
@@ -142,7 +141,7 @@ export async function savePluginOptions(
     const err = new Error(
       `Failed to save sensitive plugin options for ${pluginId} to secure storage`,
     )
-    logError(err)
+    logForDebugging(err.message, { level: 'error' })
     throw err
   }
   if (result.warning) {
@@ -177,7 +176,10 @@ export async function savePluginOptions(
       },
     })
     if (result.error) {
-      logError(result.error)
+      logForDebugging(
+        `Failed to save plugin options for ${pluginId} to settings.json: ${errorMessage(result.error)}`,
+        { level: 'error' },
+      )
       throw new Error(
         `Failed to save plugin options for ${pluginId}: ${result.error.message}`,
       )

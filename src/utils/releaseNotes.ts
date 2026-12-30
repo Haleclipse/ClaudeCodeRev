@@ -4,6 +4,7 @@ import { dirname, join } from 'path'
 import { coerce } from 'semver'
 import { getIsNonInteractiveSession } from '../bootstrap/state.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
+import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { toError } from './errors.js'
 import { logError } from './log.js'
@@ -317,7 +318,11 @@ export async function checkForReleaseNotes(
     !cachedChangelog ||
     isChangelogBehind(cachedChangelog, currentVersion)
   ) {
-    fetchAndStoreChangelog().catch(error => logError(toError(error)))
+    fetchAndStoreChangelog().catch(error =>
+      logForDebugging(`Failed to fetch changelog: ${toError(error).message}`, {
+        level: 'error',
+      }),
+    )
   }
 
   const releaseNotes = getRecentReleaseNotes(

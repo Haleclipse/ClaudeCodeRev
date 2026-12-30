@@ -86,7 +86,8 @@ const defaultDeps: SettingsDeps = {
   helperWarnings: () => getPolicyHelperWarnings(),
   wslInherits: () => getWslInheritsWindowsSettings(),
   file: () => loadManagedFileSettingsWith(defaultDeps),
-  onFsError: error => logError(error),
+  onFsError: error =>
+    logForDebugging(`settings file read failed: ${error}`, { level: 'error' }),
 }
 
 export function parseSettingsFile(path: string): {
@@ -467,7 +468,7 @@ export function updateSettingsForSource(
     const error = new Error(
       `Failed to read raw settings from ${filePath}: ${e}`,
     )
-    logError(error)
+    logForDebugging(error.message, { level: 'error' })
     return { error }
   }
 

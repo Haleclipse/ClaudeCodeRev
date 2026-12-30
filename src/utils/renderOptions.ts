@@ -1,8 +1,8 @@
 import { openSync } from 'fs'
 import { ReadStream } from 'tty'
 import type { RenderOptions } from '../ink.js'
+import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
-import { logError } from './log.js'
 
 // Cached stdin override - computed once per process
 let cachedStdinOverride: ReadStream | undefined | null = null
@@ -53,7 +53,9 @@ function getStdinOverride(): ReadStream | undefined {
     cachedStdinOverride = ttyStream
     return cachedStdinOverride
   } catch (err) {
-    logError(err as Error)
+    logForDebugging(`Could not open /dev/tty for stdin override: ${err}`, {
+      level: 'error',
+    })
     cachedStdinOverride = undefined
     return undefined
   }

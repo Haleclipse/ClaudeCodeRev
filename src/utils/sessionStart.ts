@@ -7,7 +7,6 @@ import { isBareMode } from './envUtils.js'
 import { updateWatchPaths } from './hooks/fileChangedWatcher.js'
 import { shouldAllowManagedHooksOnly } from './hooks/hooksConfigSnapshot.js'
 import { executeSessionStartHooks, executeSetupHooks } from './hooks.js'
-import { logError } from './log.js'
 import { loadPluginHooks } from './plugins/loadPluginHooks.js'
 import { getManagedForceEnabledPluginIds } from './plugins/managedPlugins.js'
 
@@ -73,23 +72,6 @@ export async function processSessionStartHooks(
       await withDiagnosticsTiming('load_plugin_hooks', () => loadPluginHooks())
     } catch (error) {
       // Log error but don't crash - continue with session start without plugin hooks
-      /* eslint-disable no-restricted-syntax -- both branches wrap with context, not a toError case */
-      const enhancedError =
-        error instanceof Error
-          ? new Error(
-              `Failed to load plugin hooks during ${source}: ${error.message}`,
-            )
-          : new Error(
-              `Failed to load plugin hooks during ${source}: ${String(error)}`,
-            )
-      /* eslint-enable no-restricted-syntax */
-
-      if (error instanceof Error && error.stack) {
-        enhancedError.stack = error.stack
-      }
-
-      logError(enhancedError)
-
       // Provide specific guidance based on error type
       const errorMessage =
         error instanceof Error ? error.message : String(error)
@@ -126,7 +108,7 @@ export async function processSessionStartHooks(
       logForDebugging(
         `Warning: Failed to load plugin hooks. SessionStart hooks from plugins will not execute. ` +
           `Error: ${errorMessage}. ${userGuidance}`,
-        { level: 'warn' },
+        { level: 'error' },
       )
 
       // Continue execution - plugin hooks won't be available, but project-level hooks

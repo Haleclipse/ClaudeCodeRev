@@ -327,7 +327,9 @@ export async function installSelectedPlugins(
       const errorMessage =
         error instanceof Error ? error.message : String(error)
       failed.push({ name: pluginId, error: errorMessage })
-      logError(error)
+      logForDebugging(`Failed to install plugin ${pluginId}: ${errorMessage}`, {
+        level: 'error',
+      })
     }
   }
 

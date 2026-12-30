@@ -16,9 +16,8 @@ import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.j
 import type { PluginDependencyConstraint } from '../../types/plugin.js'
 import { getCwd } from '../cwd.js'
 import { logForDebugging } from '../debug.js'
-import { isFsInaccessible, toError } from '../errors.js'
+import { isFsInaccessible } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
-import { logError } from '../log.js'
 import {
   getSettingsForSource,
   updateSettingsForSource,
@@ -843,8 +842,9 @@ export async function installResolvedPlugin({
       enabledPlugins: restored,
     })
     if (rollbackError) {
-      logError(
+      logForDebugging(
         `Failed to roll back enabledPlugins after install failure for ${pluginId}: ${rollbackError.message}. Retry may skip un-cached deps; manually disable then reinstall to recover.`,
+        { level: 'error' },
       )
     }
   }
@@ -1282,7 +1282,10 @@ export async function installPluginFromMarketplace({
     }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err)
-    logError(toError(err))
+    logForDebugging(
+      `installPluginFromMarketplace failed for ${pluginId}: ${errorMessage}`,
+      { level: 'error' },
+    )
     return { success: false, error: `Failed to install: ${errorMessage}` }
   }
 }

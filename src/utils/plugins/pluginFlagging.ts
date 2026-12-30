@@ -16,6 +16,7 @@ import { randomBytes } from 'crypto'
 import { readFile, rename, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { logForDebugging } from '../debug.js'
+import { getErrnoCode } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { logError } from '../log.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
@@ -100,7 +101,20 @@ async function writeToDisk(
     await rename(tempPath, filePath)
     cache = plugins
   } catch (error) {
-    logError(error)
+    const code = getErrnoCode(error)
+    if (
+      code === 'ENOSPC' ||
+      code === 'EROFS' ||
+      code === 'EACCES' ||
+      code === 'ENOENT' ||
+      code === 'ENOTDIR'
+    ) {
+      logForDebugging(`Failed to persist flagged plugins: ${error}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error)
+    }
     try {
       await unlink(tempPath)
     } catch {

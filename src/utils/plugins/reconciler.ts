@@ -124,7 +124,10 @@ export async function reconcileMarketplaces(
   try {
     materialized = await loadKnownMarketplacesConfig()
   } catch (e) {
-    logError(e)
+    logForDebugging(
+      `reconciler: failed to load known_marketplaces.json, treating as empty: ${errorMessage(e)}`,
+      { level: 'error' },
+    )
     materialized = {}
   }
 
@@ -218,7 +221,10 @@ export async function reconcileMarketplaces(
         const error = errorMessage(e)
         failed.push({ name, error })
         opts?.onProgress?.({ type: 'failed', name, error })
-        logError(e)
+        logForDebugging(
+          `[reconcile] failed to ${action} marketplace '${name}': ${error}`,
+          { level: 'error' },
+        )
       }
     }
   }
