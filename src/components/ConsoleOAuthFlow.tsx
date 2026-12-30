@@ -9,7 +9,14 @@ import { useIsInsideModal } from '../context/modalContext.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { setClipboard } from '../ink/termio/osc.js'
 import { useTerminalNotification } from '../ink/useTerminalNotification.js'
-import { Box, Link, Text, useApp } from '../ink.js'
+import {
+  Box,
+  Link,
+  Text,
+  useApp,
+  useClock,
+  useTimeout,
+} from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { getSSLErrorHint } from '../services/api/errorUtils.js'
 import { sendNotification } from '../services/notifier.js'
@@ -90,6 +97,7 @@ export function ConsoleOAuthFlow({
         : null
 
   const terminal = useTerminalNotification()
+  const clock = useClock()
 
   const [oauthStatus, setOAuthStatus] = useState<OAuthStatus>(() => {
     if (mode === 'setup-token') {
@@ -126,12 +134,15 @@ export function ConsoleOAuthFlow({
   }, [forceLoginMethod])
 
   // Retry logic
-  useEffect(() => {
-    if (oauthStatus.state === 'about_to_retry') {
-      const timer = setTimeout(setOAuthStatus, 1000, oauthStatus.nextState)
-      return () => clearTimeout(timer)
-    }
-  }, [oauthStatus])
+  useTimeout(
+    () => {
+      if (oauthStatus.state === 'about_to_retry') {
+        setOAuthStatus(oauthStatus.nextState)
+      }
+    },
+    oauthStatus.state === 'about_to_retry' ? 1000 : null,
+    [oauthStatus],
+  )
 
   // Handle Enter to continue on success state
   useKeybinding(
@@ -197,11 +208,11 @@ export function ConsoleOAuthFlow({
       void setClipboard(oauthStatus.url).then(raw => {
         if (raw) process.stdout.write(raw)
         setUrlCopied(true)
-        setTimeout(setUrlCopied, 2000, false)
+        clock.setTimeout(() => setUrlCopied(false), 2000)
       })
       setPastedCode('')
     }
-  }, [pastedCode, oauthStatus, showPastePrompt, urlCopied])
+  }, [pastedCode, oauthStatus, showPastePrompt, urlCopied, clock])
 
   async function handleSubmitCode(value: string, url: string) {
     try {
@@ -241,7 +252,7 @@ export function ConsoleOAuthFlow({
         .startOAuthFlow(
           async url => {
             setOAuthStatus({ state: 'waiting_for_login', url })
-            setTimeout(setShowPastePrompt, 3000, true)
+            clock.setTimeout(() => setShowPastePrompt(true), 3000)
           },
           {
             loginWithClaudeAi,
@@ -317,7 +328,7 @@ export function ConsoleOAuthFlow({
         ssl_error: sslHint !== null,
       })
     }
-  }, [oauthService, loginWithClaudeAi, mode, orgUUID, terminal])
+  }, [oauthService, loginWithClaudeAi, mode, orgUUID, terminal, clock])
 
   const pendingOAuthStartRef = useRef(false)
 
@@ -342,23 +353,17 @@ export function ConsoleOAuthFlow({
     }
   }, [oauthStatus.state, startOAuth])
 
-  // Auto-exit for setup-token mode
-  useEffect(() => {
-    if (mode === 'setup-token' && oauthStatus.state === 'success') {
-      // Delay to ensure static content is fully rendered before exiting
-      const timer = setTimeout(
-        (loginWithClaudeAi, onDone) => {
-          logEvent('tengu_oauth_success', { loginWithClaudeAi })
-          // Don't clear terminal so the token remains visible
-          onDone()
-        },
-        500,
-        loginWithClaudeAi,
-        onDone,
-      )
-      return () => clearTimeout(timer)
-    }
-  }, [mode, oauthStatus, loginWithClaudeAi, onDone])
+  // Auto-exit for setup-token mode; the delay ensures static content is fully
+  // rendered before exiting
+  useTimeout(
+    () => {
+      logEvent('tengu_oauth_success', { loginWithClaudeAi })
+      // Don't clear terminal so the token remains visible
+      onDone()
+    },
+    mode === 'setup-token' && oauthStatus.state === 'success' ? 500 : null,
+    [mode, oauthStatus, loginWithClaudeAi, onDone],
+  )
 
   // Cleanup OAuth service when component unmounts
   useEffect(() => {

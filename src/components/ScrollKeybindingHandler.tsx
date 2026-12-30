@@ -25,7 +25,7 @@ import {
   type SelectionState,
 } from '../ink/selection.js'
 import { getClipboardPath } from '../ink/termio/osc.js'
-import { type Key, useStdin } from '../ink.js'
+import { type Key, useClock, useStdin } from '../ink.js'
 import {
   useKeybindings,
   usePreDispatch,
@@ -1083,6 +1083,7 @@ function useScrollArrowsHint(
   addNotification: ReturnType<typeof useNotifications>['addNotification'],
 ): void {
   const { internal_eventEmitter } = useStdin()
+  const clock = useClock()
   const loggedRef = useRef(false)
 
   useEffect(() => {
@@ -1094,7 +1095,17 @@ function useScrollArrowsHint(
           up: burst.direction === 'up',
         })
       }
-      setTimeout(showScrollArrowsHint, 200, addNotification)
+      clock.setTimeout(
+        () =>
+          addNotification({
+            key: 'scroll-as-arrows',
+            priority: 'immediate',
+            text: 'Scroll wheel is sending arrow keys · use PgUp/PgDn to scroll',
+            color: 'warning',
+            timeoutMs: 12000,
+          }),
+        200,
+      )
     }
     function onJediTermScrollBug(): void {
       logEvent('tengu_jediterm_scroll_bug_detected', {})
@@ -1112,17 +1123,5 @@ function useScrollArrowsHint(
       internal_eventEmitter.off('arrow-burst', onArrowBurst)
       internal_eventEmitter.off('jediterm-scroll-bug', onJediTermScrollBug)
     }
-  }, [internal_eventEmitter, addNotification])
-}
-
-function showScrollArrowsHint(
-  addNotification: ReturnType<typeof useNotifications>['addNotification'],
-): void {
-  return addNotification({
-    key: 'scroll-as-arrows',
-    priority: 'immediate',
-    text: 'Scroll wheel is sending arrow keys · use PgUp/PgDn to scroll',
-    color: 'warning',
-    timeoutMs: 12000,
-  })
+  }, [internal_eventEmitter, addNotification, clock])
 }
