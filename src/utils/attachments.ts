@@ -103,7 +103,6 @@ import {
   getProjectRoot,
   getSessionSkillAllowlist,
 } from '../bootstrap/state.js'
-import { shouldSteerAgentCost } from '../tools/AgentTool/prompt.js'
 import { formatCommandsWithinBudget } from '../tools/SkillTool/prompt.js'
 import { getSkillUsageScore } from './suggestions/skillUsageTracking.js'
 import { getContextWindowForModel } from './context.js'
@@ -1692,8 +1691,7 @@ export function getAgentListingDeltaAttachment(
       addedLines: added.map(formatAgentLine),
       removedTypes: removed,
       isInitial: announced.size === 0,
-      showConcurrencyNote:
-        getSubscriptionType() !== 'pro' && !shouldSteerAgentCost(),
+      showConcurrencyNote: getSubscriptionType() !== 'pro',
     },
   ]
 }

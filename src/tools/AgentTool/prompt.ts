@@ -64,19 +64,6 @@ export function shouldInjectAgentListInMessages(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_agent_list_attach', false)
 }
 
-/**
- * "Don't spawn agents unless asked" steering. CLAUDE_CODE_AGENT_COST_STEER
- * forces it on/off; otherwise Pro subscribers behind tengu_willow_prism.
- * Subagents start cold and re-derive context, which is the expensive path on
- * smaller plans.
- */
-export function shouldSteerAgentCost(): boolean {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_AGENT_COST_STEER)) return true
-  if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_AGENT_COST_STEER)) return false
-  if (getSubscriptionType() !== 'pro') return false
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_willow_prism', false)
-}
-
 export async function getPrompt(
   agentDefinitions: AgentDefinition[],
   model: string | undefined,
@@ -204,9 +191,12 @@ The agent starts with no context from this conversation, so the prompt briefs it
     : `Available agent types and the tools they have access to:
 ${effectiveAgents.map(agent => formatAgentLine(agent)).join('\n')}`
 
-  const costSteerSection = shouldSteerAgentCost()
-    ? `\n\n**Do not spawn agents unless the user asks.** Each spawn starts cold and re-derives context you already have — it's the expensive path on this plan. A task with "multiple angles," "thorough," or several parts is not a request to spawn; handle it inline with your own tools. Only use this tool when the user explicitly says to use a subagent, or names one of the agent types above.`
-    : ''
+  // "Don't spawn agents unless asked" steering for Pro: subagents start cold and
+  // re-derive context, which is the expensive path on smaller plans
+  const costSteerSection =
+    getSubscriptionType() === 'pro'
+      ? `\n\n**Do not spawn agents unless the user asks.** Each spawn starts cold and re-derives context you already have — it's the expensive path on this plan. A task with "multiple angles," "thorough," or several parts is not a request to spawn; handle it inline with your own tools. Only use this tool when the user explicitly says to use a subagent, or names one of the agent types above.`
+      : ''
 
   // Shared core prompt used by both coordinator and non-coordinator modes
   const shared = `Launch a new agent to handle complex, multi-step tasks. Each agent type has specific capabilities and tools available to it.
@@ -240,11 +230,10 @@ If the target is already known, use the direct tool: ${FILE_READ_TOOL_NAME} for 
 `
 
   // When listing via attachment, the "launch multiple agents" note is in the
-  // attachment message (conditioned on subscription there). When inline, keep
-  // the existing per-call getSubscriptionType() check. Omitted while the cost
-  // steering section is shown.
+  // attachment message (conditioned on subscription there). When inline, it is
+  // omitted while the cost steering section is shown.
   const concurrencyNote =
-    !listViaAttachment && getSubscriptionType() !== 'pro' && !costSteerSection
+    !listViaAttachment && !costSteerSection
       ? `
 - When you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently`
       : ''
@@ -266,7 +255,21 @@ If the target is already known, use the direct tool: ${FILE_READ_TOOL_NAME} for 
         : ''
     const remoteNote = ''
 
-    return `${shared}
+    return `${shared}${
+      costSteerSection
+        ? ''
+        : `
+
+## When to use
+
+Reach for this when the task matches an available agent type, when you have independent work to run in parallel, or when answering would mean reading across several files — delegate it and you keep the conclusion, not the file dumps. For a single-fact lookup where you already know the file, symbol, or value, search directly. Once you've delegated a search, don't also run it yourself — wait for the result.`
+    }${
+      forkEnabled
+        ? `
+
+A fork runs in the background and keeps its tool output out of your context. If you are the fork, execute directly — don't re-delegate.`
+        : ''
+    }
 
 - The agent's final message is returned to you as the tool result; it is not shown to the user — relay what matters.
 - Use ${SEND_MESSAGE_TOOL_NAME} with the agent's ID or name to continue a previously spawned agent with its context intact; a new ${AGENT_TOOL_NAME} call${forkEnabled ? ' with a subagent_type' : ''} starts fresh.
