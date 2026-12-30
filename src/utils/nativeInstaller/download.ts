@@ -21,7 +21,6 @@ import { logForDebugging } from '../debug.js'
 import { toError } from '../errors.js'
 import { execFileNoThrowWithCwd } from '../execFileNoThrow.js'
 import { getFsImplementation } from '../fsOperations.js'
-import { logError } from '../log.js'
 import { sleep } from '../sleep.js'
 import { jsonStringify, writeFileSync_DEPRECATED } from '../slowOperations.js'
 import { getBinaryName, getPlatform } from './installer.js'
@@ -59,7 +58,7 @@ export async function getLatestVersionFromArtifactory(
       exit_code: code,
     })
     const error = new Error(`npm view failed with code ${code}: ${stderr}`)
-    logError(error)
+    logForDebugging(error.message, { level: 'error' })
     throw error
   }
 
