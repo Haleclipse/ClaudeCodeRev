@@ -2554,13 +2554,14 @@ export async function* executeHooks({
         emitHookStarted(hookId, hookName, hookEvent)
 
         // execHttpHook manages its own timeout internally via hook.timeout or
-        // TOOL_HOOK_EXECUTION_TIMEOUT_MS, so pass the parent signal directly
+        // the event timeout passed here, so pass the parent signal directly
         // to avoid double-stacking timeouts with abortSignal.
         const httpResult = await execHttpHook(
           hook,
           hookEvent,
           jsonInput,
           signal,
+          timeoutMs,
         )
         cleanup?.()
 
@@ -2709,6 +2710,7 @@ export async function* executeHooks({
           hookInput,
           toolUseContext?.options.mcpClients,
           signal,
+          timeoutMs,
         )
         cleanup?.()
 
@@ -3723,6 +3725,7 @@ export async function executeHooksOutsideREPL({
             hookInput,
             undefined,
             signal,
+            timeoutMs,
           )
 
           if (mcpResult.aborted) {
@@ -3812,7 +3815,7 @@ export async function executeHooksOutsideREPL({
 
       // Handle HTTP hooks (no toolUseContext needed - just HTTP POST).
       // execHttpHook handles its own timeout internally via hook.timeout or
-      // TOOL_HOOK_EXECUTION_TIMEOUT_MS, so we pass signal directly.
+      // the event timeout passed here, so we pass signal directly.
       if (hook.type === 'http') {
         try {
           const httpResult = await execHttpHook(
@@ -3820,6 +3823,7 @@ export async function executeHooksOutsideREPL({
             hookEvent,
             jsonInput,
             signal,
+            timeoutMs,
           )
 
           if (httpResult.aborted) {

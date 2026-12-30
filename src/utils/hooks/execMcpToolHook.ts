@@ -58,6 +58,7 @@ export async function execMcpToolHook(
   hookInput: unknown,
   mcpClients: MCPServerConnection[] | undefined,
   signal?: AbortSignal,
+  defaultTimeoutMs: number = TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 ): Promise<{
   ok: boolean
   body: string
@@ -86,9 +87,7 @@ export async function execMcpToolHook(
     ? (interpolateHookInput(hook.input, hookInput) as Record<string, unknown>)
     : {}
 
-  const timeoutMs = hook.timeout
-    ? hook.timeout * 1000
-    : TOOL_HOOK_EXECUTION_TIMEOUT_MS
+  const timeoutMs = hook.timeout ? hook.timeout * 1000 : defaultTimeoutMs
 
   const { signal: combinedSignal, cleanup } = createCombinedAbortSignal(
     signal,

@@ -13,7 +13,7 @@ import {
   executeHooks,
   hasHookForEvent,
 } from '../../hooks.js'
-import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
+import { USER_PROMPT_SUBMIT_HOOK_TIMEOUT_MS } from '../hookTimeouts.js'
 import {
   getCurrentSessionTitle,
   saveAgentName,
@@ -77,7 +77,7 @@ export async function* executeUserPromptSubmitHooks(
     hookInput,
     toolUseID: randomUUID(),
     signal: toolUseContext.abortController.signal,
-    timeoutMs: TOOL_HOOK_EXECUTION_TIMEOUT_MS,
+    timeoutMs: USER_PROMPT_SUBMIT_HOOK_TIMEOUT_MS,
     toolUseContext,
   })
 }
