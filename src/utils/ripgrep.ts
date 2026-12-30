@@ -452,7 +452,14 @@ export async function ripGrep(
       // explicitly aborted (not an error, just a cancellation — interactive
       // callers may abort on every keystroke-after-debounce).
       if (error.code !== 2 && error.code !== 'ABORT_ERR') {
-        logError(error)
+        if (isTimeout || isBufferOverflow || isEagainError(stderr)) {
+          logForDebugging(
+            `rg failed (signal=${error.signal}, code=${error.code}): ${error.message}`,
+            { level: 'error' },
+          )
+        } else {
+          logError(error)
+        }
       }
 
       // If we timed out with no results, throw an error so Claude knows the search
@@ -530,7 +537,10 @@ export const countFilesRoundedRg = memoize(
       return Math.round(count / power) * power
     } catch (error) {
       // AbortSignal.timeout firing is expected on large/slow repos, not an error.
-      if ((error as Error)?.name !== 'AbortError') logError(error)
+      if ((error as Error)?.name !== 'AbortError')
+        logForDebugging(`countFilesRoundedRg failed: ${error}`, {
+          level: 'error',
+        })
     }
   },
   // lodash memoize's default resolver only uses the first argument.
@@ -633,7 +643,10 @@ const testRipgrepOnFirstUse = memoize(async (): Promise<void> => {
       lastTested: Date.now(),
       config,
     }
-    logError(error)
+    logForDebugging(
+      `Ripgrep first use test threw (mode=${config.mode}, path=${config.command}): ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
   }
 })
 
@@ -687,10 +700,9 @@ async function codesignRipgrepIfNecessary() {
     ])
 
     if (signResult.code !== 0) {
-      logError(
-        new Error(
-          `Failed to sign ripgrep: ${signResult.stdout} ${signResult.stderr}`,
-        ),
+      logForDebugging(
+        `Failed to sign ripgrep: ${signResult.stdout} ${signResult.stderr}`,
+        { level: 'error' },
       )
     }
 
@@ -701,10 +713,9 @@ async function codesignRipgrepIfNecessary() {
     ])
 
     if (quarantineResult.code !== 0) {
-      logError(
-        new Error(
-          `Failed to remove quarantine: ${quarantineResult.stdout} ${quarantineResult.stderr}`,
-        ),
+      logForDebugging(
+        `Failed to remove quarantine: ${quarantineResult.stdout} ${quarantineResult.stderr}`,
+        { level: 'error' },
       )
     }
   } catch (e) {
