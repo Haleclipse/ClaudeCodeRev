@@ -6484,6 +6484,7 @@ export function REPL({
     resetAnchor: voice.resetAnchor,
     isActive: !toolJSX?.isLocalJSXCommand,
     inputValueRef,
+    insertTextRef,
   })
 
   // Wraps the whole REPL so background-task navigation (bubble) and voice

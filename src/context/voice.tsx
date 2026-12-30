@@ -12,6 +12,8 @@ export type VoiceState = {
   voiceInterimTranscript: string
   voiceAudioLevels: number[]
   voiceWarmingUp: boolean
+  /** A transcript was inserted but not sent; a double tap of the voice key submits it. */
+  awaitingVoiceSubmitDoubleTap: boolean
 }
 
 const DEFAULT_STATE: VoiceState = {
@@ -20,6 +22,7 @@ const DEFAULT_STATE: VoiceState = {
   voiceInterimTranscript: '',
   voiceAudioLevels: [],
   voiceWarmingUp: false,
+  awaitingVoiceSubmitDoubleTap: false,
 }
 
 type VoiceStore = Store<VoiceState>

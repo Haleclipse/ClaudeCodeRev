@@ -60,6 +60,10 @@ const HOLD_THRESHOLD = 5
 // Number of rapid key events to start showing warmup feedback.
 const WARMUP_THRESHOLD = 2
 
+// Maximum gap (ms) between the two taps of the voice key that submit the
+// transcript just inserted.
+const DOUBLE_TAP_SUBMIT_MS = 300
+
 // Match a KeyboardEvent against a ParsedKeystroke. Replaces the legacy
 // matchesKeystroke(input, Key, ...) path which assumed useInput's raw
 // `input` arg — KeyboardEvent.key holds normalized names (e.g. 'space',
@@ -106,6 +110,8 @@ type UseVoiceIntegrationArgs = {
   setInputValueRaw: React.Dispatch<React.SetStateAction<string>>
   inputValueRef: React.RefObject<string>
   insertTextRef: React.RefObject<InsertTextHandle | null>
+  /** Submit on a double tap of the voice key after a transcript (default true). */
+  enableDoubleTapSubmit?: boolean
 }
 
 type InterimRange = { start: number; end: number }
@@ -134,8 +140,10 @@ export function useVoiceIntegration({
   setInputValueRaw,
   inputValueRef,
   insertTextRef,
+  enableDoubleTapSubmit = true,
 }: UseVoiceIntegrationArgs): UseVoiceIntegrationResult {
   const { addNotification } = useNotifications()
+  const setVoiceState = useSetVoiceState()
 
   // Tracks the input content before/after the cursor when voice starts,
   // so interim transcripts can be inserted at the cursor position without
@@ -347,14 +355,29 @@ export function useVoiceIntegration({
       voicePrefixRef.current = prefix + leadingSpace + text
       // Tap mode (or voice.autoSubmit) sends the prompt right away, unless
       // the transcript is only a word or two.
-      if (
+      const autoSubmitted =
         (voiceMode === 'tap' || autoSubmit) &&
         text.trim().split(/\s+/).length >= 3
-      ) {
+      if (autoSubmitted) {
         insertTextRef.current?.submit(newInput, true)
       }
+      // Outside tap mode, what was not sent waits for a double tap
+      setVoiceState(prev => {
+        const awaiting =
+          enableDoubleTapSubmit && voiceMode !== 'tap' && !autoSubmitted
+        if (prev.awaitingVoiceSubmitDoubleTap === awaiting) return prev
+        return { ...prev, awaitingVoiceSubmitDoubleTap: awaiting }
+      })
     },
-    [setInputValueRaw, inputValueRef, insertTextRef, autoSubmit, voiceMode],
+    [
+      setInputValueRaw,
+      inputValueRef,
+      insertTextRef,
+      setVoiceState,
+      enableDoubleTapSubmit,
+      autoSubmit,
+      voiceMode,
+    ],
   )
 
   const voice = voiceNs.useVoice({
@@ -430,6 +453,7 @@ export function useVoiceKeybindingHandler({
   resetAnchor,
   isActive,
   inputValueRef,
+  insertTextRef,
 }: {
   voiceHandleKeyEvent: (fallbackMs?: number) => void
   voiceCancelRecording: () => void
@@ -437,6 +461,8 @@ export function useVoiceKeybindingHandler({
   resetAnchor: () => void
   isActive: boolean
   inputValueRef: React.RefObject<string>
+  /** Given by the prompt input, which can be submitted by a double tap. */
+  insertTextRef?: React.RefObject<InsertTextHandle | null>
 }): { handleKeyDown: (e: KeyboardEvent) => void } {
   const getVoiceState = useGetVoiceState()
   const setVoiceState = useSetVoiceState()
@@ -518,6 +544,9 @@ export function useVoiceKeybindingHandler({
   // Used to avoid swallowing keypresses during focus-mode recording.
   const isHoldActiveRef = useRef(false)
   const resetTimerRef = useRef<(() => void) | null>(null)
+  // Double-tap submit: when the first tap came, and the pending submit
+  const lastTapRef = useRef(0)
+  const submitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Reset hold state as soon as we leave 'recording'. The physical hold
   // ends when key-repeat stops (state → 'processing'); keeping the ref
@@ -533,8 +562,29 @@ export function useVoiceKeybindingHandler({
         if (!prev.voiceWarmingUp) return prev
         return { ...prev, voiceWarmingUp: false }
       })
+    } else {
+      // A new recording drops the wait for a double tap
+      lastTapRef.current = 0
+      if (submitTimerRef.current) {
+        clearTimeout(submitTimerRef.current)
+        submitTimerRef.current = null
+      }
+      setVoiceState(prev => {
+        if (!prev.awaitingVoiceSubmitDoubleTap) return prev
+        return { ...prev, awaitingVoiceSubmitDoubleTap: false }
+      })
     }
   }, [voiceState, setVoiceState])
+
+  useEffect(
+    () => () => {
+      if (submitTimerRef.current) {
+        clearTimeout(submitTimerRef.current)
+        submitTimerRef.current = null
+      }
+    },
+    [],
+  )
 
   const handleKeyDown = (e: KeyboardEvent): void => {
     if (!voiceEnabled) return
@@ -555,6 +605,98 @@ export function useVoiceKeybindingHandler({
       voiceCancelRecording()
       resetAnchor()
       return
+    }
+
+    // A transcript that was not sent: two taps of the voice key within
+    // DOUBLE_TAP_SUBMIT_MS submit it. Any other key ends the wait.
+    if (
+      voiceMode !== 'tap' &&
+      insertTextRef?.current != null &&
+      getVoiceState().awaitingVoiceSubmitDoubleTap
+    ) {
+      const handle = insertTextRef.current
+      const cancelPendingSubmit = () => {
+        lastTapRef.current = 0
+        if (submitTimerRef.current) {
+          clearTimeout(submitTimerRef.current)
+          submitTimerRef.current = null
+        }
+      }
+      const disarm = () => {
+        cancelPendingSubmit()
+        setVoiceState(prev => {
+          if (!prev.awaitingVoiceSubmitDoubleTap) return prev
+          return { ...prev, awaitingVoiceSubmitDoubleTap: false }
+        })
+      }
+      const isVoiceKey =
+        bareChar !== null &&
+        !e.ctrl &&
+        !e.meta &&
+        !e.shift &&
+        (bareChar === ' ' ? normalizeFullWidthSpace(e.key) : e.key)[0] ===
+          bareChar
+      const value = inputValueRef.current
+      const atEnd = (handle.cursorOffset ?? value.length) === value.length
+      if (!isVoiceKey || !atEnd) {
+        disarm()
+      } else if (submitTimerRef.current !== null) {
+        // Auto-repeat of a held key, not a second tap
+        disarm()
+      } else if (getVoiceState().voiceState === 'idle') {
+        const now = Date.now()
+        const lastTap = lastTapRef.current
+        if (lastTap !== 0 && now - lastTap <= DOUBLE_TAP_SUBMIT_MS) {
+          e.stopImmediatePropagation()
+          lastTapRef.current = 0
+          // Submit once no auto-repeat has followed
+          submitTimerRef.current = setTimeout(
+            (
+              timerRef: React.MutableRefObject<ReturnType<
+                typeof setTimeout
+              > | null>,
+              getState: typeof getVoiceState,
+              setState: typeof setVoiceState,
+              textRef: React.RefObject<InsertTextHandle | null>,
+              valueRef: React.RefObject<string>,
+              voiceChar: string,
+            ) => {
+              timerRef.current = null
+              const state = getState()
+              if (
+                state.voiceState !== 'idle' ||
+                !state.awaitingVoiceSubmitDoubleTap
+              ) {
+                return
+              }
+              const textHandle = textRef.current
+              if (!textHandle) return
+              setState(prev => {
+                if (!prev.awaitingVoiceSubmitDoubleTap) return prev
+                return { ...prev, awaitingVoiceSubmitDoubleTap: false }
+              })
+              // The first tap went into the input; leave it out
+              const text = valueRef.current
+              const submitted =
+                text.endsWith(voiceChar) ||
+                (voiceChar === ' ' && text.endsWith('\u3000'))
+                  ? text.slice(0, -1)
+                  : text
+              textHandle.submit(submitted, true)
+            },
+            RAPID_KEY_GAP_MS,
+            submitTimerRef,
+            getVoiceState,
+            setVoiceState,
+            insertTextRef,
+            inputValueRef,
+            bareChar,
+          )
+          return
+        }
+        if (lastTap !== 0) disarm()
+        else lastTapRef.current = now
+      }
     }
 
     // null means the user overrode the default (null-unbind/reassign) —
