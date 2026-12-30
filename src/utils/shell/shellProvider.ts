@@ -1,5 +1,3 @@
-import type { TmuxSocket } from '../tmuxSocket.js'
-
 export const SHELL_TYPES = ['bash', 'powershell'] as const
 export type ShellType = (typeof SHELL_TYPES)[number]
 
@@ -29,12 +27,10 @@ export type ShellProvider = {
   /**
    * Extra env vars for this shell type.
    * May perform async initialization (e.g., tmux socket setup for bash).
-   * sessionEnvVars is the session-scoped env var map passed through Shell.exec;
-   * tmuxSocket is the ToolUseContext's tmux socket, also passed through it.
+   * sessionEnvVars is the session-scoped env var map passed through Shell.exec.
    */
   getEnvironmentOverrides(
     command: string,
     sessionEnvVars?: ReadonlyMap<string, string>,
-    tmuxSocket?: TmuxSocket,
   ): Promise<Record<string, string>>
 }

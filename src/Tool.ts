@@ -102,7 +102,6 @@ import type { FlagSettingsPatch } from './utils/applyFlagSettings.js'
 import type { ApiMetricsEvent } from './utils/messages.js'
 import type { TaskRegistry } from './utils/task/framework.js'
 import type { Theme, ThemeName } from './utils/theme.js'
-import type { TmuxSocket } from './utils/tmuxSocket.js'
 
 export type QueryChainTracking = {
   chainId: string
@@ -321,7 +320,6 @@ export type ToolUseContext = {
   loadedNestedMemoryPaths?: Set<string>
   /** Session-scoped environment variables applied to shell commands. */
   sessionEnvVars?: Map<string, string>
-  tmuxSocket?: TmuxSocket
   dynamicSkillDirTriggers?: Set<string>
   /** Skill names surfaced via skill_discovery this session. Telemetry only (feeds was_discovered). */
   discoveredSkillNames?: Set<string>

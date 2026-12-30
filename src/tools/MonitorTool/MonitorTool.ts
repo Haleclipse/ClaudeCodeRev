@@ -189,7 +189,6 @@ async function runMonitor(
     }),
     onStdout: batcher.onData,
     sessionEnvVars: context.sessionEnvVars,
-    tmuxSocket: context.tmuxSocket,
   })
   const handle = await spawnShellTask(
     {

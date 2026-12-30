@@ -11,16 +11,9 @@
  * HOW IT WORKS:
  * 1. Claude creates its own tmux socket: `claude-<PID>` (e.g., `claude-12345`)
  * 2. ALL Tmux tool commands use this socket via the `-L` flag
- * 3. ALL Bash tool commands inherit TMUX env var pointing to this socket
- *    (Shell.ts takes it from ToolUseContext.tmuxSocket.getTmuxEnv())
  *
- * This means ANY tmux command run through Claude - whether via the Tmux tool
- * directly or via Bash - will operate on Claude's isolated socket, NOT the
- * user's tmux session.
- *
- * IMPORTANT: The user's original TMUX env var is NOT used. After socket
- * initialization, getTmuxEnv() returns a value that overrides the
- * user's TMUX in all child processes spawned by Shell.ts.
+ * This means a tmux command run through the Tmux tool will operate on Claude's
+ * isolated socket, NOT the user's tmux session.
  */
 
 import { posix } from 'path'
@@ -30,27 +23,6 @@ import { toError } from './errors.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { logError } from './log.js'
 import { getPlatform } from './platform.js'
-
-/**
- * Claude's isolated tmux socket as carried on ToolUseContext.tmuxSocket and
- * passed through Shell.exec to the bash provider.
- */
-export type TmuxSocket = {
-  /**
-   * Gets the TMUX environment variable value for Claude's isolated socket.
-   *
-   * CRITICAL: This value is used by Shell.ts to override the TMUX env var
-   * in ALL child processes. This ensures that any `tmux` command run via
-   * the Bash tool will operate on Claude's socket, NOT the user's session.
-   *
-   * Format: "socket_path,server_pid,pane_index" (matches tmux's TMUX env var)
-   * Example: "/tmp/tmux-501/claude-12345,54321,0"
-   *
-   * Returns null if socket is not yet initialized.
-   * When null, Shell.ts does not override TMUX, preserving user's environment.
-   */
-  getTmuxEnv(): string | null
-}
 
 // Constants for tmux socket management
 const TMUX_COMMAND = 'tmux'

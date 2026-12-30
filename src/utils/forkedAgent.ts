@@ -442,7 +442,6 @@ export function createSubagentContext(
     loadedNestedMemoryPaths: new Set<string>(),
     // Same Map as the parent's
     sessionEnvVars: parentContext.sessionEnvVars,
-    tmuxSocket: parentContext.tmuxSocket,
     dynamicSkillDirTriggers: new Set<string>(),
     // Per-subagent: tracks skills surfaced by discovery for was_discovered telemetry (SkillTool.ts:116)
     discoveredSkillNames: new Set<string>(),

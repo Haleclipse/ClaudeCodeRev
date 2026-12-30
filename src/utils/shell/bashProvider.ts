@@ -23,7 +23,6 @@ import { isEnvTruthy } from '../envUtils.js'
 import { getPlatform } from '../platform.js'
 import { getSessionEnvironmentScript } from '../sessionEnvironment.js'
 import { getTempDir } from '../tempfile.js'
-import type { TmuxSocket } from '../tmuxSocket.js'
 import { windowsPathToPosixPath } from '../windowsPaths.js'
 import type { ShellProvider } from './shellProvider.js'
 
@@ -230,20 +229,13 @@ export async function createBashShellProvider(
     async getEnvironmentOverrides(
       command: string,
       sessionEnvVars?: ReadonlyMap<string, string>,
-      tmuxSocket?: TmuxSocket,
     ): Promise<Record<string, string>> {
-      // TMUX SOCKET ISOLATION: the TMUX override comes from the caller's
-      // tmuxSocket (ToolUseContext.tmuxSocket via Shell.exec).
-      // See tmuxSocket.ts for the full isolation architecture documentation.
-      const commandUsesTmux = command.includes('tmux')
-      const claudeTmuxEnv = tmuxSocket?.getTmuxEnv() ?? null
+      let claudeTmuxEnv: string | null = null
       const env: Record<string, string> = {}
       // The snapshot's embedded-tool functions (rg/find/grep) resolve the
       // claude binary from this variable.
       env[CLAUDE_CODE_EXECPATH_ENV] = process.execPath
-      // CRITICAL: Override TMUX to isolate ALL tmux commands to Claude's socket.
-      // This is NOT the user's TMUX value - it points to Claude's isolated socket.
-      // When null (before socket initializes), user's TMUX is preserved.
+      // Nothing assigns the override, so the user's TMUX is preserved.
       if (claudeTmuxEnv) {
         env.TMUX = claudeTmuxEnv
       }

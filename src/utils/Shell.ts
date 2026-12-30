@@ -55,7 +55,6 @@ import {
   subprocessEnv,
 } from './subprocessEnv.js'
 import { getTraceparent } from './telemetry/sessionTracing.js'
-import type { TmuxSocket } from './tmuxSocket.js'
 import { getAiAgentName } from './userAgent.js'
 import { posixPathToWindowsPath } from './windowsPaths.js'
 
@@ -215,8 +214,6 @@ export type ExecOptions = {
   onStdout?: (data: string) => void
   /** Session-scoped environment variables, passed to the provider's getEnvironmentOverrides. */
   sessionEnvVars?: ReadonlyMap<string, string>
-  /** Claude's isolated tmux socket, passed to the provider's getEnvironmentOverrides. */
-  tmuxSocket?: TmuxSocket
   /** Variables set on top of the provider's environment overrides. */
   extraEnv?: Record<string, string>
 }
@@ -239,7 +236,6 @@ export async function exec(
     shouldAutoBackground,
     onStdout,
     sessionEnvVars,
-    tmuxSocket,
     extraEnv,
   } = options ?? {}
   const commandTimeout = timeout || DEFAULT_TIMEOUT
@@ -380,7 +376,6 @@ export async function exec(
   const envOverrides = await provider.getEnvironmentOverrides(
     command,
     sessionEnvVars,
-    tmuxSocket,
   )
 
   // When onStdout is provided, use pipe mode: stdout flows through

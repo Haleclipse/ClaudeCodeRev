@@ -81,7 +81,6 @@ import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
 import type { TaskRegistry } from '../../utils/task/framework.js'
 import { TaskOutput } from '../../utils/task/TaskOutput.js'
 import { isOutputLineTruncated } from '../../utils/terminal.js'
-import type { TmuxSocket } from '../../utils/tmuxSocket.js'
 import {
   buildLargeToolResultMessage,
   ensureToolResultsDir,
@@ -982,7 +981,6 @@ export const BashTool = buildTool({
         toolUseId: toolUseContext.toolUseId,
         agentId: toolUseContext.agentId,
         sessionEnvVars: toolUseContext.sessionEnvVars,
-        tmuxSocket: toolUseContext.tmuxSocket,
         extraEnv: modelSupportsEffort(toolUseContext.options.mainLoopModel)
           ? {
               CLAUDE_EFFORT: getDisplayedEffortLevel(
@@ -1273,7 +1271,6 @@ async function* runShellCommand({
   toolUseId,
   agentId,
   sessionEnvVars,
-  tmuxSocket,
   extraEnv,
 }: {
   input: BashToolInput
@@ -1287,7 +1284,6 @@ async function* runShellCommand({
   toolUseId?: string
   agentId?: AgentId
   sessionEnvVars?: ReadonlyMap<string, string>
-  tmuxSocket?: TmuxSocket
   extraEnv?: Record<string, string>
 }): AsyncGenerator<
   {
@@ -1349,7 +1345,6 @@ async function* runShellCommand({
     shouldUseSandbox: shouldUseSandbox(input),
     shouldAutoBackground,
     sessionEnvVars,
-    tmuxSocket,
     extraEnv,
   })
 
