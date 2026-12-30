@@ -51,6 +51,7 @@ import {
   validateImagesForAPI,
 } from './utils/imageValidation.js'
 import { ImageResizeError } from './utils/imageResizer.js'
+import { getSupportedEffortLevel } from './utils/effort.js'
 import {
   findToolByName,
   type ToolEvent,
@@ -676,6 +677,10 @@ async function* queryLoop(
         truePostCompactTokenCount,
         compactionUsage,
       } = compactionResult
+      const effortLevel = getSupportedEffortLevel(
+        toolUseContext.options.mainLoopModel,
+        toolUseContext.getEffortValue(),
+      )
 
       logEvent('tengu_auto_compact_succeeded', {
         originalMessageCount: messages.length,
@@ -683,6 +688,10 @@ async function* queryLoop(
           compactionResult.summaryMessages.length +
           compactionResult.attachments.length +
           compactionResult.hookResults.length,
+        ...(effortLevel && {
+          effort_level:
+            effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
         preCompactTokenCount,
         postCompactTokenCount,
         truePostCompactTokenCount,
