@@ -17,7 +17,11 @@ import { AbortError } from '../entrypoints/agentSdkTypes.js'
 import { createAbortController } from '../utils/abortController.js'
 import { isRunningWithBun } from '../utils/bundledMode.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
-import { errorMessage, isENOENT, toError } from '../utils/errors.js'
+import {
+  errorMessage,
+  isFsInaccessible,
+  toError,
+} from '../utils/errors.js'
 import {
   getSdkDebugLogPath,
   logForSdkDebugging,
@@ -54,8 +58,8 @@ function isNativeBinary(executablePath: string): boolean {
 }
 
 /**
- * Why spawning `executable` failed with ENOENT: the file is there but could not
- * be launched, or it is missing.
+ * Why spawning `executable` failed with a filesystem error (ENOENT and the like):
+ * the file is there but could not be launched, or it is missing.
  */
 function describeSpawnENOENT(executable: string, native: boolean): string {
   if (existsSync(executable)) {
@@ -408,7 +412,7 @@ export class ProcessTransport implements Transport {
         this.ready = false
         if (this.abortController.signal.aborted) {
           this.exitError = new AbortError('Claude Code process aborted by user')
-        } else if (isENOENT(error)) {
+        } else if (isFsInaccessible(error)) {
           const message = describeSpawnENOENT(
             pathToClaudeCodeExecutable,
             native,
