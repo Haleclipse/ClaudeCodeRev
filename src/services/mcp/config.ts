@@ -23,7 +23,6 @@ import { logForDebugging } from '../../utils/debug.js'
 import { getErrnoCode } from '../../utils/errors.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import { safeParseJSON } from '../../utils/json.js'
-import { logError } from '../../utils/log.js'
 import { RESERVED_WORKSPACE_MCP_SERVER_NAME } from '../../utils/permissions/permissionRuleParser.js'
 import { getPluginMcpServers } from '../../utils/plugins/mcpPluginIntegration.js'
 import { loadAllPluginsCacheOnly } from '../../utils/plugins/pluginLoader.js'
@@ -1246,7 +1245,7 @@ export async function getClaudeCodeMcpConfigs(
         error.type === 'mcpb-invalid-manifest'
       ) {
         const errorMessage = `Plugin MCP loading error - ${error.type}: ${getPluginErrorMessage(error)}`
-        logError(new Error(errorMessage))
+        logForDebugging(errorMessage, { level: 'error' })
       } else {
         // Plugin doesn't exist or isn't available - this is common and not necessarily an error
         // The plugin system will handle installing it if possible
@@ -1272,7 +1271,7 @@ export async function getClaudeCodeMcpConfigs(
   if (mcpErrors.length > 0) {
     for (const error of mcpErrors) {
       const errorMessage = `Plugin MCP server error - ${error.type}: ${getPluginErrorMessage(error)}`
-      logError(new Error(errorMessage))
+      logForDebugging(errorMessage, { level: 'error' })
     }
   }
 
@@ -1326,8 +1325,8 @@ export async function getClaudeCodeMcpConfigs(
     enabledManualServers,
   )
   Object.assign(dedupedPluginServers, disabledPluginServers)
-  // Surface suppressions in /plugin UI. Pushed AFTER the logError loop above
-  // so these don't go to the error log — they're informational, not errors.
+  // Surface suppressions in /plugin UI. Pushed AFTER the error-logging loop above
+  // so these aren't logged as errors — they're informational.
   for (const { name, duplicateOf } of suppressed) {
     // name is "plugin:${pluginName}:${serverName}" from addPluginScopeToServers
     const parts = name.split(':')
