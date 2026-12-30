@@ -1,5 +1,9 @@
 import figures from 'figures'
-import { getSessionId } from 'src/bootstrap/state.js'
+import {
+  getSessionId,
+  isReplBridgeActive,
+  setScheduledTasksEnabled,
+} from 'src/bootstrap/state.js'
 import { getReplBridgeHandle } from 'src/bridge/replBridgeHandle.js'
 import { setPrSubscription } from '../../bridge/githubPrSubscription.js'
 import { getOauthConfig } from '../../constants/oauth.js'
@@ -22,11 +26,13 @@ import {
   formatPreconditionError,
   registerRemoteAgentTask,
 } from '../../tasks/RemoteAgentTask/RemoteAgentTask.js'
+import { CRON_DELETE_TOOL_NAME } from '../../tools/ScheduleCronTool/prompt.js'
 import type { LocalJSXCommandContext } from '../../types/command.js'
 import { createAbortController } from '../../utils/abortController.js'
 import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
 // Side-effect import; no visible usage.
 import '../../utils/config.js'
+import { addCronTask, listAllCronTasks } from '../../utils/cronTasks.js'
 import { getCwd } from '../../utils/cwd.js'
 import { errorMessage } from '../../utils/errors.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
@@ -147,16 +153,26 @@ async function launchAutofixPr(
       )
     }
 
-    const mode = 'auto' as 'auto' | 'remote_control'
-    let monitorLocally: boolean
+    const mode = 'auto' as 'auto' | 'remote_control' | 'current_session'
+    let route: 'remote_control' | 'current_session' | 'remote_session'
     if (repoRef) {
-      monitorLocally = false
+      route = 'remote_session'
     } else {
-      monitorLocally =
-        (!repoPath || findGitRoot(repoPath) === findGitRoot(getCwd())) &&
+      const sameRepo =
+        !repoPath || findGitRoot(repoPath) === findGitRoot(getCwd())
+      if (
+        sameRepo &&
         mode === 'remote_control' &&
         canMonitorLocally(eligibility)
+      ) {
+        route = 'remote_control'
+      } else if (sameRepo && mode === 'current_session') {
+        route = 'current_session'
+      } else {
+        route = 'remote_session'
+      }
     }
+    const monitorLocally = route === 'remote_control'
 
     const ghArgs = ['pr', 'view']
     if (prNumber !== undefined) ghArgs.push(String(prNumber))
@@ -232,6 +248,30 @@ async function launchAutofixPr(
       skills.length > 0
         ? ` Run ${skills.join(' and ')} for custom instructions on how to autofix.`
         : ''
+    if (route === 'current_session') {
+      const outcome = await monitorPrInCurrentSession(
+        prRef,
+        repoName,
+        number,
+        skillsHint,
+      )
+      if (signal.aborted) return autofixPrCancelled()
+      const warnings: string[] = []
+      if (unpushed)
+        warnings.push(
+          'WARNING: You have unpushed local commits, run git push so the PR reflects them',
+        )
+      logEvent('tengu_autofix_pr_result', {
+        result:
+          'success_current_session' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      return warnings.length > 0 && outcome.kind === 'ok'
+        ? {
+            ...outcome,
+            message: `${outcome.message}\n\n${warnings.join('\n')}`,
+          }
+        : outcome
+    }
     const initialMessage =
       freeformPrompt ||
       (monitorLocally
@@ -426,6 +466,55 @@ function autofixPrCancelled(): AutofixPrResult {
       'cancelled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
   return { kind: 'cancelled' }
+}
+
+/** Starts the prompt of a PR poll cron, which also marks it as registered. */
+const PR_POLL_PROMPT_PREFIX = 'Babysit PR '
+
+/**
+ * Watch the PR from the conversation itself: webhook events when Remote Control
+ * is connected, and a session cron that polls every 30 minutes.
+ */
+async function monitorPrInCurrentSession(
+  prRef: string,
+  repoName: string,
+  prNumber: number,
+  skillsHint: string,
+): Promise<AutofixPrResult> {
+  const handle = getReplBridgeHandle()
+  const connected = isReplBridgeActive() && !!handle
+  const subscribed =
+    connected && handle
+      ? await handle.subscribePR(repoName, prNumber)
+      : false
+  const prompt = `${PR_POLL_PROMPT_PREFIX}${prRef} (created in this session). Check state with \`gh pr view ${prNumber} -R ${repoName} --json state,mergeable,mergeStateStatus,statusCheckRollup\` and new review comments with \`gh api --paginate repos/${repoName}/pulls/${prNumber}/comments\`. If MERGED or CLOSED, delete this cron with ${CRON_DELETE_TOOL_NAME} and report the outcome. If CI is failing, comments are unaddressed, or there are merge conflicts, fix and push.${skillsHint} Otherwise nothing to do — complete the turn without commentary.`
+  const registered = (await listAllCronTasks()).some(
+    task =>
+      task.durable === false &&
+      task.prompt.startsWith(`${PR_POLL_PROMPT_PREFIX}${prRef} `),
+  )
+  if (!registered) {
+    await addCronTask('*/30 * * * *', prompt, true, false)
+    setScheduledTasksEnabled(true)
+  }
+  const lines = [`Monitoring ${prRef} in this session.`]
+  if (subscribed) {
+    lines.push('Webhook events (CI, reviews, pushes) will arrive as user messages.')
+  } else if (connected) {
+    lines.push(
+      "Couldn't subscribe this session to PR webhooks — falling back to a 30-minute poll. Check the debug log for [bridge] subscribe-pr.",
+    )
+  } else {
+    lines.push(
+      "Remote Control isn't connected, so webhooks can't be routed here — falling back to a 30-minute poll. Connect from the mobile or web app for real-time notifications.",
+    )
+  }
+  lines.push(
+    registered
+      ? 'A poll cron for this PR is already registered.'
+      : 'Registered a 30-minute poll cron as a backstop for merge conflicts (and CI/reviews when webhooks are unavailable).',
+  )
+  return { kind: 'ok', display: 'system', message: lines.join(' ') }
 }
 
 // Whether the PR can be monitored by a background agent in this session
