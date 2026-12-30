@@ -8,9 +8,9 @@ import {
 import type { MCPResultType } from '../services/mcp/client.js'
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
 import { getDefaultFileReadingLimits } from '../tools/FileReadTool/limits.js'
+import { logForDebugging } from './debug.js'
 import { toError } from './errors.js'
 import { formatFileSize } from './format.js'
-import { logError } from './log.js'
 import { textBefore } from './stringUtils.js'
 import { ensureToolResultsDir, getToolResultsDir } from './toolResultStorage.js'
 
@@ -244,7 +244,10 @@ export async function persistBinaryContent(
     await writeFile(filepath, bytes)
   } catch (error) {
     const err = toError(error)
-    logError(err)
+    logForDebugging(
+      `Failed to persist binary content to ${filepath}: ${err.message}`,
+      { level: 'error' },
+    )
     return { error: err.message }
   }
 
