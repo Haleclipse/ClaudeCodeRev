@@ -97,13 +97,14 @@ export async function generateToolUseSummary({
     logFeatureOk('summary_tool_use_generate')
     return summary
   } catch (error) {
+    if (signal.aborted) {
+      return null
+    }
     // Log but don't fail - summaries are non-critical
     const err = toError(error)
     err.cause = { errorId: 'tool_use_summary_generation_failed' }
     logError(err)
-    if (!signal.aborted) {
-      logFeatureBad('summary_tool_use_generate', 'api_failed')
-    }
+    logFeatureBad('summary_tool_use_generate', 'api_failed')
     return null
   }
 }

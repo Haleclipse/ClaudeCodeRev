@@ -341,6 +341,10 @@ export async function* withRetry<T>(
       if (error instanceof CannotRetryError) {
         throw error
       }
+      // A user abort is rethrown as is: no error log, onError or retry
+      if (error instanceof APIUserAbortError) {
+        throw error
+      }
       lastError = error
       logForDebugging(
         `API error (attempt ${attempt}/${maxRetries + 1}): ${error instanceof APIError ? `${error.status} ${error.message}` : errorMessage(error)}`,
