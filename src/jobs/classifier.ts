@@ -663,7 +663,11 @@ function describeLastToolUse(messages: AssistantMessage[]): string {
     if (block?.type !== 'tool_use') continue
     const input = block.input as Record<string, unknown> | undefined,
       target =
-        typeof input?.description === 'string'
+        (Array.isArray(input?.questions) &&
+        typeof input.questions[0]?.question === 'string'
+          ? input.questions[0].question
+          : undefined) ??
+        (typeof input?.description === 'string'
           ? input.description
           : typeof input?.command === 'string'
             ? input.command
@@ -671,7 +675,7 @@ function describeLastToolUse(messages: AssistantMessage[]): string {
               ? input.file_path
               : typeof input?.pattern === 'string'
                 ? input.pattern
-                : ''
+                : '')
     return target
       ? `${block.name} · ${truncate(redact(target), 80)}`
       : block.name
