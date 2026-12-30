@@ -85,6 +85,7 @@ import type { Stream } from 'src/utils/stream.js'
 import { EMPTY_USAGE } from 'src/services/api/logging.js'
 import {
   findLiveNonInteractiveSession,
+  getResumePrompt,
   loadConversationForResume,
   removeInterruptedMessage,
   type TurnInterruptionState,
@@ -3402,7 +3403,7 @@ function runHeadlessStreaming(
     )
     enqueue({
       mode: 'prompt',
-      value: 'Continue from where you left off.',
+      value: getResumePrompt(),
       uuid: randomUUID(),
       isMeta: true,
     })
