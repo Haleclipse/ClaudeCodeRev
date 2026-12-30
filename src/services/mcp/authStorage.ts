@@ -7,8 +7,10 @@ import { jsonStringify } from '../../utils/slowOperations.js'
 import type { McpHTTPServerConfig, McpSSEServerConfig } from './types.js'
 import { isXaaEnabled } from './xaaIdpLogin.js'
 
-export function readMcpOAuthTokens(): SecureStorageData['mcpOAuth'] {
-  return getSecureStorage().read()?.mcpOAuth
+export async function readMcpOAuthTokens(): Promise<
+  SecureStorageData['mcpOAuth']
+> {
+  return (await getSecureStorage().readAsync())?.mcpOAuth
 }
 
 /**
@@ -41,7 +43,7 @@ export function getServerKey(
  * state is guaranteed to 401 — the only way out is the user running
  * /mcp to authenticate.
  *
- * `mcpOAuth` is the stored table when the caller has already read it.
+ * `mcpOAuth` is the stored table, read by the caller.
  */
 export function hasMcpDiscoveryButNoToken(
   serverName: string,
@@ -62,9 +64,7 @@ export function hasMcpDiscoveryButNoToken(
   ) {
     return false
   }
-  const entry = (mcpOAuth ?? readMcpOAuthTokens())?.[
-    getServerKey(serverName, serverConfig)
-  ]
+  const entry = mcpOAuth?.[getServerKey(serverName, serverConfig)]
   return (
     entry !== undefined &&
     !entry.accessToken &&
@@ -90,9 +90,7 @@ export function hasExpiredUnrefreshableToken(
   ) {
     return false
   }
-  const entry = (mcpOAuth ?? readMcpOAuthTokens())?.[
-    getServerKey(serverName, serverConfig)
-  ]
+  const entry = mcpOAuth?.[getServerKey(serverName, serverConfig)]
   return (
     entry !== undefined &&
     !!entry.accessToken &&

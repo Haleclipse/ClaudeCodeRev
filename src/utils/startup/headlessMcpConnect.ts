@@ -313,12 +313,12 @@ async function awaitMcpConnect(
 
 // Dedup: suppress plugin MCP servers that duplicate a claude.ai
 // connector (connector wins), then connect claude.ai servers.
-function connectClaudeAiConnectors(opts: {
+async function connectClaudeAiConnectors(opts: {
   claudeaiConfigs: Record<string, ScopedMcpServerConfig>
   regularMcpConfigs: Record<string, ScopedMcpServerConfig>
   state: HeadlessMcpState
   deferConnect: boolean
-}): Promise<void>[] {
+}): Promise<Promise<void>[]> {
   const { claudeaiConfigs, regularMcpConfigs, state, deferConnect } = opts
   if (Object.keys(claudeaiConfigs).length > 0) {
     const claudeaiSigs = new Set<string>()
@@ -367,10 +367,8 @@ function connectClaudeAiConnectors(opts: {
     regularMcpConfigs,
     (_, n) => !n.startsWith('plugin:'),
   )
-  const { servers: dedupedClaudeAi, suppressed } = dedupClaudeAiMcpServers(
-    claudeaiConfigs,
-    nonPluginConfigs,
-  )
+  const { servers: dedupedClaudeAi, suppressed } =
+    await dedupClaudeAiMcpServers(claudeaiConfigs, nonPluginConfigs)
   state.applyMcpUpdate(mcp =>
     areSuppressedConnectorsEqual(
       mcp.suppressedClaudeAiConnectors ?? [],

@@ -193,7 +193,10 @@ import {
   clearTokenlessOAuthEntry,
   wrapFetchWithStepUpDetection,
 } from './auth.js'
-import { hasMcpDiscoveryButNoToken } from './authStorage.js'
+import {
+  hasMcpDiscoveryButNoToken,
+  readMcpOAuthTokens,
+} from './authStorage.js'
 import { markClaudeAiMcpConnected } from './claudeai.js'
 import {
   getAllMcpConfigs,
@@ -2916,7 +2919,11 @@ export async function getMcpToolsCommandsAndResources(
           config.type === 'sse') &&
         ((await isMcpAuthCached(name, config)) ||
           ((config.type === 'http' || config.type === 'sse') &&
-            hasMcpDiscoveryButNoToken(name, config)))
+            hasMcpDiscoveryButNoToken(
+              name,
+              config,
+              await readMcpOAuthTokens(),
+            )))
       ) {
         logMCPDebug(name, `Skipping connection (cached needs-auth)`)
         onConnectionAttempt({

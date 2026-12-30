@@ -398,14 +398,14 @@ export function areSuppressedConnectorsEqual(
  * one that needs authentication: it has OAuth metadata but no token, or an
  * expired token it cannot refresh.
  */
-export function dedupClaudeAiMcpServers(
+export async function dedupClaudeAiMcpServers(
   claudeAiServers: Record<string, ScopedMcpServerConfig>,
   manualServers: Record<string, ScopedMcpServerConfig>,
-): {
+): Promise<{
   servers: Record<string, ScopedMcpServerConfig>
   suppressed: SuppressedClaudeAiConnector[]
-} {
-  const mcpOAuth = readMcpOAuthTokens() ?? {}
+}> {
+  const mcpOAuth = await readMcpOAuthTokens()
   const manualSigs = new Map<string, { name: string; scope: ConfigScope }>()
   for (const [name, config] of Object.entries(manualServers)) {
     if (isMcpServerDisabled(name)) continue
@@ -1389,7 +1389,7 @@ export async function getAllMcpConfigs(): Promise<{
   // Suppress claude.ai connectors that duplicate an enabled manual server.
   // Keys never collide (`slack` vs `claude.ai Slack`) so the merge below
   // won't catch this — need content-based dedup by URL signature.
-  const { servers: dedupedClaudeAi } = dedupClaudeAiMcpServers(
+  const { servers: dedupedClaudeAi } = await dedupClaudeAiMcpServers(
     claudeaiMcpServers,
     claudeCodeServers,
   )

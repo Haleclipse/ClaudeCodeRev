@@ -1071,7 +1071,8 @@ export function useManageMCPConnections(
         let suppressedConnectors: SuppressedClaudeAiConnector[] = []
         if (Object.keys(claudeaiConfigs).length > 0) {
           const { servers: dedupedClaudeAi, suppressed } =
-            dedupClaudeAiMcpServers(claudeaiConfigs, configs)
+            await dedupClaudeAiMcpServers(claudeaiConfigs, configs)
+          if (cancelled) return
           claudeaiConfigs = dedupedClaudeAi
           suppressedConnectors = suppressed
         }
