@@ -19,7 +19,6 @@ import {
 import { createInterface } from 'readline'
 import { onExit } from 'signal-exit'
 import { fileURLToPath, pathToFileURL } from 'url'
-import { useInterval } from 'usehooks-ts'
 import {
   getLastInteractionTime,
   resetInteractionBaseline,
@@ -110,7 +109,10 @@ import {
   Link,
   type Root,
   Text,
+  useClock,
+  useInterval,
   useTerminalFocus,
+  useTimeout,
 } from '../ink.js'
 import {
   claimSpareSession,
@@ -413,6 +415,7 @@ export function jobLabel(state: JobState, isCurrentSession = false): string {
  * time; returns the frame to draw while that runs.
  */
 function useNameReveal(label: string, named: boolean) {
+  const clock = useClock()
   const previous = useRef({ label, hasName: named, fired: false })
   const [anim, setAnim] = useState<{ old: string; n: number } | null>(null)
   useLayoutEffect(() => {
@@ -430,21 +433,24 @@ function useNameReveal(label: string, named: boolean) {
     if (length === 0) return
     setAnim({ old, n: 1 })
     let n = 1
-    const step = Math.max(16, Math.floor(360 / length)),
-      timer = setInterval(() => {
-        n = n + 1
-        if (n >= length) {
-          setAnim(null)
-          clearInterval(timer)
-        } else {
-          setAnim({ old, n })
-        }
-      }, step)
+    const step = Math.max(16, Math.floor(360 / length))
+    let cancel: (() => void) | null = null
+    const tick = () => {
+      n = n + 1
+      if (n >= length) {
+        setAnim(null)
+        cancel = null
+      } else {
+        setAnim({ old, n })
+        cancel = clock.setTimeout(tick, step)
+      }
+    }
+    cancel = clock.setTimeout(tick, step)
     return () => {
-      clearInterval(timer)
+      cancel?.()
       setAnim(null)
     }
-  }, [label, named])
+  }, [clock, label, named])
   if (!anim) return null
   return labelReplaceFrame(anim.old, label, anim.n)
 }
@@ -2160,6 +2166,7 @@ export function FleetView({
   initialGroupMode?: GroupMode
 }): React.ReactNode {
   'use no memo'
+  const clock = useClock()
   const [jobs, setJobs] = useState<Job[] | null>(lastJobs)
   const jobsRef = useRef<Job[] | null>(null)
   jobsRef.current = jobs
@@ -2357,6 +2364,7 @@ export function FleetView({
     setInputValueRaw: setQuery as React.Dispatch<React.SetStateAction<string>>,
     inputValueRef: queryRef,
     insertTextRef,
+    enableDoubleTapSubmit: false,
   })
   const voiceState = useVoiceState(s => s.voiceState)
   const voiceWarmingUp = useVoiceState(s => s.voiceWarmingUp)
@@ -2381,22 +2389,17 @@ export function FleetView({
     if (voiceState !== 'recording') resetVoiceCursor()
   }, [voiceState])
   // Keep the prompt and the folded groups as a draft for the next run
-  useEffect(() => {
-    const timer = setTimeout(
-      (latest, groups, dir) => {
-        const text = latest.current,
-          collapsed = [...groups.current]
-        void (text || collapsed.length
-          ? saveDraft(dir, { q: text, collapsed })
-          : deleteDraft(dir))
-      },
-      300,
-      queryRef,
-      collapsedGroupsRef,
-      canonicalCwd,
-    )
-    return () => clearTimeout(timer)
-  }, [query, collapsedGroups, canonicalCwd, queryRef])
+  useTimeout(
+    () => {
+      const text = queryRef.current,
+        collapsed = [...collapsedGroupsRef.current]
+      void (text || collapsed.length
+        ? saveDraft(canonicalCwd, { q: text, collapsed })
+        : deleteDraft(canonicalCwd))
+    },
+    300,
+    [query, collapsedGroups, canonicalCwd],
+  )
   useEffect(
     () =>
       onExit(() => {
@@ -2584,22 +2587,17 @@ export function FleetView({
     }, [])
   // With an update installed and the terminal unfocused, check now and then
   // whether the user has been away long enough to restart into it
-  useEffect(() => {
-    if (!isUpdateReady || isTerminalFocused) return
-    const lastRelaunch = Number(process.env[AUTO_RELAUNCH_ENV_KEY]) || 0
-    if (Date.now() - lastRelaunch < AUTO_RELAUNCH_MIN_INTERVAL_MS) return
-    const timer = setInterval(
-      relaunch => {
-        if (Date.now() - getLastInteractionTime() < AUTO_RELAUNCH_UNFOCUSED_MS) {
-          return
-        }
-        relaunch('auto')
-      },
-      AUTO_RELAUNCH_UNFOCUSED_MS,
-      relaunchIntoLatest,
-    )
-    return () => clearInterval(timer)
-  }, [isUpdateReady, isTerminalFocused, relaunchIntoLatest])
+  useInterval(
+    () => {
+      const lastRelaunch = Number(process.env[AUTO_RELAUNCH_ENV_KEY]) || 0
+      if (Date.now() - lastRelaunch < AUTO_RELAUNCH_MIN_INTERVAL_MS) return
+      if (Date.now() - getLastInteractionTime() < AUTO_RELAUNCH_UNFOCUSED_MS) {
+        return
+      }
+      relaunchIntoLatest('auto')
+    },
+    isUpdateReady && !isTerminalFocused ? AUTO_RELAUNCH_UNFOCUSED_MS : null,
+  )
   const [showAgentList, setShowAgentList] = useState(false),
     [selectedSuggestion, setSelectedSuggestion] = useState(0)
   useEffect(() => {
@@ -2668,11 +2666,7 @@ export function FleetView({
       deleteArmedRef.current = armed
       setDeleteArmed(armed)
     }
-  useEffect(() => {
-    if (!deleteArmed) return
-    const timer = setTimeout(arm => arm(null), 2000, armDelete)
-    return () => clearTimeout(timer)
-  }, [deleteArmed])
+  useTimeout(() => armDelete(null), deleteArmed ? 2000 : null, [deleteArmed])
   const refreshSeqRef = useRef(0),
     appliedSeqRef = useRef(0),
     refresh = useCallback(async () => {
@@ -3308,12 +3302,7 @@ export function FleetView({
     for (const pending of listed) {
       const sessionId = pending.state.sessionId
       startingRef.current.add(sessionId)
-      setTimeout(
-        (starting, id) => starting.delete(id),
-        30000,
-        startingRef.current,
-        sessionId,
-      )
+      clock.setTimeout(() => startingRef.current.delete(sessionId), 30000)
     }
     setDispatchingJobs(prev => prev.filter(job => !ids.has(job.id)))
     if (followIdRef.current && ids.has(followIdRef.current)) {
@@ -3625,7 +3614,7 @@ export function FleetView({
     },
     pendingOrderRef = useRef(new Map<string, number>()),
     pendingStateOrderRef = useRef(new Map<string, number>()),
-    orderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null),
+    orderTimerRef = useRef<(() => void) | null>(null),
     // Holds on the reordered rows until their order is written
     pendingReleasesRef = useRef<(() => void)[]>([]),
     flushOrder = useCallback(() => {
@@ -3655,7 +3644,7 @@ export function FleetView({
     }, [])
   useEffect(
     () => () => {
-      if (orderTimerRef.current) clearTimeout(orderTimerRef.current)
+      orderTimerRef.current?.()
       void flushOrder()
     },
     [flushOrder],
@@ -3731,26 +3720,17 @@ export function FleetView({
         pendingRef.current.set(id, order)
         pendingReleasesRef.current.push(holdRow(id))
       }
-      if (orderTimerRef.current) clearTimeout(orderTimerRef.current)
-      orderTimerRef.current = setTimeout(
-        (timer, flush, reload, seq, applied, releases) => {
-          timer.current = null
-          applied.current = ++seq.current
-          const held = releases.current
-          releases.current = []
-          void flush().finally(() => {
-            for (const release of held) release()
-            void reload()
-          })
-        },
-        100,
-        orderTimerRef,
-        flushOrder,
-        refresh,
-        refreshSeqRef,
-        appliedSeqRef,
-        pendingReleasesRef,
-      )
+      orderTimerRef.current?.()
+      orderTimerRef.current = clock.setTimeout(() => {
+        orderTimerRef.current = null
+        appliedSeqRef.current = ++refreshSeqRef.current
+        const held = pendingReleasesRef.current
+        pendingReleasesRef.current = []
+        void flushOrder().finally(() => {
+          for (const release of held) release()
+          void refresh()
+        })
+      }, 100)
     },
     onKeyDown = (e: KeyboardEvent) => {
       const consume = () => {
@@ -4155,11 +4135,9 @@ export function FleetView({
               markAgentsFleetUsed()
               if (useSpare) {
                 replyingRef.current.add(sessionId)
-                setTimeout(
-                  (replying, id) => replying.delete(id),
+                clock.setTimeout(
+                  () => replyingRef.current.delete(sessionId),
                   30000,
-                  replyingRef.current,
-                  sessionId,
                 )
               }
               if (agentName) {
@@ -4794,11 +4772,9 @@ export function FleetView({
                   focusedJob.state.resumeSessionId ??
                   focusedJob.state.sessionId
               replyingRef.current.add(sessionId)
-              setTimeout(
-                (replying, id) => replying.delete(id),
+              clock.setTimeout(
+                () => replyingRef.current.delete(sessionId),
                 30000,
-                replyingRef.current,
-                sessionId,
               )
               setJobs(prev => {
                 if (!prev?.some(job => job.id === focusedJob.id)) return prev
