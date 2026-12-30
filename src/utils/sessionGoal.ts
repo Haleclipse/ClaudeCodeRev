@@ -17,7 +17,10 @@ import type { LocalJSXCommandContext } from '../types/command.js'
 import type { AttachmentMessage, Message } from '../types/message.js'
 import type { Attachment } from './attachments.js'
 import { checkHasTrustDialogAccepted } from './config.js'
-import { shouldDisableAllHooksIncludingManaged } from './hooks/hooksConfigSnapshot.js'
+import {
+  shouldAllowManagedHooksOnly,
+  shouldDisableAllHooksIncludingManaged,
+} from './hooks/hooksConfigSnapshot.js'
 import { getSessionHooks } from './hooks/sessionHooks.js'
 import type { PromptHook } from './settings/types.js'
 import { firstLineOf } from './stringUtils.js'
@@ -47,7 +50,7 @@ export const goalSetReminder = (condition: string): string =>
 const GOAL_TRUST_REQUIRED_MESSAGE =
   '/goal is only available in trusted workspaces. Restart, accept the trust dialog, and try again.'
 const GOAL_POLICY_DISABLED_MESSAGE =
-  "/goal is disabled by your organization's policy (disableAllHooks)."
+  "/goal can't run while hooks are disabled (disableAllHooks or allowManagedHooksOnly is set in settings or by policy)."
 
 /** What setting and clearing the goal reach into. */
 type GoalContext = Pick<
@@ -107,16 +110,19 @@ export function getGoalHooks(
 }
 
 /**
- * Why /goal cannot be used here, or null. It is off when managed settings
- * disable all hooks, and in an interactive session whose workspace has not
- * been trusted.
+ * Why /goal cannot be used here, or null. It is off while hooks are disabled
+ * (all of them, or all but the managed ones), and in an interactive session
+ * whose workspace has not been trusted.
  */
 export function getGoalUnavailableReason(): {
   message: string
-  code: 'policy_gate' | 'trust_gate'
+  code: 'hooks_gate' | 'trust_gate'
 } | null {
-  if (shouldDisableAllHooksIncludingManaged()) {
-    return { message: GOAL_POLICY_DISABLED_MESSAGE, code: 'policy_gate' }
+  if (
+    shouldDisableAllHooksIncludingManaged() ||
+    shouldAllowManagedHooksOnly()
+  ) {
+    return { message: GOAL_POLICY_DISABLED_MESSAGE, code: 'hooks_gate' }
   }
   if (!getIsNonInteractiveSession() && !checkHasTrustDialogAccepted()) {
     return { message: GOAL_TRUST_REQUIRED_MESSAGE, code: 'trust_gate' }
