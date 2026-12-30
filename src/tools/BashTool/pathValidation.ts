@@ -63,6 +63,36 @@ export type PathCommand =
   | 'md5sum'
 
 /**
+ * A path that starts with a shell variable, which is the filesystem root or a
+ * top-level directory when the variable is unset or empty.
+ */
+const POSSIBLY_EMPTY_VARIABLE_PATH_RE =
+  /^"?\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)"?\/(?:\*|\$|\/|["']|$)/
+
+/** The head of an rm/rmdir segment, after any environment assignments. */
+const REMOVAL_SEGMENT_RE =
+  /^(?:[A-Za-z_][A-Za-z0-9_]*\+?=[^\s]*\s+)*\\?(?:[^\s=]*\/)?(rm|rmdir)(?:\s|$)/
+
+/** The ask for a removal that permission rules cannot auto-allow. */
+export function buildDangerousRemovalAsk(
+  command: 'rm' | 'rmdir',
+  message: string,
+  reasonSuffix: string,
+): PermissionResult {
+  return {
+    behavior: 'ask',
+    message,
+    decisionReason: {
+      type: 'safetyCheck',
+      reason: `Dangerous ${command} operation ${reasonSuffix}`,
+      classifierApprovable: false,
+    },
+    // Don't provide suggestions - we don't want to encourage saving dangerous commands
+    suggestions: [],
+  }
+}
+
+/**
  * Checks if an rm/rmdir command targets dangerous paths that should always
  * require explicit user approval, even if allowlist rules exist.
  * This prevents catastrophic data loss from commands like `rm -rf /`.
@@ -87,17 +117,11 @@ export function checkDangerousRemovalPaths(
 
     // Check if this is a dangerous path (using the non-symlink-resolved path)
     if (isDangerousRemovalPath(absolutePath)) {
-      return {
-        behavior: 'ask',
-        message: `Dangerous ${command} operation detected: '${absolutePath}'\n\nThis command would remove a critical system directory. This requires explicit approval and cannot be auto-allowed by permission rules.`,
-        decisionReason: {
-          type: 'safetyCheck',
-          reason: `Dangerous ${command} operation on critical path: ${absolutePath}`,
-          classifierApprovable: false,
-        },
-        // Don't provide suggestions - we don't want to encourage saving dangerous commands
-        suggestions: [],
-      }
+      return buildDangerousRemovalAsk(
+        command,
+        `Dangerous ${command} operation detected: '${absolutePath}'\n\nThis command would remove a critical system directory. This requires explicit approval and cannot be auto-allowed by permission rules.`,
+        `on critical path: ${absolutePath}`,
+      )
     }
   }
 
@@ -106,6 +130,53 @@ export function checkDangerousRemovalPaths(
     behavior: 'passthrough',
     message: `No dangerous removals detected for ${command} command`,
   }
+}
+
+/**
+ * Finds an rm/rmdir argument that starts with a possibly empty variable,
+ * looking at the segments of the command text.
+ */
+export function findDangerousVariableRemoval(
+  command: string,
+): { command: 'rm' | 'rmdir'; target: string } | null {
+  if (!command.includes('$') || !/\brm(?:dir)?\b/.test(command)) return null
+  for (const subcommand of splitCommand_DEPRECATED(command)) {
+    let text = subcommand
+      .replace(/\\\r?\n/g, ' ')
+      .replace(/`[^`]*`/g, ' ')
+      .trimStart()
+    while (text.startsWith('(') || text.startsWith('{')) {
+      text = text.slice(1).trimStart()
+    }
+    // Drop substitutions and subshells from the innermost out
+    for (let previous = ''; previous !== text; ) {
+      previous = text
+      text = text
+        .replace(/\$\([^()]*\)/g, ' ')
+        .replace(/(?<!\$)\([^()]*\)/g, ' ')
+    }
+    text = text.replace(/(?<![<>&])&(?![<>&])/g, ';')
+    for (const segment of text.split(/[;|\n\r]|&&/)) {
+      const trimmed = segment.trimStart()
+      const match = trimmed.match(REMOVAL_SEGMENT_RE)
+      if (match === null) continue
+      const removal = match[1] === 'rmdir' ? 'rmdir' : 'rm'
+      const args = trimmed.slice(match[0].length).split(/\s+/)
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!.replace(/[)\]}]+$/, '')
+        if (arg === '' || arg.startsWith('-') || arg.startsWith("'")) continue
+        if (/^[\d&]*[<>]/.test(arg)) {
+          // A bare redirection operator takes the next word as its target
+          if (/^(?:[0-9]+|&)?(?:>>?[|&]?|<<?<?|<>)$/.test(arg)) i++
+          continue
+        }
+        if (POSSIBLY_EMPTY_VARIABLE_PATH_RE.test(arg)) {
+          return { command: removal, target: arg }
+        }
+      }
+    }
+  }
+  return null
 }
 
 /**

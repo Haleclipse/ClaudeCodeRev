@@ -78,8 +78,10 @@ import { BashTool } from './BashTool.js'
 import { checkCommandOperatorPermissions } from './bashCommandHelpers.js'
 import { checkPermissionMode } from './modeValidation.js'
 import {
+  buildDangerousRemovalAsk,
   checkDangerousRemovalPaths,
   checkPathConstraints,
+  findDangerousVariableRemoval,
   stripWrappersFromArgv as stripWrappersFromPathArgv,
 } from './pathValidation.js'
 import {
@@ -2145,16 +2147,30 @@ function checkEarlyExitDeny(
 }
 
 /**
- * Early exit for the AST too-complex path. Deny and ask results pass through;
- * an allow result is only honored when the matched rule content is the whole
- * command (trimmed). Any other allow returns null so the caller falls through
- * to ask.
+ * Early exit for the AST too-complex path. A deny passes through; then an
+ * rm/rmdir whose target starts with a possibly empty variable asks, whatever
+ * the allow rules say. An ask result passes through; an allow result is only
+ * honored when the matched rule content is the whole command (trimmed). Any
+ * other allow returns null so the caller falls through to ask.
  */
 function checkTooComplexEarlyExit(
   input: z.infer<typeof BashTool.inputSchema>,
   toolPermissionContext: ToolPermissionContext,
 ): PermissionResult | null {
   const result = checkEarlyExitDeny(input, toolPermissionContext)
+  if (result?.behavior === 'deny') return result
+  const removal = findDangerousVariableRemoval(input.command)
+  if (removal !== null) {
+    logEvent('tengu_bash_dangerous_rm_too_complex', {})
+    const { command, target } = removal
+    return buildDangerousRemovalAsk(
+      command,
+      `Dangerous ${command} operation detected: '${target}'\n\nThis target is a shell variable expansion that points at the filesystem ` +
+        'root (or a top-level directory) when the variable is unset or empty \u2014 ' +
+        'e.g. `rm -rf $UNSET/*` becomes `rm -rf /*`. This requires explicit approval and cannot be auto-allowed by permission rules.',
+      `on possibly-empty variable path: ${target}`,
+    )
+  }
   if (result === null || result.behavior !== 'allow') return result
   const ruleContent =
     result.decisionReason?.type === 'rule'
