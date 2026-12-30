@@ -23,6 +23,10 @@ import { interpolateColor, toRGBColor } from './utils.js'
 const SEP_WIDTH = stringWidth(' · ')
 const THINKING_BARE_WIDTH = stringWidth('thinking')
 const SHOW_TOKENS_AFTER_MS = 16_000
+// The progress line under the spinner while compacting
+const COMPACT_BAR_MAX_WIDTH = 40
+const COMPACT_BAR_MIN_WIDTH = 8
+const COMPACT_BAR_MARGIN = 2
 // Times without new tokens at which a stalled spinner is reported
 const STALL_REPORT_THRESHOLDS_MS = [10_000, 45_000, 300_000]
 
@@ -39,11 +43,6 @@ const THINKING_STILL_MS = 15_000
 const THINKING_MORE_MS = 30_000
 const THINKING_SOME_MORE_MS = 45_000
 const THINKING_ALMOST_DONE_MS = 60_000
-
-// The progress line under the spinner while compacting
-const COMPACT_BAR_MAX_WIDTH = 40
-const COMPACT_BAR_MIN_WIDTH = 8
-const COMPACT_BAR_MARGIN = 2
 
 // How far a compaction is taken to be after this long: nothing reports its
 // progress, so the estimate only grows with time and stops short of done

@@ -294,6 +294,37 @@ async function restorePermissionModeFromSession(
   return mode
 }
 
+// The model of the transcript's last reply, to resume on it, when nothing on
+// the launch side picked one. A reply from a model that is not built in or not
+// allowed gives up on restoring.
+function getTranscriptModel(
+  messages: Message[],
+  mainLoopModel: AppState['mainLoopModel'],
+): string | undefined {
+  if (
+    mainLoopModel !== null ||
+    getMainLoopModelOverride() ||
+    !isFirstPartyLikeProvider()
+  ) {
+    return
+  }
+  const known = new Set(CANONICAL_MODEL_IDS.map(getCanonicalName))
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (
+      message?.type !== 'assistant' ||
+      message.isMeta ||
+      message.message.model === SYNTHETIC_MODEL
+    ) {
+      continue
+    }
+    const model = message.message.model
+    if (!known.has(getCanonicalName(model)) || !isModelAllowed(model)) return
+    return model
+  }
+  return
+}
+
 /**
  * Refresh agent definitions after a coordinator/normal mode switch.
  *
@@ -326,37 +357,6 @@ export async function refreshAgentDefinitionsForModeSwitch(
 /**
  * Result of processing a resumed/continued conversation for rendering.
  */
-// The model of the transcript's last reply, to resume on it, when nothing on
-// the launch side picked one. A reply from a model that is not built in or not
-// allowed gives up on restoring.
-function getTranscriptModel(
-  messages: Message[],
-  mainLoopModel: AppState['mainLoopModel'],
-): string | undefined {
-  if (
-    mainLoopModel !== null ||
-    getMainLoopModelOverride() ||
-    !isFirstPartyLikeProvider()
-  ) {
-    return
-  }
-  const known = new Set(CANONICAL_MODEL_IDS.map(getCanonicalName))
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i]
-    if (
-      message?.type !== 'assistant' ||
-      message.isMeta ||
-      message.message.model === SYNTHETIC_MODEL
-    ) {
-      continue
-    }
-    const model = message.message.model
-    if (!known.has(getCanonicalName(model)) || !isModelAllowed(model)) return
-    return model
-  }
-  return
-}
-
 export type ProcessedResume = {
   messages: Message[]
   fileHistorySnapshots?: FileHistorySnapshot[]

@@ -34,6 +34,8 @@ const BLOCKS = [' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█']
 const PILL_FILLED = '▰'
 const PILL_EMPTY = '▱'
 
+const clampRatio = (ratio: number): number => Math.min(1, Math.max(0, ratio))
+
 const renderBlocks = (ratio: number, width: number): string => {
   const whole = Math.floor(ratio * width)
   const segments = [BLOCKS.at(-1)!.repeat(whole)]
@@ -49,8 +51,6 @@ const renderBlocks = (ratio: number, width: number): string => {
   }
   return segments.join('')
 }
-
-const clampRatio = (ratio: number): number => Math.min(1, Math.max(0, ratio))
 
 export function ProgressBar({
   ratio: inputRatio,

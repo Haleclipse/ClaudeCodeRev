@@ -170,15 +170,6 @@ function getAutoBackgroundMs(): number {
 
 // Multi-agent type constants are defined inline inside gated blocks to enable dead code elimination
 
-// A requested subagent type that matches no name exactly is compared again with
-// case, spaces, dashes and underscores folded away
-function normalizeAgentTypeName(name: string): string {
-  return name
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\p{White_Space}\p{Pd}_]+/gu, '')
-}
-
 // Base input schema without multi-agent parameters
 const baseInputSchema = lazySchema(() =>
   z.object({
@@ -1988,4 +1979,13 @@ function resolveTeamName(
 ): string | undefined {
   if (!isAgentSwarmsEnabled()) return undefined
   return input.team_name || appState.teamContext?.teamName
+}
+
+// A requested subagent type that matches no name exactly is compared again with
+// case, spaces, dashes and underscores folded away
+function normalizeAgentTypeName(name: string): string {
+  return name
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\p{White_Space}\p{Pd}_]+/gu, '')
 }
