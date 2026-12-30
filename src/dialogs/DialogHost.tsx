@@ -46,18 +46,18 @@ function useDialogChannel(channel: DialogBus): void {
 export function DialogHost({ channel, components }: Props): React.ReactNode {
   const registry = components === undefined ? DIALOG_COMPONENTS : components
   useDialogChannel(channel)
-  const dialog = useTopDialog()
-  if (!dialog) return null
-  const Component = registry[dialog.kind]
+  const topDialog = useTopDialog()
+  if (!topDialog) return null
+  const Component = registry[topDialog.kind]
   if (!Component) {
-    openDialogs.dismiss(dialog.id)
+    openDialogs.dismiss(topDialog.id)
     return null
   }
   return (
     <Box flexDirection="column" width="100%">
       <Component
-        payload={dialog.payload}
-        answer={result => openDialogs.answer(dialog.id, result)}
+        payload={topDialog.payload}
+        answer={result => openDialogs.answer(topDialog.id, result)}
       />
     </Box>
   )
