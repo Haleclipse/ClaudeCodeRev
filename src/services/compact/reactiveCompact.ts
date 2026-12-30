@@ -31,6 +31,7 @@ import {
   tokenStatsToStatsigMetrics,
 } from '../../utils/contextAnalysis.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { getSupportedEffortLevel } from '../../utils/effort.js'
 import { errorMessage } from '../../utils/errors.js'
 import { cacheToObject } from '../../utils/fileStateCache.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
@@ -176,7 +177,15 @@ export async function tryReactiveCompact(params: {
   if (!shouldAttempt) return null
 
   const { toolUseContext } = cacheSafeParams
+  const effortLevel = getSupportedEffortLevel(
+    toolUseContext.options.mainLoopModel,
+    toolUseContext.getEffortValue(),
+  )
   logEvent('tengu_reactive_compact_triggered', {
+    ...(effortLevel && {
+      effort_level:
+        effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
     precomputed: precomputed !== undefined,
   })
 
@@ -328,7 +337,15 @@ export async function summarizeForReactiveCompact(
     },
   )
   if (!summary.ok) {
+    const effortLevel = getSupportedEffortLevel(
+      cacheSafeParams.toolUseContext.options.mainLoopModel,
+      cacheSafeParams.toolUseContext.getEffortValue(),
+    )
     logEvent('tengu_reactive_compact_failed', {
+      ...(effortLevel && {
+        effort_level:
+          effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       reason:
         summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       trigger:
@@ -484,8 +501,16 @@ export async function reactiveCompactOnPromptTooLong(params: {
     usage.input_tokens +
     usage.cache_creation_input_tokens +
     usage.cache_read_input_tokens
+  const effortLevel = getSupportedEffortLevel(
+    toolUseContext.options.mainLoopModel,
+    toolUseContext.getEffortValue(),
+  )
   logFeatureOk('compact_reactive')
   logEvent('tengu_reactive_compact_succeeded', {
+    ...(effortLevel && {
+      effort_level:
+        effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
     attempts: compactResult.attempt,
     groupsPreserved: compactResult.groupsPreserved,
     totalGroups: compactResult.totalGroups,
