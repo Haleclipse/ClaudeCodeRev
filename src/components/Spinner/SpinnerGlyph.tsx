@@ -41,11 +41,11 @@ export function SpinnerGlyph({
   // Reduced motion: slowly flashing orange dot
   if (reducedMotion) {
     const isDim = Math.floor(time / (REDUCED_MOTION_CYCLE_MS / 2)) % 2 === 1
-    const dotColor = thinkingIntensity > 0 ? 'warning' : messageColor
-    const isBold = thinkingIntensity >= 0.5
+    const color = thinkingIntensity > 0 ? 'warning' : messageColor
+    const shouldBold = thinkingIntensity >= 0.5
     return (
       <Box flexWrap="wrap" height={1} width={2}>
-        <Text color={dotColor} dimColor={isDim} bold={isBold}>
+        <Text color={color} dimColor={isDim} bold={shouldBold}>
           {REDUCED_MOTION_DOT}
         </Text>
       </Box>
@@ -86,7 +86,7 @@ export function SpinnerGlyph({
     const baseColorStr = theme[messageColor]
     const baseRGB = baseColorStr ? parseRGB(baseColorStr) : null
     const warningRGB = parseRGB(theme.warning)
-    const isBold = thinkingIntensity >= 0.5
+    const bold = thinkingIntensity >= 0.5
 
     if (baseRGB && warningRGB) {
       const interpolated = interpolateColor(
@@ -96,7 +96,7 @@ export function SpinnerGlyph({
       )
       return (
         <Box flexWrap="wrap" height={1} width={2}>
-          <Text bold={isBold} color={toRGBColor(interpolated)}>
+          <Text bold={bold} color={toRGBColor(interpolated)}>
             {spinnerChar}
           </Text>
         </Box>
@@ -106,7 +106,7 @@ export function SpinnerGlyph({
     const color = thinkingIntensity > 0.5 ? 'warning' : messageColor
     return (
       <Box flexWrap="wrap" height={1} width={2}>
-        <Text bold={isBold} color={color}>
+        <Text bold={bold} color={color}>
           {spinnerChar}
         </Text>
       </Box>
