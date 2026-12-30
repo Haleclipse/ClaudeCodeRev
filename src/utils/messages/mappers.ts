@@ -104,7 +104,7 @@ export function toSDKCompactMetadata(
  * Shared SDK→internal compact_metadata converter.
  */
 export function fromSDKCompactMetadata(
-  meta: SDKCompactMetadata,
+  meta: DeepImmutable<SDKCompactMetadata>,
 ): CompactMetadata {
   const { preserved_segment: seg, preserved_messages: preserved } = meta
   return {
