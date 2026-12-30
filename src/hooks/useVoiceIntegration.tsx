@@ -1,6 +1,12 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
 import { useNotifications } from '../context/notifications.js'
 import { useIsModalOverlayActive } from '../context/overlayContext.js'
 import {
@@ -11,6 +17,10 @@ import {
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { useClock } from '../ink.js'
 import { useOptionalKeybindingContext } from '../keybindings/KeybindingContext.js'
+import {
+  defaultKeybindingLoaderStore,
+  loadKeybindingsSync,
+} from '../keybindings/loadUserBindings.js'
 import { keystrokesEqual } from '../keybindings/resolver.js'
 import type { ParsedKeystroke } from '../keybindings/types.js'
 import { useAppState } from '../state/appStoreContext.js'
@@ -86,17 +96,14 @@ function matchesKeyboardEvent(
   return true
 }
 
-// Hardcoded default for when there's no KeybindingProvider at all (e.g.
-// headless/test contexts). NOT used when the provider exists and the
-// lookup returns null — that means the user null-unbound or reassigned
-// space, and falling back to space would pick a dead or conflicting key.
-const DEFAULT_VOICE_KEYSTROKE: ParsedKeystroke = {
-  key: ' ',
-  ctrl: false,
-  alt: false,
-  shift: false,
-  meta: false,
-  super: false,
+// Without a KeybindingProvider the bindings come from the default loader,
+// following its reloads of keybindings.json.
+function subscribeDefaultKeybindings(onChange: () => void): () => void {
+  return defaultKeybindingLoaderStore.changed.subscribe(onChange)
+}
+
+function getDefaultKeybindingsSnapshot() {
+  return loadKeybindingsSync(defaultKeybindingLoaderStore)
 }
 
 type InsertTextHandle = {
@@ -479,22 +486,27 @@ export function useVoiceKeybindingHandler({
       useAppState(s => s.settings.voice?.mode ?? 'hold')
     : 'hold'
   const clock = useClock()
+  const defaultBindings = useSyncExternalStore(
+    subscribeDefaultKeybindings,
+    getDefaultKeybindingsSnapshot,
+  )
+  const bindings = keybindingContext
+    ? keybindingContext.bindings
+    : defaultBindings
 
-  // Find the configured key for voice:pushToTalk from keybinding context.
+  // Find the configured key for voice:pushToTalk in the bindings.
   // Forward iteration with last-wins (matching the resolver): if a later
   // Chat binding overrides the same chord with null or a different
   // action, the voice binding is discarded and null is returned — the
   // user explicitly disabled hold-to-talk via binding override, so
-  // don't second-guess them with a fallback. The DEFAULT is only used
-  // when there's no provider at all. Context filter is required — space
-  // is also bound in Settings/Confirmation/Plugin (select:accept etc.);
+  // don't second-guess them with a fallback. Context filter is required —
+  // space is also bound in Settings/Confirmation/Plugin (select:accept etc.);
   // without the filter those would null out the default.
   const voiceKeystroke = useMemo((): ParsedKeystroke | null => {
     // Voice off: leave the binding unresolved so no key is intercepted.
     if (!voiceEnabled) return null
-    if (!keybindingContext) return DEFAULT_VOICE_KEYSTROKE
     let result: ParsedKeystroke | null = null
-    for (const binding of keybindingContext.bindings) {
+    for (const binding of bindings) {
       if (binding.context !== 'Chat') continue
       if (binding.chord.length !== 1) continue
       const ks = binding.chord[0]
@@ -507,7 +519,7 @@ export function useVoiceKeybindingHandler({
       }
     }
     return result
-  }, [keybindingContext, voiceEnabled])
+  }, [bindings, voiceEnabled])
 
   // If the binding is a bare (unmodified) single printable char, terminal
   // auto-repeat may batch N keystrokes into one input event (e.g. "vvv"),
@@ -546,7 +558,7 @@ export function useVoiceKeybindingHandler({
   const resetTimerRef = useRef<(() => void) | null>(null)
   // Double-tap submit: when the first tap came, and the pending submit
   const lastTapRef = useRef(0)
-  const submitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const submitTimerRef = useRef<(() => void) | null>(null)
 
   // Reset hold state as soon as we leave 'recording'. The physical hold
   // ends when key-repeat stops (state → 'processing'); keeping the ref
@@ -566,7 +578,7 @@ export function useVoiceKeybindingHandler({
       // A new recording drops the wait for a double tap
       lastTapRef.current = 0
       if (submitTimerRef.current) {
-        clearTimeout(submitTimerRef.current)
+        submitTimerRef.current()
         submitTimerRef.current = null
       }
       setVoiceState(prev => {
@@ -579,7 +591,7 @@ export function useVoiceKeybindingHandler({
   useEffect(
     () => () => {
       if (submitTimerRef.current) {
-        clearTimeout(submitTimerRef.current)
+        submitTimerRef.current()
         submitTimerRef.current = null
       }
     },
@@ -618,7 +630,7 @@ export function useVoiceKeybindingHandler({
       const cancelPendingSubmit = () => {
         lastTapRef.current = 0
         if (submitTimerRef.current) {
-          clearTimeout(submitTimerRef.current)
+          submitTimerRef.current()
           submitTimerRef.current = null
         }
       }
@@ -650,48 +662,30 @@ export function useVoiceKeybindingHandler({
           e.stopImmediatePropagation()
           lastTapRef.current = 0
           // Submit once no auto-repeat has followed
-          submitTimerRef.current = setTimeout(
-            (
-              timerRef: React.MutableRefObject<ReturnType<
-                typeof setTimeout
-              > | null>,
-              getState: typeof getVoiceState,
-              setState: typeof setVoiceState,
-              textRef: React.RefObject<InsertTextHandle | null>,
-              valueRef: React.RefObject<string>,
-              voiceChar: string,
-            ) => {
-              timerRef.current = null
-              const state = getState()
-              if (
-                state.voiceState !== 'idle' ||
-                !state.awaitingVoiceSubmitDoubleTap
-              ) {
-                return
-              }
-              const textHandle = textRef.current
-              if (!textHandle) return
-              setState(prev => {
-                if (!prev.awaitingVoiceSubmitDoubleTap) return prev
-                return { ...prev, awaitingVoiceSubmitDoubleTap: false }
-              })
-              // The first tap went into the input; leave it out
-              const text = valueRef.current
-              const submitted =
-                text.endsWith(voiceChar) ||
-                (voiceChar === ' ' && text.endsWith('\u3000'))
-                  ? text.slice(0, -1)
-                  : text
-              textHandle.submit(submitted, true)
-            },
-            RAPID_KEY_GAP_MS,
-            submitTimerRef,
-            getVoiceState,
-            setVoiceState,
-            insertTextRef,
-            inputValueRef,
-            bareChar,
-          )
+          submitTimerRef.current = clock.setTimeout(() => {
+            submitTimerRef.current = null
+            const state = getVoiceState()
+            if (
+              state.voiceState !== 'idle' ||
+              !state.awaitingVoiceSubmitDoubleTap
+            ) {
+              return
+            }
+            const textHandle = insertTextRef.current
+            if (!textHandle) return
+            setVoiceState(prev => {
+              if (!prev.awaitingVoiceSubmitDoubleTap) return prev
+              return { ...prev, awaitingVoiceSubmitDoubleTap: false }
+            })
+            // The first tap went into the input; leave it out
+            const text = inputValueRef.current
+            const submitted =
+              text.endsWith(bareChar) ||
+              (bareChar === ' ' && text.endsWith('\u3000'))
+                ? text.slice(0, -1)
+                : text
+            textHandle.submit(submitted, true)
+          }, RAPID_KEY_GAP_MS)
           return
         }
         if (lastTap !== 0) disarm()
