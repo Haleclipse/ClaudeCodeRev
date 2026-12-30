@@ -7,6 +7,7 @@ import {
 import { registerAsyncAgent } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { asAgentId } from '../../types/ids.js'
+import type { Message } from '../../types/message.js'
 import {
   getAgentContext,
   runWithAgentContext,
@@ -27,13 +28,15 @@ import { runAgent } from './runAgent.js'
 
 /**
  * Start a background fork of the current conversation with `directive` as its
- * task. The child reuses the parent's system prompt, tool pool and history.
- * Returns null when the parent's system prompt cannot be produced.
+ * task. The child reuses the parent's system prompt, tool pool and history;
+ * `precedingMessages` come before the directive. Returns null when the
+ * parent's system prompt cannot be produced.
  */
-export async function spawnFork(
+export async function spawnForkFromDirective(
   directive: string,
   toolUseContext: ToolUseContext,
   canUseTool: CanUseToolFn,
+  precedingMessages?: Message[],
 ): Promise<{ agentId: string; name: string } | null> {
   let systemPrompt = toolUseContext.renderedSystemPrompt
   if (!systemPrompt) {
@@ -110,6 +113,7 @@ export async function spawnFork(
             onQueryProgress,
             agentDefinition: FORK_AGENT,
             promptMessages: [
+              ...(precedingMessages ?? []),
               createUserMessage({
                 content: [
                   { type: 'text', text: buildChildMessage(directive) },
@@ -178,7 +182,7 @@ async function buildForkSystemPrompt(
 }
 
 /** Agent name from the directive's first three words. */
-function deriveForkName(directive: string): string {
+export function deriveForkName(directive: string): string {
   return (
     directive
       .trim()

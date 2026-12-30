@@ -73,10 +73,6 @@ export function getBtwHistory(): BtwHistoryEntry[] {
   return btwState.history
 }
 
-export function clearBtwHistory(): void {
-  btwState.history = []
-}
-
 export function setBtwHistory(history: BtwHistoryEntry[]): void {
   btwState.history = history
 }

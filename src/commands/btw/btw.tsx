@@ -7,6 +7,7 @@ import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Markdown } from '../../components/Markdown.js'
 import { SpinnerGlyph } from '../../components/Spinner/SpinnerGlyph.js'
+import { FORK_GLYPH } from '../../constants/figures.js'
 import { getSystemPrompt } from '../../constants/prompts.js'
 import { useModalOrTerminalSize } from '../../context/modalContext.js'
 import { getSystemContext, getUserContext } from '../../context.js'
@@ -17,6 +18,7 @@ import ScrollBox, {
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../ink.js'
 import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
+import { isForkSubagentEnabled } from '../../tools/AgentTool/forkSubagent.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
 import { createAbortController } from '../../utils/abortController.js'
@@ -35,7 +37,6 @@ import type { ProcessUserInputContext } from '../../utils/processUserInput/proce
 import {
   appendBtwHistory,
   type BtwHistoryEntry,
-  clearBtwHistory,
   getBtwHistory,
   runSideQuestion,
   type SideQuestionRetry,
@@ -109,44 +110,71 @@ function BtwSideQuestion({
       setHistory([])
       return
     }
-    // f: fork the /btw thread into a new session
+    // f: fork this exchange, as a background agent when subagent forks are
+    // available and as a new session otherwise
     if (e.key === 'f' && response && !synthetic && !remoteSession) {
       e.preventDefault()
       forkingRef.current = true
       setForking(true)
       const extraMessages = [
-        ...historyRef.current.flatMap(entry => [
-          createUserMessage({ content: entry.question }),
-          createAssistantMessage({ content: entry.response }),
-        ]),
         createUserMessage({ content: question }),
         createAssistantMessage({ content: response }),
       ]
-      void import('../branch/branch.js')
-        .then(({ branchAndResume }) =>
-          branchAndResume(
-            context as unknown as Parameters<typeof branchAndResume>[0],
-            onDone,
-            {
-              customTitle: collapseToWidth(`btw: ${question}`, 80),
-              extraMessages: extraMessages as unknown as Parameters<
-                typeof branchAndResume
-              >[2]['extraMessages'],
-            },
-          ).then(branched => {
-            if (branched) {
-              clearBtwHistory()
+      const stopForking = () => {
+        forkingRef.current = false
+        setForking(false)
+      }
+      if (isForkSubagentEnabled()) {
+        void Promise.all([
+          import('../../tools/AgentTool/spawnFork.js'),
+          import('../../utils/permissions/permissions.js'),
+        ])
+          .then(([{ spawnForkFromDirective }, { hasPermissionsToUseTool }]) =>
+            spawnForkFromDirective(
+              question,
+              context,
+              context.canUseTool ?? hasPermissionsToUseTool,
+              extraMessages,
+            ),
+          )
+          .then(forked => {
+            if (forked) {
+              onDone(
+                `${FORK_GLYPH} forked ${forked.name} (${forked.agentId.slice(-4)})`,
+                { display: 'system' },
+              )
             } else {
-              forkingRef.current = false
-              setForking(false)
+              stopForking()
+              onDone('Cannot fork before the first conversation turn', {
+                display: 'system',
+              })
             }
-          }),
-        )
-        .catch(err => {
-          forkingRef.current = false
-          setForking(false)
-          onDone(`Failed to branch conversation: ${errorMessage(err)}`)
-        })
+          })
+          .catch(err => {
+            stopForking()
+            onDone(`Failed to fork: ${errorMessage(err)}`)
+          })
+      } else {
+        void import('../branch/branch.js')
+          .then(({ branchAndResume }) =>
+            branchAndResume(
+              context as unknown as Parameters<typeof branchAndResume>[0],
+              onDone,
+              {
+                customTitle: collapseToWidth(`btw: ${question}`, 80),
+                extraMessages: extraMessages as unknown as Parameters<
+                  typeof branchAndResume
+                >[2]['extraMessages'],
+              },
+            ).then(branched => {
+              if (!branched) stopForking()
+            }),
+          )
+          .catch(err => {
+            stopForking()
+            onDone(`Failed to branch conversation: ${errorMessage(err)}`)
+          })
+      }
       return
     }
     if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
@@ -256,7 +284,7 @@ function BtwSideQuestion({
       </Box>
       <Box marginTop={1}>
         {forking ? (
-          <Text dimColor>Forking into a new session…</Text>
+          <Text dimColor>Forking…</Text>
         ) : (
           <Text dimColor>
             <Byline>

@@ -1,5 +1,5 @@
 import { FORK_GLYPH } from '../../constants/figures.js'
-import { spawnFork } from '../../tools/AgentTool/spawnFork.js'
+import { spawnForkFromDirective } from '../../tools/AgentTool/spawnFork.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
 import { hasPermissionsToUseTool } from '../../utils/permissions/permissions.js'
 
@@ -9,7 +9,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
     onDone('Usage: /fork \\<directive\\>', { display: 'system' })
     return null
   }
-  const forked = await spawnFork(
+  const forked = await spawnForkFromDirective(
     directive,
     context,
     context.canUseTool ?? hasPermissionsToUseTool,
