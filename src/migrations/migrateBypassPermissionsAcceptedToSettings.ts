@@ -4,7 +4,7 @@ import {
   logFeatureOk,
 } from '../services/analytics/featureHealth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
-import { logError } from '../utils/log.js'
+import { logForDebugging } from '../utils/debug.js'
 import {
   hasSkipDangerousModePermissionPrompt,
   updateSettingsForSource,
@@ -38,9 +38,9 @@ export function migrateBypassPermissionsAcceptedToSettings(): void {
     })
     logFeatureOk('migration_bypass_permissions_to_settings')
   } catch (error) {
-    logError(
-      new Error(`Failed to migrate bypass permissions accepted: ${error}`),
-    )
+    logForDebugging(`Failed to migrate bypass permissions accepted: ${error}`, {
+      level: 'error',
+    })
     logFeatureBad(
       'migration_bypass_permissions_to_settings',
       'migration_bypass_permissions_write_failed',

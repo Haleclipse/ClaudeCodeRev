@@ -151,7 +151,9 @@ export class RemoteSessionManager {
         this.callbacks.onReconnecting?.()
       },
       onError: error => {
-        logError(error)
+        logForDebugging(`[RemoteSessionManager] Stream error: ${error.message}`, {
+          level: 'error',
+        })
         this.callbacks.onError?.(error)
       },
     }
@@ -272,10 +274,9 @@ export class RemoteSessionManager {
     )
 
     if (!result.ok) {
-      logError(
-        new Error(
-          `[RemoteSessionManager] Failed to send message to session ${this.config.sessionId}: ${result.reason}`,
-        ),
+      logForDebugging(
+        `[RemoteSessionManager] Failed to send message to session ${this.config.sessionId}: ${result.reason}`,
+        { level: 'error' },
       )
       logFeatureBad('remote_send_message', 'remote_send_message_failed')
     } else {
@@ -303,10 +304,9 @@ export class RemoteSessionManager {
     )
 
     if (!result.ok) {
-      logError(
-        new Error(
-          `[RemoteSessionManager] Failed to send bash_command to session ${this.config.sessionId}: ${result.reason}`,
-        ),
+      logForDebugging(
+        `[RemoteSessionManager] Failed to send bash_command to session ${this.config.sessionId}: ${result.reason}`,
+        { level: 'error' },
       )
       logFeatureBad('remote_send_bash', 'remote_send_bash_failed')
     } else {

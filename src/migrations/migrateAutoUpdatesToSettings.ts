@@ -4,7 +4,7 @@ import {
   logFeatureOk,
 } from '../services/analytics/featureHealth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
-import { logError } from '../utils/log.js'
+import { logForDebugging } from '../utils/debug.js'
 import {
   getSettingsForSource,
   updateSettingsForSource,
@@ -58,7 +58,9 @@ export function migrateAutoUpdatesToSettings(): void {
     })
     logFeatureOk('migration_auto_updates_to_settings')
   } catch (error) {
-    logError(new Error(`Failed to migrate auto-updates: ${error}`))
+    logForDebugging(`Failed to migrate auto-updates: ${error}`, {
+      level: 'error',
+    })
     logEvent('tengu_migrate_autoupdates_error', {
       has_error: true,
     })

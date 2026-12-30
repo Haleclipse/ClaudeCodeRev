@@ -93,7 +93,10 @@ export const getOutputStyleDirStyles = memoize(
       return styles
     } catch (error) {
       logFeatureSad('output_style_load', 'output_style_load_failed')
-      logError(error)
+      logForDebugging(
+        `Failed to load output styles: ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'error' },
+      )
       return []
     }
   },

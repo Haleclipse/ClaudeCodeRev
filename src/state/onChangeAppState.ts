@@ -15,8 +15,8 @@ import {
   getGlobalConfig,
   saveGlobalConfig,
 } from '../utils/config.js'
+import { logForDebugging } from '../utils/debug.js'
 import { toError } from '../utils/errors.js'
-import { logError } from '../utils/log.js'
 import { applyConfigEnvironmentVariables } from '../utils/managedEnv.js'
 import { getDefaultMainLoopModel } from '../utils/model/model.js'
 import {
@@ -239,7 +239,10 @@ export function onChangeAppState(
         applyConfigEnvironmentVariables()
       }
     } catch (error) {
-      logError(toError(error))
+      logForDebugging(
+        `Failed to apply settings change (clear auth caches / re-apply env): ${toError(error).message}`,
+        { level: 'error' },
+      )
     }
   }
 }

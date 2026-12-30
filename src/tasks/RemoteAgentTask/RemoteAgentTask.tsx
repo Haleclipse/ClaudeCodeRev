@@ -30,7 +30,6 @@ import {
   checkBackgroundRemoteSessionEligibility,
 } from '../../utils/background/remote/remoteSession.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { logError } from '../../utils/log.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
 import { extractTag, extractTextContent } from '../../utils/messages.js'
 import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
@@ -1018,7 +1017,10 @@ function startRemoteSessionPolling(
         return // Stop polling
       }
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `Remote session poll failed for task ${taskId}: ${String(error)}`,
+        { level: 'error' },
+      )
       // Reset so an API error doesn't let non-consecutive idle polls accumulate.
       consecutiveIdlePolls = 0
 

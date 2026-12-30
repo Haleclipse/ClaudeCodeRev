@@ -479,7 +479,11 @@ export async function withJobOrderLock<T>(write: () => Promise<T>): Promise<T> {
     realpath: false,
     stale: 5000,
     retries: { retries: 5, minTimeout: 20 },
-    onCompromised: error => logError(error),
+    onCompromised: error =>
+      logForDebugging(
+        `jobs/.order lock compromised (likely process suspend or slow fs): ${error}`,
+        { level: 'error' },
+      ),
   })
   return await write()
 }
@@ -492,7 +496,11 @@ export function setJobPinned(id: string, pinned: boolean): Promise<void> {
       realpath: false,
       stale: 5000,
       retries: { retries: 5, minTimeout: 20 },
-      onCompromised: error => logError(error),
+      onCompromised: error =>
+        logForDebugging(
+          `pins.json lock compromised (likely process suspend or slow fs): ${error}`,
+          { level: 'error' },
+        ),
     })
     const ids = await readPinnedJobIds()
     if (pinned ? ids.has(id) : !ids.has(id)) return
