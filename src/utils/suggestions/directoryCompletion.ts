@@ -2,10 +2,10 @@ import { LRUCache } from 'lru-cache'
 import { basename, dirname, join, sep } from 'path'
 import type { SuggestionItem } from 'src/components/PromptInput/PromptInputFooterSuggestions.js'
 import { getCwd } from 'src/utils/cwd.js'
-import { logForDebugging } from 'src/utils/debug.js'
 import { getFsImplementation } from 'src/utils/fsOperations.js'
 import { expandPath } from 'src/utils/path.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
+import { logForDebugging } from '../debug.js'
 // Types
 export type DirectoryEntry = {
   name: string
