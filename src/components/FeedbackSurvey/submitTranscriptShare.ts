@@ -1,17 +1,16 @@
-import axios from 'axios'
 import { readFile, stat } from 'fs/promises'
 import {
   logFeatureBad,
   logFeatureOk,
 } from '../../services/analytics/featureHealth.js'
+import { firstPartyApi } from '../../services/http/firstParty.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import type { Message } from '../../types/message.js'
-import { checkAndRefreshOAuthTokenIfNeeded } from '../../utils/auth.js'
 import { buildChunkedContentPayload } from '../../utils/chunkedJsonPayload.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { classifyAxiosError, errorMessage } from '../../utils/errors.js'
 import { getHead } from '../../utils/git.js'
-import { getAuthHeaders, getUserAgent } from '../../utils/http.js'
+import { getUserAgent, withOAuth401Retry } from '../../utils/http.js'
 import { normalizeMessagesForAPI } from '../../utils/messages.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import {
@@ -123,28 +122,32 @@ export async function submitTranscriptShare(
       },
     )
 
-    await checkAndRefreshOAuthTokenIfNeeded()
-
-    const authResult = getAuthHeaders()
-    if (authResult.error) {
-      logFeatureBad('feedback_transcript_share', 'auth_unavailable')
-      return { success: false, errorCode: 'auth_unavailable' }
-    }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'User-Agent': getUserAgent(),
-      ...authResult.headers,
-    }
-
-    const response = await axios.post(
-      'https://api.anthropic.com/api/claude_code_shared_session_transcripts',
-      body,
-      {
-        headers,
-        timeout: 30000,
-      },
+    const response = await withOAuth401Retry(() =>
+      firstPartyApi.post<{ transcript_id?: string }>(
+        '/api/claude_code_shared_session_transcripts',
+        body,
+        {
+          timeout: 30000,
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': getUserAgent(),
+          },
+        },
+      ),
     )
+    if (!response.ok) {
+      switch (response.reason) {
+        case 'essential-traffic-only':
+          logFeatureBad('feedback_transcript_share', 'essential_traffic_only')
+          return { success: false, errorCode: 'essential_traffic_only' }
+        case 'data-residency':
+          logFeatureBad('feedback_transcript_share', 'data_residency')
+          return { success: false, errorCode: 'data_residency' }
+        case 'no-auth':
+          logFeatureBad('feedback_transcript_share', 'auth_unavailable')
+          return { success: false, errorCode: 'auth_unavailable' }
+      }
+    }
 
     if (response.status === 200 || response.status === 201) {
       const result = response.data

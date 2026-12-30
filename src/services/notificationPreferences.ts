@@ -1,30 +1,23 @@
-import axios from 'axios'
-import { getOauthConfig, OAUTH_BETA_HEADER } from '../constants/oauth.js'
 import { createStore } from '../state/store.js'
-import {
-  checkAndRefreshOAuthTokenIfNeeded,
-  getClaudeAIOAuthTokens,
-  isClaudeAISubscriber,
-} from '../utils/auth.js'
+import { isClaudeAISubscriber } from '../utils/auth.js'
 import { type GlobalConfig, getGlobalConfig } from '../utils/config.js'
 import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
 import { classifyAxiosError } from '../utils/errors.js'
-import { isFirstPartyProvider } from '../utils/model/providers.js'
-import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import {
   getInitialSettings,
   updateSettingsForSource,
 } from '../utils/settings/settings.js'
 import { createSignal } from '../utils/signal.js'
-import { getClaudeCodeUserAgent } from '../utils/userAgent.js'
 import {
   logFeatureBad,
   logFeatureOk,
   logFeatureSad,
 } from './analytics/featureHealth.js'
 import { logEvent } from './analytics/index.js'
+import { firstPartyApi } from './http/firstParty.js'
 
 const REQUEST_TIMEOUT_MS = 10_000
+const PREFERENCES_PATH = '/api/claude_code/notification/preferences'
 
 type FeaturePreference = {
   bogosort?: { enable_push: boolean }
@@ -65,34 +58,20 @@ function getNotifPreferences(): Pick<
   }
 }
 
-function getPreferencesUrl(): string {
-  return `${getOauthConfig().BASE_API_URL}/api/claude_code/notification/preferences`
-}
-
-function getAuthHeaders(): Record<string, string> | null {
-  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) return null
-  if (isEssentialTrafficOnly()) return null
-  const tokens = getClaudeAIOAuthTokens()
-  if (!tokens?.accessToken) return null
-  return {
-    Authorization: `Bearer ${tokens.accessToken}`,
-    'anthropic-beta': OAUTH_BETA_HEADER,
-    'User-Agent': getClaudeCodeUserAgent(),
-  }
+/** Whether notification preferences are synced with the server at all. */
+function canSyncPreferences(): boolean {
+  return isClaudeAISubscriber()
 }
 
 async function fetchPreferences(): Promise<NotificationPreferencesResponse | null> {
-  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) return null
+  if (!canSyncPreferences()) return null
   try {
-    await checkAndRefreshOAuthTokenIfNeeded()
-    const headers = getAuthHeaders()
-    if (!headers) return null
-    return (
-      await axios.get<NotificationPreferencesResponse>(getPreferencesUrl(), {
-        headers,
-        timeout: REQUEST_TIMEOUT_MS,
-      })
-    ).data
+    const result = await firstPartyApi.get<NotificationPreferencesResponse>(
+      PREFERENCES_PATH,
+      { timeout: REQUEST_TIMEOUT_MS },
+    )
+    if (!result.ok) return null
+    return result.data
   } catch (error) {
     const { kind } = classifyAxiosError(error)
     logForDiagnosticsNoPII('warn', 'notif_prefs_fetch_failed', { kind })
@@ -103,18 +82,15 @@ async function fetchPreferences(): Promise<NotificationPreferencesResponse | nul
 async function patchPreferences(body: {
   preferences: { feature_preference: FeaturePreference }
 }): Promise<void> {
-  if (!isFirstPartyProvider() || !isClaudeAISubscriber()) return
+  if (!canSyncPreferences()) return
   try {
-    await checkAndRefreshOAuthTokenIfNeeded()
-    const headers = getAuthHeaders()
-    if (!headers) {
+    const result = await firstPartyApi.patch(PREFERENCES_PATH, body, {
+      timeout: REQUEST_TIMEOUT_MS,
+    })
+    if (!result.ok) {
       logFeatureSad('notif_prefs_patch', 'no_auth')
       return
     }
-    await axios.patch(getPreferencesUrl(), body, {
-      headers,
-      timeout: REQUEST_TIMEOUT_MS,
-    })
     logForDiagnosticsNoPII('info', 'notif_prefs_patch_ok', {})
     logFeatureOk('notif_prefs_patch')
   } catch (error) {
@@ -160,7 +136,7 @@ export function restorePreferencesOnServer(
 }
 
 export async function hydratePreferencesFromServer(): Promise<void> {
-  if (getAuthHeaders() === null) {
+  if (!canSyncPreferences()) {
     logFeatureSad('notif_prefs_hydrate', 'no_auth')
     pushReachabilityStore.setState(() => null)
     logForDiagnosticsNoPII('info', 'notif_prefs_hydrate_skipped', {
