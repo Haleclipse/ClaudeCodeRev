@@ -3062,6 +3062,44 @@ export async function* executeHooks({
         return
       }
 
+      // A stop-like hook whose script is missing does not re-prompt the model
+      if (
+        result.status === 2 &&
+        (hookEvent === 'Stop' ||
+          hookEvent === 'SubagentStop' ||
+          hookEvent === 'TaskCompleted' ||
+          hookEvent === 'TeammateIdle') &&
+        !result.stdout.trim() &&
+        /no such file|can't open/i.test(result.stderr)
+      ) {
+        emitHookResponse({
+          hookId,
+          hookName,
+          hookEvent,
+          output: result.output,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          exitCode: result.status,
+          outcome: 'error',
+        })
+        yield {
+          message: createAttachmentMessage({
+            type: 'hook_non_blocking_error',
+            hookName,
+            toolUseID,
+            hookEvent,
+            stderr: `Hook script appears to be missing — "${hookDisplayText}" exited 2 with: ${result.stderr.trim()}. Treating as non-blocking instead of re-prompting. If this is a plugin hook, check the plugin install (run /plugin).`,
+            stdout: result.stdout,
+            exitCode: result.status,
+            command: hookCommand,
+            durationMs,
+          }),
+          outcome: 'non_blocking_error' as const,
+          hook,
+        }
+        return
+      }
+
       // Hooks with exit code 2 provide blocking feedback
       if (result.status === 2) {
         emitHookResponse({
