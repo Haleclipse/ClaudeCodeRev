@@ -13,7 +13,6 @@ import TextInput from '../../components/TextInput.js'
 import { Box, Text } from '../../ink.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage, toError } from '../../utils/errors.js'
-import { logError } from '../../utils/log.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import { formatDependencyCountSuffix } from '../../utils/plugins/dependencyResolver.js'
 import {
@@ -131,7 +130,9 @@ export function AddMarketplace({
       }
     } catch (err) {
       const error = toError(err)
-      logError(error)
+      logForDebugging(`marketplace add failed: ${errorMessage(error)}`, {
+        level: 'error',
+      })
       setError(error.message)
       setProgressMessage('')
       setLoading(false)

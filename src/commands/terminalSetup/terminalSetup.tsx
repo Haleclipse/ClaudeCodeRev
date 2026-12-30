@@ -21,6 +21,7 @@ import {
 } from '../../utils/appleTerminalBackup.js'
 import { setupShellCompletion } from '../../utils/completionCache.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { env } from '../../utils/env.js'
 import { isFsInaccessible } from '../../utils/errors.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
@@ -445,7 +446,10 @@ async function configureVSCodeScrollSensitivity(
       `Set ${editor} terminal scroll sensitivity to ${VSCODE_SCROLL_SENSITIVITY}`,
     )}${EOL}${chalk.dim(`See ${formatPathLink(settingsPath)}`)}${EOL}`
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Couldn't update ${editor} settings.json at ${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     return `${color(
       'warning',
       theme,
@@ -565,7 +569,10 @@ async function installBindingsForVSCodeTerminal(
       `Installed ${editor} terminal Shift+Enter key binding`,
     )}${EOL}${chalk.dim(`See ${formatPathLink(keybindingsPath)}`)}${EOL}`
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Failed to install ${editor} terminal Shift+Enter keybinding: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     throw new Error(
       `Failed to install ${editor} terminal Shift+Enter key binding`,
     )
@@ -592,10 +599,9 @@ async function enableOptionAsMetaForProfile(
     ])
 
     if (setCode !== 0) {
-      logError(
-        new Error(
-          `Failed to enable Option as Meta key for Terminal.app profile: ${profileName}`,
-        ),
+      logForDebugging(
+        `Failed to enable Option as Meta key for Terminal.app profile: ${profileName}`,
+        { level: 'error' },
       )
       return false
     }
@@ -624,10 +630,9 @@ async function disableAudioBellForProfile(
     ])
 
     if (setCode !== 0) {
-      logError(
-        new Error(
-          `Failed to disable audio bell for Terminal.app profile: ${profileName}`,
-        ),
+      logForDebugging(
+        `Failed to disable audio bell for Terminal.app profile: ${profileName}`,
+        { level: 'error' },
       )
       return false
     }
@@ -717,7 +722,10 @@ async function enableOptionAsMetaForTerminal(
       : chalk.dim('Option+Enter will now enter a newline.')
     return `${lines.join(EOL)}${EOL}${newlineHint}${EOL}${chalk.dim('You must restart Terminal.app for changes to take effect.')}${EOL}`
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Terminal.app setup failed: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
 
     // Attempt to restore from backup
     const restoreResult = await checkAndRestoreTerminalBackup()
@@ -843,7 +851,10 @@ chars = "\\u001B\\r"`
       'You may need to restart Alacritty for changes to take effect',
     )}${EOL}${chalk.dim(`See ${formatPathLink(configPath)}`)}${EOL}`
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Failed to install Alacritty keybinding: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     throw new Error('Failed to install Alacritty Shift+Enter key binding')
   }
 }
@@ -927,7 +938,10 @@ async function installBindingsForZed(theme: ThemeName): Promise<string> {
       'Installed Zed Shift+Enter key binding',
     )}${EOL}${chalk.dim(`See ${formatPathLink(keymapPath)}`)}${EOL}`
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Failed to install Zed Shift+Enter key binding: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     throw new Error('Failed to install Zed Shift+Enter key binding')
   }
 }

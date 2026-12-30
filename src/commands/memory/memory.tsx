@@ -9,9 +9,9 @@ import { getRelativeMemoryPath } from '../../components/memory/MemoryUpdateNotif
 import { Box } from '../../ink.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
 import { clearMemoryFileCaches, getMemoryFiles } from '../../utils/claudemd.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import { getErrnoCode } from '../../utils/errors.js'
-import { logError } from '../../utils/log.js'
 import { editFileInEditor } from '../../utils/promptEditor.js'
 
 function MemoryCommand({
@@ -66,7 +66,9 @@ function MemoryCommand({
         { display: 'system' },
       )
     } catch (error) {
-      logError(error)
+      logForDebugging(`Failed to open memory file ${memoryPath}: ${error}`, {
+        level: 'error',
+      })
       onDone(`Error opening memory file: ${error}`)
     }
   }

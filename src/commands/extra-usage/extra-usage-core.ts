@@ -8,6 +8,7 @@ import { type ExtraUsage, fetchUtilization } from '../../services/api/usage.js'
 import { getSubscriptionType } from '../../utils/auth.js'
 import { hasClaudeAiBillingAccess } from '../../utils/billing.js'
 import { openBrowser } from '../../utils/browser.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 
 type ExtraUsageResult =
@@ -51,7 +52,10 @@ export async function runExtraUsage(
       const utilization = await fetchUtilization()
       extraUsage = utilization?.extra_usage
     } catch (error) {
-      logError(error as Error)
+      logForDebugging(
+        `extra-usage: fetchUtilization failed, falling through to ask user: ${error}`,
+        { level: 'error' },
+      )
     }
 
     if (extraUsage?.is_enabled && extraUsage.monthly_limit === null) {
@@ -71,7 +75,9 @@ export async function runExtraUsage(
         }
       }
     } catch (error) {
-      logError(error as Error)
+      logForDebugging(`Extra usage eligibility check failed: ${error}`, {
+        level: 'error',
+      })
       // If eligibility check fails, continue — the create endpoint will enforce if necessary
     }
 
@@ -88,7 +94,9 @@ export async function runExtraUsage(
         }
       }
     } catch (error) {
-      logError(error as Error)
+      logForDebugging(`Failed to fetch pending admin requests: ${error}`, {
+        level: 'error',
+      })
       // Fall through to creating a new request below
     }
 
@@ -130,7 +138,9 @@ export async function runExtraUsage(
     const opened = await openBrowser(url)
     return { type: 'browser-opened', url, opened }
   } catch (error) {
-    logError(error as Error)
+    logForDebugging(`Failed to open browser for ${url}: ${error}`, {
+      level: 'error',
+    })
     return {
       type: 'message',
       value: `Failed to open browser. Please visit ${url} to manage extra usage.`,

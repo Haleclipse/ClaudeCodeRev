@@ -13,6 +13,7 @@ import { setClipboard } from '../../ink/termio/osc.js'
 import { Box, Link, Text } from '../../ink.js'
 import { OAuthService } from '../../services/oauth/index.js'
 import { saveOAuthTokensIfNeeded } from '../../utils/auth.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 
@@ -147,7 +148,9 @@ export function OAuthFlowStep({
         message,
         toRetry: { state: 'starting' }, // Allow retry by starting fresh OAuth flow
       })
-      logError(err)
+      logForDebugging(`OAuth flow failed in install-github-app: ${message}`, {
+        level: 'error',
+      })
       logEvent('tengu_oauth_error', {
         error:
           message as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

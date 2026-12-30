@@ -2,8 +2,8 @@ import figures from 'figures'
 import * as React from 'react'
 import { useEffect } from 'react'
 import { Box, Text } from '../../ink.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
-import { logError } from '../../utils/log.js'
 import { validateManifest } from '../../utils/plugins/validatePlugin.js'
 import { plural } from '../../utils/stringUtils.js'
 
@@ -84,7 +84,10 @@ export function ValidatePlugin({ onComplete, path }: Props): React.ReactNode {
         // Exit with code 2 (unexpected error)
         process.exitCode = 2
 
-        logError(error)
+        logForDebugging(
+          `Plugin validation failed unexpectedly for ${path}: ${errorMessage(error)}`,
+          { level: 'error' },
+        )
 
         onComplete(
           `${figures.cross} Unexpected error during validation: ${errorMessage(error)}`,

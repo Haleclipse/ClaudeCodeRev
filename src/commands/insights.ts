@@ -19,6 +19,7 @@ import {
   LEGACY_AGENT_TOOL_NAME,
 } from '../tools/AgentTool/constants.js'
 import type { LogOption } from '../types/logs.js'
+import { logForDebugging } from '../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { toError } from '../utils/errors.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
@@ -1061,7 +1062,9 @@ RESPOND WITH ONLY A VALID JSON OBJECT matching this schema:
     const facets: SessionFacets = { ...parsed, session_id: sessionId }
     return facets
   } catch (err) {
-    logError(new Error(`Facet extraction failed: ${toError(err).message}`))
+    logForDebugging(`Facet extraction failed: ${toError(err).message}`, {
+      level: 'error',
+    })
     return null
   }
 }

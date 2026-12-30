@@ -15,6 +15,7 @@ import {
 } from '../../utils/claudeInChrome/common.js'
 import { isChromeExtensionInstalled } from '../../utils/claudeInChrome/setup.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { env } from '../../utils/env.js'
 import { isRunningOnHomespace } from '../../utils/envUtils.js'
 import { logError } from '../../utils/log.js'
@@ -229,7 +230,10 @@ export const call = async function (
 ): Promise<React.ReactNode> {
   const isExtensionInstalled = await isChromeExtensionInstalled().catch(
     err => {
-      logError(err)
+      logForDebugging(
+        `[Claude in Chrome] Extension detection failed: ${err instanceof Error ? err.message : String(err)}`,
+        { level: 'error' },
+      )
       return false
     },
   )

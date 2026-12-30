@@ -26,6 +26,7 @@ import {
 import { Box, Text } from '../../ink.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { cronToHuman, parseScheduleInput } from '../../utils/cron.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 
@@ -102,7 +103,10 @@ export function ScheduledTaskDetail({
       await refresh()
       onDone(`Removed scheduled task '${task.id}'.`, { display: 'system' })
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `Failed to remove scheduled task '${task.id}' from daemon.json: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
       onDone(`Remove failed: ${errorMessage(error)}`, { display: 'system' })
     }
   }

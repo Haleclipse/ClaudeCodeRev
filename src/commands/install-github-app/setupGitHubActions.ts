@@ -10,6 +10,7 @@ import {
   WORKFLOW_CONTENT,
 } from '../../constants/github-app.js'
 import { openBrowser } from '../../utils/browser.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { logError } from '../../utils/log.js'
 import type { Workflow } from './types.js'
@@ -306,19 +307,20 @@ export async function setupGitHubActions(
       githubActionSetupCount: (current.githubActionSetupCount ?? 0) + 1,
     }))
   } catch (error) {
-    if (
-      !error ||
-      !(error instanceof Error) ||
-      !error.message.includes('Failed to')
-    ) {
+    if (error instanceof Error && error.message.includes('Failed to')) {
+      // The failing step has already logged tengu_setup_github_actions_failed
+      logForDebugging(`GitHub Actions setup failed: ${error.message}`, {
+        level: 'error',
+      })
+    } else {
       logEvent('tengu_setup_github_actions_failed', {
         reason:
           'unexpected_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         ...context,
       })
-    }
-    if (error instanceof Error) {
-      logError(error)
+      if (error instanceof Error) {
+        logError(error)
+      }
     }
     throw error
   }

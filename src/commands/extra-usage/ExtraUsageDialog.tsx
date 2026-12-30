@@ -47,6 +47,7 @@ import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { openBrowser } from '../../utils/browser.js'
 import { saveGlobalConfig } from '../../utils/config.js'
 import { currencySymbol, formatMinorUnits } from '../../utils/currency.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 
 type EnabledStep = {
@@ -172,7 +173,9 @@ function ExtraUsageFlow({
         }
         setStep({ s: 'enabled', usage: extraUsage, balance, pm: paymentMethod })
       } catch (error) {
-        logError(error)
+        logForDebugging(`Failed to load extra usage status: ${error}`, {
+          level: 'error',
+        })
         setStep({ s: 'error', msg: 'Failed to load extra usage status' })
       }
     },

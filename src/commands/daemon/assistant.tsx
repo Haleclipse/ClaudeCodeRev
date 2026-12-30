@@ -31,6 +31,7 @@ import {
 } from '../../services/analytics/index.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { isPathTrusted } from '../../utils/config.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage, isENOENT } from '../../utils/errors.js'
 import { isDirEmpty } from '../../utils/file.js'
 // Side-effect import; no visible usage.
@@ -57,7 +58,10 @@ export async function getDefaultInstallDir(): Promise<string> {
     await stat(candidate)
   } catch (e) {
     if (isENOENT(e)) return candidate
-    logError(e)
+    logForDebugging(
+      `Failed to stat candidate install dir ${candidate}: ${errorMessage(e)}`,
+      { level: 'error' },
+    )
   }
   return cwd
 }
@@ -261,7 +265,10 @@ export function NewAssistantWizard({
       })
       onInstalled(dir, undefined)
     } catch (e) {
-      logError(e)
+      logForDebugging(
+        `Assistant install failed for ${dir}: ${errorMessage(e)}`,
+        { level: 'error' },
+      )
       setInstalling(false)
       if (onError) onError(errorMessage(e))
       else onCancel()
