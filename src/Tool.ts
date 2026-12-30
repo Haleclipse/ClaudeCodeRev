@@ -2,14 +2,11 @@ import type {
   ToolResultBlockParam,
   ToolUseBlockParam,
 } from '@anthropic-ai/sdk/resources/index.mjs'
-import type {
-  ElicitRequestURLParams,
-  ElicitResult,
-  ToolExecution,
-} from '@modelcontextprotocol/sdk/types.js'
+import type { ToolExecution } from '@modelcontextprotocol/sdk/types.js'
 import type { UUID } from 'crypto'
 import type { z } from 'zod/v4'
 import type { Command } from './commands.js'
+import type { RequestDialog } from './dialogs/dialogContract.js'
 import type { CanUseToolFn } from './hooks/useCanUseTool.js'
 import type { ThinkingConfig } from './utils/thinking.js'
 
@@ -84,11 +81,7 @@ import type { SDKStatus } from './entrypoints/agentSdkTypes.js'
 import type { ReplContext, AppState } from './state/AppStateStore.js'
 import type { ReplHydration } from './tools/REPLTool/types.js'
 import type { WebBrowserSlice } from './state/webBrowserState.js'
-import type {
-  HookProgress,
-  PromptRequest,
-  PromptResponse,
-} from './types/hooks.js'
+import type { HookProgress } from './types/hooks.js'
 import type { AgentId } from './types/ids.js'
 import type { DeepImmutable } from './types/utils.js'
 import type { AgentLifecycle } from './utils/agentLifecycle.js'
@@ -280,16 +273,9 @@ export type ToolUseContext = {
   setComputerUseMcpState?: (
     f: (prev: AppState['computerUseMcpState']) => AppState['computerUseMcpState'],
   ) => void
-  /**
-   * Optional handler for URL elicitations triggered by tool call errors (-32042).
-   * In print/SDK mode, this delegates to structuredIO.handleElicitation.
-   * In REPL mode, this is undefined and the queue-based UI path is used.
-   */
-  handleElicitation?: (
-    serverName: string,
-    params: ElicitRequestURLParams,
-    signal: AbortSignal,
-  ) => Promise<ElicitResult>
+  /** Shows a dialog and resolves with its answer. Only the REPL and print/SDK
+   * mode provide it. */
+  requestDialog?: RequestDialog
   /**
    * Notified when a queued command's uuid is started / completed. In
    * print/SDK mode this is the StructuredIO instance's onCommandLifecycle,
@@ -385,13 +371,6 @@ export type ToolUseContext = {
     }
   >
   queryTracking?: QueryChainTracking
-  /** Callback factory for requesting interactive prompts from the user.
-   * Returns a prompt callback bound to the given source name.
-   * Only available in interactive (REPL) contexts. */
-  requestPrompt?: (
-    sourceName: string,
-    toolInputSummary?: string | null,
-  ) => (request: PromptRequest) => Promise<PromptResponse>
   toolUseId?: string
   criticalSystemReminder_EXPERIMENTAL?: string
   /** When true, preserve toolUseResult on messages even for subagents.
