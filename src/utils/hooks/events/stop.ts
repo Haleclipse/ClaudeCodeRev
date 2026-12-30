@@ -9,7 +9,6 @@ import type {
 } from 'src/entrypoints/agentSdkTypes.js'
 import { getSessionId } from '../../../bootstrap/state.js'
 import type { ToolUseContext } from '../../../Tool.js'
-import type { PromptRequest, PromptResponse } from '../../../types/hooks.js'
 import type { AgentId } from '../../../types/ids.js'
 import type { AssistantMessage, Message } from '../../../types/message.js'
 import {
@@ -77,10 +76,6 @@ export async function* executeStopHooks(
   toolUseContext?: ToolUseContext,
   messages?: Message[],
   agentType?: string,
-  requestPrompt?: (
-    sourceName: string,
-    toolInputSummary?: string | null,
-  ) => (request: PromptRequest) => Promise<PromptResponse>,
 ): AsyncGenerator<AggregatedHookResult> {
   const hookEvent = subagentId ? 'SubagentStop' : 'Stop'
   const appState = toolUseContext?.getAppState()
@@ -127,6 +122,5 @@ export async function* executeStopHooks(
     timeoutMs,
     toolUseContext,
     messages,
-    requestPrompt,
   })
 }

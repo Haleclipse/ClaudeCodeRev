@@ -28,29 +28,6 @@ const hookPermissionDecisionSchema = lazySchema(() =>
   z.enum(['allow', 'deny', 'ask', 'defer']),
 )
 
-// Prompt elicitation protocol types. The `prompt` key acts as discriminator
-// (mirroring the {async:true} pattern), with the id as its value.
-export const promptRequestSchema = lazySchema(() =>
-  z.object({
-    prompt: z.string(), // request id
-    message: z.string(),
-    options: z.array(
-      z.object({
-        key: z.string(),
-        label: z.string(),
-        description: z.string().optional(),
-      }),
-    ),
-  }),
-)
-
-export type PromptRequest = z.infer<ReturnType<typeof promptRequestSchema>>
-
-export type PromptResponse = {
-  prompt_response: string // request id
-  selected: string
-}
-
 // Sync hook response schema
 export const syncHookResponseSchema = lazySchema(() =>
   z.object({

@@ -4,7 +4,6 @@ import { needsInputSignal } from './toolPermission/permissionQueueSignal.js'
 
 type Props = {
   sandboxHost: string | undefined
-  promptTitle: string | undefined
   elicitationServer: string | undefined
   workerSandboxHost: string | undefined
 }
@@ -15,8 +14,7 @@ type Props = {
  * reported by their queue (PermissionContext).
  */
 export function useReportNeedsInput(props: Props): void {
-  const { sandboxHost, promptTitle, elicitationServer, workerSandboxHost } =
-    props
+  const { sandboxHost, elicitationServer, workerSandboxHost } = props
   const bg = isBgSession()
 
   useEffect(() => {
@@ -26,14 +24,6 @@ export function useReportNeedsInput(props: Props): void {
       'sandbox',
     )
   }, [bg, sandboxHost])
-
-  useEffect(() => {
-    if (!bg) return
-    needsInputSignal.emit(
-      promptTitle ? `respond: ${promptTitle}` : null,
-      'hook-prompt',
-    )
-  }, [bg, promptTitle])
 
   useEffect(() => {
     if (!bg) return

@@ -4,7 +4,6 @@ import { createSignal } from '../../utils/signal.js'
 const NEEDS_INPUT_PRIORITY = [
   'sandbox',
   'permission',
-  'hook-prompt',
   'worker-sandbox',
   'elicitation',
 ] as const
@@ -31,7 +30,6 @@ export const needsInputSignal = (() => {
   const slots: Record<NeedsInputSlot, PendingAction | null> = {
     sandbox: null,
     permission: null,
-    'hook-prompt': null,
     'worker-sandbox': null,
     elicitation: null,
   }

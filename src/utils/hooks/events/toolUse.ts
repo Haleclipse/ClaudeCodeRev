@@ -13,7 +13,6 @@ import type {
 } from 'src/entrypoints/agentSdkTypes.js'
 import { getSessionId } from '../../../bootstrap/state.js'
 import type { ToolUseContext } from '../../../Tool.js'
-import type { PromptRequest, PromptResponse } from '../../../types/hooks.js'
 import { logForDebugging } from '../../debug.js'
 import {
   type AggregatedHookResult,
@@ -42,11 +41,6 @@ export async function* executePreToolHooks<ToolInput>(
   permissionMode?: string,
   signal?: AbortSignal,
   timeoutMs: number = TOOL_HOOK_EXECUTION_TIMEOUT_MS,
-  requestPrompt?: (
-    sourceName: string,
-    toolInputSummary?: string | null,
-  ) => (request: PromptRequest) => Promise<PromptResponse>,
-  toolInputSummary?: string | null,
 ): AsyncGenerator<AggregatedHookResult> {
   const appState = toolUseContext.getAppState()
   const sessionId = toolUseContext.agentId ?? getSessionId()
@@ -73,8 +67,6 @@ export async function* executePreToolHooks<ToolInput>(
     signal,
     timeoutMs,
     toolUseContext,
-    requestPrompt,
-    toolInputSummary,
   })
 }
 
@@ -266,11 +258,6 @@ export async function* executePermissionRequestHooks<ToolInput>(
   permissionSuggestions?: PermissionUpdate[],
   signal?: AbortSignal,
   timeoutMs: number = TOOL_HOOK_EXECUTION_TIMEOUT_MS,
-  requestPrompt?: (
-    sourceName: string,
-    toolInputSummary?: string | null,
-  ) => (request: PromptRequest) => Promise<PromptResponse>,
-  toolInputSummary?: string | null,
 ): AsyncGenerator<AggregatedHookResult> {
   logForDebugging(`executePermissionRequestHooks called for tool: ${toolName}`)
 
@@ -289,7 +276,5 @@ export async function* executePermissionRequestHooks<ToolInput>(
     signal,
     timeoutMs,
     toolUseContext,
-    requestPrompt,
-    toolInputSummary,
   })
 }

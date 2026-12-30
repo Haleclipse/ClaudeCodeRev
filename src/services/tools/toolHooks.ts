@@ -494,9 +494,6 @@ export async function* runPreToolUseHooks(
       toolUseContext,
       appState.toolPermissionContext.mode,
       toolUseContext.abortController.signal,
-      undefined, // timeoutMs - use default
-      toolUseContext.requestPrompt,
-      tool.getToolUseSummary?.(processedInput),
     )) {
       try {
         // For JSON {decision:"block"} hooks, executeHooks yields two results:

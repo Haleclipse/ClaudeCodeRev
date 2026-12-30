@@ -77,11 +77,8 @@ import {
 } from './telemetry/sessionTracing.js'
 import {
   hookJSONOutputSchema,
-  promptRequestSchema,
   type HookCallback,
   type HookCallbackMatcher,
-  type PromptRequest,
-  type PromptResponse,
   isAsyncHookJSONOutput,
   isSyncHookJSONOutput,
   type PermissionRequestResult,
@@ -894,7 +891,6 @@ async function execCommandHook(
   pluginId?: string,
   skillRoot?: string,
   forceSyncExecution?: boolean,
-  requestPrompt?: (request: PromptRequest) => Promise<PromptResponse>,
 ): Promise<{
   stdout: string
   stderr: string
@@ -1302,57 +1298,9 @@ async function execCommandHook(
     asyncResolve = resolve
   })
 
-  // Track trimmed prompt-request lines we processed so we can strip them
-  // from final stdout by content match (no index tracking → no index drift)
-  const processedPromptLines = new Set<string>()
-  // Serialize async prompt handling so responses are sent in order
-  let promptChain = Promise.resolve()
-  // Line buffer for detecting prompt requests in streaming output
-  let lineBuffer = ''
-
   child.stdout.on('data', data => {
     stdout += data
     output += data
-
-    // When requestPrompt is provided, parse stdout line-by-line for prompt requests
-    if (requestPrompt) {
-      lineBuffer += data
-      const lines = lineBuffer.split('\n')
-      lineBuffer = lines.pop() ?? '' // last element is an incomplete line
-
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-
-        try {
-          const parsed = jsonParse(trimmed)
-          const validation = promptRequestSchema().safeParse(parsed)
-          if (validation.success) {
-            processedPromptLines.add(trimmed)
-            logForDebugging(
-              `Hooks: Detected prompt request from hook: ${trimmed}`,
-            )
-            // Chain the async handling to serialize prompt responses
-            const promptReq = validation.data
-            const reqPrompt = requestPrompt
-            promptChain = promptChain.then(async () => {
-              try {
-                const response = await reqPrompt(promptReq)
-                child.stdin.write(jsonStringify(response) + '\n', 'utf8')
-              } catch (err) {
-                logForDebugging(`Hooks: Prompt request handling failed: ${err}`)
-                // User cancelled or prompt failed — close stdin so the hook
-                // process doesn't hang waiting for input
-                child.stdin.destroy()
-              }
-            })
-            continue
-          }
-        } catch {
-          // Not JSON, just a normal line
-        }
-      }
-    }
 
     // Check for async response on first line of output. The async protocol is:
     // hook emits {"async":true,...} as its FIRST line, then its normal output.
@@ -1441,22 +1389,11 @@ async function execCommandHook(
     ? Promise.resolve()
     : new Promise<void>((resolve, reject) => {
         child.stdin.on('error', err => {
-          // When requestPrompt is provided, stdin stays open for prompt responses.
-          // EPIPE errors from later writes (after process exits) are expected -- suppress them.
-          if (!requestPrompt) {
-            reject(err)
-          } else {
-            logForDebugging(
-              `Hooks: stdin error during prompt flow (likely process exited): ${err}`,
-            )
-          }
+          reject(err)
         })
         // Explicitly specify UTF-8 encoding to ensure proper handling of Unicode characters
         child.stdin.write(jsonInput + '\n', 'utf8')
-        // When requestPrompt is provided, keep stdin open for prompt responses
-        if (!requestPrompt) {
-          child.stdin.end()
-        }
+        child.stdin.end()
         resolve()
       })
 
@@ -1481,20 +1418,8 @@ async function execCommandHook(
 
       // Wait for both streams to end before resolving with the final output
       void Promise.all([stdoutEndPromise, stderrEndPromise]).then(() => {
-        // Strip lines we processed as prompt requests so parseHookOutput
-        // only sees the final hook result. Content-matching against the set
-        // of actually-processed lines means prompt JSON can never leak
-        // through (fail-closed), regardless of line positioning.
-        const finalStdout =
-          processedPromptLines.size === 0
-            ? stdout
-            : stdout
-                .split('\n')
-                .filter(line => !processedPromptLines.has(line.trim()))
-                .join('\n')
-
         resolve({
-          stdout: finalStdout,
+          stdout,
           stderr,
           output,
           status: exitCode!,
@@ -1514,14 +1439,11 @@ async function execCommandHook(
     }
     await Promise.race([stdinWritePromise, childErrorPromise])
 
-    // Wait for any pending prompt responses before resolving
     const result = await Promise.race([
       childIsAsyncPromise,
       childClosePromise,
       childErrorPromise,
     ])
-    // Ensure all queued prompt responses have been sent
-    await promptChain
     diagExitCode = result.status
     diagAborted = result.aborted ?? false
     return result
@@ -2269,8 +2191,6 @@ export async function* executeHooks({
   getAppState,
   messages,
   forceSyncExecution,
-  requestPrompt,
-  toolInputSummary,
 }: {
   hookInput: HookInput
   extendedHookInput?: Record<string, unknown>
@@ -2282,11 +2202,6 @@ export async function* executeHooks({
   getAppState?: () => AppState
   messages?: Message[]
   forceSyncExecution?: boolean
-  requestPrompt?: (
-    sourceName: string,
-    toolInputSummary?: string | null,
-  ) => (request: PromptRequest) => Promise<PromptResponse>
-  toolInputSummary?: string | null
 }): AsyncGenerator<AggregatedHookResult> {
   if (shouldDisableAllHooksIncludingManaged()) {
     return
@@ -2298,9 +2213,6 @@ export async function* executeHooks({
 
   const hookEvent = hookInput.hook_event_name
   const hookName = matchQuery ? `${hookEvent}:${matchQuery}` : hookEvent
-
-  // Bind the prompt callback to this hook's name and tool input summary so the UI can display context
-  const boundRequestPrompt = requestPrompt?.(hookName, toolInputSummary)
 
   // SECURITY: ALL hooks require workspace trust in interactive mode
   // This centralized check prevents RCE vulnerabilities for all current and future hooks
@@ -2945,7 +2857,6 @@ export async function* executeHooks({
         pluginId,
         skillRoot,
         forceSyncExecution,
-        boundRequestPrompt,
       )
       cleanup?.()
       const durationMs = Date.now() - hookStartMs

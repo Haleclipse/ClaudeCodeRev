@@ -6,7 +6,6 @@ import type { UserPromptSubmitHookInput } from 'src/entrypoints/agentSdkTypes.js
 import { getSessionId } from '../../../bootstrap/state.js'
 import { renameJobForSession } from '../../../jobs/state.js'
 import type { ToolUseContext } from '../../../Tool.js'
-import type { PromptRequest, PromptResponse } from '../../../types/hooks.js'
 import { logForDebugging } from '../../debug.js'
 import {
   type AggregatedHookResult,
@@ -60,10 +59,6 @@ export async function* executeUserPromptSubmitHooks(
   prompt: string,
   permissionMode: string,
   toolUseContext: ToolUseContext,
-  requestPrompt?: (
-    sourceName: string,
-    toolInputSummary?: string | null,
-  ) => (request: PromptRequest) => Promise<PromptResponse>,
 ): AsyncGenerator<AggregatedHookResult> {
   const appState = toolUseContext.getAppState()
   const sessionId = toolUseContext.agentId ?? getSessionId()
@@ -84,6 +79,5 @@ export async function* executeUserPromptSubmitHooks(
     signal: toolUseContext.abortController.signal,
     timeoutMs: TOOL_HOOK_EXECUTION_TIMEOUT_MS,
     toolUseContext,
-    requestPrompt,
   })
 }
