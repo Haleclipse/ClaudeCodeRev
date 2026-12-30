@@ -102,6 +102,27 @@ export function getEffectiveChord(
   return bound ? null : undefined
 }
 
+/**
+ * The action a single keystroke is bound to in a context (later bindings win).
+ * Only single-keystroke bindings count; returns null when there is none, or
+ * when the winning binding unbinds the key.
+ */
+export function resolveSingleKeyBinding(
+  keystroke: ParsedKeystroke,
+  context: KeybindingContextName,
+  bindings: ParsedBinding[],
+): string | null {
+  let action: string | null = null
+  for (const binding of bindings) {
+    if (binding.context !== context || binding.chord.length !== 1) continue
+    const boundKey = binding.chord[0]
+    if (boundKey && keystrokesEqual(boundKey, keystroke)) {
+      action = binding.action
+    }
+  }
+  return action
+}
+
 function chordsEqual(a: Chord, b: Chord): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
@@ -181,27 +202,6 @@ export function keystrokesEqual(
     (a.alt || a.meta) === (b.alt || b.meta) &&
     a.super === b.super
   )
-}
-
-/**
- * The action a single keystroke is bound to in a context (later bindings win).
- * Only single-keystroke bindings count; returns null when there is none, or
- * when the winning binding unbinds the key.
- */
-export function resolveSingleKeyBinding(
-  keystroke: ParsedKeystroke,
-  context: KeybindingContextName,
-  bindings: ParsedBinding[],
-): string | null {
-  let action: string | null = null
-  for (const binding of bindings) {
-    if (binding.context !== context || binding.chord.length !== 1) continue
-    const boundKey = binding.chord[0]
-    if (boundKey && keystrokesEqual(boundKey, keystroke)) {
-      action = binding.action
-    }
-  }
-  return action
 }
 
 /**
