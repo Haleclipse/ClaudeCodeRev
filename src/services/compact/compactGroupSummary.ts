@@ -156,8 +156,9 @@ async function summarizeMessages(
   }
   if (assistantMsg.isApiErrorMessage) {
     const detail = getAssistantMessageText(assistantMsg) ?? 'API error'
-    logError(
-      new Error(`Reactive compact: summarization returned API error: ${detail}`),
+    logForDebugging(
+      `Reactive compact: summarization returned API error: ${detail}`,
+      { level: 'error' },
     )
     return { ok: false, reason: 'error', detail }
   }
