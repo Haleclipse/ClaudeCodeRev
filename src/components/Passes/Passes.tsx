@@ -18,6 +18,7 @@ import type {
   ReferrerRewardInfo,
 } from '../../services/oauth/types.js'
 import { count } from '../../utils/array.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { Byline } from '../design-system/Byline.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
@@ -99,7 +100,9 @@ export function Passes({ onDone }: Props): React.ReactNode {
         try {
           redemptionsData = await fetchReferralRedemptions(campaign)
         } catch (err) {
-          logError(err as Error)
+          logForDebugging(`Failed to fetch referral redemptions: ${err}`, {
+            level: 'error',
+          })
           setIsAvailable(false)
           setLoading(false)
           return

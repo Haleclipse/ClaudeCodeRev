@@ -14,6 +14,7 @@ import {
   logFeatureBad,
   logFeatureOk,
 } from '../services/analytics/featureHealth.js'
+import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import { getPluginById } from '../utils/plugins/marketplaceManager.js'
 
@@ -88,7 +89,10 @@ export async function installPluginAndNotify(
     })
     logFeatureOk('plugin_recommendation_install')
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Failed to install plugin ${pluginId}: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     addNotification({
       key: `${keyPrefix}-install-failed`,
       jsx: <Text color="error">Failed to install {pluginName}</Text>,

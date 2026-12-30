@@ -631,10 +631,9 @@ export function useVoice({
     if (earlyFailureTimes.length >= EARLY_FAILURE_LIMIT) {
       if (!circuitBreakerReported) {
         circuitBreakerReported = true
-        logError(
-          new Error(
-            `[voice] circuit breaker: ${String(earlyFailureTimes.length)} early failures in ${String(EARLY_FAILURE_WINDOW_MS)}ms — suppressing new sessions until one succeeds`,
-          ),
+        logForDebugging(
+          `[voice] circuit breaker: ${String(earlyFailureTimes.length)} early failures in ${String(EARLY_FAILURE_WINDOW_MS)}ms — suppressing new sessions until one succeeds`,
+          { level: 'error' },
         )
         logEvent('tengu_voice_circuit_breaker_tripped', {})
         onErrorRef.current(
@@ -740,7 +739,9 @@ export function useVoice({
 
     if (!started) {
       logFeatureBad('voice_start', 'voice_start_capture_failed')
-      logError(new Error('[voice] Recording failed — no audio tool found'))
+      logForDebugging('[voice] Recording failed — no audio tool found', {
+        level: 'error',
+      })
       onErrorRef.current(
         'Failed to start audio capture. Check that your microphone is accessible.',
       )
@@ -910,7 +911,9 @@ export function useVoice({
               'voice_stream_connect',
               'voice_stream_connection_error',
             )
-            logError(new Error(`[voice] voice_stream error: ${error}`))
+            logForDebugging(`[voice] voice_stream error: ${error}`, {
+              level: 'error',
+            })
             onErrorRef.current(`Voice stream error: ${error}`)
             // Clear the audio buffer on error to avoid memory leaks
             audioBuffer.length = 0

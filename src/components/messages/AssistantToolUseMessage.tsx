@@ -18,6 +18,7 @@ import {
 } from '../../Tool.js'
 import type { ProgressMessage } from '../../types/message.js'
 import { useIsClassifierChecking } from '../../utils/classifierApprovalsHook.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { logError } from '../../utils/log.js'
 import type { buildMessageLookups } from '../../utils/messages.js'
@@ -116,14 +117,21 @@ export function AssistantToolUseMessage({
   }, [tools, param])
 
   if (!parsed) {
-    // Guard against undefined tools (required prop) or unknown tool name
-    logError(
-      new Error(
-        tools
-          ? `Tool ${param.name} not found`
-          : `Tools array is undefined for tool ${param.name}`,
-      ),
-    )
+    // Guard against undefined tools (required prop) or unknown tool name.
+    // MCP, skill and eval_registered tools can be unavailable at render time.
+    if (!tools) {
+      logError(new Error(`Tools array is undefined for tool ${param.name}`))
+    } else if (
+      param.name.startsWith('mcp__') ||
+      param.name.startsWith('skill__') ||
+      param.name.startsWith('eval_registered__')
+    ) {
+      logForDebugging(`Tool ${param.name} not found (dynamic tool unavailable)`, {
+        level: 'error',
+      })
+    } else {
+      logError(new Error(`Tool ${param.name} not found`))
+    }
     return null
   }
 

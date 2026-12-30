@@ -18,12 +18,13 @@ import {
   getClaudeMds,
   getMemoryFiles,
 } from './utils/claudemd.js'
+import { logForDebugging } from './utils/debug.js'
 import { logForDiagnosticsNoPII } from './utils/diagLogs.js'
 import { isBareMode, isEnvTruthy } from './utils/envUtils.js'
+import { errorMessage } from './utils/errors.js'
 import { execFileNoThrow } from './utils/execFileNoThrow.js'
 import { getBranch, getDefaultBranch, getIsGit, gitExe } from './utils/git.js'
 import { shouldIncludeGitInstructions } from './utils/gitSettings.js'
-import { logError } from './utils/log.js'
 import { isBashToolEnabled } from './utils/shell/shellToolUtils.js'
 
 const MAX_STATUS_CHARS = 2000
@@ -106,7 +107,10 @@ export const getGitStatus = memoize(async (): Promise<string | null> => {
       duration_ms: Date.now() - startTime,
     })
     logFeatureSad('context_git_detect', 'git_cmd_failed')
-    logError(error)
+    logForDebugging(
+      `Failed to get git status for system context: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
     return null
   }
 })

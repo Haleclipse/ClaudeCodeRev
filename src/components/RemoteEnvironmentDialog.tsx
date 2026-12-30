@@ -4,8 +4,8 @@ import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
+import { logForDebugging } from '../utils/debug.js'
 import { toError } from '../utils/errors.js'
-import { logError } from '../utils/log.js'
 import {
   getSettingSourceName,
   type SettingSource,
@@ -51,7 +51,10 @@ export function RemoteEnvironmentDialog({ onDone }: Props): React.ReactNode {
       } catch (err) {
         if (cancelled) return
         const fetchError = toError(err)
-        logError(fetchError)
+        logForDebugging(
+          `Failed to fetch remote environments: ${fetchError.message}`,
+          { level: 'error' },
+        )
         setError(fetchError.message)
         setLoadingState(null)
       }

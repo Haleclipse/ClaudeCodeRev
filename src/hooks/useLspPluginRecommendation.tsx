@@ -20,7 +20,6 @@ import { useNotifications } from '../context/notifications.js'
 import { useAppState } from '../state/appStoreContext.js'
 import { saveGlobalConfig } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
-import { logError } from '../utils/log.js'
 import {
   addToNeverSuggest,
   getMatchingLspPlugins,
@@ -90,7 +89,10 @@ export function useLspPluginRecommendation(): UseLspPluginRecommendationResult {
             }
           }
         } catch (error) {
-          logError(error)
+          logForDebugging(
+            `[useLspPluginRecommendation] Failed to check for LSP plugins for ${filePath}: ${error}`,
+            { level: 'error' },
+          )
         }
       }
       return null

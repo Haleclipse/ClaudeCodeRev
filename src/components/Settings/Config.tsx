@@ -55,7 +55,7 @@ import {
   hasAutoModeOptInAnySource,
   transitionPlanAutoMode,
 } from '../../utils/permissions/permissionSetup.js'
-import { logError } from '../../utils/log.js'
+import { logForDebugging } from '../../utils/debug.js'
 import {
   logEvent,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -764,7 +764,10 @@ export function Config({
         })
 
         if (result.error) {
-          logError(result.error)
+          logForDebugging(
+            `Failed to update default permission mode setting: ${result.error.message}`,
+            { level: 'error' },
+          )
           return
         }
 
@@ -804,7 +807,10 @@ export function Config({
           },
         })
         if (result.error) {
-          logError(result.error)
+          logForDebugging(
+            `Failed to update worktree.baseRef in user settings: ${result.error.message}`,
+            { level: 'error' },
+          )
           return
         }
         setSettingsData(prev => ({

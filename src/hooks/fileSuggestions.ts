@@ -626,7 +626,10 @@ export async function getPathsForSuggestions(
       )
     }
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `[FileIndex] getPathsForSuggestions failed: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
   }
 
   return index
@@ -782,7 +785,10 @@ async function getTopLevelPaths(): Promise<string[]> {
       return entry.isDirectory() ? relativePath + path.sep : relativePath
     })
   } catch (error) {
-    logError(error as Error)
+    logForDebugging(
+      `[FileSuggestions] readdir failed for cwd: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
     return []
   }
 }

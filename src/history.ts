@@ -364,7 +364,8 @@ async function immediateFlushHistory(): Promise<void> {
         minTimeout: 50,
       },
       // The default handler throws
-      onCompromised: err => logError(err),
+      onCompromised: err =>
+        logForDebugging(`History lock compromised: ${err}`, { level: 'error' }),
     })
 
     const jsonLines = pendingEntries.map(entry => jsonStringify(entry) + '\n')

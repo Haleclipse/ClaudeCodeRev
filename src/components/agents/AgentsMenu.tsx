@@ -25,8 +25,8 @@ import {
   type AgentDefinition,
   getActiveAgentsFromList,
 } from '../../tools/AgentTool/loadAgentsDir.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { toError } from '../../utils/errors.js'
-import { logError } from '../../utils/log.js'
 import { Select } from '../CustomSelect/select.js'
 import { Byline } from '../design-system/Byline.js'
 import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
@@ -180,7 +180,10 @@ export function AgentsMenu({
         // Go back to the agents list after deletion
         setModeState({ mode: 'list-agents', source: 'all' })
       } catch (error) {
-        logError(toError(error))
+        logForDebugging(
+          `Failed to delete agent file for ${agent.agentType}: ${toError(error).message}`,
+          { level: 'error' },
+        )
       }
     },
     [setAppState],
