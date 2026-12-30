@@ -229,7 +229,7 @@ export function registerPluginCommands(program: CommanderCommand): void {
     )
     .option(
       '-y, --yes',
-      'Skip the --prune confirmation prompt (required when stdin is not a TTY)',
+      'Skip the --prune confirmation prompt (required when stdin or stdout is not a TTY)',
     )
     .addOption(coworkOption())
     .action(
@@ -264,7 +264,7 @@ export function registerPluginCommands(program: CommanderCommand): void {
     .option('--dry-run', 'List what would be removed without removing')
     .option(
       '-y, --yes',
-      'Skip the confirmation prompt (required when stdin is not a TTY)',
+      'Skip the confirmation prompt (required when stdin or stdout is not a TTY)',
     )
     .addOption(coworkOption())
     .action(
