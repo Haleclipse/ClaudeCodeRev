@@ -27,6 +27,7 @@ import { isBareMode } from '../envUtils.js'
 import { isENOENT } from '../errors.js'
 import {
   coerceDescriptionToString,
+  collectDeclaredFrontmatterFields,
   type FrontmatterData,
   parseBooleanFrontmatter,
   parseFrontmatter,
@@ -134,6 +135,7 @@ async function collectMarkdownFiles(
       const { frontmatter, content: markdownContent } = parseFrontmatter(
         content,
         fullPath,
+        { normalizeKeys: true },
       )
       files.push({
         filePath: fullPath,
@@ -369,6 +371,7 @@ function createPluginCommand(
       agent: frontmatter.agent != null ? String(frontmatter.agent) : undefined,
       disableModelInvocation,
       userInvocable,
+      declaredFields: collectDeclaredFrontmatterFields(frontmatter),
       contentLength: content.length,
       source: 'plugin' as const,
       loadedFrom: isSkill || config.isSkillMode ? 'plugin' : undefined,
@@ -600,7 +603,9 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
                   encoding: 'utf-8',
                 })
                 const { frontmatter, content: markdownContent } =
-                  parseFrontmatter(content, commandPath)
+                  parseFrontmatter(content, commandPath, {
+                    normalizeKeys: true,
+                  })
 
                 // Check if there's metadata for this command (object-mapping format)
                 let commandName: string | undefined
@@ -706,6 +711,7 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
                 parseFrontmatter(
                   metadata.content,
                   `<inline:${plugin.name}:${name}>`,
+                  { normalizeKeys: true },
                 )
 
               // Apply metadata overrides to frontmatter
@@ -818,6 +824,7 @@ async function loadSkillsFromDirectory(
       const { frontmatter, content: markdownContent } = parseFrontmatter(
         directSkillContent,
         directSkillPath,
+        { normalizeKeys: true },
       )
 
       // Prefer the frontmatter name so the invocation name is stable across
@@ -906,6 +913,7 @@ async function loadSkillsFromDirectory(
         const { frontmatter, content: markdownContent } = parseFrontmatter(
           content,
           skillFilePath,
+          { normalizeKeys: true },
         )
 
         const skillName = `${pluginName}:${entry.name.replace(/[^a-zA-Z0-9_-]/g, '-')}`

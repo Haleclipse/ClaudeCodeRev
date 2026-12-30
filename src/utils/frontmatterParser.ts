@@ -4,6 +4,8 @@
  */
 
 import { logForDebugging } from './debug.js'
+// Side-effect import; no visible usage.
+import './frontmatterKeys.js'
 import type { HooksSettings } from './settings/types.js'
 import { parseYaml } from './yaml.js'
 
@@ -130,6 +132,7 @@ export const FRONTMATTER_REGEX = /^---\s*\n([\s\S]*?)---\s*\n?/
 export function parseFrontmatter(
   markdown: string,
   sourcePath?: string,
+  _options?: { normalizeKeys?: boolean },
 ): ParsedMarkdown {
   const match = markdown.match(FRONTMATTER_REGEX)
 
@@ -143,21 +146,18 @@ export function parseFrontmatter(
 
   const frontmatterText = match[1] || ''
   const content = markdown.slice(match[0].length)
+  const identity = (value: FrontmatterData) => {
+    return value
+  }
 
   let frontmatter: FrontmatterData = {}
   try {
-    const parsed = parseYaml(frontmatterText) as FrontmatterData | null
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      frontmatter = parsed
-    }
+    frontmatter = identity(toFrontmatterObject(parseYaml(frontmatterText)))
   } catch {
     // YAML parsing failed - try again after quoting problematic values
     try {
       const quotedText = quoteProblematicValues(frontmatterText)
-      const parsed = parseYaml(quotedText) as FrontmatterData | null
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        frontmatter = parsed
-      }
+      frontmatter = identity(toFrontmatterObject(parseYaml(quotedText)))
     } catch (retryError) {
       // Still failed - log for debugging so users can diagnose broken frontmatter
       const location = sourcePath ? ` in ${sourcePath}` : ''
@@ -172,6 +172,14 @@ export function parseFrontmatter(
     frontmatter,
     content,
   }
+}
+
+/** A parsed YAML document that is not a plain mapping counts as no frontmatter. */
+function toFrontmatterObject(value: unknown): FrontmatterData {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as FrontmatterData
+  }
+  return {}
 }
 
 /**
@@ -323,6 +331,26 @@ export function coerceDescriptionToString(
     level: 'warn',
   })
   return null
+}
+
+/**
+ * The field names a frontmatter block declares: its top-level keys plus the
+ * keys under `metadata` and `experimental`, deduplicated.
+ */
+export function collectDeclaredFrontmatterFields(
+  frontmatter: FrontmatterData,
+): string[] {
+  const keysOf = (value: unknown) =>
+    value != null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.keys(value)
+      : []
+  return Array.from(
+    new Set([
+      ...Object.keys(frontmatter),
+      ...keysOf(frontmatter.metadata),
+      ...keysOf(frontmatter.experimental),
+    ]),
+  )
 }
 
 /**

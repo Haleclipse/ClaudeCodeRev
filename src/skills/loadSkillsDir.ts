@@ -45,6 +45,7 @@ import {
 import { isENOENT, isFsInaccessible } from '../utils/errors.js'
 import {
   coerceDescriptionToString,
+  collectDeclaredFrontmatterFields,
   type FrontmatterData,
   type FrontmatterShell,
   parseBooleanFrontmatter,
@@ -77,6 +78,8 @@ import {
 import { logPluginNameCollisions } from '../utils/telemetry/pluginTelemetry.js'
 import { registerMCPSkillBuilders } from './mcpSkillBuilders.js'
 import { internSkillContent } from '../utils/skills/contentIntern.js'
+// Side-effect import; no visible usage.
+import '../utils/skills/unusedSkillModule.js'
 
 export type LoadedFrom =
   | 'commands_DEPRECATED'
@@ -245,6 +248,7 @@ export function parseSkillFrontmatterFields(
   effort: EffortValue | undefined
   shell: FrontmatterShell | undefined
   createdBy: 'dream-proposal' | undefined
+  declaredFields: string[]
 } {
   const validatedDescription = coerceDescriptionToString(
     frontmatter.description,
@@ -311,6 +315,7 @@ export function parseSkillFrontmatterFields(
       frontmatter.improved_by === 'dream-proposal'
         ? 'dream-proposal'
         : undefined,
+    declaredFields: collectDeclaredFrontmatterFields(frontmatter),
   }
 }
 
@@ -341,6 +346,7 @@ export function createSkillCommand({
   effort,
   shell,
   createdBy,
+  declaredFields,
 }: {
   skillName: string
   displayName: string | undefined
@@ -365,6 +371,7 @@ export function createSkillCommand({
   effort: EffortValue | undefined
   shell: FrontmatterShell | undefined
   createdBy: 'dream-proposal' | undefined
+  declaredFields: string[]
 }): Command {
   // allowed-tools rules may reference the skill's own directory, the same way
   // the body does.
@@ -391,6 +398,7 @@ export function createSkillCommand({
     agent,
     effort,
     paths,
+    declaredFields,
     contentLength: markdownContent.length,
     isHidden: !userInvocable,
     progressMessage: 'running',
@@ -502,7 +510,9 @@ async function loadSkillsFromSkillsDir(
     entries = await fs.readdir(basePath)
   } catch (e: unknown) {
     if (!isFsInaccessible(e)) {
-      logError(e)
+      logForDebugging(`Failed to read skills directory ${basePath}: ${e}`, {
+        level: 'error',
+      })
       logFeatureSad('skill_load_dir', 'skill_load_readdir_failed')
     }
     return []
@@ -540,6 +550,7 @@ async function loadSkillsFromSkillsDir(
         const { frontmatter, content: rawMarkdownContent } = parseFrontmatter(
           content,
           skillFilePath,
+          { normalizeKeys: true },
         )
         const markdownContent = internSkillContent(
           skillFilePath,
@@ -568,7 +579,10 @@ async function loadSkillsFromSkillsDir(
           filePath: skillFilePath,
         }
       } catch (error) {
-        logError(error)
+        logForDebugging(
+          `[skills] failed to parse ${join(basePath, entry.name, 'SKILL.md')}: ${error}`,
+          { level: 'error' },
+        )
         failureCode = 'skill_load_parse_failed'
         return null
       }
@@ -717,7 +731,10 @@ async function loadSkillsFromCommandsDir(
           filePath,
         })
       } catch (error) {
-        logError(error)
+        logForDebugging(
+          `[skills] failed to load command from ${filePath}: ${error}`,
+          { level: 'error' },
+        )
         hasParseError = true
       }
     }
@@ -1199,6 +1216,11 @@ export function activateConditionalSkillsForPaths(
   }
 
   return activated
+}
+
+/** The conditional skills that no touched file has activated yet. */
+export function getPendingConditionalSkills(): Command[] {
+  return Array.from(skillState.conditionalSkills.values())
 }
 
 /**
