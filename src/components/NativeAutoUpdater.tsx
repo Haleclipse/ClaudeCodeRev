@@ -2,7 +2,6 @@ import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import { logForDebugging } from 'src/utils/debug.js'
-import { logError } from 'src/utils/log.js'
 import { useUpdateNotification } from '../hooks/useUpdateNotification.js'
 import { Box, Text, useInterval } from '../ink.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
@@ -164,7 +163,9 @@ export function NativeAutoUpdater({
       const latencyMs = Date.now() - startTime
       const errorMessage =
         error instanceof Error ? error.message : String(error)
-      logError(error)
+      logForDebugging(`Native auto-updater failed: ${errorMessage}`, {
+        level: 'error',
+      })
 
       const errorType = getErrorType(errorMessage)
       logEvent('tengu_native_auto_updater_fail', {
