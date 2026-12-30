@@ -4,7 +4,6 @@ import type { InitializeParams } from 'vscode-languageserver-protocol'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
-import { logError } from '../../utils/log.js'
 import { sleep } from '../../utils/sleep.js'
 import {
   logFeatureBad,
@@ -155,7 +154,7 @@ export function createLSPServerInstance(
         lastError = new Error(
           `LSP server '${name}' exceeded max crash recovery attempts (${maxRestarts})`,
         )
-        logError(lastError)
+        logForDebugging(lastError.message, { level: 'error' })
         logFeatureBad('lsp_server_start', 'lsp_server_max_crash_recovery')
       }
       throw lastError
@@ -276,7 +275,10 @@ export function createLSPServerInstance(
       initPromise?.catch(() => {})
       state = 'error'
       lastError = error as Error
-      logError(error)
+      logForDebugging(
+        `Failed to start LSP server '${name}': ${errorMessage(error)}`,
+        { level: 'error' },
+      )
       logFeatureBad('lsp_server_start', 'lsp_server_start_failed')
       throw error
     }
@@ -304,7 +306,10 @@ export function createLSPServerInstance(
     } catch (error) {
       state = 'error'
       lastError = error as Error
-      logError(error)
+      logForDebugging(
+        `Failed to stop LSP server '${name}': ${errorMessage(error)}`,
+        { level: 'error' },
+      )
       logFeatureSad('lsp_server_stop', 'lsp_server_stop_failed')
       throw error
     }
@@ -325,7 +330,10 @@ export function createLSPServerInstance(
       const stopError = new Error(
         `Failed to stop LSP server '${name}' during restart: ${errorMessage(error)}`,
       )
-      logError(stopError)
+      logForDebugging(
+        `Failed to stop LSP server '${name}' during restart: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
       throw stopError
     }
 
@@ -336,7 +344,7 @@ export function createLSPServerInstance(
       const error = new Error(
         `Max restart attempts (${maxRestarts}) exceeded for server '${name}'`,
       )
-      logError(error)
+      logForDebugging(error.message, { level: 'error' })
       throw error
     }
 
@@ -346,7 +354,7 @@ export function createLSPServerInstance(
       const startError = new Error(
         `Failed to start LSP server '${name}' during restart (attempt ${restartCount}/${maxRestarts}): ${errorMessage(error)}`,
       )
-      logError(startError)
+      logForDebugging(startError.message, { level: 'error' })
       throw startError
     }
   }
@@ -379,7 +387,11 @@ export function createLSPServerInstance(
         `Cannot send request to LSP server '${name}': server is ${state}` +
           `${lastError ? `, last error: ${lastError.message}` : ''}`,
       )
-      logError(error)
+      logForDebugging(
+        `Cannot send request to LSP server '${name}': server is ${state}` +
+          `${lastError ? `, last error: ${lastError.message}` : ''}`,
+        { level: 'error' },
+      )
       throw error
     }
 
@@ -431,7 +443,7 @@ export function createLSPServerInstance(
       ),
       { code: (lastAttemptError as { code?: number } | undefined)?.code },
     )
-    logError(requestError)
+    logForDebugging(requestError.message, { level: 'error' })
     throw requestError
   }
 
@@ -447,7 +459,10 @@ export function createLSPServerInstance(
       const error = new Error(
         `Cannot send notification to LSP server '${name}': server is ${state}`,
       )
-      logError(error)
+      logForDebugging(
+        `Cannot send notification to LSP server '${name}': server is ${state}`,
+        { level: 'error' },
+      )
       throw error
     }
 
@@ -457,7 +472,7 @@ export function createLSPServerInstance(
       const notificationError = new Error(
         `LSP notification '${method}' failed for server '${name}': ${errorMessage(error)}`,
       )
-      logError(notificationError)
+      logForDebugging(notificationError.message, { level: 'error' })
       throw notificationError
     }
   }

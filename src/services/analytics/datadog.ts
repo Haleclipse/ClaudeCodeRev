@@ -2,6 +2,7 @@ import axios from 'axios'
 import { createHash } from 'crypto'
 import memoize from 'lodash-es/memoize.js'
 import { getOrCreateUserID } from '../../utils/config.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { getCanonicalName } from '../../utils/model/model.js'
 import { getAPIProvider } from '../../utils/model/providers.js'
@@ -209,7 +210,9 @@ async function flushLogs(): Promise<void> {
       timeout: NETWORK_TIMEOUT_MS,
     })
   } catch (error) {
-    logError(error)
+    logForDebugging(`Failed to flush logs to Datadog: ${error}`, {
+      level: 'error',
+    })
   }
 }
 

@@ -16,7 +16,6 @@ import { count } from '../../utils/array.js'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
-import { logError } from '../../utils/log.js'
 import { sleep } from '../../utils/sleep.js'
 import {
   logFeatureBad,
@@ -259,9 +258,6 @@ export async function downloadAndSaveFile(
     }
   } catch (error) {
     logDebugError(`Failed to download file ${fileId}: ${errorMessage(error)}`)
-    if (error instanceof Error) {
-      logError(error)
-    }
 
     return {
       fileId,

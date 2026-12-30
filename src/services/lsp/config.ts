@@ -1,7 +1,6 @@
 import type { PluginError } from '../../types/plugin.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { errorMessage, toError } from '../../utils/errors.js'
-import { logError } from '../../utils/log.js'
+import { errorMessage } from '../../utils/errors.js'
 import { getPluginLspServers } from '../../utils/plugins/lspPluginIntegration.js'
 import { loadAllPluginsCacheOnly } from '../../utils/plugins/pluginLoader.js'
 import type { ScopedLspServerConfig } from './types.js'
@@ -68,9 +67,9 @@ export async function getAllLspServers(): Promise<{
     // Log error for monitoring production issues.
     // LSP is optional, so we don't throw - but we need visibility
     // into why plugin loading fails to improve the feature.
-    logError(toError(error))
-
-    logForDebugging(`Error loading LSP servers: ${errorMessage(error)}`)
+    logForDebugging(`Error loading LSP servers: ${errorMessage(error)}`, {
+      level: 'error',
+    })
   }
 
   return {

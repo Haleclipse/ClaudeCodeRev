@@ -60,7 +60,9 @@ export const getGroveSettings = memoize(
         !(err instanceof Error) ||
         !/data-residency|essential-traffic-only|no-auth/.test(err.message)
       ) {
-        logError(err)
+        logForDebugging(`Failed to fetch Grove settings: ${err}`, {
+          level: 'error',
+        })
       }
       // Don't cache failures — transient network issues would lock the user
       // out of privacy settings for the entire session (deadlock: dialog needs
@@ -93,7 +95,10 @@ export async function markGroveNoticeViewed(): Promise<void> {
     getGroveSettings.cache.clear?.()
     logFeatureOk('api_grove_notice_mark_viewed')
   } catch (err) {
-    logError(err)
+    logForDebugging(
+      `Failed to mark Grove notice viewed: ${err instanceof Error ? err.message : String(err)}`,
+      { level: 'error' },
+    )
     logFeatureBad('api_grove_notice_mark_viewed', 'request_failed')
   }
 }
@@ -119,7 +124,9 @@ export async function updateGroveSettings(
     getGroveSettings.cache.clear?.()
     logFeatureOk('api_grove_settings_update')
   } catch (err) {
-    logError(err)
+    logForDebugging(`updateGroveSettings failed: ${String(err)}`, {
+      level: 'error',
+    })
     logFeatureBad('api_grove_settings_update', 'request_failed')
   }
 }

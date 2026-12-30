@@ -7,6 +7,8 @@ import {
 } from 'src/services/analytics/featureHealth.js'
 import { getAnthropicApiKey } from 'src/utils/auth.js'
 import { getGlobalConfig } from 'src/utils/config.js'
+import { logForDebugging } from 'src/utils/debug.js'
+import { isExpectedNetworkError } from 'src/utils/errors.js'
 import { logError } from 'src/utils/log.js'
 export async function getOauthProfileFromApiKey(): Promise<
   OAuthProfileResponse | undefined
@@ -36,7 +38,13 @@ export async function getOauthProfileFromApiKey(): Promise<
     return response.data
   } catch (error) {
     logFeatureSad('oauth_profile_fetch', 'oauth_profile_api_key_failed')
-    logError(error as Error)
+    if (isExpectedNetworkError(error)) {
+      logForDebugging(`Failed to fetch oauth profile from API key: ${error}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error as Error)
+    }
   }
 }
 
@@ -56,6 +64,13 @@ export async function getOauthProfileFromOauthToken(
     return response.data
   } catch (error) {
     logFeatureSad('oauth_profile_fetch', 'oauth_profile_token_failed')
-    logError(error as Error)
+    if (isExpectedNetworkError(error)) {
+      logForDebugging(
+        `Failed to fetch oauth profile from OAuth token: ${error}`,
+        { level: 'error' },
+      )
+    } else {
+      logError(error as Error)
+    }
   }
 }

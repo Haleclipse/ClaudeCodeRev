@@ -1,9 +1,9 @@
 import type { TerminalNotification } from '../ink/useTerminalNotification.js'
 import { getAttacherCaps } from '../bootstrap/state.js'
+import { logForDebugging } from '../utils/debug.js'
 import { env } from '../utils/env.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
 import { executeNotificationHooks } from '../utils/hooks.js'
-import { logError } from '../utils/log.js'
 import { getConfigSetting } from '../utils/settings/configSettings.js'
 import {
   logFeatureBad,
@@ -162,7 +162,10 @@ async function isAppleTerminalBellDisabled(): Promise<boolean> {
 
     return profileSettings.Bell === false
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Failed to read Apple Terminal bell setting: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     return false
   }
 }

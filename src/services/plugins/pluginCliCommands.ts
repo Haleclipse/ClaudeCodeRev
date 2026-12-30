@@ -10,6 +10,7 @@
  */
 import figures from 'figures'
 import { createInterface } from 'readline'
+import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { logError } from '../../utils/log.js'
@@ -67,7 +68,16 @@ export function handlePluginCommandError(
   command: PluginCliCommand,
   plugin?: string,
 ): never {
-  logError(error)
+  const errorCategory = classifyPluginCommandError(error)
+  // Only unrecognized failures go to the error log
+  if (errorCategory === 'unknown') {
+    logError(error)
+  } else {
+    logForDebugging(
+      `Plugin command "${command}" failed: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
+  }
   const operation = plugin
     ? `${command} plugin "${plugin}"`
     : command === 'disable-all'
@@ -83,9 +93,8 @@ export function handlePluginCommandError(
   logEvent('tengu_plugin_command_failed', {
     command:
       command as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    error_category: classifyPluginCommandError(
-      error,
-    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    error_category:
+      errorCategory as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     ...telemetryFields,
   })
   // eslint-disable-next-line custom-rules/no-process-exit

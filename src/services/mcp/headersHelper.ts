@@ -1,10 +1,10 @@
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 import { uniq } from '../../utils/array.js'
 import { checkHasTrustDialogAccepted } from '../../utils/config.js'
-import { logAntError } from '../../utils/debug.js'
+import { logAntError, logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
-import { logError, logMCPDebug, logMCPError } from '../../utils/log.js'
+import { logMCPDebug, logMCPError } from '../../utils/log.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { logEvent } from '../analytics/index.js'
@@ -120,10 +120,9 @@ export async function getMcpHeadersFromHelper(
       serverName,
       `Error getting headers from headersHelper: ${errorMessage(error)}`,
     )
-    logError(
-      new Error(
-        `Error getting MCP headers from headersHelper for server '${serverName}': ${errorMessage(error)}`,
-      ),
+    logForDebugging(
+      `Error getting MCP headers from headersHelper for server '${serverName}': ${errorMessage(error)}`,
+      { level: 'error' },
     )
     // Return null instead of throwing to avoid blocking the connection
     return null

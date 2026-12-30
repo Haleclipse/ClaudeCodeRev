@@ -12,7 +12,7 @@ import type {
   ServerCapabilities,
 } from 'vscode-languageserver-protocol'
 import { logForDebugging } from '../../utils/debug.js'
-import { errorMessage } from '../../utils/errors.js'
+import { errorMessage, isFsInaccessible } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import {
   markChildProcessExited,
@@ -155,10 +155,9 @@ export function createLSPClient(
           if (!isStopping) {
             startFailed = true
             startError = error
-            logError(
-              new Error(
-                `LSP server ${serverName} failed to start: ${error.message}`,
-              ),
+            logForDebugging(
+              `LSP server ${serverName} failed to start: ${error.message}`,
+              { level: 'error' },
             )
           }
         })
@@ -171,7 +170,10 @@ export function createLSPClient(
             const crashError = new Error(
               `LSP server ${serverName} crashed with exit code ${code}`,
             )
-            logError(crashError)
+            logForDebugging(
+              `LSP server ${serverName} crashed with exit code ${code}`,
+              { level: 'error' },
+            )
             onCrash?.(crashError)
           }
         })
@@ -199,10 +201,9 @@ export function createLSPClient(
           if (!isStopping) {
             startFailed = true
             startError = error
-            logError(
-              new Error(
-                `LSP server ${serverName} connection error: ${error.message}`,
-              ),
+            logForDebugging(
+              `LSP server ${serverName} connection error: ${error.message}`,
+              { level: 'error' },
             )
           }
         })
@@ -255,10 +256,18 @@ export function createLSPClient(
 
         logForDebugging(`LSP client started for ${serverName}`)
       } catch (error) {
-        const err = error as Error
-        logError(
-          new Error(`LSP server ${serverName} failed to start: ${err.message}`),
-        )
+        if (isFsInaccessible(error)) {
+          logForDebugging(
+            `LSP server ${serverName} failed to start: ${errorMessage(error)}`,
+            { level: 'error' },
+          )
+        } else {
+          logError(
+            new Error(
+              `LSP server ${serverName} failed to start: ${errorMessage(error)}`,
+            ),
+          )
+        }
         throw error
       }
     },
@@ -287,10 +296,9 @@ export function createLSPClient(
         return result
       } catch (error) {
         const err = error as Error
-        logError(
-          new Error(
-            `LSP server ${serverName} initialize failed: ${err.message}`,
-          ),
+        logForDebugging(
+          `LSP server ${serverName} initialize failed: ${err.message}`,
+          { level: 'error' },
         )
         throw error
       }
@@ -314,10 +322,9 @@ export function createLSPClient(
         return await connection.sendRequest(method, params)
       } catch (error) {
         const err = error as Error
-        logError(
-          new Error(
-            `LSP server ${serverName} request ${method} failed: ${err.message}`,
-          ),
+        logForDebugging(
+          `LSP server ${serverName} request ${method} failed: ${err.message}`,
+          { level: 'error' },
         )
         throw error
       }
@@ -334,13 +341,11 @@ export function createLSPClient(
         await connection.sendNotification(method, params)
       } catch (error) {
         const err = error as Error
-        logError(
-          new Error(
-            `LSP server ${serverName} notification ${method} failed: ${err.message}`,
-          ),
-        )
         // Don't re-throw for notifications - they're fire-and-forget
-        logForDebugging(`Notification ${method} failed but continuing`)
+        logForDebugging(
+          `LSP server ${serverName} notification ${method} failed (continuing): ${err.message}`,
+          { level: 'error' },
+        )
       }
     },
 
@@ -394,8 +399,9 @@ export function createLSPClient(
         }
       } catch (error) {
         const err = error as Error
-        logError(
-          new Error(`LSP server ${serverName} stop failed: ${err.message}`),
+        logForDebugging(
+          `LSP server ${serverName} stop failed: ${err.message}`,
+          { level: 'error' },
         )
         shutdownError = err
         // Continue to cleanup despite shutdown failure

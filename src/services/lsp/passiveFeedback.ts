@@ -56,9 +56,9 @@ export function formatDiagnosticsForAttachment(
       : params.uri
   } catch (error) {
     const err = toError(error)
-    logError(err)
     logForDebugging(
       `Failed to convert URI to file path: ${params.uri}. Error: ${err.message}. Using original URI as fallback.`,
+      { level: 'error' },
     )
     // Gracefully fallback to original URI - LSP servers may send malformed URIs
     uri = params.uri
@@ -176,12 +176,9 @@ export function registerLSPNotificationHandlers(
               !('uri' in params) ||
               !('diagnostics' in params)
             ) {
-              const err = new Error(
-                `LSP server ${serverName} sent invalid diagnostic params (missing uri or diagnostics)`,
-              )
-              logError(err)
               logForDebugging(
-                `Invalid diagnostic params from ${serverName}: ${jsonStringify(params)}`,
+                `LSP server ${serverName} sent invalid diagnostic params (missing uri or diagnostics): ${jsonStringify(params)}`,
+                { level: 'error' },
               )
               return
             }
@@ -270,9 +267,9 @@ export function registerLSPNotificationHandlers(
           } catch (error) {
             // Catch any unexpected errors from the entire handler to prevent breaking the notification loop
             const err = toError(error)
-            logError(err)
             logForDebugging(
               `Unexpected error processing diagnostics from ${serverName}: ${err.message}`,
+              { level: 'error' },
             )
 
             // Track consecutive failures and warn after 3+
@@ -308,14 +305,14 @@ export function registerLSPNotificationHandlers(
         error: err.message,
       })
 
-      logError(err)
-      logFeatureBad(
-        'lsp_diagnostics_register',
-        'lsp_diagnostics_register_failed',
-      )
       logForDebugging(
         `Failed to register diagnostics handler for ${serverName}: ` +
           `Error: ${err.message}`,
+        { level: 'error' },
+      )
+      logFeatureBad(
+        'lsp_diagnostics_register',
+        'lsp_diagnostics_register_failed',
       )
     }
   }
@@ -327,15 +324,11 @@ export function registerLSPNotificationHandlers(
       .map(e => `${e.serverName} (${e.error})`)
       .join(', ')
     // Log aggregate failures for tracking
-    logError(
-      new Error(
-        `Failed to register diagnostics for ${registrationErrors.length} LSP server(s): ${failedServers}`,
-      ),
-    )
     logForDebugging(
       `LSP notification handler registration: ${successCount}/${totalServers} succeeded. ` +
         `Failed servers: ${failedServers}. ` +
         `Diagnostics from failed servers will not be delivered.`,
+      { level: 'error' },
     )
   } else {
     logForDebugging(

@@ -62,8 +62,8 @@ async function _checkMetricsEnabledAPI(): Promise<MetricsStatus> {
   } catch (error) {
     logForDebugging(
       `Failed to check metrics opt-out status: ${errorMessage(error)}`,
+      { level: 'error' },
     )
-    logError(error)
     logFeatureBad('api_metrics_opt_out_check', 'request_failed')
     return { enabled: false, hasError: true }
   }

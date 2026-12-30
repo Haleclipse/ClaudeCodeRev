@@ -156,10 +156,9 @@ export async function performBackgroundPluginInstallations(
       } catch (refreshError) {
         // If auto-refresh fails, fall back to needsRefresh notification so
         // the user can manually run /reload-plugins to recover.
-        logError(refreshError)
         logForDebugging(
           `Auto-refresh failed, falling back to needsRefresh: ${refreshError}`,
-          { level: 'warn' },
+          { level: 'error' },
         )
         clearPluginCache(
           'performBackgroundPluginInstallations: auto-refresh failed',

@@ -4,6 +4,7 @@ import {
   WorkloadIdentityError,
 } from '@anthropic-ai/sdk/lib/credentials/types'
 import { dirname } from 'path'
+import { logForDebugging } from '../../utils/debug.js'
 import { lock } from '../../utils/lockfile.js'
 import { logError } from '../../utils/log.js'
 import { sleep } from '../../utils/sleep.js'
@@ -36,7 +37,12 @@ export function withCredentialsLock(
 async function acquireCredentialsLock(lockDir: string) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await lock(lockDir, { onCompromised: error => logError(error) })
+      return await lock(lockDir, {
+        onCompromised: error =>
+          logForDebugging(`WIF credentials lock compromised: ${error}`, {
+            level: 'error',
+          }),
+      })
     } catch (error) {
       if ((error as { code?: string }).code !== 'ELOCKED') throw error
       if (attempt >= MAX_LOCK_RETRIES) {

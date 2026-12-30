@@ -1,4 +1,9 @@
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
+import { logForDebugging } from '../../utils/debug.js'
+import {
+  errorMessage,
+  isExpectedNetworkError,
+} from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import { firstPartyApi } from '../http/firstParty.js'
@@ -22,7 +27,10 @@ export async function fetchAndStoreClaudeCodeFirstTokenDate(): Promise<void> {
     )
     if (!res.ok) {
       if (res.reason === 'no-auth') {
-        logError(new Error(`Failed to get auth headers: ${res.detail}`))
+        logForDebugging(
+          `Failed to get auth headers for first-token-date fetch: ${res.detail}`,
+          { level: 'error' },
+        )
         logFeatureBad('api_first_token_date_fetch', 'request_failed')
       }
       return
@@ -51,7 +59,14 @@ export async function fetchAndStoreClaudeCodeFirstTokenDate(): Promise<void> {
     }))
     logFeatureOk('api_first_token_date_fetch')
   } catch (error) {
-    logError(error)
+    if (isExpectedNetworkError(error)) {
+      logForDebugging(
+        `Failed to fetch first token date: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
+    } else {
+      logError(error)
+    }
     logFeatureBad('api_first_token_date_fetch', 'request_failed')
   }
 }

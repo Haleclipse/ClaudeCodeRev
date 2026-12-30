@@ -187,7 +187,10 @@ export class FirstPartyEventLoggingExporter implements LogRecordExporter {
         await writeFile(filePath, content, 'utf8')
       }
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `1P event logging: failed to persist failed-events batch to ${filePath}: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
     }
   }
 
@@ -203,7 +206,10 @@ export class FirstPartyEventLoggingExporter implements LogRecordExporter {
       const content = events.map(e => jsonStringify(e)).join('\n') + '\n'
       await appendFile(filePath, content, 'utf8')
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `1P event logging: failed to persist failed-event queue to ${filePath}: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
     }
   }
 

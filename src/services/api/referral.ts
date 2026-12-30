@@ -6,7 +6,6 @@ import {
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { formatMinorUnits } from '../../utils/currency.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { logError } from '../../utils/log.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import {
   logFeatureBad,
@@ -201,8 +200,10 @@ export async function fetchAndStorePassesEligibility(): Promise<ReferralEligibil
       logFeatureOk('api_referral_eligibility_fetch')
       return response
     } catch (error) {
-      logForDebugging('Failed to fetch and cache passes eligibility')
-      logError(error as Error)
+      logForDebugging(
+        `Failed to fetch and cache passes eligibility: ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'error' },
+      )
       logFeatureBad('api_referral_eligibility_fetch', 'request_failed')
       return null
     } finally {

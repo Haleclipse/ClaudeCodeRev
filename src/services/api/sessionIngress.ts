@@ -132,10 +132,9 @@ async function appendSessionLogImpl(
             const errorData = response.data as SessionIngressError
             const errorMessage =
               errorData.error?.message || 'Concurrent modification detected'
-            logError(
-              new Error(
-                `Session persistence conflict: UUID mismatch for session ${sessionId}, entry ${entry.uuid}. ${errorMessage}`,
-              ),
+            logForDebugging(
+              `Session persistence conflict: UUID mismatch for session ${sessionId}, entry ${entry.uuid}. ${errorMessage}`,
+              { level: 'error' },
             )
             logForDiagnosticsNoPII(
               'error',
@@ -164,9 +163,9 @@ async function appendSessionLogImpl(
       })
     } catch (error) {
       // Network errors, 5xx - retryable
-      logError(
-        new Error(`Error persisting session log: ${errorMessage(error)}`),
-      )
+      logForDebugging(`Error persisting session log: ${errorMessage(error)}`, {
+        level: 'error',
+      })
       logForDiagnosticsNoPII('error', 'session_persist_fail_status', {
         status: axios.isAxiosError(error) ? error.status : undefined,
         attempt,
@@ -518,7 +517,9 @@ async function fetchSessionLogsFromUrl(
   } catch (error) {
     // Non-axios errors propagate to the caller
     if (!axios.isAxiosError(error)) throw error
-    logError(new Error(`Error fetching session logs: ${error.message}`))
+    logForDebugging(`Error fetching session logs: ${error.message}`, {
+      level: 'error',
+    })
     logForDiagnosticsNoPII('error', 'session_get_fail_status', {
       status: error.status,
     })

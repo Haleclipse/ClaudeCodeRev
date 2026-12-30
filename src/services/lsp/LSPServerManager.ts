@@ -154,10 +154,9 @@ export function createLSPServerManager(): LSPServerManager {
         )
       } catch (error) {
         const err = error as Error
-        logError(
-          new Error(
-            `Failed to initialize LSP server ${serverName}: ${err.message}`,
-          ),
+        logForDebugging(
+          `Failed to initialize LSP server ${serverName}: ${err.message}`,
+          { level: 'error' },
         )
         hasInvalidServer = true
         // Continue with other servers - don't fail entire initialization
@@ -205,7 +204,10 @@ export function createLSPServerManager(): LSPServerManager {
       const err = new Error(
         `Failed to stop ${errors.length} LSP server(s): ${errors.join('; ')}`,
       )
-      logError(err)
+      logForDebugging(
+        `Failed to stop ${errors.length} LSP server(s): ${errors.join('; ')}`,
+        { level: 'error' },
+      )
       throw err
     }
   }
@@ -249,10 +251,9 @@ export function createLSPServerManager(): LSPServerManager {
         await server.start()
       } catch (error) {
         const err = error as Error
-        logError(
-          new Error(
-            `Failed to start LSP server for file ${filePath}: ${err.message}`,
-          ),
+        logForDebugging(
+          `Failed to start LSP server for file ${filePath}: ${err.message}`,
+          { level: 'error' },
         )
         throw error
       }
@@ -279,10 +280,9 @@ export function createLSPServerManager(): LSPServerManager {
       return await server.sendRequest<T>(method, params)
     } catch (error) {
       const err = error as Error
-      logError(
-        new Error(
-          `LSP request failed for file ${filePath}, method '${method}': ${err.message}`,
-        ),
+      logForDebugging(
+        `LSP request failed for file ${filePath}, method '${method}': ${err.message}`,
+        { level: 'error' },
       )
       throw error
     }
@@ -334,7 +334,7 @@ export function createLSPServerManager(): LSPServerManager {
       const err = new Error(
         `Failed to sync file open ${filePath}: ${errorMessage(error)}`,
       )
-      logError(err)
+      logForDebugging(err.message, { level: 'error' })
       // Re-throw to propagate error to caller
       throw err
     }
@@ -368,7 +368,10 @@ export function createLSPServerManager(): LSPServerManager {
       const err = new Error(
         `Failed to sync file change ${filePath}: ${errorMessage(error)}`,
       )
-      logError(err)
+      logForDebugging(
+        `Failed to sync file change ${filePath}: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
       // Re-throw to propagate error to caller
       throw err
     }
@@ -393,7 +396,7 @@ export function createLSPServerManager(): LSPServerManager {
       const err = new Error(
         `Failed to sync file save ${filePath}: ${errorMessage(error)}`,
       )
-      logError(err)
+      logForDebugging(err.message, { level: 'error' })
       // Re-throw to propagate error to caller
       throw err
     }
@@ -426,7 +429,7 @@ export function createLSPServerManager(): LSPServerManager {
       const err = new Error(
         `Failed to sync file close ${filePath}: ${errorMessage(error)}`,
       )
-      logError(err)
+      logForDebugging(err.message, { level: 'error' })
       // Re-throw to propagate error to caller
       throw err
     }

@@ -15,6 +15,7 @@ import {
 } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getKnownEntrypoint } from '../../utils/entrypoint.js'
+import { isExpectedNetworkError } from '../../utils/errors.js'
 import { refreshGatewayAuthIfNeeded } from '../../utils/gatewayRefresh.js'
 import { withOAuth401Retry } from '../../utils/http.js'
 import { lazySchema } from '../../utils/lazySchema.js'
@@ -241,7 +242,13 @@ export async function fetchBootstrapData(): Promise<void> {
       ),
     }))
   } catch (error) {
-    logError(error)
+    if (isExpectedNetworkError(error)) {
+      logForDebugging(`[Bootstrap] fetchBootstrapData failed: ${error}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error)
+    }
   }
 }
 

@@ -11,8 +11,8 @@ import {
 } from '../constants/betas.js'
 import type { Attachment } from '../utils/attachments.js'
 import { getModelBetas } from '../utils/betas.js'
+import { logForDebugging } from '../utils/debug.js'
 import { getVertexRegionForModel, isEnvTruthy } from '../utils/envUtils.js'
-import { logError } from '../utils/log.js'
 import { normalizeAttachmentForAPI } from '../utils/messages.js'
 import {
   createBedrockRuntimeClient,
@@ -202,7 +202,10 @@ export async function countMessagesTokensWithAPI(
 
       return response.input_tokens
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `countTokens API call failed: ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'error' },
+      )
       return null
     }
   })
@@ -403,7 +406,7 @@ async function countTokensWithBedrock({
     const tokenCount = response.inputTokens ?? null
     return tokenCount
   } catch (error) {
-    logError(error)
+    logForDebugging(`Bedrock CountTokens failed: ${error}`, { level: 'error' })
     return null
   }
 }

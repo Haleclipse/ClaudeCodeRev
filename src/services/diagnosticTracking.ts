@@ -1,5 +1,6 @@
 import figures from 'figures'
 import { logError } from 'src/utils/log.js'
+import { logForDebugging } from '../utils/debug.js'
 import { callIdeRpc } from '../services/mcp/client.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
 import { ClaudeError } from '../utils/errors.js'
@@ -124,7 +125,9 @@ export class DiagnosticTrackingService {
         this.mcpClient,
       )
     } catch (error) {
-      logError(error as Error)
+      logForDebugging(`Failed to open file in IDE via MCP: ${error}`, {
+        level: 'error',
+      })
     }
   }
 
