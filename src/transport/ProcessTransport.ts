@@ -10,6 +10,7 @@ import type {
   Transport,
 } from '@anthropic-ai/claude-agent-sdk'
 import { spawn } from 'child_process'
+import { existsSync } from 'fs'
 import { createInterface } from 'readline'
 import type { Readable, Writable } from 'stream'
 import { AbortError } from '../entrypoints/agentSdkTypes.js'
@@ -26,6 +27,21 @@ import { applySandboxToSettings } from './sandboxSettings.js'
 
 /** Time a closed subprocess gets to exit on its own before SIGTERM */
 const SIGTERM_DELAY_MS = 2000
+
+/**
+ * Why spawning `executable` failed with ENOENT: the file is there but could not
+ * be launched, or it is missing.
+ */
+function describeSpawnENOENT(executable: string, native: boolean): string {
+  if (existsSync(executable)) {
+    return native
+      ? `Claude Code native binary at ${executable} exists but failed to launch.`
+      : `Claude Code executable at ${executable} exists but failed to launch.`
+  }
+  return native
+    ? `Claude Code native binary not found at ${executable}. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.`
+    : `Claude Code executable not found at ${executable}. Is options.pathToClaudeCodeExecutable set?`
+}
 
 const activeProcesses = new Set<SpawnedProcess>()
 let exitHandlerRegistered = false
@@ -393,9 +409,10 @@ export class ProcessTransport implements Transport {
         if (this.abortController.signal.aborted) {
           this.exitError = new AbortError('Claude Code process aborted by user')
         } else if (isENOENT(error)) {
-          const message = native
-            ? `Claude Code native binary not found at ${pathToClaudeCodeExecutable}. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.`
-            : `Claude Code executable not found at ${pathToClaudeCodeExecutable}. Is options.pathToClaudeCodeExecutable set?`
+          const message = describeSpawnENOENT(
+            pathToClaudeCodeExecutable,
+            native,
+          )
           this.exitError = new ReferenceError(message)
           logForSdkDebugging(this.exitError.message)
         } else {
