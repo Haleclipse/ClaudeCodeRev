@@ -65,7 +65,7 @@ import { count } from '../../utils/array.js'
 import { openBrowser } from '../../utils/browser.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { errorMessage, toError } from '../../utils/errors.js'
+import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import { loadInstalledPluginsV2 } from '../../utils/plugins/installedPluginsManager.js'
@@ -352,14 +352,7 @@ export function ManagePlugins({
   const skillHealth = useSkillHealth()
 
   // Search state
-  const [isSearchMode, setIsSearchModeRaw] = useState(false)
-  const setIsSearchMode = useCallback(
-    (active: boolean) => {
-      setIsSearchModeRaw(active)
-      onSearchModeChange(active)
-    },
-    [onSearchModeChange],
-  )
+  const [isSearchMode, setIsSearchMode] = useState(false)
   const isTerminalFocused = useTerminalFocus()
   const isInsideModal = useIsInsideModal()
   const terminalSize = useTerminalSize()
@@ -369,18 +362,25 @@ export function ManagePlugins({
   // View state
   const [viewState, setViewState] = useState<ViewState>('plugin-list')
 
+  const exitSearchMode = () => setIsSearchMode(false)
   const {
     query: searchQuery,
     setQuery: setSearchQuery,
     cursorOffset: searchCursorOffset,
+    setCursorOffset: setSearchCursorOffset,
     handleKeyDown: handleSearchKeyDown,
     handlePaste: handleSearchPaste,
   } = useSearchInput({
     isActive: viewState === 'plugin-list' && isSearchMode,
-    onExit: () => {
-      setIsSearchMode(false)
-    },
+    onExit: exitSearchMode,
+    onExitUp: exitSearchMode,
   })
+  // Only a search with a query keeps the parent from switching tabs
+  const isFiltering = isSearchMode && searchQuery !== ''
+  useEffect(() => {
+    onSearchModeChange(isFiltering)
+  }, [isFiltering, onSearchModeChange])
+  useEffect(() => () => onSearchModeChange(false), [onSearchModeChange])
   const [selectedPlugin, setSelectedPlugin] = useState<PluginState | null>(null)
   // The selected plugin's ID as installed_plugins.json or settings spell it
   const selectedPluginId = useMemo(
@@ -1260,7 +1260,9 @@ export function ManagePlugins({
       const errorMessage =
         error instanceof Error ? error.message : String(error)
       setProcessError(`Failed to ${operation}: ${errorMessage}`)
-      logError(toError(error))
+      logForDebugging(`Failed to ${operation} plugin: ${errorMessage}`, {
+        level: 'error',
+      })
     }
   }
 
@@ -2683,6 +2685,8 @@ export function ManagePlugins({
           isTerminalFocused={isTerminalFocused}
           width={terminalWidth - 4}
           cursorOffset={searchCursorOffset}
+          onCursorOffsetChange={setSearchCursorOffset}
+          onFocus={() => setIsSearchMode(true)}
         />
       </Box>
 

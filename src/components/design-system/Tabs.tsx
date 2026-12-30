@@ -186,18 +186,20 @@ export function Tabs({
   // header counts as focused
   const headerActive = headerFocused || !optedIn
 
-  const handleTabChange = (offset: number) => {
-    const newIndex = (selectedTabIndex + tabs.length + offset) % tabs.length
-    const newTabId = tabs[newIndex]?.[0]
+  const selectTab = (index: number) => {
+    const newTabId = tabs[index]?.[0]
 
     if (isControlled && onTabChange && newTabId) {
       onTabChange(newTabId)
     } else {
-      setInternalSelectedTab(newIndex)
+      setInternalSelectedTab(index)
     }
     // Tab switching is a header action — stay focused so the user can keep
     // cycling. The newly mounted tab can blur via its own interaction.
     focusHeader()
+  }
+  const handleTabChange = (offset: number) => {
+    selectTab((selectedTabIndex + tabs.length + offset) % tabs.length)
   }
 
   useKeybindings(
@@ -331,6 +333,7 @@ export function Tabs({
                 isCurrent={selectedTabIndex === i}
                 headerFocused={headerActive && !disableNavigation}
                 color={color}
+                onClick={disableNavigation ? undefined : () => selectTab(i)}
               />
             ))}
             {spacerWidth > 0 && <Text>{' '.repeat(spacerWidth)}</Text>}
@@ -386,6 +389,7 @@ type TabHeaderProps = {
   isCurrent: boolean
   headerFocused: boolean
   color?: keyof Theme
+  onClick?: () => void
 }
 
 // Parks the terminal's native cursor on the current tab while the header is
@@ -395,7 +399,10 @@ function TabHeader({
   isCurrent,
   headerFocused,
   color,
+  onClick,
 }: TabHeaderProps): React.ReactNode {
+  const [isHovered, setIsHovered] = useState(false)
+  const isClickable = onClick !== undefined
   const cursorRef = useDeclaredCursor({
     line: 0,
     column: 1,
@@ -403,13 +410,22 @@ function TabHeader({
   })
   const hasColorCursor = color && isCurrent && headerFocused
   return (
-    <Box ref={cursorRef}>
+    <Box
+      ref={cursorRef}
+      onClick={onClick}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
       {hasColorCursor ? (
         <Badge color={color} bold padded>
           {title}
         </Badge>
       ) : (
-        <Text inverse={isCurrent} bold={isCurrent}>
+        <Text
+          inverse={isCurrent}
+          bold={isCurrent}
+          underline={isHovered && isClickable}
+        >
           {' '}
           {title}{' '}
         </Text>

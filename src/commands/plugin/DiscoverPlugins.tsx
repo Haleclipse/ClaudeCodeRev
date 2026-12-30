@@ -1,6 +1,6 @@
 import figures from 'figures'
 import * as React from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { EmptyState } from '../../components/design-system/EmptyState.js'
@@ -106,26 +106,26 @@ export function DiscoverPlugins({
   > | null>(null)
 
   // Search state
-  const [isSearchMode, setIsSearchModeRaw] = useState(false)
-  const setIsSearchMode = useCallback(
-    (active: boolean) => {
-      setIsSearchModeRaw(active)
-      onSearchModeChange(active)
-    },
-    [onSearchModeChange],
-  )
+  const [isSearchMode, setIsSearchMode] = useState(false)
+  const exitSearchMode = () => setIsSearchMode(false)
   const {
     query: searchQuery,
     setQuery: setSearchQuery,
     cursorOffset: searchCursorOffset,
+    setCursorOffset: setSearchCursorOffset,
     handleKeyDown: handleSearchKeyDown,
     handlePaste: handleSearchPaste,
   } = useSearchInput({
     isActive: viewState === 'plugin-list' && isSearchMode && !loading,
-    onExit: () => {
-      setIsSearchMode(false)
-    },
+    onExit: exitSearchMode,
+    onExitUp: exitSearchMode,
   })
+  // Only a search with a query keeps the parent from switching tabs
+  const isFiltering = isSearchMode && searchQuery !== ''
+  useEffect(() => {
+    onSearchModeChange(isFiltering)
+  }, [isFiltering, onSearchModeChange])
+  useEffect(() => () => onSearchModeChange(false), [onSearchModeChange])
   const isTerminalFocused = useTerminalFocus()
   const { columns: terminalWidth } = useTerminalSize()
 
@@ -789,6 +789,8 @@ export function DiscoverPlugins({
           isTerminalFocused={isTerminalFocused}
           width={terminalWidth - 4}
           cursorOffset={searchCursorOffset}
+          onCursorOffsetChange={setSearchCursorOffset}
+          onFocus={() => setIsSearchMode(true)}
         />
       </Box>
 

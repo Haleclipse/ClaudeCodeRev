@@ -27,6 +27,8 @@ type Props = {
   prefixColor?: keyof Theme
   /** Makes the query clickable: receives the offset under the click */
   onCursorOffsetChange?: (offset: number) => void
+  /** Called for a click while the box is not focused */
+  onFocus?: () => void
 }
 
 export function SearchBox({
@@ -44,11 +46,16 @@ export function SearchBox({
   prefixDim = false,
   prefixColor,
   onCursorOffsetChange,
+  onFocus,
 }: Props): React.ReactNode {
   const offset = cursorOffset ?? query.length
-  const handleClick = onCursorOffsetChange
+  const handleClick = onCursorOffsetChange || onFocus
     ? (e: ClickEvent) => {
-        if (!isFocused || !query) return
+        if (!isFocused) {
+          onFocus?.()
+          return
+        }
+        if (!query || !onCursorOffsetChange) return
         // The query starts after the border and padding, and on its first
         // line after the prefix and a space
         const leftInset = borderless ? 0 : 2
