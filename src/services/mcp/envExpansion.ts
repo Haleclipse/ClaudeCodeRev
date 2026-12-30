@@ -4,7 +4,8 @@
 
 /**
  * Expand environment variables in a string value
- * Handles ${VAR} and ${VAR:-default} syntax
+ * Handles ${VAR} and ${VAR:-default} syntax; VAR must be an identifier, so
+ * other `${...}` forms such as POSIX parameter expansions stay as they are
  * @returns Object with expanded string and list of missing variables
  */
 export function expandEnvVarsInString(value: string): {
@@ -13,7 +14,7 @@ export function expandEnvVarsInString(value: string): {
 } {
   const missingVars: string[] = []
 
-  const expanded = value.replace(/\$\{([^}]+)\}/g, (match, varContent) => {
+  const expanded = value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?)\}/g, (match, varContent) => {
     // Split on the first :- only, so the default value may itself contain :-
     // (split(':-', 2) would drop everything after a second :-)
     const separatorIndex = varContent.indexOf(':-')
