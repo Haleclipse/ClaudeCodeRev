@@ -825,7 +825,17 @@ export function collapseReadSearchGroups(
       return
     }
     result.push(createCollapsedGroup(currentGroup))
+    // Show one line per distinct PermissionRequest hook decision of the group
+    const seenHookDecisions = new Set<string>()
     for (const deferred of deferredSkippable) {
+      if (
+        deferred.type === 'attachment' &&
+        deferred.attachment.type === 'hook_permission_decision'
+      ) {
+        const key = `${deferred.attachment.decision}:${deferred.attachment.hookEvent}`
+        if (seenHookDecisions.has(key)) continue
+        seenHookDecisions.add(key)
+      }
       result.push(deferred)
     }
     deferredSkippable = []
