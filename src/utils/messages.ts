@@ -3480,7 +3480,7 @@ export type StreamingThinking = {
 
 /** Per-request stream metrics reported through handleMessageFromStream's onApiMetrics. */
 export type ApiMetricsEvent =
-  | { type: 'start'; ttftMs: number }
+  | { type: 'start'; ttftMs: number; messageId?: string }
   | { type: 'end'; outputTokens: number }
 
 /**
@@ -3616,9 +3616,18 @@ export function handleMessageFromStream(
     return
   }
 
+  // Keepalive pings synthesized by queryModel carry nothing to show
+  if (message.event.type === 'ping') {
+    return
+  }
+
   if (message.event.type === 'message_start') {
     if (message.ttftMs != null) {
-      onApiMetrics?.({ type: 'start', ttftMs: message.ttftMs })
+      onApiMetrics?.({
+        type: 'start',
+        ttftMs: message.ttftMs,
+        messageId: message.event.message.id,
+      })
     }
     // A new request (e.g. a retry) starts: drop streaming state left over
     // from the previous attempt.

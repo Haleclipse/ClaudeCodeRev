@@ -663,12 +663,14 @@ export function getStreamIdleTimeoutMs(): number {
  * idleMs (the timer re-arms on every chunk) and cancels the source with the
  * same error. While bytes are missing it logs a [Stall] line at each
  * threshold. The timers are cleared when the source ends or fails and when the
- * stream is cancelled.
+ * stream is cancelled. Each chunk also records its arrival time in
+ * `chunkTimes`.
  */
 function withStreamIdleTimeout(
   body: ReadableStream<Uint8Array>,
   idleMs: number,
   cfRay: string | undefined,
+  chunkTimes?: { lastAt: number },
 ): ReadableStream<Uint8Array> {
   let timer: ReturnType<typeof setTimeout> | null = null
   let stallTimer: ReturnType<typeof setTimeout> | null = null
@@ -811,6 +813,7 @@ function withStreamIdleTimeout(
         firstByteAt = performance.now()
       }
       bytesTotal += chunk.byteLength
+      if (chunkTimes) chunkTimes.lastAt = performance.now()
       arm(controller)
       controller.enqueue(chunk)
     },
@@ -879,13 +882,17 @@ function buildFetch(
     ) {
       const idleMs = getStreamIdleTimeoutMs()
       const cfRay = response.headers.get('cf-ray') ?? undefined
+      // When the last bytes arrived; queryModel reads it to tell a quiet but
+      // live stream apart from a stalled one
+      const chunkTimes = { lastAt: 0 }
       // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
       const wrapped = new Response(
-        withStreamIdleTimeout(response.body, idleMs, cfRay),
+        withStreamIdleTimeout(response.body, idleMs, cfRay, chunkTimes),
         response,
       )
       // keep the original response's url on the wrapped Response
       Object.defineProperty(wrapped, 'url', { value: response.url })
+      Object.defineProperty(wrapped, '_chunkTimes', { value: chunkTimes })
       return wrapped
     }
     return response

@@ -1208,6 +1208,67 @@ function removeOversizedImage(
   return messages.map((m, i) => (i === position.messageIdx ? stripped : m))
 }
 
+/**
+ * Passes the SDK stream through, adding a synthetic `ping` event when no event
+ * arrives for `gapMs` although bytes did (at most `maxPings` in a row), so
+ * consumers can tell a quiet stream from a dead one. Without `chunkTimes`
+ * (no byte watchdog) the stream is passed through unchanged.
+ */
+async function* withKeepalivePings(
+  stream: Stream<BetaRawMessageStreamEvent>,
+  chunkTimes: { lastAt: number } | undefined,
+  gapMs: number = KEEPALIVE_GAP_MS,
+  maxPings: number = KEEPALIVE_MAX_PINGS,
+): AsyncGenerator<BetaRawMessageStreamEvent | { type: 'ping' }> {
+  if (!chunkTimes) {
+    yield* stream
+    return
+  }
+
+  const iterator = stream[Symbol.asyncIterator]()
+  let lastEventAt = performance.now()
+  let pings = 0
+  let next: Promise<IteratorResult<BetaRawMessageStreamEvent>> | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const heartbeat = Symbol('heartbeat')
+  try {
+    while (true) {
+      next ??= iterator.next()
+      const gap = new Promise<typeof heartbeat>(resolve => {
+        timer = setTimeout(
+          (done: (value: typeof heartbeat) => void, value: typeof heartbeat) =>
+            done(value),
+          gapMs,
+          resolve,
+          heartbeat,
+        )
+        timer.unref?.()
+      })
+      const result = await Promise.race([next, gap])
+      clearTimeout(timer)
+      timer = undefined
+      if (result === heartbeat) {
+        if (chunkTimes.lastAt > lastEventAt && pings < maxPings) {
+          lastEventAt = performance.now()
+          pings++
+          yield { type: 'ping' }
+        }
+        continue
+      }
+      next = null
+      if (result.done) return
+      lastEventAt = performance.now()
+      pings = 0
+      yield result.value
+    }
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+    try {
+      Promise.resolve(iterator.return?.(undefined)).catch(() => {})
+    } catch {}
+  }
+}
+
 async function* queryModel(
   messages: Message[],
   systemPrompt: SystemPrompt,
@@ -2245,6 +2306,11 @@ async function* queryModel(
       }
     } while (!e.done)
     stream = e.value as Stream<BetaRawMessageStreamEvent>
+    // The byte watchdog records chunk arrival times on the response
+    const chunkTimes = streamResponse
+      ? ((streamResponse as Response & { _chunkTimes?: { lastAt: number } })
+          ._chunkTimes ?? undefined)
+      : undefined
 
     // reset state
     newMessages.length = 0
@@ -2372,7 +2438,12 @@ async function* queryModel(
       let totalStallTime = 0
       let stallCount = 0
 
-      for await (const part of stream) {
+      for await (const part of withKeepalivePings(stream, chunkTimes)) {
+        // Forwarded only: no stall accounting and no idle watchdog reset
+        if (part.type === 'ping') {
+          yield { type: 'stream_event', event: part }
+          continue
+        }
         resetStreamIdleTimer()
         const now = Date.now()
 
@@ -4022,6 +4093,10 @@ export async function queryWithModel({
   )
   return result[0]! as AssistantMessage
 }
+
+// Gap without an event before a keepalive ping, and pings allowed in a row
+const KEEPALIVE_GAP_MS = 10_000
+const KEEPALIVE_MAX_PINGS = 30
 
 // Non-streaming requests have a 10min max per the docs:
 // https://platform.claude.com/docs/en/api/errors#long-requests
