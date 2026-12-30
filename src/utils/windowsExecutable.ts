@@ -6,8 +6,10 @@ function isWindows(): boolean {
   return process.platform === 'win32'
 }
 
-// Successful where.exe lookups, keyed by executable name
-const whereCache = new Map<string, string>()
+// where.exe lookups, keyed by executable name; null for a name it did not find
+const whereCache = new Map<string, string | null>()
+
+const WHERE_EXE_TIMEOUT_MS = 5000
 
 /**
  * Find an executable on Windows via where.exe, skipping any result inside the
@@ -18,7 +20,9 @@ const whereCache = new Map<string, string>()
  * user's files and have it run instead of the real tool. where.exe itself is
  * invoked by absolute path (System32) for the same reason.
  *
- * Matches are cached for the life of the process; a miss is looked up again.
+ * Matches are cached for the life of the process, and so is where.exe finding
+ * nothing. Any other failure, or only matches inside the cwd, is looked up
+ * again.
  *
  * @returns The first matching path outside the cwd, or null if none
  */
@@ -32,6 +36,9 @@ export function findWindowsExecutable(name: string): string | null {
     const output = execFileSync(whereExe, [name], {
       stdio: 'pipe',
       encoding: 'utf8',
+      timeout: WHERE_EXE_TIMEOUT_MS,
+      windowsHide: true,
+      env: process.env,
     })
     const paths = output
       .trim()
@@ -44,9 +51,19 @@ export function findWindowsExecutable(name: string): string | null {
       return candidate
     }
     return null
-  } catch {
+  } catch (error) {
+    if (isNotFoundExit(error)) whereCache.set(name, null)
     return null
   }
+}
+
+/** where.exe ran to the end and exits with 1 when it found nothing. */
+function isNotFoundExit(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false
+  const status = 'status' in error ? error.status : undefined,
+    signal = 'signal' in error ? error.signal : undefined,
+    code = 'code' in error ? error.code : undefined
+  return status === 1 && !signal && !code
 }
 
 /**
