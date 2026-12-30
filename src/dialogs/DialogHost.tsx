@@ -13,6 +13,26 @@ type Props = {
   components?: Record<string, DialogComponent>
 }
 
+export function DialogHost({ channel, components }: Props): React.ReactNode {
+  const registry = components === undefined ? DIALOG_COMPONENTS : components
+  useDialogChannel(channel)
+  const topDialog = useTopDialog()
+  if (!topDialog) return null
+  const Component = registry[topDialog.kind]
+  if (!Component) {
+    openDialogs.dismiss(topDialog.id)
+    return null
+  }
+  return (
+    <Box flexDirection="column" width="100%">
+      <Component
+        payload={topDialog.payload}
+        answer={result => openDialogs.answer(topDialog.id, result)}
+      />
+    </Box>
+  )
+}
+
 // Open the requests of the channel as dialogs and reply when they close.
 // Unmounting answers the pending ones as cancelled.
 function useDialogChannel(channel: DialogBus): void {
@@ -42,26 +62,6 @@ function useDialogChannel(channel: DialogBus): void {
       ids.clear()
     }
   }, [channel])
-}
-
-export function DialogHost({ channel, components }: Props): React.ReactNode {
-  const registry = components === undefined ? DIALOG_COMPONENTS : components
-  useDialogChannel(channel)
-  const topDialog = useTopDialog()
-  if (!topDialog) return null
-  const Component = registry[topDialog.kind]
-  if (!Component) {
-    openDialogs.dismiss(topDialog.id)
-    return null
-  }
-  return (
-    <Box flexDirection="column" width="100%">
-      <Component
-        payload={topDialog.payload}
-        answer={result => openDialogs.answer(topDialog.id, result)}
-      />
-    </Box>
-  )
 }
 
 function dismissDialog(id: string): void {

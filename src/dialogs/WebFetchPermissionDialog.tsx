@@ -21,20 +21,6 @@ type Props = {
   answer: (result: PermissionDialogResult) => void
 }
 
-/** Whether the "don't ask again" option is offered. */
-function canAlwaysAllowDomain(payload: WebFetchPermissionPayload): boolean {
-  const decisionReason = payload.permissionResult.decisionReason
-  const isUnapprovableSafetyCheck =
-    decisionReason?.type === 'safetyCheck' &&
-    !decisionReason.classifierApprovable
-  return (
-    payload.showAlwaysAllow &&
-    !isUnapprovableSafetyCheck &&
-    !payload.isAskCappedByOrg &&
-    payload.hostname !== ''
-  )
-}
-
 function toResult(
   value: string,
   payload: WebFetchPermissionPayload,
@@ -63,6 +49,20 @@ function toResult(
     case 'no':
       return { behavior: 'deny' }
   }
+}
+
+/** Whether the "don't ask again" option is offered. */
+function canAlwaysAllowDomain(payload: WebFetchPermissionPayload): boolean {
+  const decisionReason = payload.permissionResult.decisionReason
+  const isUnapprovableSafetyCheck =
+    decisionReason?.type === 'safetyCheck' &&
+    !decisionReason.classifierApprovable
+  return (
+    payload.showAlwaysAllow &&
+    !isUnapprovableSafetyCheck &&
+    !payload.isAskCappedByOrg &&
+    payload.hostname !== ''
+  )
 }
 
 export function WebFetchPermissionDialog({
