@@ -339,6 +339,19 @@ export function getDisplayedEffortLevel(
 }
 
 /**
+ * The displayed effort level for analytics: undefined when the model has no
+ * effort support.
+ */
+export function getSupportedEffortLevel(
+  model: string,
+  appStateEffort: EffortValue | undefined,
+): EffortLevel | undefined {
+  return modelSupportsEffort(model)
+    ? getDisplayedEffortLevel(model, appStateEffort)
+    : undefined
+}
+
+/**
  * Build the ` with {level} effort` suffix shown in Logo/Spinner.
  * Returns empty string if the user hasn't explicitly set an effort value.
  * Delegates to resolveAppliedEffort() so the displayed level matches what

@@ -7,6 +7,7 @@ import type {
 } from 'src/types/message.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { PermissionMode } from '../../types/permissions.js'
+import type { EffortLevel } from '../effort.js'
 import { createUserMessage } from '../messages.js'
 import { logOTelEvent, redactIfDisabled } from '../telemetry/events.js'
 import {
@@ -24,6 +25,7 @@ export function processTextPrompt(
   uuid?: string,
   permissionMode?: PermissionMode,
   isMeta?: boolean,
+  effortLevel?: EffortLevel,
 ): {
   messages: (UserMessage | AttachmentMessage | SystemMessage)[]
   shouldQuery: boolean
@@ -63,6 +65,7 @@ export function processTextPrompt(
     is_wakeup: isWakeup,
     prompt_index: promptIndex,
     prompt_length: otelPromptText.length,
+    ...(effortLevel && { effort_level: effortLevel }),
   })
 
   // If we have pasted images, create a message with image content

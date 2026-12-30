@@ -58,6 +58,7 @@ import {
   getAttachmentMessages,
 } from '../attachments.js'
 import { logForDebugging } from '../debug.js'
+import { getSupportedEffortLevel } from '../effort.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { AbortError, MalformedCommandError } from '../errors.js'
 import { getDisplayPath } from '../file.js'
@@ -575,7 +576,13 @@ export async function processSlashCommand(
 
     const promptId = randomUUID()
     setPromptId(promptId)
-    logEvent('tengu_input_prompt', {})
+    const effortLevel = getSupportedEffortLevel(
+      context.options.mainLoopModel,
+      context.getEffortValue(),
+    )
+    logEvent('tengu_input_prompt', {
+      ...(effortLevel && { effort_level: effortLevel }),
+    })
     // Log user prompt event for OTLP
     void logOTelEvent('user_prompt', {
       prompt_length: String(inputString.length),

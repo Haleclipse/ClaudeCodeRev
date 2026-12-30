@@ -36,7 +36,7 @@ import {
   getAttachmentMessages,
 } from '../attachments.js'
 import type { PastedContent } from '../config.js'
-import type { EffortValue } from '../effort.js'
+import { type EffortValue, getSupportedEffortLevel } from '../effort.js'
 import { toArray } from '../generators.js'
 import {
   applyHookSessionTitle,
@@ -643,6 +643,10 @@ async function processUserInputBase(
       uuid,
       permissionMode,
       isMeta,
+      getSupportedEffortLevel(
+        context.options.mainLoopModel,
+        context.getEffortValue(),
+      ),
     ),
     imageMetadataTexts,
   )

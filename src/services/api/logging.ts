@@ -451,6 +451,7 @@ function logAPISuccess({
   thinkingContentLength,
   toolUseContentLengths,
   connectorTextBlockCount,
+  connectorTextContentLength,
   fastMode,
   previousRequestId,
   betas,
@@ -482,6 +483,7 @@ function logAPISuccess({
   thinkingContentLength?: number
   toolUseContentLengths?: Record<string, number>
   connectorTextBlockCount?: number
+  connectorTextContentLength?: number
   fastMode?: boolean
   previousRequestId?: string | null
   betas?: string[]
@@ -588,6 +590,11 @@ function logAPISuccess({
     ...(connectorTextBlockCount !== undefined
       ? ({
           connectorTextBlockCount,
+        } as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
+      : {}),
+    ...(connectorTextContentLength !== undefined
+      ? ({
+          connectorTextContentLength,
         } as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
       : {}),
     fastMode,
@@ -699,6 +706,7 @@ export function logAPISuccessAndDuration({
   let thinkingContentLength: number | undefined
   let toolUseContentLengths: Record<string, number> | undefined
   let connectorTextBlockCount: number | undefined
+  let connectorTextContentLength: number | undefined
 
   if (newMessages) {
     let textLen = 0
@@ -707,6 +715,7 @@ export function logAPISuccessAndDuration({
     let hasToolUse = false
     const toolLengths: Record<string, number> = {}
     let connectorCount = 0
+    let connectorLength = 0
     let scheduleOffered = false
 
     for (const msg of newMessages) {
@@ -716,6 +725,7 @@ export function logAPISuccessAndDuration({
           scheduleOffered ||= SCHEDULE_OFFER_PATTERN.test(block.text)
         } else if (feature('CONNECTOR_TEXT') && isConnectorTextBlock(block)) {
           connectorCount++
+          connectorLength += block.connector_text.length
         } else if (block.type === 'thinking') {
           thinkingLen += block.thinking.length
           hasThinking = true
@@ -750,6 +760,8 @@ export function logAPISuccessAndDuration({
     thinkingContentLength = hasThinking ? thinkingLen : undefined
     toolUseContentLengths = hasToolUse ? toolLengths : undefined
     connectorTextBlockCount = connectorCount > 0 ? connectorCount : undefined
+    connectorTextContentLength =
+      connectorCount > 0 ? connectorLength : undefined
   }
 
   const durationMs = Date.now() - start
@@ -781,6 +793,7 @@ export function logAPISuccessAndDuration({
     thinkingContentLength,
     toolUseContentLengths,
     connectorTextBlockCount,
+    connectorTextContentLength,
     fastMode,
     previousRequestId,
     betas,

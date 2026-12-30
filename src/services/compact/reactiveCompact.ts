@@ -313,6 +313,7 @@ export async function summarizeForReactiveCompact(
 ): Promise<ReactiveCompactOutcome> {
   const preCompactTokens = tokenCountWithEstimation(messages)
   const startTime = options?.userWaitStartedAt ?? performance.now()
+  const trigger = options?.trigger ?? 'auto'
   const summary = await summarizeGroupsForReactiveCompact(
     messages,
     cacheSafeParams,
@@ -322,6 +323,8 @@ export async function summarizeForReactiveCompact(
     logEvent('tengu_reactive_compact_failed', {
       reason:
         summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      trigger:
+        trigger as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       preCompactTokens,
       attempts: summary.attempts,
       totalGroups: summary.totalGroups,
@@ -342,7 +345,7 @@ export async function summarizeForReactiveCompact(
     preCompactTokens,
     startTime,
     cacheSafeParams,
-    trigger: options?.trigger ?? 'auto',
+    trigger,
     precomputed: false,
   })
 }
@@ -477,6 +480,8 @@ export async function reactiveCompactOnPromptTooLong(params: {
     attempts: compactResult.attempt,
     groupsPreserved: compactResult.groupsPreserved,
     totalGroups: compactResult.totalGroups,
+    trigger:
+      trigger as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     preCompactTokens,
     postCompactTokens,
     restoredAttachmentCount:
