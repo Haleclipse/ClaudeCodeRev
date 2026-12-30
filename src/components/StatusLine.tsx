@@ -555,14 +555,55 @@ function StatusLineInner({
   return (
     <Box paddingX={paddingX} gap={2}>
       {statusLineText ? (
-        <Text dimColor wrap="truncate">
-          <Ansi>{statusLineText}</Ansi>
-        </Text>
+        <StatusLineText text={statusLineText} />
       ) : isFullscreenEnvEnabled() ? (
         <Text> </Text>
       ) : null}
     </Box>
   )
+}
+
+/**
+ * Status line output, one truncated line each: a single `<Text>` truncates the
+ * whole output, so an over-wide line would take the following ones with it.
+ */
+function StatusLineText({ text }: { text: string }): React.ReactNode {
+  const lines = splitStatusLines(text)
+  if (lines.length === 1) {
+    return (
+      <Text dimColor wrap="truncate">
+        <Ansi>{text}</Ansi>
+      </Text>
+    )
+  }
+  return (
+    <Box flexDirection="column">
+      {lines.map((line, i) => (
+        <Text key={i} dimColor wrap="truncate">
+          <Ansi>{line}</Ansi>
+        </Text>
+      ))}
+    </Box>
+  )
+}
+
+// SGR styles and OSC 8 hyperlink sequences
+const SGR_OR_OSC8_RE = /\x1b\[[\d;]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g
+
+/**
+ * Split on newlines, carrying the styles and links of the earlier lines over to
+ * each following one.
+ */
+function splitStatusLines(text: string): string[] {
+  const lines = text.split('\n')
+  if (lines.length === 1) return lines
+  const styled = [lines[0]!]
+  let carried = ''
+  for (let i = 1; i < lines.length; i++) {
+    carried += (lines[i - 1]!.match(SGR_OR_OSC8_RE) ?? []).join('')
+    styled.push(carried + lines[i])
+  }
+  return styled
 }
 
 // Parent (PromptInputFooter) re-renders on every setMessages, but StatusLine's
