@@ -144,6 +144,7 @@ import {
   effortBeta,
   extendedCacheTtlBeta,
   longContextBeta,
+  midConversationSystemBeta,
   promptCachingScopeBeta,
   redactThinkingBeta,
   speedBeta,
@@ -188,6 +189,7 @@ import { calculateUSDCost } from 'src/utils/modelCost.js'
 import { endQueryProfile, queryCheckpoint } from 'src/utils/queryProfiler.js'
 import {
   isStickyBetaActive,
+  isStickyBetaRejected,
   markStickyBetaSent,
   rejectStickyBeta,
 } from 'src/utils/stickyBetas.js'
@@ -261,6 +263,7 @@ import {
   isAdvisorToolResultRejected,
   isAfkModeBetaRejected,
   isCacheDiagnosisBetaRejected,
+  isMidConversationSystemRejected,
   isValidAPIMessage,
   parseImageDimensionError,
 } from './errors.js'
@@ -1325,7 +1328,7 @@ async function* queryModel(
     options.querySource === 'sdk' ||
     options.querySource === 'hook_agent' ||
     options.querySource === 'verification_agent'
-  const betas = getMergedBetas(options.model, { isAgenticQuery })
+  let betas = getMergedBetas(options.model, { isAgenticQuery })
   const canonical = getCanonicalName(resolvedModel)
 
   // Always send the advisor beta header when advisor is enabled, so
@@ -1496,10 +1499,80 @@ async function* queryModel(
           normalizeModelStringForAPI(options.model),
         )
       : messages
+  const uses1mContext =
+    has1mContext(options.model) ||
+    hasNative1MContext(options.model) ||
+    betas.includes(longContextBeta) ||
+    getSonnetContextWindowOverride(options.model) !== null
+  const prepareMessagesForAPI = (
+    normalized: (UserMessage | AssistantMessage)[],
+  ): (UserMessage | AssistantMessage)[] => {
+    // Model-specific post-processing: strip tool-search-specific fields if the
+    // selected model doesn't support tool search.
+    //
+    // Why is this needed in addition to normalizeMessagesForAPI?
+    // - normalizeMessagesForAPI uses isToolSearchEnabledNoModelCheck() because it's
+    //   called from ~20 places (analytics, feedback, sharing, etc.), many of which
+    //   don't have model context. Adding model to its signature would be a large refactor.
+    // - This post-processing uses the model-aware isToolSearchEnabled() check
+    // - This handles mid-conversation model switching (e.g., Sonnet → Haiku) where
+    //   stale tool-search fields from the previous model would cause 400 errors
+    //
+    // Note: For assistant messages, normalizeMessagesForAPI already normalized the
+    // tool inputs, so stripCallerFieldFromAssistantMessage only needs to remove the
+    // 'caller' field (not re-normalize inputs).
+    if (!useToolSearch) {
+      normalized = normalized.map(msg => {
+        switch (msg.type) {
+          case 'user':
+            // Strip tool_reference blocks from tool_result content
+            return stripToolReferenceBlocksFromUserMessage(msg)
+          case 'assistant':
+            // Strip 'caller' field from tool_use blocks
+            return stripCallerFieldFromAssistantMessage(msg)
+          default:
+            return msg
+        }
+      })
+    }
+
+    // Repair tool_use/tool_result pairing mismatches that can occur when resuming
+    // remote/teleport sessions. Inserts synthetic error tool_results for orphaned
+    // tool_uses and strips orphaned tool_results referencing non-existent tool_uses.
+    normalized = ensureToolResultPairing(normalized)
+
+    // Strip advisor blocks — the API rejects them without the beta header.
+    if (!betas.includes(advisorToolBeta)) {
+      normalized = stripAdvisorBlocks(normalized)
+    }
+
+    // Strip excess media items before making the API call.
+    // The API rejects requests with >100 media items (600 with the 1M context
+    // window) but returns a confusing error. Rather than erroring (which is hard
+    // to recover from in Cowork/CCD), we silently drop the oldest media items to
+    // stay within the limit.
+    return stripExcessMediaItems(
+      normalized,
+      uses1mContext ? API_MAX_MEDIA_PER_REQUEST_1M : API_MAX_MEDIA_PER_REQUEST,
+      MEDIA_STRIP_HEADROOM,
+    )
+  }
+
+  // Mid-conversation system messages: once the server rejected the beta, keep
+  // it off and send those messages as <system-reminder> text
+  const stickyBetas = getStickyBetas()
+  let midConversationSystemRejected = false
+  if (
+    midConversationSystemBeta != null &&
+    isStickyBetaRejected(stickyBetas, midConversationSystemBeta)
+  ) {
+    midConversationSystemRejected = true
+    betas = betas.filter(beta => beta !== midConversationSystemBeta)
+  }
   let messagesForAPI = normalizeMessagesForAPI(
     inputMessages,
     filteredTools,
-    options.model,
+    midConversationSystemRejected ? undefined : options.model,
   )
   // Validate all images are within API size limits before sending
   validateImagesForAPI(
@@ -1507,61 +1580,23 @@ async function* queryModel(
     getImageLimits(options.model).maxBase64Size,
   )
   queryCheckpoint('query_message_normalization_end')
+  messagesForAPI = prepareMessagesForAPI(messagesForAPI)
 
-  // Model-specific post-processing: strip tool-search-specific fields if the
-  // selected model doesn't support tool search.
-  //
-  // Why is this needed in addition to normalizeMessagesForAPI?
-  // - normalizeMessagesForAPI uses isToolSearchEnabledNoModelCheck() because it's
-  //   called from ~20 places (analytics, feedback, sharing, etc.), many of which
-  //   don't have model context. Adding model to its signature would be a large refactor.
-  // - This post-processing uses the model-aware isToolSearchEnabled() check
-  // - This handles mid-conversation model switching (e.g., Sonnet → Haiku) where
-  //   stale tool-search fields from the previous model would cause 400 errors
-  //
-  // Note: For assistant messages, normalizeMessagesForAPI already normalized the
-  // tool inputs, so stripCallerFieldFromAssistantMessage only needs to remove the
-  // 'caller' field (not re-normalize inputs).
-  if (!useToolSearch) {
-    messagesForAPI = messagesForAPI.map(msg => {
-      switch (msg.type) {
-        case 'user':
-          // Strip tool_reference blocks from tool_result content
-          return stripToolReferenceBlocksFromUserMessage(msg)
-        case 'assistant':
-          // Strip 'caller' field from tool_use blocks
-          return stripCallerFieldFromAssistantMessage(msg)
-        default:
-          return msg
-      }
-    })
+  // The body to retry with if the server rejects role "system" messages
+  let systemReminderMessages: (UserMessage | AssistantMessage)[] | null = null
+  if (
+    midConversationSystemBeta &&
+    !midConversationSystemRejected &&
+    betas.includes(midConversationSystemBeta)
+  ) {
+    systemReminderMessages = messagesForAPI.some(
+      message => (message.type as string) === 'api_system',
+    )
+      ? prepareMessagesForAPI(
+          normalizeMessagesForAPI(inputMessages, filteredTools),
+        )
+      : messagesForAPI
   }
-
-  // Repair tool_use/tool_result pairing mismatches that can occur when resuming
-  // remote/teleport sessions. Inserts synthetic error tool_results for orphaned
-  // tool_uses and strips orphaned tool_results referencing non-existent tool_uses.
-  messagesForAPI = ensureToolResultPairing(messagesForAPI)
-
-  // Strip advisor blocks — the API rejects them without the beta header.
-  if (!betas.includes(advisorToolBeta)) {
-    messagesForAPI = stripAdvisorBlocks(messagesForAPI)
-  }
-
-  // Strip excess media items before making the API call.
-  // The API rejects requests with >100 media items (600 with the 1M context
-  // window) but returns a confusing error. Rather than erroring (which is hard
-  // to recover from in Cowork/CCD), we silently drop the oldest media items to
-  // stay within the limit.
-  const uses1mContext =
-    has1mContext(options.model) ||
-    hasNative1MContext(options.model) ||
-    betas.includes(longContextBeta) ||
-    getSonnetContextWindowOverride(options.model) !== null
-  messagesForAPI = stripExcessMediaItems(
-    messagesForAPI,
-    uses1mContext ? API_MAX_MEDIA_PER_REQUEST_1M : API_MAX_MEDIA_PER_REQUEST,
-    MEDIA_STRIP_HEADROOM,
-  )
 
   // Instrumentation: Track message count after normalization
   logEvent('tengu_api_after_normalize', {
@@ -1639,7 +1674,6 @@ async function* queryModel(
   // per-call so non-agentic queries keep their own stable header set.
   // A header the server rejects stays off without re-checking its gate.
 
-  const stickyBetas = getStickyBetas()
   let afkHeaderLatched = false
   if (feature('TRANSCRIPT_CLASSIFIER')) {
     if (
@@ -2270,6 +2304,24 @@ async function* queryModel(
               )
               return 'retry:thinking-type'
             }
+          }
+          if (
+            systemReminderMessages &&
+            isMidConversationSystemRejected(error)
+          ) {
+            betas = betas.filter(beta => beta !== midConversationSystemBeta)
+            messagesForAPI = systemReminderMessages
+            systemReminderMessages = null
+            if (midConversationSystemBeta) {
+              rejectStickyBeta(stickyBetas, midConversationSystemBeta)
+            }
+            consumedCacheEdits = null
+            logForDebugging(
+              '[mid-conv-system] server rejected role:"system" — falling back to <system-reminder> body, sticky-rejecting beta until /clear or /compact',
+              { level: 'warn' },
+            )
+            logEvent('tengu_mid_conv_system_fallback_retry', {})
+            return 'retry:mid-conv-system'
           }
           {
             const hintRetry = await contextHint?.onRequestError(

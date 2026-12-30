@@ -10,6 +10,7 @@ import type {
 import {
   afkModeBeta,
   cacheDiagnosisBeta,
+  midConversationSystemBeta,
 } from 'src/constants/betas.js'
 import type { SDKAssistantMessageError } from 'src/entrypoints/agentSdkTypes.js'
 import type {
@@ -523,6 +524,31 @@ export function isCacheDiagnosisBetaRejected(error: unknown): boolean {
     error.status === 400 &&
     error.message.includes(cacheDiagnosisBeta.header) &&
     error.message.includes('anthropic-beta')
+  )
+}
+
+/**
+ * Server rejected a mid-conversation role "system" message: the beta header
+ * itself, or the role in the body.
+ */
+export function isMidConversationSystemRejected(error: unknown): boolean {
+  if (!midConversationSystemBeta) return false
+  if (!(error instanceof APIError) || error.status !== 400) return false
+  const message = error.message
+  if (
+    message.includes(midConversationSystemBeta.header) &&
+    message.includes('anthropic-beta')
+  ) {
+    return true
+  }
+  if (
+    message.includes('Unexpected role') &&
+    message.includes('input message role')
+  ) {
+    return true
+  }
+  return (
+    message.includes('not supported') && /role .{0,2}system/i.test(message)
   )
 }
 

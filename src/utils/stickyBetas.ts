@@ -32,3 +32,10 @@ export function rejectStickyBeta(betas: StickyBetas, beta: BetaHeader): void {
   betas.sent.delete(beta)
   betas.rejected.add(beta)
 }
+
+export function isStickyBetaRejected(
+  betas: StickyBetas,
+  beta: BetaHeader,
+): boolean {
+  return betas.rejected.has(beta)
+}
