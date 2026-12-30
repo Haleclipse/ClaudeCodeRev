@@ -109,6 +109,29 @@ let firstPartyEventLoggerProvider: LoggerProvider | null = null
 // reinitialize1PEventLoggingIfConfigChanged to decide whether a rebuild is
 // needed when GrowthBook refreshes.
 let lastBatchConfig: BatchConfig | null = null
+
+type PreInitEvent = {
+  eventName: string
+  metadata: Record<string, number | boolean | undefined>
+}
+// Events logged before the logger exists wait here (the newest are dropped once
+// it is full) and are replayed by initialize1PEventLogging. null: nothing is
+// buffered any more.
+const MAX_PRE_INIT_EVENTS = 1024
+let preInitQueue: PreInitEvent[] | null = []
+/** For testing: the events waiting for the logger. */
+export function _getPreInitQueueForTesting(): PreInitEvent[] | null {
+  return preInitQueue
+}
+
+/** For testing: back to the state before initialization. */
+export function _reset1PStateForTesting(): void {
+  firstPartyEventLogger = null
+  firstPartyEventLoggerProvider = null
+  lastBatchConfig = null
+  preInitQueue = []
+}
+
 /**
  * Flush and shutdown the 1P event logger.
  * This should be called as the final step before process exit to ensure
@@ -225,7 +248,14 @@ export function logEventTo1P(
     return
   }
 
-  if (!firstPartyEventLogger || isSinkKilled('firstParty')) {
+  if (!firstPartyEventLogger) {
+    if (preInitQueue !== null && preInitQueue.length < MAX_PRE_INIT_EVENTS) {
+      preInitQueue.push({ eventName, metadata })
+    }
+    return
+  }
+
+  if (isSinkKilled('firstParty')) {
     return
   }
 
@@ -241,11 +271,16 @@ export async function logEventTo1PAwaitable(
   eventName: string,
   metadata: Record<string, number | boolean | undefined> = {},
 ): Promise<void> {
-  if (
-    !is1PEventLoggingEnabled() ||
-    !firstPartyEventLogger ||
-    isSinkKilled('firstParty')
-  ) {
+  if (!is1PEventLoggingEnabled()) {
+    return
+  }
+  if (!firstPartyEventLogger) {
+    if (preInitQueue !== null && preInitQueue.length < MAX_PRE_INIT_EVENTS) {
+      preInitQueue.push({ eventName, metadata })
+    }
+    return
+  }
+  if (isSinkKilled('firstParty')) {
     return
   }
   return logEventTo1PAsync(firstPartyEventLogger, eventName, metadata)
@@ -339,6 +374,7 @@ export function initialize1PEventLogging(): void {
   const enabled = is1PEventLoggingEnabled()
 
   if (!enabled) {
+    preInitQueue = null
     if (process.env.USER_TYPE === 'ant') {
       logForDebugging('1P event logging not enabled')
     }
@@ -411,6 +447,14 @@ export function initialize1PEventLogging(): void {
     'com.anthropic.claude_code.events',
     MACRO.VERSION,
   )
+
+  if (preInitQueue !== null) {
+    const queued = preInitQueue
+    preInitQueue = null
+    for (const { eventName, metadata } of queued) {
+      logEventTo1P(eventName, metadata)
+    }
+  }
 }
 
 /**
