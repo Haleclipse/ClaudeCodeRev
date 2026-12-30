@@ -185,12 +185,12 @@ export async function runBridgeLoop(
   // Stored separately from handle.accessToken because the token refresh
   // scheduler overwrites that field with the OAuth token (~3h55m in).
   const sessionIngressTokens = new Map<string, string>()
-  const completedWorkIds = new Set<string>()
   // Live preview tunnels by session; nothing opens one in this build
   const previewTunnels = new Map<
     string,
     { stop(): void; updateAccessToken(token: string): void }
   >()
+  const completedWorkIds = new Set<string>()
   const sessionWorktrees = new Map<string, SessionWorktree>()
   // Sessions that ended as failed (not during shutdown or a fatal exit).
   // Their worktrees are kept and they aren't archived.

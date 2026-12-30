@@ -49,6 +49,8 @@ import { logForDebugging } from '../utils/debug.js'
 import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
 import { isInProtectedNamespace } from '../utils/envUtils.js'
 import { errorMessage } from '../utils/errors.js'
+// Side-effect import; no visible usage.
+import '../utils/privacyLevel.js'
 import { sleep } from '../utils/sleep.js'
 import { truncate } from '../utils/truncate.js'
 import {
