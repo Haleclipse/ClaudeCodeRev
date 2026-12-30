@@ -8,6 +8,7 @@ import { logError } from 'src/utils/log.js'
 import { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../ink/events/paste-event.js'
 import { useClock, useDebouncedCallback } from '../ink.js'
+import { logForDebugging } from '../utils/debug.js'
 import {
   getImageFromClipboard,
   isImageFilePath,
@@ -230,7 +231,10 @@ export function usePasteHandler({
         // Reading an image threw: paste the text and leave the pasting state
         if (!isMountedRef.current) return
         logFeatureBad('input_image_drag', 'read_threw')
-        logError(error)
+        logForDebugging(
+          `Image paste read failed: ${error instanceof Error ? error.message : String(error)}`,
+          { level: 'error' },
+        )
         deliverPastedText(pastedText)
         pastePendingRef.current = false
         returnPendingRef.current = false
