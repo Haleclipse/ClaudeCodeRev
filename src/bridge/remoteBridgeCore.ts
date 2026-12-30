@@ -80,7 +80,7 @@ import {
 import { toCompatSessionId } from './sessionIdCompat.js'
 import {
   clearTrustedDeviceTokenCache,
-  enrollTrustedDeviceIfNeeded,
+  enrollTrustedDevice,
   getTrustedDeviceToken,
   isProactiveEnrollmentDisabled,
   isTrustedDeviceGateEnabled,
@@ -1405,8 +1405,9 @@ export async function fetchRemoteCredentials(
     token,
   )
   // Untrusted-device failure with the gate on: drop the memoized token and
-  // re-read the keychain, enrolling lazily when there is still none. Retry once
-  // if the token changed; a retry with no result keeps the first result.
+  // re-read the keychain, enrolling when there is still none or the rejected
+  // one comes back. Retry once if the token changed; a retry with no result
+  // keeps the first result.
   if (
     isTerminalCredentialsFailure(creds) &&
     creds.reason === 'untrusted_device' &&
@@ -1414,8 +1415,8 @@ export async function fetchRemoteCredentials(
   ) {
     clearTrustedDeviceTokenCache()
     let freshToken = await getTrustedDeviceToken()
-    if (!freshToken) {
-      await enrollTrustedDeviceIfNeeded()
+    if (!freshToken || freshToken === token) {
+      await enrollTrustedDevice()
       freshToken = await getTrustedDeviceToken()
     }
     if (freshToken !== token) {
