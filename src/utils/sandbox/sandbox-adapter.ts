@@ -34,6 +34,8 @@ import {
   logFeatureOk,
   logFeatureSad,
 } from '../../services/analytics/featureHealth.js'
+// Side-effect import; no visible usage.
+import '../../services/analytics/growthbook.js'
 import { logForDebugging } from '../debug.js'
 import { expandPath } from '../path.js'
 import { getPlatform, type Platform } from '../platform.js'
@@ -152,6 +154,10 @@ export function resolveSandboxFilesystemPath(
   // users who worked around #30067 by writing //Users/foo/.cargo in config.
   if (pattern.startsWith('//')) return pattern.slice(1)
   return expandPath(pattern, getSettingsRootPathForSource(source))
+}
+
+export function getTenguSandboxGbConfig() {
+  return {}
 }
 
 /**
