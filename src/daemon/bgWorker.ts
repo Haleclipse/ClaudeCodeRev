@@ -393,6 +393,11 @@ export class BgWorker {
   /** A resize waits for the session to connect (Windows). */
   private resizeDeferred = false
   private lastInputAt?: number
+  private deleteJobDirOnSettle = false
+  /** The job directory goes away with the session. */
+  get shouldDeleteJobDir(): boolean {
+    return this.deleteJobDirOnSettle
+  }
   /** When the worker was taken over from a previous supervisor. */
   private adoptedAt?: number
   private lastRvHeartbeat?: number
@@ -401,12 +406,6 @@ export class BgWorker {
   private replyChain: Promise<unknown> = Promise.resolve()
   /** The outcome recorded for a killed worker. */
   private killOutcome: SettledOutcome = 'killed'
-  private deleteJobDirOnSettle = false
-
-  /** The job directory goes away with the session. */
-  get shouldDeleteJobDir(): boolean {
-    return this.deleteJobDirOnSettle
-  }
 
   get isKilling(): boolean {
     return this.phase.kind === 'retiring' && this.phase.reason === 'reap'
