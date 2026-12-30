@@ -20,7 +20,7 @@ import {
   SandboxRuntimeConfigSchema,
   SandboxViolationStore,
 } from '@anthropic-ai/sandbox-runtime'
-import { rmSync, statSync } from 'fs'
+import { lstatSync, rmSync, statSync } from 'fs'
 import { readFile } from 'fs/promises'
 import { memoize } from 'lodash-es'
 import { join, resolve, sep } from 'path'
@@ -279,9 +279,14 @@ export function convertToSandboxRuntimeConfig(
   // the host and (b) breaks `git log HEAD` inside bwrap ("ambiguous argument").
   // So: if a file exists, denyWrite (ro-bind in place, no stub). If not, scrub
   // it post-command in scrubBareGitRepoFiles() — planted files are gone before
-  // unsandboxed git runs; inside the command, git is itself sandboxed.
+  // unsandboxed git runs; inside the command, git is itself sandboxed. On
+  // macOS the missing HEAD/objects/refs and .git are denyWrite as well.
+  // hooks/ and config are only denyWrite when they exist. A .git file (gitdir
+  // pointer) is denyWrite; a missing .git is scrubbed like the missing files.
   bareGitRepoScrubPaths.length = 0
-  const bareGitRepoFiles = ['HEAD', 'objects', 'refs', 'hooks', 'config']
+  const bareGitRepoFiles = ['HEAD', 'objects', 'refs']
+  const bareGitRepoConfigFiles = ['hooks', 'config']
+  const isMacOS = getPlatform() === 'macos'
   for (const dir of cwd === originalCwd ? [originalCwd] : [originalCwd, cwd]) {
     for (const gitFile of bareGitRepoFiles) {
       const p = resolve(dir, gitFile)
@@ -291,7 +296,24 @@ export function convertToSandboxRuntimeConfig(
         denyWrite.push(p)
       } catch {
         bareGitRepoScrubPaths.push(p)
+        if (isMacOS) denyWrite.push(p)
       }
+    }
+    for (const gitFile of bareGitRepoConfigFiles) {
+      const p = resolve(dir, gitFile)
+      try {
+        // eslint-disable-next-line custom-rules/no-sync-fs -- refreshConfig() must be sync
+        statSync(p)
+        denyWrite.push(p)
+      } catch {}
+    }
+    const dotGit = resolve(dir, '.git')
+    try {
+      // eslint-disable-next-line custom-rules/no-sync-fs -- refreshConfig() must be sync
+      if (lstatSync(dotGit).isFile()) denyWrite.push(dotGit)
+    } catch {
+      bareGitRepoScrubPaths.push(dotGit)
+      if (isMacOS) denyWrite.push(dotGit)
     }
   }
 
@@ -441,13 +463,15 @@ const bareGitRepoScrubPaths: string[] = []
 /**
  * Delete bare-repo files planted at cwd during a sandboxed command, before
  * Claude's unsandboxed git calls can see them. See the SECURITY block above
- * bareGitRepoFiles. anthropics/claude-code#29316.
+ * bareGitRepoFiles. anthropics/claude-code#29316. HEAD and .git are not
+ * removed recursively.
  */
 function scrubBareGitRepoFiles(): void {
   for (const p of bareGitRepoScrubPaths) {
+    const name = p.slice(p.lastIndexOf(sep) + 1)
     try {
       // eslint-disable-next-line custom-rules/no-sync-fs -- cleanupAfterCommand must be sync (Shell.ts:367)
-      rmSync(p, { recursive: true })
+      rmSync(p, { recursive: name !== 'HEAD' && name !== '.git' })
       logForDebugging(`[Sandbox] scrubbed planted bare-repo file: ${p}`)
     } catch {
       // ENOENT is the expected common case — nothing was planted
