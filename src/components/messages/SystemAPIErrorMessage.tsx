@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useReducer } from 'react'
-import { Box, Text } from 'src/ink.js'
+import { Box, Text, useInterval } from 'src/ink.js'
 import {
   extractConnectionErrorDetails,
   formatAPIError,
@@ -14,7 +14,6 @@ import {
 import 'src/services/rateLimitMessages.js'
 import type { SystemAPIErrorMessage } from 'src/types/message.js'
 import { formatDuration, formatResetTime } from 'src/utils/format.js'
-import { useInterval } from 'usehooks-ts'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
 import { LinkifiedText } from '../LinkifiedText.js'
 import { MessageResponse } from '../MessageResponse.js'

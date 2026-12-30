@@ -5,10 +5,9 @@ import {
   logFeatureSad,
 } from 'src/services/analytics/featureHealth.js'
 import { logError } from 'src/utils/log.js'
-import { useDebounceCallback } from 'usehooks-ts'
 import { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../ink/events/paste-event.js'
-import { useClock } from '../ink.js'
+import { useClock, useDebouncedCallback } from '../ink.js'
 import {
   getImageFromClipboard,
   isImageFilePath,
@@ -97,7 +96,7 @@ export function usePasteHandler({
       })
   }, [onImagePaste])
 
-  const checkClipboardForImage = useDebounceCallback(
+  const checkClipboardForImage = useDebouncedCallback(
     checkClipboardForImageImpl,
     CLIPBOARD_CHECK_DEBOUNCE_MS,
   )

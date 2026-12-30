@@ -1,9 +1,9 @@
 import { randomUUID } from 'crypto'
 import { useCallback, useEffect, useRef } from 'react'
-import { useInterval } from 'usehooks-ts'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import { TEAMMATE_MESSAGE_TAG } from '../constants/xml.js'
 import { useTerminalNotification } from '../ink/useTerminalNotification.js'
+import { useInterval } from '../ink.js'
 import { sendNotification } from '../services/notifier.js'
 import type { AppState } from '../state/AppStateStore.js'
 import {

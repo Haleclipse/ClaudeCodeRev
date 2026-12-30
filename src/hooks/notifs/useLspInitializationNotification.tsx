@@ -1,9 +1,8 @@
 import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useInterval } from 'usehooks-ts'
 import { getIsRemoteMode, getIsScrollDraining } from '../../bootstrap/state.js'
 import { useNotifications } from '../../context/notifications.js'
-import { Text } from '../../ink.js'
+import { Text, useInterval } from '../../ink.js'
 import {
   getInitializationStatus,
   getLspServerManager,

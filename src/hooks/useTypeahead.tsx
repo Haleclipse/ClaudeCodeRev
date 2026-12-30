@@ -4,7 +4,6 @@ import { getIsRemoteMode } from 'src/bootstrap/state.js'
 import { useNotifications } from 'src/context/notifications.js'
 import { Text } from 'src/ink.js'
 import { logEvent } from 'src/services/analytics/index.js'
-import { useDebounceCallback } from 'usehooks-ts'
 import { type Command, getCommandName } from '../commands.js'
 import {
   getModeFromInput,
@@ -19,6 +18,7 @@ import {
   useRegisterOverlay,
 } from '../context/overlayContext.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import { useDebouncedCallback } from '../ink.js'
 import {
   useOptionalKeybindingContext,
   useRegisterKeybindingContext,
@@ -766,7 +766,7 @@ export function useTypeahead({
   // key-repeat (~33ms) so held-delete/backspace coalesces into one search
   // instead of stuttering on each repeated key. The search itself is ~8–15ms
   // on a 270k-file index.
-  const debouncedFetchFileSuggestions = useDebounceCallback(
+  const debouncedFetchFileSuggestions = useDebouncedCallback(
     fetchFileSuggestions,
     50,
   )
@@ -797,7 +797,7 @@ export function useTypeahead({
 
   // First keystroke after # needs the MCP round-trip; subsequent keystrokes
   // that share the same first-word segment hit the cache synchronously.
-  const debouncedFetchSlackChannels = useDebounceCallback(
+  const debouncedFetchSlackChannels = useDebouncedCallback(
     fetchSlackChannels,
     150,
   )
@@ -831,7 +831,7 @@ export function useTypeahead({
     [setSuggestionsState],
   )
 
-  const debouncedFetchSlashTemplateSuggestions = useDebounceCallback(
+  const debouncedFetchSlashTemplateSuggestions = useDebouncedCallback(
     fetchSlashTemplateSuggestions,
     150,
   )

@@ -3,8 +3,7 @@ import { join } from 'path'
 import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
-import { useInterval } from 'usehooks-ts'
-import { Box, Text } from '../ink.js'
+import { Box, Text, useInterval } from '../ink.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import {
   getLatestVersionForHomebrew,
