@@ -14,10 +14,7 @@ import {
   setLastApiCompletionTimestamp,
 } from 'src/bootstrap/state.js'
 import type { QueryChainTracking } from 'src/Tool.js'
-import {
-  type ConnectorTextBlock,
-  isConnectorTextBlock,
-} from 'src/types/connectorText.js'
+import { isConnectorTextBlock } from 'src/types/connectorText.js'
 import type { AssistantMessage } from 'src/types/message.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import type { EffortLevel } from 'src/utils/effort.js'
@@ -728,7 +725,6 @@ export function logAPISuccessAndDuration({
           scheduleOffered ||= SCHEDULE_OFFER_PATTERN.test(block.text)
         } else if (feature('CONNECTOR_TEXT') && isConnectorTextBlock(block)) {
           connectorCount++
-          connectorLength += (block as ConnectorTextBlock).connector_text.length
         } else if (block.type === 'thinking') {
           thinkingLen += block.thinking.length
           hasThinking = true
