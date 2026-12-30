@@ -14,14 +14,15 @@
 import type { ClientRequest, IncomingMessage } from 'http'
 import WebSocket from 'ws'
 import { getOauthConfig } from '../constants/oauth.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
   isAnthropicAuthEnabled,
 } from '../utils/auth.js'
 import { logForDebugging } from '../utils/debug.js'
+import { isEnvTruthy } from '../utils/envUtils.js'
 import { getClientPlatform, getUserAgent } from '../utils/http.js'
-import { logError } from '../utils/log.js'
 import { getWebSocketTLSOptions } from '../utils/mtls.js'
 import { getWebSocketProxyUrl } from '../utils/proxy.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
@@ -88,6 +89,7 @@ type VoiceStreamTranscriptError = {
 
 type VoiceStreamMessage =
   | VoiceStreamTranscriptText
+  | { type: 'TranscriptInterim'; data: string }
   | VoiceStreamTranscriptEndpoint
   | VoiceStreamTranscriptError
   | { type: 'error'; message?: string }
@@ -103,6 +105,14 @@ export function isVoiceStreamAvailable(): boolean {
   }
   const tokens = getClaudeAIOAuthTokens()
   return tokens !== null && tokens.accessToken !== null
+}
+
+/** Whether to ask the server to forward interim transcripts while typing. */
+export function isTypedInterimsEnabled(): boolean {
+  if (isEnvTruthy(process.env.CLAUDE_CODE_VOICE_FORWARD_INTERIMS_TYPED)) {
+    return true
+  }
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_brick_follow', false)
 }
 
 // ─── Connection ────────────────────────────────────────────────────────
@@ -140,6 +150,7 @@ export async function connectVoiceStream(
     )
   }
 
+  const forwardTypedInterims = isTypedInterimsEnabled()
   const params = new URLSearchParams({
     encoding: 'linear16',
     sample_rate: '16000',
@@ -148,6 +159,7 @@ export async function connectVoiceStream(
     utterance_end_ms: '1000',
     language: options?.language ?? 'en',
     use_conversation_engine: 'true',
+    ...(forwardTypedInterims && { forward_interims: 'typed' }),
     stt_provider: 'deepgram-nova3',
   })
 
@@ -349,9 +361,10 @@ export async function connectVoiceStream(
     }
 
     switch (msg.type) {
+      case 'TranscriptInterim':
       case 'TranscriptText': {
         const transcript = msg.data
-        logForDebugging(`[voice_stream] TranscriptText: "${transcript ?? ''}"`)
+        logForDebugging(`[voice_stream] ${msg.type}: "${transcript ?? ''}"`)
         // Data arrived after CloseStream — disarm the no-data timer so
         // a slow-but-real flush isn't cut off. Only disarm once finalized
         // (CloseStream sent); pre-CloseStream data racing the deferred
@@ -494,8 +507,9 @@ export async function connectVoiceStream(
   }
 
   ws.on('error', (err: Error) => {
-    logError(err)
-    logForDebugging(`[voice_stream] WebSocket error: ${err.message}`)
+    logForDebugging(`[voice_stream] WebSocket error: ${err.message}`, {
+      level: 'error',
+    })
     if (!finalizing) {
       callbacks.onError(`Voice stream connection error: ${err.message}`)
     }
