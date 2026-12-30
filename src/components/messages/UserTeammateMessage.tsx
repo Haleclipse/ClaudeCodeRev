@@ -2,11 +2,12 @@ import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import figures from 'figures'
 import * as React from 'react'
 import { TEAMMATE_MESSAGE_TAG } from '../../constants/xml.js'
-import { Ansi, Box, Text, type TextProps } from '../../ink.js'
+import { Box, Text, type TextProps } from '../../ink.js'
 import { toInkColor } from '../../utils/ink.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import { isShutdownApproved } from '../../utils/teammateMailbox.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
+import { Markdown } from '../Markdown.js'
 import { MessageResponse } from '../MessageResponse.js'
 import { tryRenderPlanApprovalMessage } from './PlanApprovalMessage.js'
 import { tryRenderShutdownMessage } from './ShutdownMessage.js'
@@ -15,7 +16,6 @@ import { tryRenderTaskAssignmentMessage } from './TaskAssignmentMessage.js'
 type Props = {
   addMargin: boolean
   param: TextBlockParam
-  isTranscriptMode?: boolean
 }
 
 type ParsedMessage = {
@@ -62,7 +62,6 @@ function getDisplayName(teammateId: string): string {
 export function UserTeammateMessage({
   addMargin,
   param: { text },
-  isTranscriptMode,
 }: Props): React.ReactNode {
   const messages = parseTeammateMessages(text).filter(msg => {
     // Pre-filter shutdown lifecycle messages to avoid empty wrapper
@@ -163,7 +162,6 @@ export function UserTeammateMessage({
             inkColor={inkColor}
             content={msg.content}
             summary={msg.summary}
-            isTranscriptMode={isTranscriptMode}
           />
         )
       })}
@@ -176,7 +174,6 @@ type TeammateMessageContentProps = {
   inkColor: TextProps['color']
   content: string
   summary?: string
-  isTranscriptMode?: boolean
 }
 
 export function TeammateMessageContent({
@@ -184,7 +181,6 @@ export function TeammateMessageContent({
   inkColor,
   content,
   summary,
-  isTranscriptMode,
 }: TeammateMessageContentProps): React.ReactNode {
   return (
     <Box flexDirection="column" marginTop={1}>
@@ -192,11 +188,9 @@ export function TeammateMessageContent({
         <Text color={inkColor}>{`@${displayName}${figures.pointer}`}</Text>
         {summary && <Text> {summary}</Text>}
       </Box>
-      {isTranscriptMode && (
+      {content && (
         <Box paddingLeft={2}>
-          <Text>
-            <Ansi>{content}</Ansi>
-          </Text>
+          <Markdown>{content}</Markdown>
         </Box>
       )}
     </Box>

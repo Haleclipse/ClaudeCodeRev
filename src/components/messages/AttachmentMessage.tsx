@@ -128,7 +128,6 @@ export function AttachmentMessage({
               inkColor={inkColor}
               content={formattedContent}
               summary={msg.summary}
-              isTranscriptMode={isTranscriptMode}
             />
           )
         })}

@@ -111,7 +111,7 @@ export function UserTextMessage({
   // takes in the bundle
   if (!!(0 as number)) {
     return (
-      <UserTeammateMessage
+      <UserPromptMessage
         addMargin={addMargin}
         param={param}
         isTranscriptMode={isTranscriptMode}
@@ -138,13 +138,7 @@ export function UserTextMessage({
     isAgentSwarmsEnabled() &&
     param.text.includes(`<${TEAMMATE_MESSAGE_TAG}`)
   ) {
-    return (
-      <UserTeammateMessage
-        addMargin={addMargin}
-        param={param}
-        isTranscriptMode={isTranscriptMode}
-      />
-    )
+    return <UserTeammateMessage addMargin={addMargin} param={param} />
   }
 
   // Task notifications (agent completions, bash completions, etc.)
@@ -204,7 +198,7 @@ export function UserTextMessage({
   }
   if (!!(0 as number)) {
     return (
-      <UserTeammateMessage
+      <UserPromptMessage
         addMargin={addMargin}
         param={param}
         isTranscriptMode={isTranscriptMode}
