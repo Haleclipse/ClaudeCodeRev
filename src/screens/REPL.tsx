@@ -41,6 +41,9 @@ import {
   useTerminalFocus,
   useTerminalTitle,
   useTabStatus,
+  useClock,
+  useInterval,
+  useTimeout,
 } from '../ink.js'
 import type { DOMElement } from '../ink.js'
 import type { SDKSystemMessage } from '../entrypoints/agentSdkTypes.js'
@@ -872,6 +875,7 @@ function TranscriptSearchBar({
     onExit: () => onClose(query),
     onCancel,
   })
+  const clock = useClock()
   // Index warm-up runs before the query effect so it measures the real
   // cost — otherwise setSearchQuery fills the cache first and warm
   // reports ~0ms while the user felt the actual lag.
@@ -901,7 +905,7 @@ function TranscriptSearchBar({
         setIndexStatus(null)
       } else {
         setIndexStatus({ ms })
-        setTimeout(() => alive && setIndexStatus(null), 2000)
+        clock.setTimeout(() => alive && setIndexStatus(null), 2000)
       }
     })
     return () => {
@@ -991,15 +995,12 @@ function AnimatedTerminalTitle({
 }): null {
   const terminalFocused = useTerminalFocus()
   const [frame, setFrame] = useState(0)
-  useEffect(() => {
-    if (disabled || noPrefix || !isAnimating || !terminalFocused) return
-    const interval = setInterval(
-      setFrame => setFrame(f => (f + 1) % TITLE_ANIMATION_FRAMES.length),
-      TITLE_ANIMATION_INTERVAL_MS,
-      setFrame,
-    )
-    return () => clearInterval(interval)
-  }, [disabled, noPrefix, isAnimating, terminalFocused])
+  useInterval(
+    () => setFrame(f => (f + 1) % TITLE_ANIMATION_FRAMES.length),
+    disabled || noPrefix || !isAnimating || !terminalFocused
+      ? null
+      : TITLE_ANIMATION_INTERVAL_MS,
+  )
   const prefix = isAnimating
     ? (TITLE_ANIMATION_FRAMES[frame] ?? TITLE_STATIC_PREFIX)
     : TITLE_STATIC_PREFIX
@@ -1083,6 +1084,7 @@ export function REPL({
   thinkingConfig,
 }: Props): React.ReactNode {
   const isRemoteSession = !!remoteSessionConfig
+  const clock = useClock()
 
   // Env-var gates hoisted to mount-time — isEnvTruthy does toLowerCase+trim+
   // includes, and these were on the render path (hot during PageUp spam).
@@ -1240,9 +1242,7 @@ export function REPL({
   // the stable setState would otherwise stamp a ghost toast into the next
   // session). Also clears any pending 4s auto-clear.
   const editorGenRef = useRef(0)
-  const editorTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  )
+  const editorTimerRef = useRef<(() => void) | undefined>(undefined)
   const editorRenderingRef = useRef(false)
   const { addNotification, removeNotification } = useNotifications()
 
@@ -1327,10 +1327,7 @@ export function REPL({
     void performStartupChecks(setAppState)
   }, [setAppState, isRemoteSession])
 
-  useEffect(() => {
-    const timer = setTimeout(logTerminalProbe, 500)
-    return () => clearTimeout(timer)
-  }, [])
+  useTimeout(logTerminalProbe, 500, [])
 
   // Allow Claude in Chrome MCP to send prompts through MCP notifications
   // and sync permission mode changes to the Chrome extension
@@ -1426,13 +1423,12 @@ export function REPL({
       const elapsed = Date.now() - streamingThinking.streamingEndedAt
       const remaining = 30000 - elapsed
       if (remaining > 0) {
-        const timer = setTimeout(setStreamingThinking, remaining, null)
-        return () => clearTimeout(timer)
+        return clock.setTimeout(() => setStreamingThinking(null), remaining)
       } else {
         setStreamingThinking(null)
       }
     }
-  }, [streamingThinking])
+  }, [streamingThinking, clock])
 
   const [abortController, setAbortController] =
     useState<AbortController | null>(null)
@@ -2552,29 +2548,23 @@ export function REPL({
       const config = getGlobalConfig()
       const count = config.autoPermissionsNotificationCount ?? 0
       if (count >= 3) return
-      const timer = setTimeout(
-        (ref, setMessages) => {
-          ref.current = true
-          saveGlobalConfig(prev => {
-            const prevCount = prev.autoPermissionsNotificationCount ?? 0
-            if (prevCount >= 3) return prev
-            return {
-              ...prev,
-              autoPermissionsNotificationCount: prevCount + 1,
-            }
-          })
-          setMessages(prev => [
+      return clock.setTimeout(() => {
+        safeYoloMessageShownRef.current = true
+        saveGlobalConfig(prev => {
+          const prevCount = prev.autoPermissionsNotificationCount ?? 0
+          if (prevCount >= 3) return prev
+          return {
             ...prev,
-            createSystemMessage(AUTO_MODE_DESCRIPTION, 'warning'),
-          ])
-        },
-        800,
-        safeYoloMessageShownRef,
-        setMessages,
-      )
-      return () => clearTimeout(timer)
+            autoPermissionsNotificationCount: prevCount + 1,
+          }
+        })
+        setMessages(prev => [
+          ...prev,
+          createSystemMessage(AUTO_MODE_DESCRIPTION, 'warning'),
+        ])
+      }, 800)
     }
-  }, [toolPermissionContext.mode, setMessages])
+  }, [toolPermissionContext.mode, setMessages, clock])
 
   // If worktree creation was slow and sparse-checkout isn't configured,
   // nudge the user toward settings.worktree.sparsePaths.
@@ -4792,13 +4782,9 @@ export function REPL({
       }
 
       // Reset ref after a delay to allow new initial messages
-      setTimeout(
-        ref => {
-          ref.current = false
-        },
-        100,
-        initialMessageRef,
-      )
+      clock.setTimeout(() => {
+        initialMessageRef.current = false
+      }, 100)
     }
 
     void processInitialMessage(pending)
@@ -4810,6 +4796,7 @@ export function REPL({
     onQuery,
     mainLoopModel,
     tools,
+    clock,
   ])
 
   const onSubmit = useCallback(
@@ -5930,50 +5917,34 @@ export function REPL({
     if (lastQueryCompletionTime === 0) return
 
     // Set timeout to check idle state
-    const timer = setTimeout(
-      (
-        lastQueryCompletionTime,
-        isLoading,
-        toolJSX,
-        focusedInputDialogRef,
-        terminal,
-      ) => {
-        // Check if user has interacted since the response ended
-        const lastUserInteraction = getLastInteractionTime()
+    return clock.setTimeout(() => {
+      // Check if user has interacted since the response ended
+      const lastUserInteraction = getLastInteractionTime()
 
-        if (lastUserInteraction > lastQueryCompletionTime) {
-          // User has interacted since Claude finished - they're not idle, don't notify
-          return
-        }
+      if (lastUserInteraction > lastQueryCompletionTime) {
+        // User has interacted since Claude finished - they're not idle, don't notify
+        return
+      }
 
-        // User hasn't interacted since response ended, check other conditions
-        const idleTimeSinceResponse = Date.now() - lastQueryCompletionTime
-        if (
-          !isLoading &&
-          !toolJSX &&
-          // Use ref to get current dialog state, avoiding stale closure
-          focusedInputDialogRef.current === undefined &&
-          idleTimeSinceResponse >= getGlobalConfig().messageIdleNotifThresholdMs
-        ) {
-          void sendNotification(
-            {
-              message: 'Claude is waiting for your input',
-              notificationType: 'idle_prompt',
-            },
-            terminal,
-          )
-        }
-      },
-      getGlobalConfig().messageIdleNotifThresholdMs,
-      lastQueryCompletionTime,
-      isLoading,
-      toolJSX,
-      focusedInputDialogRef,
-      terminal,
-    )
-
-    return () => clearTimeout(timer)
-  }, [isLoading, toolJSX, submitCount, lastQueryCompletionTime, terminal])
+      // User hasn't interacted since response ended, check other conditions
+      const idleTimeSinceResponse = Date.now() - lastQueryCompletionTime
+      if (
+        !isLoading &&
+        !toolJSX &&
+        // Use ref to get current dialog state, avoiding stale closure
+        focusedInputDialogRef.current === undefined &&
+        idleTimeSinceResponse >= getGlobalConfig().messageIdleNotifThresholdMs
+      ) {
+        void sendNotification(
+          {
+            message: 'Claude is waiting for your input',
+            notificationType: 'idle_prompt',
+          },
+          terminal,
+        )
+      }
+    }, getGlobalConfig().messageIdleNotifThresholdMs)
+  }, [isLoading, toolJSX, submitCount, lastQueryCompletionTime, terminal, clock])
 
   // Idle-return hint: show notification when idle threshold is exceeded.
   // Timer fires after the configured idle period; notification persists until
@@ -5995,52 +5966,51 @@ export function REPL({
     const elapsed = Date.now() - lastQueryCompletionTime
     const remaining = idleThresholdMs - elapsed
 
-    const timer = setTimeout(
-      (lqct, addNotif, msgsRef, hintRef) => {
-        if (msgsRef.current.length === 0) return
-        const totalTokens = tokenCountWithEstimation(
-          getMessagesAfterCompactBoundary(msgsRef.current),
-        )
-        const formattedTokens = formatTokens(totalTokens)
-        const idleMinutes = (Date.now() - lqct) / 60_000
-        addNotif({
-          key: 'idle-return-hint',
-          jsx: (
-            <>
-              <Text dimColor>new task? </Text>
-              <Text color="suggestion">/clear</Text>
-              <Text dimColor> to save </Text>
-              <Text color="suggestion">{formattedTokens} tokens</Text>
-            </>
-          ),
-          priority: 'medium',
-          // Persist until submit — the hint fires at T+75min idle, user may
-          // not return for hours. removeNotification in useEffect cleanup
-          // handles dismissal. 0x7FFFFFFF = setTimeout max (~24.8 days).
-          timeoutMs: 0x7fffffff,
-        })
-        hintRef.current = true
-        logEvent('tengu_idle_return_action', {
-          action:
-            'hint_shown' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          idleMinutes: Math.round(idleMinutes),
-          messageCount: msgsRef.current.length,
-          contextTokens: totalTokens,
-        })
-      },
-      Math.max(0, remaining),
-      lastQueryCompletionTime,
-      addNotification,
-      messagesRef,
-      idleHintShownRef,
-    )
+    const cancel = clock.setTimeout(() => {
+      if (messagesRef.current.length === 0) return
+      const totalTokens = tokenCountWithEstimation(
+        getMessagesAfterCompactBoundary(messagesRef.current),
+      )
+      const formattedTokens = formatTokens(totalTokens)
+      const idleMinutes = (Date.now() - lastQueryCompletionTime) / 60_000
+      addNotification({
+        key: 'idle-return-hint',
+        jsx: (
+          <>
+            <Text dimColor>new task? </Text>
+            <Text color="suggestion">/clear</Text>
+            <Text dimColor> to save </Text>
+            <Text color="suggestion">{formattedTokens} tokens</Text>
+          </>
+        ),
+        priority: 'medium',
+        // Persist until submit — the hint fires at T+75min idle, user may
+        // not return for hours. removeNotification in useEffect cleanup
+        // handles dismissal. 0x7FFFFFFF = setTimeout max (~24.8 days).
+        timeoutMs: 0x7fffffff,
+      })
+      idleHintShownRef.current = true
+      logEvent('tengu_idle_return_action', {
+        action:
+          'hint_shown' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        idleMinutes: Math.round(idleMinutes),
+        messageCount: messagesRef.current.length,
+        contextTokens: totalTokens,
+      })
+    }, Math.max(0, remaining))
 
     return () => {
-      clearTimeout(timer)
+      cancel()
       removeNotification('idle-return-hint')
       idleHintShownRef.current = false
     }
-  }, [lastQueryCompletionTime, isLoading, addNotification, removeNotification])
+  }, [
+    lastQueryCompletionTime,
+    isLoading,
+    addNotification,
+    removeNotification,
+    clock,
+  ])
   useIdleUpsellNotification(lastQueryCompletionTime, isLoading)
   useRoutineFiredNotification()
 
@@ -6401,7 +6371,7 @@ export function REPL({
       const gen = editorGenRef.current
       const setStatus = (s: string): void => {
         if (gen !== editorGenRef.current) return
-        clearTimeout(editorTimerRef.current)
+        editorTimerRef.current?.()
         setEditorStatus(s)
       }
       setStatus(`rendering ${messages.length} messages…`)
@@ -6436,7 +6406,10 @@ export function REPL({
         }
         editorRenderingRef.current = false
         if (gen !== editorGenRef.current) return
-        editorTimerRef.current = setTimeout(s => s(''), 4000, setEditorStatus)
+        editorTimerRef.current = clock.setTimeout(
+          () => setEditorStatus(''),
+          4000,
+        )
       })()
     }
   }
@@ -6453,7 +6426,7 @@ export function REPL({
       setSearchCurrent(0)
       setSearchOpen(false)
       editorGenRef.current++
-      clearTimeout(editorTimerRef.current)
+      editorTimerRef.current?.()
       setDumpMode(false)
       setTranscriptHelpOpen(false)
       setEditorStatus('')
