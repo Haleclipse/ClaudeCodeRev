@@ -1,4 +1,5 @@
 import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
+import { FILE_EDIT_TOOL_NAME } from '../FileEditTool/constants.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 
 export const FILE_WRITE_TOOL_NAME = 'Write'
@@ -10,10 +11,9 @@ function getPreReadInstruction(): string {
 
 export function getWriteToolDescription(model?: string): string {
   if (isLeanPromptEnabled(model)) {
-    return `Writes a file to the local filesystem. Overwrites if the file exists.
+    return `Writes a file to the local filesystem, overwriting if one exists.
 
-- If the file already exists, you must ${FILE_READ_TOOL_NAME} it first in this conversation or the call will fail.
-- Prefer Edit for modifying existing files \u2014 it only sends the diff.`
+When to use: creating a new file, or fully replacing one you've already ${FILE_READ_TOOL_NAME}. Overwriting an existing file you haven't ${FILE_READ_TOOL_NAME} will fail. For partial changes, use ${FILE_EDIT_TOOL_NAME} instead.`
   }
   return `Writes a file to the local filesystem.
 

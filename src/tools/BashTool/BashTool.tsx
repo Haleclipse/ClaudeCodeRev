@@ -90,6 +90,7 @@ import {
   PREVIEW_SIZE_BYTES,
 } from '../../utils/toolResultStorage.js'
 import { userFacingName as fileEditUserFacingName } from '../FileEditTool/UI.js'
+import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 import { isMonitorToolEnabled } from '../MonitorTool/prompt.js'
 import {
   getGhRateLimitHint,
@@ -910,7 +911,7 @@ export const BashTool = buildTool({
       } else if (backgroundedByUser) {
         backgroundInfo = `Command was manually backgrounded by user with ID: ${backgroundTaskId}. Output is being written to: ${outputPath}`
       } else {
-        backgroundInfo = `Command running in background with ID: ${backgroundTaskId}. Output is being written to: ${outputPath}`
+        backgroundInfo = `Command running in background with ID: ${backgroundTaskId}. Output is being written to: ${outputPath}. You will be notified when it completes. To check interim output, use ${FILE_READ_TOOL_NAME} on that file path.`
       }
     }
 

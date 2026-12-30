@@ -328,7 +328,9 @@ function getUsingYourToolsSection(enabledTools: Set<string>): string {
   return [`# Using your tools`, ...prependBullets(items)].join(`\n`)
 }
 
-function getAgentToolSection(): string {
+// Lean prompts leave the Agent tool to its own description
+function getAgentToolSection(isLean: boolean): string | null {
+  if (isLean) return null
   return isForkSubagentEnabled()
     ? `Calling ${AGENT_TOOL_NAME} without a subagent_type creates a fork, which runs in the background and keeps its tool output out of your context \u2014 so you can keep chatting with the user while it works. Reach for it when research or multi-step implementation work would otherwise fill your context with raw output you won't need again. **If you ARE the fork** \u2014 execute directly; do not re-delegate.`
     : `Use the ${AGENT_TOOL_NAME} tool with specialized agents when the task at hand matches the agent's description. Subagents are valuable for parallelizing independent queries or for protecting the main context window from excessive results, but they should not be used excessively when not needed. Importantly, avoid duplicating work that subagents are already doing - if you delegate research to a subagent, do not also perform the same searches yourself.`
@@ -367,6 +369,7 @@ function getDiscoverSkillsGuidance(): string | null {
 function getSessionSpecificGuidanceSection(
   enabledTools: Set<string>,
   skillToolCommands: Command[],
+  isLean: boolean,
 ): string | null {
   const skillAllowlist = getSessionSkillAllowlist()
   const hasSkillTool = enabledTools.has(SKILL_TOOL_NAME)
@@ -386,8 +389,9 @@ function getSessionSpecificGuidanceSection(
       : `If you need the user to run a shell command themselves (e.g., an interactive login like \`gcloud auth login\`), suggest they type \`! <command>\` in the prompt — the \`!\` prefix runs the command in this session so its output lands directly in the conversation.`,
     // isForkSubagentEnabled() reads getIsNonInteractiveSession() — must be
     // post-boundary or it fragments the static prefix on session type.
-    hasAgentTool ? getAgentToolSection() : null,
-    ...(hasAgentTool &&
+    hasAgentTool ? getAgentToolSection(isLean) : null,
+    ...(!isLean &&
+    hasAgentTool &&
     areExplorePlanAgentsEnabled() &&
     !isForkSubagentEnabled()
       ? [
@@ -516,8 +520,8 @@ export async function getSystemPrompt(
       `thinking_guidance:${isThinkingReminderEnabled(model) ? 'on' : 'off'}`,
       () => getThinkingGuidanceSection(model),
     ),
-    systemPromptSection('session_guidance', () =>
-      getSessionSpecificGuidanceSection(enabledTools, skillToolCommands),
+    systemPromptSection(`session_guidance${sectionSuffix}`, () =>
+      getSessionSpecificGuidanceSection(enabledTools, skillToolCommands, isLean),
     ),
     // excludeDynamicSections: the per-machine parts move to the first user
     // message (getExcludedDynamicSectionsContent); the memory instructions
