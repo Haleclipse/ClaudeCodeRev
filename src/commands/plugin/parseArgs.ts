@@ -8,6 +8,8 @@ export type ParsedCommand =
   | { type: 'enable'; plugin?: string }
   | { type: 'disable'; plugin?: string }
   | { type: 'validate'; path?: string }
+  // parsePluginArgs never produces this: `eval` opens the menu
+  | { type: 'eval'; target?: string }
   | {
       type: 'tag'
       path?: string
@@ -86,6 +88,9 @@ export function parsePluginArgs(args?: string): ParsedCommand {
       const target = parts.slice(1).join(' ').trim()
       return { type: 'validate', path: target || undefined }
     }
+
+    case 'eval':
+      return { type: 'menu' }
 
     case 'tag': {
       const knownFlags = new Set(['--push', '--dry-run', '--force', '-f'])

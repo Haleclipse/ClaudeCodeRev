@@ -191,3 +191,17 @@ export const getGitEmail = memoize(async (): Promise<string | undefined> => {
     ? result.stdout.trim()
     : undefined
 })
+
+/**
+ * Get the user's git name from `git config user.name`.
+ * Memoized so the subprocess only spawns once per process.
+ */
+export const getGitUserName = memoize(async (): Promise<string | undefined> => {
+  const result = await execaShell('git config --get user.name', {
+    reject: false,
+    cwd: getCwd(),
+  })
+  return result.exitCode === 0 && result.stdout
+    ? result.stdout.trim()
+    : undefined
+})

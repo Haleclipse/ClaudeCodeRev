@@ -4,7 +4,7 @@
  */
 /* eslint-disable custom-rules/no-process-exit -- CLI subcommand handlers intentionally exit */
 import figures from 'figures'
-import { basename, dirname } from 'path'
+import { basename, dirname, join, relative, resolve } from 'path'
 import React, { Suspense, use } from 'react'
 import { setUseCoworkPlugins } from '../../bootstrap/state.js'
 import type { Root } from '../../ink.js'
@@ -46,6 +46,7 @@ import { errorMessage, isFsInaccessible } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { logError } from '../../utils/log.js'
 import { getMainLoopModel } from '../../utils/model/model.js'
+import { shortenHomePath } from '../../utils/path.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import { formatDependencyCountSuffix } from '../../utils/plugins/dependencyResolver.js'
 import { getInstallCounts } from '../../utils/plugins/installCounts.js'
@@ -80,10 +81,20 @@ import {
   loadAllPlugins,
 } from '../../utils/plugins/pluginLoader.js'
 import {
+  areLocalPluginDirsAllowedByPolicy,
+  getLocalPluginDirsBlockedMessage,
+} from '../../utils/plugins/pluginPolicy.js'
+import {
   executePluginTag,
   getPluginTagMessage,
   planPluginTag,
 } from '../../utils/plugins/pluginTag.js'
+import {
+  buildPluginScaffold,
+  SCAFFOLD_COMPONENTS,
+  validateScaffoldName,
+  writePluginScaffold,
+} from '../../utils/plugins/scaffoldPlugin.js'
 import type { PluginSource } from '../../utils/plugins/schemas.js'
 import {
   type ValidationResult,
@@ -94,6 +105,7 @@ import { jsonStringify } from '../../utils/slowOperations.js'
 import { RenderOnceAndExit } from '../../utils/staticRender.js'
 import { plural } from '../../utils/stringUtils.js'
 import { buildPluginIdAttributionFields } from '../../utils/telemetry/pluginTelemetry.js'
+import { getGitEmail, getGitUserName } from '../../utils/user.js'
 import { cliError, cliOk } from '../exit.js'
 
 // Re-export for main.tsx to reference in option definitions
@@ -298,6 +310,117 @@ function renderLinesAndExit(
     </RenderOnceAndExit>,
   )
   void root.waitUntilExit().then(() => process.exit(exitCode))
+}
+
+// plugin init
+export async function pluginInitHandler(
+  root: Root,
+  name: string,
+  options: {
+    description?: string
+    author?: string
+    authorEmail?: string
+    with?: string[]
+    force?: boolean
+  },
+): Promise<void> {
+  const lines: string[] = []
+  const nameError = validateScaffoldName(name)
+  if (nameError) {
+    logFeatureBad('cli_plugin_init', 'invalid_name')
+    lines.push(`${figures.cross} Invalid plugin name "${name}": ${nameError}`)
+    renderLinesAndExit(root, lines, 1)
+    return
+  }
+  const components: string[] = []
+  for (const component of options.with ?? []) {
+    if (SCAFFOLD_COMPONENTS.includes(component)) {
+      components.push(component)
+    } else {
+      logFeatureBad('cli_plugin_init', 'invalid_component')
+      lines.push(
+        `${figures.cross} Unknown --with component "${component}". Valid: ${SCAFFOLD_COMPONENTS.join(', ')}`,
+      )
+      renderLinesAndExit(root, lines, 1)
+      return
+    }
+  }
+  if (!areLocalPluginDirsAllowedByPolicy()) {
+    logFeatureBad('cli_plugin_init', 'policy_blocked')
+    lines.push(
+      `${figures.cross} ${getLocalPluginDirsBlockedMessage(shortenHomePath(join(getClaudeConfigHomeDir(), 'skills')))}`,
+    )
+    renderLinesAndExit(root, lines, 1)
+    return
+  }
+  const skillsDir = join(getClaudeConfigHomeDir(), 'skills')
+  const targetDir = join(skillsDir, name)
+  if (relative(skillsDir, resolve(targetDir)).startsWith('..')) {
+    logFeatureBad('cli_plugin_init', 'invalid_name')
+    lines.push(
+      `${figures.cross} Plugin name "${name}" would write outside ${shortenHomePath(skillsDir)}`,
+    )
+    renderLinesAndExit(root, lines, 1)
+    return
+  }
+  const authorName = options.author ?? (await getGitUserName())
+  const authorEmail = options.authorEmail ?? (await getGitEmail())
+  if (!authorName && options.authorEmail) {
+    lines.push(
+      `${figures.warning} --author-email was ignored because no author name was found. Pass --author or set git config user.name.`,
+    )
+  }
+  const author = authorName
+    ? authorEmail
+      ? { name: authorName, email: authorEmail }
+      : { name: authorName }
+    : undefined
+  const files = buildPluginScaffold({
+    name,
+    description: options.description,
+    author,
+    with: components,
+  })
+  let kept: string[]
+  try {
+    const written = await writePluginScaffold(targetDir, files, {
+      force: options.force,
+    })
+    if (!written.ok) {
+      logFeatureBad('cli_plugin_init', 'target_exists')
+      lines.push(`${figures.cross} ${written.error}`)
+      renderLinesAndExit(root, lines, 1)
+      return
+    }
+    kept = written.skipped
+  } catch (error) {
+    logFeatureBad('cli_plugin_init', 'write_failed')
+    logError(error)
+    lines.push(
+      `${figures.cross} Failed to write scaffold: ${errorMessage(error)}`,
+    )
+    renderLinesAndExit(root, lines, 1)
+    return
+  }
+  for (const relPath of kept) {
+    lines.push(`  kept existing ${relPath} (use --force to overwrite)`)
+  }
+  const validation = await validateManifest(targetDir)
+  if (!validation.success || validation.warnings.length > 0) {
+    lines.push(...printValidationResult(validation))
+  }
+  if (!validation.success) {
+    logFeatureBad('cli_plugin_init', 'self_validate_failed')
+    renderLinesAndExit(root, lines, 1)
+    return
+  }
+  logFeatureOk('cli_plugin_init')
+  lines.push(
+    `${figures.tick} Created plugin "${name}" at ${shortenHomePath(targetDir)}`,
+    `  It will auto-load next session as ${name}@${SKILLS_DIR_MARKETPLACE_NAME}. Run /reload-plugins to load it now.`,
+    `  Disable: claude plugin disable ${name}@${SKILLS_DIR_MARKETPLACE_NAME}. Remove: delete the directory.`,
+  )
+  renderLinesAndExit(root, lines, 0)
 }
 
 // plugin list (lines 5217–5416)

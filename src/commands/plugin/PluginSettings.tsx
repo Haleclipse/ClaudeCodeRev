@@ -36,6 +36,7 @@ import { textBefore } from '../../utils/stringUtils.js'
 import { AddMarketplace } from './AddMarketplace.js'
 import { BrowseMarketplace } from './BrowseMarketplace.js'
 import { DiscoverPlugins } from './DiscoverPlugins.js'
+import { EvalPlugin } from './EvalPlugin.js'
 import { ManageMarketplaces } from './ManageMarketplaces.js'
 import { ManagePlugins } from './ManagePlugins.js'
 import { formatErrorMessage, getErrorGuidance } from './PluginErrors.js'
@@ -680,6 +681,8 @@ function getInitialViewState(parsedCommand: ParsedCommand): ViewState {
       return { type: 'help' }
     case 'validate':
       return { type: 'validate', path: parsedCommand.path }
+    case 'eval':
+      return { type: 'eval', target: parsedCommand.target }
     case 'tag':
       return {
         type: 'tag',
@@ -957,6 +960,10 @@ export function PluginSettings({
 
   if (viewState.type === 'validate') {
     return <ValidatePlugin onComplete={onComplete} path={viewState.path} />
+  }
+
+  if (viewState.type === 'eval') {
+    return <EvalPlugin onComplete={onComplete} target={viewState.target} />
   }
 
   if (viewState.type === 'tag') {
