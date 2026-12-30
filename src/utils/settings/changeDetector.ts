@@ -11,6 +11,7 @@ import {
   hasBlockingResult,
 } from '../hooks.js'
 import { logError } from '../log.js'
+import { getPlatform } from '../platform.js'
 import { createSignal } from '../signal.js'
 import { jsonStringify } from '../slowOperations.js'
 import { SETTING_SOURCES, type SettingSource } from './constants.js'
@@ -288,6 +289,8 @@ export function createSettingsChangeDetector(
     if (!source) return
 
     logForDebugging(`Detected deletion of ${path}`)
+    // Watch the directory too, so that a re-created file is found again
+    watcher?.add(platformPath.dirname(eventPath))
 
     // If there's already a pending deletion for this path, let it run
     if (pendingDeletions.has(path)) return
@@ -424,6 +427,9 @@ async function getWatchTargets(): Promise<{
   const dirToSettingsFiles = new Map<string, Set<string>>()
   const existingDirs = new Set<string>()
   const realpathToCanonical = new Map<string, string>()
+  // Directories that are watched themselves even where their settings files
+  // could be watched one by one
+  const dirsToWatchWhole = new Set<string>()
 
   for (const source of SETTING_SOURCES) {
     // Skip flagSettings - they're provided via CLI and won't change during the session.
@@ -476,6 +482,7 @@ async function getWatchTargets(): Promise<{
       // The target is a settings file of its own: leave it to that source
       if (getSourceForPath(alias) !== undefined) continue
       realpathToCanonical.set(alias, path)
+      dirsToWatchWhole.add(dir)
       if (isSameDir) {
         dirToSettingsFiles.get(dir)!.add(alias)
       } else {
@@ -484,6 +491,7 @@ async function getWatchTargets(): Promise<{
         }
         dirToSettingsFiles.get(targetDir)!.add(alias)
         existingDirs.add(targetDir)
+        dirsToWatchWhole.add(targetDir)
       }
     } catch {
       // The settings file doesn't exist
@@ -513,13 +521,36 @@ async function getWatchTargets(): Promise<{
     if (stats.isDirectory()) {
       existingDirs.add(managedDropIn)
       dropInDir = managedDropIn
+      dirsToWatchWhole.add(managedDropIn)
     }
   } catch {
     // Drop-in directory doesn't exist, that's fine
   }
 
+  // On macOS a settings directory that does not have to be watched whole is
+  // replaced by the settings files in it; with one missing it is watched too
+  const watchFiles = getPlatform() === 'macos'
+  const watchPaths = new Set<string>()
+  for (const dir of existingDirs) {
+    const filesInDir = dirToSettingsFiles.get(dir)
+    if (!filesInDir || !watchFiles || dirsToWatchWhole.has(dir)) {
+      watchPaths.add(dir)
+      continue
+    }
+    let hasMissingFile = false
+    for (const file of filesInDir) {
+      try {
+        if ((await stat(file)).isFile()) watchPaths.add(file)
+        else hasMissingFile = true
+      } catch {
+        hasMissingFile = true
+      }
+    }
+    if (hasMissingFile) watchPaths.add(dir)
+  }
+
   return {
-    dirs: [...existingDirs],
+    dirs: [...watchPaths],
     settingsFiles,
     dropInDir,
     realpathToCanonical,
