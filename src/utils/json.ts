@@ -5,6 +5,7 @@ import {
   type ParseError,
   parse as parseJsonc,
 } from 'jsonc-parser/lib/esm/main.js'
+import { logForDebugging } from './debug.js'
 import { stripBOM } from './jsonRead.js'
 import { logError } from './log.js'
 import { memoizeWithLRU } from './memoize.js'
@@ -71,7 +72,10 @@ export function safeParseJSONC(json: string | null | undefined): unknown {
     // Strip BOM before parsing - PowerShell 5.x adds BOM to UTF-8 files
     return parseJsonc(stripBOM(json))
   } catch (e) {
-    logError(e)
+    logForDebugging(
+      `Failed to parse JSONC: ${e instanceof Error ? e.message : String(e)}`,
+      { level: 'error' },
+    )
     return null
   }
 }
@@ -262,7 +266,10 @@ export function setJSONCObjectKey(
 
     return applyEdits(cleanContent, edits)
   } catch (e) {
-    logError(e)
+    logForDebugging(
+      `Failed to set JSONC property "${key}": ${e instanceof Error ? e.message : String(e)}`,
+      { level: 'error' },
+    )
     return content
   }
 }
@@ -313,7 +320,10 @@ export function addItemToJSONCArray(content: string, newItem: unknown): string {
     }
   } catch (e) {
     // If parsing fails for any reason, log the error and fallback to creating a new JSON array
-    logError(e)
+    logForDebugging(
+      `Failed to insert item into user JSONC array, falling back to overwrite: ${e instanceof Error ? e.message : String(e)}`,
+      { level: 'error' },
+    )
     return jsonStringify([newItem], null, 4)
   }
 }

@@ -9,6 +9,7 @@ import {
   logFeatureOk,
 } from '../services/analytics/featureHealth.js'
 import { type ReleaseChannel, saveGlobalConfig } from './config.js'
+import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { getErrnoCode } from './errors.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
@@ -88,7 +89,9 @@ export async function ensureLocalPackageEnvironment(): Promise<boolean> {
 
     return true
   } catch (error) {
-    logError(error)
+    logForDebugging(`Failed to set up local package environment: ${error}`, {
+      level: 'error',
+    })
     return false
   }
 }
@@ -123,10 +126,9 @@ export async function installOrUpdateClaudePackage(
 
     if (result.code !== 0) {
       logFeatureBad('update_apply', 'update_apply_local_npm_failed')
-      const error = new Error(
-        `Failed to install Claude CLI package: ${result.stderr}`,
-      )
-      logError(error)
+      logForDebugging(`Failed to install Claude CLI package: ${result.stderr}`, {
+        level: 'error',
+      })
       return result.code === 190 ? 'in_progress' : 'install_failed'
     }
 

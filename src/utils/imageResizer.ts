@@ -397,9 +397,16 @@ export async function maybeResizeAndDownsampleImageBuffer(
     }
   } catch (error) {
     // Log the error and emit analytics event
-    logError(error as Error)
     const errorType = classifyImageError(error)
     const errorMsg = errorMessage(error)
+    if (
+      errorType === ERROR_TYPE_MODULE_LOAD ||
+      errorType === ERROR_TYPE_UNKNOWN
+    ) {
+      logError(error as Error)
+    } else {
+      logForDebugging(`Image resize failed: ${errorMsg}`, { level: 'error' })
+    }
     logEvent('tengu_image_resize_failed', {
       original_size_bytes: originalSize,
       error_type: errorType,
@@ -530,7 +537,10 @@ export async function maybeResizeAndDownsampleImageBlock({
         resized.mediaType,
       )
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `Image byte-budget compression failed, passing through unbudgeted: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
     }
   }
 
@@ -636,9 +646,18 @@ export async function compressImageBuffer(
     return await createUltraCompressedJPEG(context, sharp)
   } catch (error) {
     // Log the error and emit analytics event
-    logError(error as Error)
     const errorType = classifyImageError(error)
     const errorMsg = errorMessage(error)
+    if (
+      errorType === ERROR_TYPE_MODULE_LOAD ||
+      errorType === ERROR_TYPE_UNKNOWN
+    ) {
+      logError(error as Error)
+    } else {
+      logForDebugging(`Image compression failed: ${errorMsg}`, {
+        level: 'error',
+      })
+    }
     logEvent('tengu_image_compress_failed', {
       original_size_bytes: imageBuffer.length,
       max_bytes: maxBytes,

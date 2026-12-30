@@ -1,8 +1,8 @@
 import memoize from 'lodash-es/memoize.js'
 import { setInferenceProfileBackingModel } from '../../bootstrap/state.js'
 import { refreshAndGetAwsCredentials } from '../auth.js'
+import { logForDebugging } from '../debug.js'
 import { getAWSRegion, isEnvTruthy } from '../envUtils.js'
-import { logError } from '../log.js'
 import { getAWSClientProxyConfig } from '../proxy.js'
 
 // A model string without its [1m] / [2m] suffix
@@ -42,7 +42,10 @@ export const getBedrockInferenceProfiles = memoize(async function (): Promise<
       .map(profile => profile.inferenceProfileId)
       .filter(Boolean) as string[]
   } catch (error) {
-    logError(error as Error)
+    logForDebugging(
+      `Bedrock ListInferenceProfiles failed: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     throw error
   }
 })
@@ -205,7 +208,10 @@ export const getInferenceProfileBackingModel = memoize(async function (
           : modelArn
     }
   } catch (error) {
-    logError(error as Error)
+    logForDebugging(
+      `Failed to resolve Bedrock inference profile backing model for ${id}: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
   }
   setInferenceProfileBackingModel(id, backingModel)
   return backingModel

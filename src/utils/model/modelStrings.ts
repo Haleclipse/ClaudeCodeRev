@@ -2,6 +2,7 @@ import {
   getModelStrings as getModelStringsState,
   setModelStrings as setModelStringsState,
 } from 'src/bootstrap/state.js'
+import { logForDebugging } from '../debug.js'
 import { getAWSRegion } from '../envUtils.js'
 import { logError } from '../log.js'
 import { sequential } from '../sequential.js'
@@ -60,7 +61,10 @@ async function getBedrockModelStrings(): Promise<ModelStrings> {
   try {
     profiles = await getBedrockInferenceProfiles()
   } catch (error) {
-    logError(error as Error)
+    logForDebugging(
+      `Failed to list Bedrock inference profiles, falling back to hardcoded models: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     return fallback
   }
   if (!profiles?.length) {

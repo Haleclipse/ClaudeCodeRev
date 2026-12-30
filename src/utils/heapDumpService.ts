@@ -14,7 +14,7 @@ import {
 import { getSessionId } from '../bootstrap/state.js'
 import { logEvent } from '../services/analytics/index.js'
 import { logForDebugging } from './debug.js'
-import { toError } from './errors.js'
+import { isSystemError, toError } from './errors.js'
 import { getDesktopPath } from './file.js'
 import { getFsImplementation } from './fsOperations.js'
 import { logError } from './log.js'
@@ -293,7 +293,13 @@ export async function performHeapDump(
     return { success: true, heapPath, diagPath, diagnostics }
   } catch (err) {
     const error = toError(err)
-    logError(error)
+    if (isSystemError(error)) {
+      logForDebugging(`[HeapDump] Failed to write dump: ${error.message}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error)
+    }
     logEvent('tengu_heap_dump', {
       triggerManual: trigger === 'manual',
       triggerAuto15GB: trigger === 'auto-1.5GB',

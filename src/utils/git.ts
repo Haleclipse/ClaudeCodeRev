@@ -27,7 +27,6 @@ import {
   isShallowClone as isShallowCloneFs,
   resolveGitDir,
 } from './git/gitFilesystem.js'
-import { logError } from './log.js'
 import { memoizeWithLRU } from './memoize.js'
 import { textBefore } from './stringUtils.js'
 import { whichSync } from './which.js'
@@ -274,6 +273,21 @@ export async function isAtGitRoot(): Promise<boolean> {
   } catch {
     return cwd === gitRoot
   }
+}
+
+export async function isBranchOnOrigin(
+  branch: string,
+  cwd?: string,
+): Promise<boolean> {
+  return (
+    (
+      await execFileNoThrowWithCwd(
+        gitExe(),
+        ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${branch}`],
+        { cwd: cwd ?? getCwd(), preserveOutputOnError: false },
+      )
+    ).code === 0
+  )
 }
 
 export const dirIsInGitRepo = async (cwd: string): Promise<boolean> => {
@@ -943,7 +957,9 @@ export async function preserveGitStateForIssue(): Promise<PreservedGitState | nu
         trimmedBranch && trimmedBranch !== 'HEAD' ? trimmedBranch : null,
     }
   } catch (err) {
-    logError(err)
+    logForDebugging(`Failed to preserve git state for issue: ${err}`, {
+      level: 'error',
+    })
     return null
   }
 }

@@ -2,10 +2,10 @@ import { appendFile, mkdir, readFile, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
 import { getCwd } from '../cwd.js'
+import { logForDebugging } from '../debug.js'
 import { getErrnoCode } from '../errors.js'
 import { execFileNoThrowWithCwd } from '../execFileNoThrow.js'
 import { dirIsInGitRepo } from '../git.js'
-import { logError } from '../log.js'
 
 /**
  * Checks if a path is ignored by git (via `git check-ignore`).
@@ -94,6 +94,9 @@ export async function addFileGlobRuleToGitignore(
       }
     }
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Failed to add gitignore entry to global gitignore: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
   }
 }

@@ -394,7 +394,10 @@ async function readIdeLockfile(path: string): Promise<IdeLockfileInfo | null> {
       authToken,
     }
   } catch (error) {
-    logError(error as Error)
+    logForDebugging(
+      `Failed to read IDE lockfile ${path}: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
     return null
   }
 }
@@ -518,7 +521,10 @@ export async function getIdeLockfilesPaths(): Promise<string[]> {
           `WSL IDE lockfile path detection failed (${error.code}): ${errorMessage(error)}`,
         )
       } else {
-        logError(error)
+        logForDebugging(
+          `WSL IDE lockfile path detection failed unexpectedly: ${errorMessage(error)}`,
+          { level: 'error' },
+        )
       }
     }
   }
@@ -551,7 +557,10 @@ export async function cleanupStaleIdeLockfiles(): Promise<void> {
         try {
           await getFsImplementation().unlink(lockfilePath)
         } catch (error) {
-          logError(error as Error)
+          logForDebugging(
+            `Failed to delete unreadable IDE lockfile ${lockfilePath}: ${error}`,
+            { level: 'error' },
+          )
         }
         continue
       }
@@ -591,7 +600,10 @@ export async function cleanupStaleIdeLockfiles(): Promise<void> {
         try {
           await getFsImplementation().unlink(lockfilePath)
         } catch (error) {
-          logError(error as Error)
+          logForDebugging(
+            `Failed to remove stale IDE lockfile ${lockfilePath}: ${errorMessage(error)}`,
+            { level: 'error' },
+          )
         }
       }
     }
@@ -633,7 +645,9 @@ export async function maybeInstallIDEExtension(
     logFeatureBad('ide_extension_install', 'ide_extension_install_failed')
     // Handle installation errors
     const errorMessage = error instanceof Error ? error.message : String(error)
-    logError(error as Error)
+    logForDebugging(`IDE extension install failed: ${errorMessage}`, {
+      level: 'error',
+    })
     return {
       installed: false,
       error: errorMessage,
@@ -1181,7 +1195,9 @@ async function detectRunningIDEsImpl(): Promise<IdeType[]> {
     }
   } catch (error) {
     // If process detection fails, return empty array
-    logError(error as Error)
+    logForDebugging(`IDE process detection failed: ${error}`, {
+      level: 'error',
+    })
   }
 
   return runningIDEs

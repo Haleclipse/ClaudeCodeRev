@@ -2,7 +2,7 @@ import { copyFile, stat } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
-import { logError } from './log.js'
+import { logForDebugging } from './debug.js'
 
 export function markITerm2SetupComplete(): void {
   saveGlobalConfig(current => ({
@@ -64,9 +64,9 @@ export async function checkAndRestoreITerm2Backup(): Promise<RestoreResult> {
     markITerm2SetupComplete()
     return { status: 'restored' }
   } catch (restoreError) {
-    logError(
-      new Error(`Failed to restore iTerm2 settings with: ${restoreError}`),
-    )
+    logForDebugging(`Failed to restore iTerm2 settings with: ${restoreError}`, {
+      level: 'error',
+    })
     markITerm2SetupComplete()
     return { status: 'failed', backupPath }
   }
