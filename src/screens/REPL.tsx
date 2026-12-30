@@ -664,7 +664,6 @@ import { createSessionHooksRegistry } from '../utils/hooks/sessionHooks.js'
 import { createClassifierApprovalsSetter } from '../utils/classifierApprovals.js'
 import { makeSetWebBrowserSlice } from '../state/webBrowserState.js'
 import { createReplContextSetter } from '../state/replContexts.js'
-import type { TmuxSocket } from '../utils/tmuxSocket.js'
 import { logTerminalProbe } from '../utils/terminalProbe.js'
 
 // Stable empty array for hooks that accept MCPServerConnection[] — avoids
@@ -1265,6 +1264,10 @@ export function REPL({
     if ("external" === 'ant') {
       return shouldShowAntModelSwitch()
     }
+    return false
+  })
+  // Nothing reads this state
+  useState(() => {
     return false
   })
   const showRemoteCallout = useAppState(s => s.showRemoteCallout)
@@ -3016,8 +3019,6 @@ export function REPL({
   // Session-scoped environment variables for shell commands, handed to tools
   // as ToolUseContext.sessionEnvVars. Cleared in clearConversation.
   const sessionEnvVarsRef = useRef(new Map<string, string>())
-  // ToolUseContext.tmuxSocket; never assigned.
-  const tmuxSocketRef = useRef<TmuxSocket | undefined>(undefined)
   // Session-level relevant-memory selector conversation (cached manifest +
   // prior selections). Reset in clearConversation and on compaction.
   const memorySelectorRef = useRef(createMemorySelector())
@@ -3801,7 +3802,6 @@ export function REPL({
         nestedMemoryAttachmentTriggers: new Set<string>(),
         loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
         sessionEnvVars: sessionEnvVarsRef.current,
-        tmuxSocket: tmuxSocketRef.current,
         dynamicSkillDirTriggers: new Set<string>(),
         discoveredSkillNames: discoveredSkillNamesRef.current,
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
@@ -7234,6 +7234,7 @@ export function REPL({
                     installationStatus={ideInstallationStatus}
                   />
                 )}
+                {false}
                 {"external" === 'ant' &&
                   focusedInputDialog === 'model-switch' &&
                   AntModelSwitchCallout && (
