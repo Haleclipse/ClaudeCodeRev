@@ -30,6 +30,8 @@ import {
   parseArgumentNames,
   substituteArguments,
 } from '../utils/argumentSubstitution.js'
+// Side-effect import; no visible usage.
+import '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
   EFFORT_LEVELS,
