@@ -1,6 +1,7 @@
 import { isRemoteManagedSettingsEligible } from '../services/remoteManagedSettings/syncCache.js'
 import { clearCACertsCache } from './caCerts.js'
 import { getGlobalConfig } from './config.js'
+import { isHostManagedEntrypoint } from './entrypoint.js'
 import { isEnvTruthy } from './envUtils.js'
 import {
   isProviderManagedEnvVar,
@@ -124,10 +125,9 @@ const TRUSTED_SETTING_SOURCES = [
 export function applySafeConfigEnvironmentVariables(): void {
   // Capture CCD spawn-env keys before any settings.env is applied (once).
   if (ccdSpawnEnvKeys === undefined) {
-    ccdSpawnEnvKeys =
-      process.env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop'
-        ? new Set(Object.keys(process.env))
-        : null
+    ccdSpawnEnvKeys = isHostManagedEntrypoint()
+      ? new Set(Object.keys(process.env))
+      : null
   }
 
   // Global config (~/.claude.json) is user-controlled. In CCD mode,

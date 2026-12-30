@@ -66,6 +66,7 @@ import {
   saveGlobalConfig,
 } from './config.js'
 import { logAntError, logForDebugging } from './debug.js'
+import { isHostManagedEntrypoint } from './entrypoint.js'
 import {
   getClaudeConfigHomeDir,
   isBareMode,
@@ -102,17 +103,17 @@ import { clearToolSchemaCache } from './toolSchemaCache.js'
 const DEFAULT_API_KEY_HELPER_TTL = 5 * 60 * 1000
 
 /**
- * CCR and Claude Desktop spawn the CLI with OAuth and should never fall back
- * to the user's ~/.claude/settings.json API-key config (apiKeyHelper,
- * env.ANTHROPIC_API_KEY, env.ANTHROPIC_AUTH_TOKEN). Those settings exist for
- * the user's terminal CLI, not managed sessions. Without this guard, a user
- * who runs `claude` in their terminal with an API key sees every CCD session
- * also use that key — and fail if it's stale/wrong-org.
+ * CCR and host-managed entrypoints (Claude Desktop, local agent) spawn the CLI
+ * with OAuth and should never fall back to the user's ~/.claude/settings.json
+ * API-key config (apiKeyHelper, env.ANTHROPIC_API_KEY,
+ * env.ANTHROPIC_AUTH_TOKEN). Those settings exist for the user's terminal CLI,
+ * not managed sessions. Without this guard, a user who runs `claude` in their
+ * terminal with an API key sees every CCD session also use that key — and fail
+ * if it's stale/wrong-org.
  */
 function isManagedOAuthContext(): boolean {
   return (
-    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) ||
-    process.env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop'
+    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) || isHostManagedEntrypoint()
   )
 }
 
