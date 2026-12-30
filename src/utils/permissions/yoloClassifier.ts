@@ -56,7 +56,9 @@ import { getMainLoopModel } from '../model/model.js'
 import { getAutoModeConfig } from '../settings/settings.js'
 import { sideQuery } from '../sideQuery.js'
 import { jsonStringify } from '../slowOperations.js'
+import { textBefore } from '../stringUtils.js'
 import { tokenCountWithEstimation } from '../tokens.js'
+import { getGitEmail } from '../user.js'
 import {
   getBashPromptAllowDescriptions,
   getBashPromptDenyDescriptions,
@@ -617,15 +619,41 @@ function formatSettingsDenyRules(denyRules: string[]): string {
   )
 }
 
+const IDENTITY_UNSAFE_CHARS = /[^a-zA-Z0-9._-]/g
+
+/**
+ * Lines of the "Session Context" section of the classifier prompt: who the user
+ * is, so that `$USER/...` in the rules can be resolved.
+ */
+async function getSessionContextLines(): Promise<string[]> {
+  const lines: string[] = []
+  const email = await getGitEmail()
+  const identity =
+    (
+      process.env.GITHUB_ACTOR ??
+      process.env.USER ??
+      process.env.USERNAME ??
+      (email ? textBefore(email, '@') : null)
+    )
+      ?.replace(IDENTITY_UNSAFE_CHARS, '')
+      .slice(0, 64) || null
+  if (identity) {
+    lines.push(
+      `**User identity**: \`${identity}\`. The \`$USER/...\` pattern in the rules above resolves to \`${identity}/...\`. Branches whose first path segment is a different person's name (\`<other-user>/...\`) are NOT this user's personal branches.`,
+    )
+  }
+  return lines
+}
+
 /**
  * Build the system prompt for the auto mode classifier.
  * Assembles the base prompt with the permissions template and substitutes
  * user allow/deny/environment values from settings.autoMode, and the
- * permission deny rules.
+ * permission deny rules. The session context goes in a second, uncached block.
  */
 export async function buildYoloSystemPrompt(
   context: ToolPermissionContext,
-): Promise<string> {
+): Promise<Anthropic.TextBlockParam[]> {
   const usingExternal = isUsingExternalPermissions()
   const systemPrompt = BASE_PROMPT.replace('<permissions_template>', () =>
     usingExternal
@@ -646,6 +674,11 @@ export async function buildYoloSystemPrompt(
     ...(autoMode?.soft_deny ?? []),
   ]
   const settingsDenyRules = formatSettingsDenyRules(getDenyRuleStrings(context))
+  const sessionContext = await getSessionContextLines()
+  const sessionContextSection =
+    sessionContext.length > 0
+      ? `\n\n## Session Context\n\n${sessionContext.map(line => `- ${line}`).join('\n')}`
+      : ''
   let suffix = ''
 
   // All four sections use the same <foo_to_replace>...</foo_to_replace>
@@ -654,7 +687,7 @@ export async function buildYoloSystemPrompt(
   // "$defaults". The anthropic template keeps its defaults outside the tags and
   // uses an empty tag pair at the end of each section, so user-provided values
   // are strictly ADDITIVE.
-  return systemPrompt
+  const prompt = systemPrompt
     .replace(
       /<user_allow_rules_to_replace>([\s\S]*?)<\/user_allow_rules_to_replace>/,
       (_m, defaults: string) =>
@@ -675,7 +708,19 @@ export async function buildYoloSystemPrompt(
       (_m, defaults: string) =>
         joinRulesWithDefaults(autoMode?.environment ?? [], defaults),
     )
-    .replace('<settings_deny_rules>', () => settingsDenyRules) + suffix
+    .replace('<settings_deny_rules>', () => settingsDenyRules)
+  const extra = sessionContextSection + suffix
+  const blocks: Anthropic.TextBlockParam[] = [
+    {
+      type: 'text' as const,
+      text: prompt,
+      cache_control: getCacheControl({ ttl: getAutoModeCacheTTL() }),
+    },
+  ]
+  if (extra) {
+    blocks.push({ type: 'text' as const, text: extra })
+  }
+  return blocks
 }
 
 /**
@@ -874,7 +919,7 @@ function getClassifierThinkingConfig(
  */
 async function classifyYoloActionXml(
   prefixMessages: Anthropic.MessageParam[],
-  systemPrompt: string,
+  systemBlocks: Anthropic.TextBlockParam[],
   userPrompt: string,
   userContentBlocks: Array<
     Anthropic.TextBlockParam | Anthropic.ImageBlockParam
@@ -903,14 +948,11 @@ async function classifyYoloActionXml(
       : mode === 'fast'
         ? 'xml_fast'
         : 'xml_thinking'
-  const xmlSystemPrompt = replaceOutputFormatWithXml(systemPrompt)
-  const systemBlocks: Anthropic.TextBlockParam[] = [
-    {
-      type: 'text' as const,
-      text: xmlSystemPrompt,
-      cache_control: getCacheControl({ ttl: getAutoModeCacheTTL() }),
-    },
-  ]
+  const xmlSystemBlocks = systemBlocks.map((block, i) =>
+    i === 0
+      ? { ...block, text: replaceOutputFormatWithXml(block.text) }
+      : block,
+  )
   let stage1Usage: ClassifierUsage | undefined
   let stage1DurationMs: number | undefined
   let stage1RequestId: string | undefined
@@ -950,7 +992,7 @@ async function classifyYoloActionXml(
       stage1Opts = {
         model,
         max_tokens: (mode === 'fast' ? 256 : 64) + thinkingPadding,
-        system: systemBlocks,
+        system: xmlSystemBlocks,
         skipSystemPromptPrefix: true,
         temperature: 0,
         thinking: disableThinking,
@@ -1065,7 +1107,7 @@ async function classifyYoloActionXml(
     const stage2Opts = {
       model,
       max_tokens: 4096 + thinkingPadding,
-      system: systemBlocks,
+      system: xmlSystemBlocks,
       skipSystemPromptPrefix: true,
       temperature: 0,
       thinking: disableThinking,
@@ -1193,10 +1235,15 @@ async function classifyYoloActionXml(
       },
     )
     const errorDumpPath =
-      (await dumpErrorPrompts(xmlSystemPrompt, userPrompt, error, {
-        ...dumpContextInfo,
-        model,
-      })) ?? undefined
+      (await dumpErrorPrompts(
+        extractTextContent(xmlSystemBlocks),
+        userPrompt,
+        error,
+        {
+          ...dumpContextInfo,
+          model,
+        },
+      )) ?? undefined
     logAutoModeOutcome(tooLong ? 'transcript_too_long' : 'error', model, {
       classifierType,
       durationMs,
@@ -1370,7 +1417,8 @@ export async function classifyYoloAction(
     }
   }
 
-  const systemPrompt = await buildYoloSystemPrompt(context)
+  const systemBlocks = await buildYoloSystemPrompt(context)
+  const systemPrompt = extractTextContent(systemBlocks)
   const transcriptEntries = buildTranscriptEntries(messages)
   const claudeMdMessage = buildClaudeMdMessage()
   const prefixMessages: Anthropic.MessageParam[] = claudeMdMessage
@@ -1453,7 +1501,7 @@ export async function classifyYoloAction(
   if (isTwoStageClassifierEnabled()) {
     return classifyYoloActionXml(
       prefixMessages,
-      systemPrompt,
+      systemBlocks,
       userPrompt,
       userContentBlocks,
       model,
@@ -1478,13 +1526,7 @@ export async function classifyYoloAction(
     const sideQueryOpts = {
       model,
       max_tokens: 4096 + thinkingPadding,
-      system: [
-        {
-          type: 'text' as const,
-          text: systemPrompt,
-          cache_control: getCacheControl({ ttl: getAutoModeCacheTTL() }),
-        },
-      ],
+      system: systemBlocks,
       skipSystemPromptPrefix: true,
       temperature: 0,
       thinking: disableThinking,
