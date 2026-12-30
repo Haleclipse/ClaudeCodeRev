@@ -372,8 +372,8 @@ const computerUseWrapper = feature('CHICAGO_MCP')
 // statically keeps the reserved-name checks synchronous.
 import { isComputerUseMCPServer } from '../../utils/computerUse/common.js'
 
-import { mkdir, readFile, unlink, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
+import { getConfigFs } from '../../utils/configFs.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
@@ -395,7 +395,8 @@ let authCachePromise: Promise<McpAuthCacheData> | null = null
 
 function getMcpAuthCache(): Promise<McpAuthCacheData> {
   if (!authCachePromise) {
-    authCachePromise = readFile(getMcpAuthCachePath(), 'utf-8')
+    authCachePromise = getConfigFs()
+      .read(getMcpAuthCachePath())
       .then(data => jsonParse(data) as McpAuthCacheData)
       .catch(() => ({}))
   }
@@ -431,9 +432,10 @@ function setMcpAuthCacheEntry(serverId: string, id?: string): void {
     .then(async () => {
       const cache = await getMcpAuthCache()
       cache[serverId] = { timestamp: Date.now(), ...(id && { id }) }
+      const configFs = getConfigFs()
       const cachePath = getMcpAuthCachePath()
-      await mkdir(dirname(cachePath), { recursive: true })
-      await writeFile(cachePath, jsonStringify(cache))
+      await configFs.mkdir(dirname(cachePath))
+      await configFs.write(cachePath, jsonStringify(cache))
       // Invalidate the read cache so subsequent reads see the new entry.
       // Safe because writeChain serializes writes: the next write's
       // getMcpAuthCache() call will re-read the file with this entry present.
@@ -450,7 +452,7 @@ function deleteMcpAuthCacheEntry(serverId: string): void {
       const cache = await getMcpAuthCache()
       if (!(serverId in cache)) return
       delete cache[serverId]
-      await writeFile(getMcpAuthCachePath(), jsonStringify(cache))
+      await getConfigFs().write(getMcpAuthCachePath(), jsonStringify(cache))
       authCachePromise = null
     })
     .catch(() => {
@@ -460,9 +462,11 @@ function deleteMcpAuthCacheEntry(serverId: string): void {
 
 export function clearMcpAuthCache(): void {
   authCachePromise = null
-  void unlink(getMcpAuthCachePath()).catch(() => {
-    // Cache file may not exist
-  })
+  void getConfigFs()
+    .delete(getMcpAuthCachePath())
+    .catch(() => {
+      // Cache file may not exist
+    })
 }
 
 /**
