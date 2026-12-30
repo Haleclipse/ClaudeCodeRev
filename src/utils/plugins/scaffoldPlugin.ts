@@ -2,8 +2,8 @@
  * The files of a new plugin, as written by `claude plugin init`.
  */
 
-import * as fs from 'fs/promises'
-import * as path from 'path'
+import { mkdir, writeFile } from 'fs/promises'
+import { dirname, join, relative, resolve, sep } from 'path'
 import { atomicWriteFile } from '../atomicWrite.js'
 import { getErrnoCode } from '../errors.js'
 import { jsonStringify } from '../slowOperations.js'
@@ -60,27 +60,27 @@ export function buildPluginScaffold(options: {
   }
   if (author) manifest.author = author
   files.push({
-    relPath: path.join('.claude-plugin', 'plugin.json'),
+    relPath: join('.claude-plugin', 'plugin.json'),
     contents: jsonStringify(manifest, null, 2) + '\n',
   })
   files.push({
-    relPath: path.join('skills', name, 'SKILL.md'),
+    relPath: join('skills', name, 'SKILL.md'),
     contents: skillTemplate(name),
   })
   if (components.includes('agents')) {
     files.push({
-      relPath: path.join('agents', 'example.md'),
+      relPath: join('agents', 'example.md'),
       contents: agentTemplate(),
     })
   }
   if (components.includes('hooks')) {
     files.push(
       {
-        relPath: path.join('hooks', 'hooks.json'),
+        relPath: join('hooks', 'hooks.json'),
         contents: hooksTemplate(),
       },
       {
-        relPath: path.join('hooks-handlers', 'on-session-start.ts'),
+        relPath: join('hooks-handlers', 'on-session-start.ts'),
         contents: sessionStartHandlerTemplate(),
         mode: 0o755,
       },
@@ -108,15 +108,15 @@ export async function writePluginScaffold(
   | { ok: true; skipped: string[]; error?: never }
   | { ok: false; error: string; skipped?: never }
 > {
-  const root = path.resolve(targetDir)
+  const root = resolve(targetDir)
   if (!options.force) {
     try {
-      await fs.mkdir(path.join(root, '.claude-plugin'))
+      await mkdir(join(root, '.claude-plugin'))
     } catch (error) {
       if (getErrnoCode(error) === 'EEXIST') {
         return {
           ok: false,
-          error: `${path.join(root, '.claude-plugin')} already exists. Use --force to overwrite.`,
+          error: `${join(root, '.claude-plugin')} already exists. Use --force to overwrite.`,
         }
       }
       if (getErrnoCode(error) !== 'ENOENT') throw error
@@ -124,20 +124,20 @@ export async function writePluginScaffold(
   }
   const skipped: string[] = []
   for (const file of files) {
-    const filePath = path.resolve(root, file.relPath)
-    const fromRoot = path.relative(root, filePath)
-    if (fromRoot.startsWith('..' + path.sep) || fromRoot === '..') {
+    const filePath = resolve(root, file.relPath)
+    const fromRoot = relative(root, filePath)
+    if (fromRoot.startsWith('..' + sep) || fromRoot === '..') {
       return {
         ok: false,
         error: `Refusing to write outside ${root}: ${file.relPath}`,
       }
     }
-    await fs.mkdir(path.dirname(filePath), { recursive: true })
+    await mkdir(dirname(filePath), { recursive: true })
     if (options.force) {
       await atomicWriteFile(filePath, file.contents, file.mode)
     } else {
       try {
-        await fs.writeFile(filePath, file.contents, {
+        await writeFile(filePath, file.contents, {
           flag: 'wx',
           mode: file.mode,
         })

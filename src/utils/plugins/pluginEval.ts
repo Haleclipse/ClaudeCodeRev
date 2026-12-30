@@ -3,7 +3,7 @@
  * whether the skill should be picked for it.
  */
 
-import * as fs from 'fs/promises'
+import { readdir, readFile } from 'fs/promises'
 import { homedir } from 'os'
 import * as path from 'path'
 import { z } from 'zod/v4'
@@ -171,7 +171,7 @@ export function formatPluginEvalReport(result: PluginEvalResult): string {
 async function readSkillDescription(pluginPath: string): Promise<string> {
   try {
     const match = (
-      await fs.readFile(path.join(pluginPath, 'SKILL.md'), 'utf8')
+      await readFile(path.join(pluginPath, 'SKILL.md'), 'utf8')
     ).match(FRONTMATTER_REGEX)
     if (!match) return ''
     const frontmatter = parseYaml(match[1] ?? '')
@@ -194,7 +194,7 @@ async function loadEvalQueries(
   const warnings: string[] = []
   let entries: string[]
   try {
-    entries = await fs.readdir(evalsPath)
+    entries = await readdir(evalsPath)
   } catch (error) {
     if (isENOENT(error)) {
       return {
@@ -210,7 +210,7 @@ async function loadEvalQueries(
     const filePath = path.join(evalsPath, file)
     let raw: string
     try {
-      raw = await fs.readFile(filePath, 'utf8')
+      raw = await readFile(filePath, 'utf8')
     } catch (error) {
       warnings.push(`Could not read ${file}: ${errorMessage(error)}`)
       continue
