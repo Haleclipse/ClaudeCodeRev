@@ -590,6 +590,43 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   )
 }
 
+// Errors from the sandbox dependency check, when the sandbox is in use here
+function getSandboxDependencyErrors(): string[] {
+  return SandboxManager.isSupportedPlatform() &&
+    SandboxManager.isSandboxEnabledInSettings() &&
+    SandboxManager.isPlatformInEnabledList()
+    ? SandboxManager.checkDependencies().errors
+    : []
+}
+
+export function IneffectivePluginDisablesSection({
+  disables,
+}: {
+  disables: IneffectivePluginDisable[]
+}): React.ReactNode {
+  if (disables.length === 0) return null
+  return (
+    <Box flexDirection="column" marginTop={1}>
+      <Text>
+        <StatusIcon status="warning" withSpace />
+        <Text bold>Plugin settings overridden</Text>
+      </Text>
+      <Tree variant="tree">
+        <Tree.Node
+          color="warning"
+          label="These plugins are disabled in ~/.claude/settings.json, but a higher-precedence source re-enables them:"
+        >
+          {disables.map((disable, i) => (
+            <Tree.Node key={i} dimColor>
+              {formatIneffectivePluginDisable(disable)}
+            </Tree.Node>
+          ))}
+        </Tree.Node>
+      </Tree>
+    </Box>
+  )
+}
+
 function PluginProblemRow({
   source,
   plugin,
@@ -667,43 +704,6 @@ export function PluginErrorsSection({
         </Box>
       )}
     </>
-  )
-}
-
-// Errors from the sandbox dependency check, when the sandbox is in use here
-function getSandboxDependencyErrors(): string[] {
-  return SandboxManager.isSupportedPlatform() &&
-    SandboxManager.isSandboxEnabledInSettings() &&
-    SandboxManager.isPlatformInEnabledList()
-    ? SandboxManager.checkDependencies().errors
-    : []
-}
-
-export function IneffectivePluginDisablesSection({
-  disables,
-}: {
-  disables: IneffectivePluginDisable[]
-}): React.ReactNode {
-  if (disables.length === 0) return null
-  return (
-    <Box flexDirection="column" marginTop={1}>
-      <Text>
-        <StatusIcon status="warning" withSpace />
-        <Text bold>Plugin settings overridden</Text>
-      </Text>
-      <Tree variant="tree">
-        <Tree.Node
-          color="warning"
-          label="These plugins are disabled in ~/.claude/settings.json, but a higher-precedence source re-enables them:"
-        >
-          {disables.map((disable, i) => (
-            <Tree.Node key={i} dimColor>
-              {formatIneffectivePluginDisable(disable)}
-            </Tree.Node>
-          ))}
-        </Tree.Node>
-      </Tree>
-    </Box>
   )
 }
 
