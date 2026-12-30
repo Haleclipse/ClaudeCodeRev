@@ -1101,6 +1101,7 @@ async function* queryLoop(
               for (const { src, dst } of backfilledMessagePairs) {
                 dst.usage = src.usage
                 dst.stop_reason = src.stop_reason
+                dst.stop_details = src.stop_details
               }
               backfilledMessagePairs.length = 0
             }

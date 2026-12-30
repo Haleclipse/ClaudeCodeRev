@@ -2673,8 +2673,8 @@ async function* queryModel(
               }
             }
 
-            // Write final usage and stop_reason back to every message yielded
-            // for this response (one per content block). Messages are created
+            // Write final usage, stop_reason and stop_details back to every message
+            // yielded for this response (one per content block). Messages are created
             // at content_block_stop from partialMessage, which was set at
             // message_start before any tokens were generated (output_tokens: 0,
             // stop_reason: null). message_delta arrives after content_block_stop
@@ -2695,6 +2695,7 @@ async function* queryModel(
             for (const msg of newMessages) {
               msg.message.usage = usage
               msg.message.stop_reason = stopReason
+              msg.message.stop_details = part.delta.stop_details ?? null
             }
 
             // Update cost

@@ -911,8 +911,8 @@ export function normalizeMessages(
     if (cache) {
       const cached = cache.get(message)
       if (cached && cached.isNewChain === cacheKey) {
-        // message_delta rewrites stop_reason / usage on the original message in
-        // place; bring the cached copies up to date
+        // message_delta rewrites stop_reason / stop_details / usage on the
+        // original message in place; bring the cached copies up to date
         if (
           message.type === 'assistant' &&
           cached.normalized[0]?.type === 'assistant' &&
@@ -922,6 +922,7 @@ export function normalizeMessages(
           for (const normalized of cached.normalized) {
             if (normalized.type === 'assistant') {
               normalized.message.stop_reason = message.message.stop_reason
+              normalized.message.stop_details = message.message.stop_details
               normalized.message.usage = message.message.usage
             }
           }
