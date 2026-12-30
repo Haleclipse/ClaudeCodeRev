@@ -375,6 +375,9 @@ import { getTools, assembleToolPool } from '../tools.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import { resolveAgentTools } from '../tools/AgentTool/agentToolUtils.js'
 import { renderToolProgress } from '../components/ToolProgressSlot.js'
+import { createDialogBus } from '../dialogs/createDialogBus.js'
+import { DialogHost } from '../dialogs/DialogHost.js'
+import { createRequestDialog } from '../dialogs/dialogContract.js'
 import { resumeAgentBackground } from '../tools/AgentTool/resumeAgent.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { getReplPrimitiveTools } from '../tools/REPLTool/primitiveTools.js'
@@ -1695,6 +1698,13 @@ export function REPL({
   const emitToolProgress = useCallback((event: ToolProgressEvent) => {
     setToolProgressSlots(prev => reduceToolProgressSlots(prev, event))
   }, [])
+  // Dialogs that tools request through ToolUseContext.requestDialog, shown by
+  // the DialogHost below
+  const dialogBusRef = useRef(createDialogBus())
+  const requestDialog = useMemo(
+    () => createRequestDialog(dialogBusRef.current),
+    [],
+  )
   const [toolUseConfirmQueue, setToolUseConfirmQueueState] = useState<
     ToolUseConfirm[]
   >([])
@@ -3753,6 +3763,7 @@ export function REPL({
         readFileState: readFileState.current,
         setToolJSX,
         emitToolProgress,
+        requestDialog,
         addNotification,
         appendSystemMessage: msg =>
           dispatchMessageOp({ type: 'append', messages: [msg] }),
@@ -6845,6 +6856,7 @@ export function REPL({
                     {toolJSX.jsx}
                   </Box>
                 )}
+              <DialogHost channel={dialogBusRef.current} />
               {!toolJSX && toolProgressSlots.size > 0 && (
                 <Box flexDirection="column" width="100%">
                   {Array.from(toolProgressSlots.values()).map(event => (
