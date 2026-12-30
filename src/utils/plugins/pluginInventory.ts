@@ -200,7 +200,9 @@ async function readComponentText(
     logReadError(filePath, error)
     return { alwaysOn: '', onInvoke: '' }
   }
-  const { frontmatter, content } = parseFrontmatter(raw, filePath)
+  const { frontmatter, content } = parseFrontmatter(raw, filePath, {
+    normalizeKeys: true,
+  })
   const description =
     coerceDescriptionToString(frontmatter.description, name) ??
     extractDescriptionFromMarkdown(content, 'Skill')
