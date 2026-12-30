@@ -53,16 +53,15 @@ export const call: LocalCommandCall = async (args, context) => {
   // The restart would take running background tasks with it
   if (!alreadyUsing) {
     const tasks = context.taskRegistry.all()
-    if (
-      (
-        Object.values(tasks) as Array<{ status: string; type: string }>
-      ).some(
-        task =>
-          (task.status === 'running' || task.status === 'pending') &&
-          task.type !== 'remote_agent' &&
-          task.type !== 'mcp_task',
-      )
-    ) {
+    const hasActiveTasks = (
+      Object.values(tasks) as Array<{ status: string; type: string }>
+    ).some(
+      task =>
+        (task.status === 'running' || task.status === 'pending') &&
+        task.type !== 'remote_agent' &&
+        task.type !== 'mcp_task',
+    )
+    if (hasActiveTasks) {
       logEvent('tengu_tui_refused', { active_tasks: true })
       return {
         type: 'text',

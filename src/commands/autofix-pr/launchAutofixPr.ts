@@ -496,7 +496,8 @@ async function monitorPrInCurrentSession(
       ? await handle.subscribePR(repoName, prNumber)
       : false
   const prompt = `${PR_POLL_PROMPT_PREFIX}${prRef} (created in this session). Check state with \`gh pr view ${prNumber} -R ${repoName} --json state,mergeable,mergeStateStatus,statusCheckRollup\` and new review comments with \`gh api --paginate repos/${repoName}/pulls/${prNumber}/comments\`. If MERGED or CLOSED, delete this cron with ${CRON_DELETE_TOOL_NAME} and report the outcome. If CI is failing, comments are unaddressed, or there are merge conflicts, fix and push.${skillsHint} Otherwise nothing to do — complete the turn without commentary.`
-  const registered = (await listAllCronTasks()).some(
+  const cronTasks = await listAllCronTasks()
+  const registered = cronTasks.some(
     task =>
       task.durable === false &&
       task.prompt.startsWith(`${PR_POLL_PROMPT_PREFIX}${prRef} `),
