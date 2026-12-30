@@ -17,12 +17,12 @@ import { getMainLoopModel } from '../../utils/model/model.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { logOTelEvent } from '../../utils/telemetry/events.js'
+import { useEffortLevelMetadata } from './effortLevelMetadata.js'
 import {
   submitTranscriptShare,
   type TranscriptShareTrigger,
 } from './submitTranscriptShare.js'
 import type { TranscriptShareResponse } from './TranscriptSharePrompt.js'
-import { useEffortLevelMetadata } from './useEffortLevelMetadata.js'
 import { useSurveyState } from './useSurveyState.js'
 import type { FeedbackSurveyResponse, FeedbackSurveyType } from './utils.js'
 

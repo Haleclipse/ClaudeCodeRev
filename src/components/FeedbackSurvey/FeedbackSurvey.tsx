@@ -6,6 +6,7 @@ import {
 import { Box, Text } from '../../ink.js'
 import { usePreDispatch } from '../../keybindings/useKeybinding.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { useEffortLevelMetadata } from './effortLevelMetadata.js'
 import {
   FeedbackSurveyView,
   isValidResponseInput,
@@ -17,7 +18,6 @@ import {
   TranscriptSharePrompt,
 } from './TranscriptSharePrompt.js'
 import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
-import { useEffortLevelMetadata } from './useEffortLevelMetadata.js'
 import type { MemoryEvaluation } from './useMemorySurvey.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
