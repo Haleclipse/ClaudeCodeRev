@@ -2,7 +2,7 @@
  * The generic permission dialog of the dialog channel
  * (`permission_prompt`); its content matches FallbackPermissionRequest.
  */
-import React from 'react'
+import React, { useMemo } from 'react'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import { PermissionDialog } from '../components/permissions/PermissionDialog.js'
 import {
@@ -83,30 +83,33 @@ export function PermissionPromptDialog({
     answer({ behavior: 'cancelled' })
   }
   const originalCwd = getOriginalCwd()
-  const options: PermissionPromptOption<OptionValue>[] = [
-    {
-      label: 'Yes',
-      value: 'yes',
-      feedbackConfig: { type: 'accept' },
-    },
-  ]
-  if (showAlwaysAllow) {
-    options.push({
-      label: (
-        <Text>
-          Yes, and don&apos;t ask again for{' '}
-          <Text bold>{payload.userFacingName}</Text> commands in{' '}
-          <Text bold>{originalCwd}</Text>
-        </Text>
-      ),
-      value: 'yes-dont-ask-again',
+  const options = useMemo((): PermissionPromptOption<OptionValue>[] => {
+    const result: PermissionPromptOption<OptionValue>[] = [
+      {
+        label: 'Yes',
+        value: 'yes',
+        feedbackConfig: { type: 'accept' },
+      },
+    ]
+    if (showAlwaysAllow) {
+      result.push({
+        label: (
+          <Text>
+            Yes, and don&apos;t ask again for{' '}
+            <Text bold>{payload.userFacingName}</Text> commands in{' '}
+            <Text bold>{originalCwd}</Text>
+          </Text>
+        ),
+        value: 'yes-dont-ask-again',
+      })
+    }
+    result.push({
+      label: 'No',
+      value: 'no',
+      feedbackConfig: { type: 'reject' },
     })
-  }
-  options.push({
-    label: 'No',
-    value: 'no',
-    feedbackConfig: { type: 'reject' },
-  })
+    return result
+  }, [payload.userFacingName, originalCwd, showAlwaysAllow])
 
   const toolAnalyticsContext: ToolAnalyticsContext = {
     toolName: sanitizeToolNameForAnalytics(payload.toolName),

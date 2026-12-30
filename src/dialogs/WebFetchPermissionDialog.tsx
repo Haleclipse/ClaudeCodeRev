@@ -2,7 +2,7 @@
  * The WebFetch permission dialog of the dialog channel
  * (`permission_webfetch`).
  */
-import React from 'react'
+import React, { useMemo } from 'react'
 import {
   type OptionWithDescription,
   Select,
@@ -75,30 +75,34 @@ export function WebFetchPermissionDialog({
   const handleCancel = (): void => {
     answer({ behavior: 'cancelled' })
   }
-  const options: OptionWithDescription<string>[] = [
-    {
-      label: 'Yes',
-      value: 'yes',
-    },
-  ]
-  if (showAlwaysAllow) {
-    options.push({
+  const options = useMemo((): OptionWithDescription<string>[] => {
+    const result: OptionWithDescription<string>[] = [
+      {
+        label: 'Yes',
+        value: 'yes',
+      },
+    ]
+    if (showAlwaysAllow) {
+      result.push({
+        label: (
+          <Text>
+            Yes, and don&apos;t ask again for{' '}
+            <Text bold>{payload.hostname}</Text>
+          </Text>
+        ),
+        value: 'yes-dont-ask-again-domain',
+      })
+    }
+    result.push({
       label: (
         <Text>
-          Yes, and don&apos;t ask again for <Text bold>{payload.hostname}</Text>
+          No, and tell Claude what to do differently <Text bold>(esc)</Text>
         </Text>
       ),
-      value: 'yes-dont-ask-again-domain',
+      value: 'no',
     })
-  }
-  options.push({
-    label: (
-      <Text>
-        No, and tell Claude what to do differently <Text bold>(esc)</Text>
-      </Text>
-    ),
-    value: 'no',
-  })
+    return result
+  }, [payload.hostname, showAlwaysAllow])
 
   return (
     <PermissionDialog title="Fetch">
