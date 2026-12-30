@@ -8,8 +8,8 @@ import { z } from 'zod/v4'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { queryModelWithStreaming } from '../../services/api/claude.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-import { logError } from '../../utils/log.js'
 import { createUserMessage } from '../../utils/messages.js'
 import { getMainLoopModel, getSmallFastModel } from '../../utils/model/model.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
@@ -62,6 +62,10 @@ const outputSchema = lazySchema(() =>
     durationSeconds: z
       .number()
       .describe('Time taken to complete the search operation'),
+    searchCount: z
+      .number()
+      .optional()
+      .describe('Number of web searches performed'),
   }),
 )
 type OutputSchema = ReturnType<typeof outputSchema>
@@ -99,9 +103,12 @@ function makeOutputFromSearchResponse(
   const results: (SearchResult | string)[] = []
   let textAcc = ''
   let inText = true
+  let toolUseCount = 0
+  let toolResultCount = 0
 
   for (const block of result) {
     if (block.type === 'server_tool_use') {
+      toolUseCount++
       if (inText) {
         inText = false
         if (textAcc.trim().length > 0) {
@@ -113,10 +120,11 @@ function makeOutputFromSearchResponse(
     }
 
     if (block.type === 'web_search_tool_result') {
+      toolResultCount++
       // Handle error case - content is a WebSearchToolResultError
       if (!Array.isArray(block.content)) {
         const errorMessage = `Web search error: ${block.content.error_code}`
-        logError(new Error(errorMessage))
+        logForDebugging(errorMessage, { level: 'error' })
         results.push(errorMessage)
         continue
       }
@@ -146,6 +154,7 @@ function makeOutputFromSearchResponse(
     query,
     results,
     durationSeconds,
+    searchCount: Math.max(toolUseCount, toolResultCount),
   }
 }
 

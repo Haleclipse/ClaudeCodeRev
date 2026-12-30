@@ -10,23 +10,19 @@ import type {
   WebSearchProgress,
 } from './WebSearchTool.js'
 
+/** How many searches returned results */
 function getSearchSummary(
   results: (SearchResult | string | null | undefined)[],
-): {
-  searchCount: number
-  totalResultCount: number
-} {
+): number {
   let searchCount = 0
-  let totalResultCount = 0
 
   for (const result of results) {
     if (result != null && typeof result !== 'string') {
       searchCount++
-      totalResultCount += result.content?.length ?? 0
     }
   }
 
-  return { searchCount, totalResultCount }
+  return searchCount
 }
 
 export function renderToolUseMessage(
@@ -71,7 +67,7 @@ export function renderToolUseProgressMessage(
     return null
   }
 
-  const lastProgress = progressMessages[progressMessages.length - 1]
+  const lastProgress = progressMessages.at(-1)
   if (!lastProgress?.data) {
     return null
   }
@@ -99,7 +95,9 @@ export function renderToolUseProgressMessage(
 }
 
 export function renderToolResultMessage(output: Output): React.ReactNode {
-  const { searchCount } = getSearchSummary(output.results ?? [])
+  // Outputs recorded without searchCount fall back to the successful results
+  const searchCount =
+    output.searchCount ?? getSearchSummary(output.results ?? [])
   const timeDisplay =
     output.durationSeconds >= 1
       ? `${Math.round(output.durationSeconds)}s`
