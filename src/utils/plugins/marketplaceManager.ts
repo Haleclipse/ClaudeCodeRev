@@ -1573,7 +1573,7 @@ async function loadAndCacheMarketplace(
           } catch (err) {
             lastError = toError(err)
 
-            // Log SSH failure for monitoring
+            // Log the SSH failure
             logForDebugging(
               `SSH clone failed for ${source.repo}: ${lastError.message}`,
               { level: 'error' },
@@ -1607,7 +1607,7 @@ async function loadAndCacheMarketplace(
               // HTTPS also failed - use HTTPS error as the final error
               lastError = toError(httpsErr)
 
-              // Log HTTPS failure for monitoring (both SSH and HTTPS failed)
+              // Log the HTTPS failure (both SSH and HTTPS failed)
               logForDebugging(
                 `Failed to clone marketplace repo ${source.repo} via HTTPS after SSH fallback: ${lastError.message}`,
                 { level: 'error' },
@@ -1638,7 +1638,7 @@ async function loadAndCacheMarketplace(
             lastError = toError(err)
 
             // Always try SSH as fallback for ANY HTTPS failure
-            // Log HTTPS failure for monitoring
+            // Log the HTTPS failure
             logForDebugging(
               `HTTPS git clone failed for marketplace ${source.repo}: ${lastError.message}`,
               { level: 'error' },
@@ -1672,7 +1672,7 @@ async function loadAndCacheMarketplace(
               // SSH also failed - use SSH error as the final error
               lastError = toError(sshErr)
 
-              // Log SSH failure for monitoring (both HTTPS and SSH failed)
+              // Log the SSH failure (both HTTPS and SSH failed)
               logForDebugging(
                 `SSH clone fallback also failed for ${source.repo}: ${lastError.message}`,
                 { level: 'error' },
