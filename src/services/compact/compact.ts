@@ -49,6 +49,7 @@ import {
   tokenStatsToStatsigMetrics,
 } from '../../utils/contextAnalysis.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { getSupportedEffortLevel } from '../../utils/effort.js'
 import { errorMessage, hasExactErrorMessage } from '../../utils/errors.js'
 import { cacheToObject } from '../../utils/fileStateCache.js'
 import {
@@ -829,6 +830,10 @@ export async function compactConversation(
       normalizeQuerySourceForTelemetry(
         recompactionInfo?.querySource ?? context.options.querySource,
       ) ?? 'unknown'
+    const effortLevel = getSupportedEffortLevel(
+      context.options.mainLoopModel,
+      context.getEffortValue(),
+    )
 
     logEvent('tengu_compact', {
       preCompactTokenCount,
@@ -841,6 +846,10 @@ export async function compactConversation(
         recompactionInfo !== undefined &&
         truePostCompactTokenCount >= recompactionInfo.autoCompactThreshold,
       isAutoCompact,
+      ...(effortLevel && {
+        effort_level:
+          effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       querySource:
         querySourceForEvent as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       queryChainId: (context.queryTracking?.chainId ??
@@ -1202,12 +1211,20 @@ export async function partialCompactConversation(
       summaryResponse,
     ])
     const compactionUsage = getTokenUsage(summaryResponse)
+    const effortLevel = getSupportedEffortLevel(
+      context.options.mainLoopModel,
+      context.getEffortValue(),
+    )
 
     logEvent('tengu_partial_compact', {
       preCompactTokenCount,
       postCompactTokenCount,
       messagesKept: messagesToKeep.length,
       messagesSummarized: messagesToSummarize.length,
+      ...(effortLevel && {
+        effort_level:
+          effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       direction:
         direction as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       hasUserFeedback: !!userFeedback,
