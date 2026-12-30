@@ -198,7 +198,6 @@ export async function processUserInput({
     inputMessage,
     appState.toolPermissionContext.mode,
     context,
-    context.requestPrompt,
   )) {
     // We only care about the result
     if (hookResult.message?.type === 'progress') {
