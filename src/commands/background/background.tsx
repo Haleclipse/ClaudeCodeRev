@@ -24,6 +24,7 @@ import type {
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
+import type { PermissionMode } from '../../types/permissions.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
 import type { EffortValue } from '../../utils/effort.js'
@@ -67,6 +68,7 @@ export async function spawnBackgroundFork(
   seed: BackgroundSeed,
   prompt: string | null,
   effort: EffortValue | undefined,
+  permissionMode: PermissionMode,
   via: 'command' | 'left_arrow',
   messages: Message[],
   sessionId?: string,
@@ -88,6 +90,9 @@ export async function spawnBackgroundFork(
         : []),
       ...(model ? ['--model', model] : []),
       ...(effortLevel ? ['--effort', effortLevel] : []),
+      ...(permissionMode !== 'default'
+        ? ['--permission-mode', permissionMode]
+        : []),
       ...(prompt === null ? [] : ['--', prompt || 'continue']),
     ],
     sessionId,
@@ -201,6 +206,7 @@ function BackgroundConfirm({
   messages,
 }: Props): React.ReactNode {
   const effort = useAppState(s => s.effortValue)
+  const permissionMode = useAppState(s => s.toolPermissionContext.mode)
   const tasks = useAppState(s => s.tasks)
   const inflight = summarizeBackgroundWork(tasks)
   const [confirmed, setConfirmed] = useState(inflight.count === 0)
@@ -214,6 +220,7 @@ function BackgroundConfirm({
         seed,
         prompt,
         effort,
+        permissionMode,
         'command',
         messages,
       )
@@ -237,7 +244,16 @@ function BackgroundConfirm({
         onDone(result.error)
       }
     })()
-  }, [confirmed, effort, inflight.count, seed, onDone, prompt, messages])
+  }, [
+    confirmed,
+    effort,
+    permissionMode,
+    inflight.count,
+    seed,
+    onDone,
+    prompt,
+    messages,
+  ])
 
   if (confirmed) {
     return <Text dimColor>Backgrounding…</Text>
