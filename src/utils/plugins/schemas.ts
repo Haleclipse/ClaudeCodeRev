@@ -1027,6 +1027,13 @@ const PluginManifestExperimentalSchema = lazySchema(() =>
         .object({
           ...PluginManifestThemesSchema().partial().shape,
           ...PluginManifestMonitorsSchema().partial().shape,
+          ...PluginManifestOutputStylesSchema().partial().shape,
+          evals: z
+            .union([z.string(), z.array(z.string())])
+            .optional()
+            .describe(
+              'Path(s) to evaluation query files for `claude plugin eval`. Defaults to `evals/`.',
+            ),
         })
         .optional()
         .describe(
