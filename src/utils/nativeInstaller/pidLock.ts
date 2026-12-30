@@ -391,7 +391,10 @@ export function cleanupStaleLocks(locksDir: string): number {
     if (isENOENT(error)) {
       return 0
     }
-    logError(toError(error))
+    logForDebugging(
+      `Failed to readdir locks directory: ${toError(error).message}`,
+      { level: 'error' },
+    )
   }
 
   return cleanedCount

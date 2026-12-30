@@ -531,10 +531,9 @@ async function runPermissionRequestHooksForHeadlessAgent(
     }
   } catch (error) {
     // If hooks fail, fall through to auto-deny rather than crashing
-    logError(
-      new Error('PermissionRequest hook failed for headless agent', {
-        cause: toError(error),
-      }),
+    logForDebugging(
+      `PermissionRequest hook failed for headless agent: ${toError(error).message}`,
+      { level: 'error' },
     )
   }
   return null

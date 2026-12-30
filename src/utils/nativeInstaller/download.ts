@@ -109,7 +109,10 @@ export async function getLatestVersionFromBinaryRepo(
     const fetchError = new Error(
       `Failed to fetch version from ${baseUrl}/${channel}: ${errorMessage}`,
     )
-    logError(fetchError)
+    logForDebugging(
+      `Failed to fetch version from ${baseUrl}/${channel}: ${errorMessage}`,
+      { level: 'error' },
+    )
     throw fetchError
   }
 }
@@ -436,10 +439,9 @@ export async function downloadVersionFromBinaryRepo(
       http_status: httpStatus,
       is_timeout: errorMessage.includes('timeout'),
     })
-    logError(
-      new Error(
-        `Failed to fetch manifest from ${baseUrl}/${version}/manifest.json: ${errorMessage}`,
-      ),
+    logForDebugging(
+      `Failed to fetch manifest from ${baseUrl}/${version}/manifest.json: ${errorMessage}`,
+      { level: 'error' },
     )
     throw error
   }
@@ -497,8 +499,9 @@ export async function downloadVersionFromBinaryRepo(
       is_timeout: errorMessage.includes('timeout'),
       is_checksum_mismatch: errorMessage.includes('Checksum mismatch'),
     })
-    logError(
-      new Error(`Failed to download binary from ${binaryUrl}: ${errorMessage}`),
+    logForDebugging(
+      `Failed to download binary from ${binaryUrl}: ${errorMessage}`,
+      { level: 'error' },
     )
     throw error
   }

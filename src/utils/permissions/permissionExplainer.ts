@@ -11,7 +11,6 @@ import { getGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
 import { lazySchema } from '../lazySchema.js'
-import { logError } from '../log.js'
 import { getMainLoopModel } from '../model/model.js'
 import { sideQuery } from '../sideQuery.js'
 import { jsonStringify } from '../slowOperations.js'
@@ -242,8 +241,9 @@ Explain this command in context.`
       return null
     }
 
-    logForDebugging(`Permission explainer error: ${errorMessage(error)}`)
-    logError(error)
+    logForDebugging(`Permission explainer error: ${errorMessage(error)}`, {
+      level: 'error',
+    })
     logEvent('tengu_permission_explainer_error', {
       tool_name: sanitizeToolNameForAnalytics(toolName),
       error_type:

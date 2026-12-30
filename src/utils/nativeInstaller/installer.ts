@@ -237,7 +237,10 @@ async function tryWithVersionLock(
           try {
             await callback()
           } catch (error) {
-            logError(error)
+            logForDebugging(
+              `Native installer version-lock callback failed: ${error}`,
+              { level: 'error' },
+            )
             throw error
           }
         },
@@ -319,7 +322,10 @@ async function tryWithVersionLock(
       })
       return true
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `tryWithVersionLock: callback failed under version lock: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
       throw error
     }
   } finally {
@@ -802,10 +808,9 @@ async function updateSymlink(
       // chmod is not needed on Windows - executability is determined by .exe extension
       return true
     } catch (error) {
-      logError(
-        new Error(
-          `Failed to copy executable from ${targetPath} to ${symlinkPath}: ${error}`,
-        ),
+      logForDebugging(
+        `Failed to copy executable from ${targetPath} to ${symlinkPath}: ${error}`,
+        { level: 'error' },
       )
       return false
     }
@@ -818,9 +823,9 @@ async function updateSymlink(
     await mkdir(parentDir, { recursive: true })
     logForDebugging(`Created directory ${parentDir} for symlink`)
   } catch (mkdirError) {
-    logError(
-      new Error(`Failed to create directory ${parentDir}: ${mkdirError}`),
-    )
+    logForDebugging(`Failed to create directory ${parentDir}: ${mkdirError}`, {
+      level: 'error',
+    })
     return false
   }
 
@@ -844,10 +849,9 @@ async function updateSymlink(
     } catch {
       // Ignore cleanup errors
     }
-    logError(
-      new Error(
-        `Failed to create symlink from ${symlinkPath} to ${targetPath}: ${error}`,
-      ),
+    logForDebugging(
+      `Failed to create symlink from ${symlinkPath} to ${targetPath}: ${error}`,
+      { level: 'error' },
     )
     return false
   }
@@ -1226,11 +1230,9 @@ export async function lockCurrentVersion(): Promise<void> {
 }
 
 function logLockAcquisitionError(versionPath: string, lockError: unknown) {
-  logError(
-    new Error(
-      `NON-FATAL: Lock acquisition failed for ${versionPath} (expected in multi-process scenarios)`,
-      { cause: lockError },
-    ),
+  logForDebugging(
+    `NON-FATAL: Lock acquisition failed for ${versionPath} (expected in multi-process scenarios): ${errorMessage(lockError)}`,
+    { level: 'error' },
   )
 }
 
@@ -1505,9 +1507,9 @@ export async function cleanupOldVersions(): Promise<void> {
           }
         } catch (error) {
           errorCount++
-          logError(
-            new Error(`Failed to delete version ${version.name}: ${error}`),
-          )
+          logForDebugging(`Failed to delete version ${version.name}: ${error}`, {
+            level: 'error',
+          })
         }
       }),
     )
@@ -1580,7 +1582,9 @@ export async function removeInstalledSymlink(): Promise<void> {
       logFeatureOk('native_remove_symlink')
       return
     }
-    logError(new Error(`Failed to remove claude symlink: ${error}`))
+    logForDebugging(`Failed to remove claude symlink: ${error}`, {
+      level: 'error',
+    })
     logFeatureBad('native_remove_symlink', 'unlink_failed')
   }
 }
@@ -1612,7 +1616,10 @@ export async function cleanupShellAliases(): Promise<SetupMessage[]> {
       }
     } catch (error) {
       writeFailed = true
-      logError(error)
+      logForDebugging(
+        `Failed to clean up claude alias from ${configFile}: ${error}`,
+        { level: 'error' },
+      )
       messages.push({
         message: `Failed to clean up ${configFile}: ${error}`,
         userActionRequired: false,

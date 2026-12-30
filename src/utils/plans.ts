@@ -100,8 +100,9 @@ export const getPlansDirectory = memoize(function getPlansDirectory(): string {
 
     // Validate path stays within project root to prevent path traversal
     if (!resolved.startsWith(cwd + sep) && resolved !== cwd) {
-      logError(
-        new Error(`plansDirectory must be within project root: ${settingsDir}`),
+      logForDebugging(
+        `plansDirectory must be within project root: ${settingsDir}`,
+        { level: 'error' },
       )
       plansPath = join(getClaudeConfigHomeDir(), 'plans')
     } else {
@@ -116,7 +117,9 @@ export const getPlansDirectory = memoize(function getPlansDirectory(): string {
   try {
     getFsImplementation().mkdirSync(plansPath)
   } catch (error) {
-    logError(error)
+    logForDebugging(`Failed to create plans directory ${plansPath}: ${error}`, {
+      level: 'error',
+    })
   }
 
   return plansPath
