@@ -251,9 +251,7 @@ export function QuestionView({
           </Text>
         </Box>
       )}
-      <Box marginTop={-1}>
-        <Divider color="inactive" />
-      </Box>
+      <Divider color="inactive" />
       <Box flexDirection="column" paddingTop={0}>
         <QuestionNavigationBar
           questions={questions}
