@@ -144,8 +144,7 @@ import {
   logFeatureOk,
   logFeatureSad,
 } from '../analytics/featureHealth.js'
-// Side-effect import; no visible usage.
-import '../analytics/growthbook.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -3515,14 +3514,17 @@ export async function processMCPResult(
   const timestamp = Date.now()
   const persistId = `mcp-${normalizeNameForMCP(name)}-${normalizeNameForMCP(tool)}-${timestamp}`
   const strippedContent = stripTextMeta(content)
-  const useSubagentPrompt = isMcpSubagentPromptEnabled()
+  const unwrapSingleText =
+    isMcpSubagentPromptEnabled() ||
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_mcp_singleton_unwrap', true)
   const blockCount = Array.isArray(strippedContent)
     ? strippedContent.length
     : undefined
-  // With the subagent prompt, a lone plain text block (no annotations / _meta)
-  // is persisted as its raw text instead of JSON.
+  // With the subagent prompt or the unwrap flag (on by default), a lone plain
+  // text block (no annotations / _meta) is persisted as its raw text instead of
+  // JSON.
   const singleText =
-    useSubagentPrompt &&
+    unwrapSingleText &&
     Array.isArray(strippedContent) &&
     strippedContent.length === 1 &&
     strippedContent[0]?.type === 'text' &&
@@ -3538,7 +3540,7 @@ export async function processMCPResult(
   const isText = type === 'toolResult' || singleText !== undefined
   const persistedAs = isText ? 'text' : 'json'
   let lineStats: { count: number; maxLen: number } | undefined
-  if (useSubagentPrompt && isText) {
+  if (isText) {
     const lines = contentStr.split('\n')
     if (lines.length > 1 && lines.at(-1) === '') lines.pop()
     let maxLen = 0
