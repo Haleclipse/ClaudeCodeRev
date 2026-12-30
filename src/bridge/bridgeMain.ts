@@ -47,10 +47,12 @@ import {
   validateBridgeId,
 } from './bridgeApi.js'
 import { getBridgeSessionNamePrefix } from './bridgeConfig.js'
+import { getAttestationFilterPolicy } from './bridgeEnabled.js'
 import { formatDuration } from './bridgeStatusUtil.js'
 import { createBridgeLogger } from './bridgeUI.js'
 import { createCapacityWake } from './capacityWake.js'
 import { describeAxiosError } from './debugUtils.js'
+import { setAttestationFilterPolicyProvider } from './deviceAttestation.js'
 import { createTokenRefreshScheduler } from './jwtUtils.js'
 import { getPollIntervalConfig } from './pollConfig.js'
 // Side-effect import; no visible usage.
@@ -2076,6 +2078,7 @@ export async function bridgeMain(args: string[]): Promise<void> {
   // Hold the version lock for the server's lifetime so cleanup cannot delete
   // the running binary.
   void lockCurrentVersion()
+  setAttestationFilterPolicyProvider(getAttestationFilterPolicy)
 
   const {
     verbose,
