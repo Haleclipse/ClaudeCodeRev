@@ -25,6 +25,7 @@ import {
 } from 'src/utils/messageAttribution.js'
 import { getAPIProviderForStatsig } from 'src/utils/model/providers.js'
 import type { PermissionMode } from 'src/utils/permissions/PermissionMode.js'
+import { stripUrlSecrets } from 'src/utils/redact.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { logOTelEvent } from 'src/utils/telemetry/events.js'
 import { logRawApiResponseBody } from 'src/utils/telemetry/rawApiBodies.js'
@@ -152,8 +153,9 @@ function detectGateway({
 function getAnthropicEnvMetadata() {
   return {
     ...(process.env.ANTHROPIC_BASE_URL && {
-      baseUrl: process.env
-        .ANTHROPIC_BASE_URL as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      baseUrl: stripUrlSecrets(
+        process.env.ANTHROPIC_BASE_URL,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
     ...(process.env.ANTHROPIC_MODEL && {
       envModel: process.env
@@ -326,6 +328,10 @@ export function logAPIError({
       status as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     errorType:
       errorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...(effort && {
+      effort_level:
+        effort as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
     messageCount,
     messageTokens,
     durationMs,

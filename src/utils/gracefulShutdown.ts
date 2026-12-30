@@ -32,6 +32,7 @@ import { isEnvTruthy, isSupervisedMode } from './envUtils.js'
 import { getErrorFingerprintFields } from './errorFingerprint.js'
 import { isFullscreenEnvEnabled } from './fullscreen.js'
 import { registerProcessOutputErrorHandlers } from './process.js'
+import { redact } from './redact.js'
 import { hasScrollActivity, takeScrollSummary } from './scrollStats.js'
 import { getCurrentSessionTitle, sessionIdExists } from './sessionStorage.js'
 import { sleep } from './sleep.js'
@@ -289,7 +290,7 @@ export const setupGracefulShutdown = memoize(() => {
     if (uncaughtBreakerTripped) return
     logForDiagnosticsNoPII('error', 'uncaught_exception', {
       error_name: error.name,
-      error_message: error.message.slice(0, 2000),
+      error_message: redact(error.message).slice(0, 2000),
     })
     const fingerprint = getErrorFingerprintFields(error)
     logEvent('tengu_uncaught_exception', {
@@ -365,10 +366,12 @@ export const setupGracefulShutdown = memoize(() => {
       reason instanceof Error
         ? {
             error_name: reason.name,
-            error_message: reason.message.slice(0, 2000),
-            error_stack: reason.stack?.slice(0, 4000),
+            error_message: redact(reason.message).slice(0, 2000),
+            error_stack: reason.stack
+              ? redact(reason.stack).slice(0, 4000)
+              : undefined,
           }
-        : { error_message: String(reason).slice(0, 2000) }
+        : { error_message: redact(String(reason)).slice(0, 2000) }
     logForDiagnosticsNoPII('error', 'unhandled_rejection', errorInfo)
     logEvent('tengu_unhandled_rejection', {
       error_name:
