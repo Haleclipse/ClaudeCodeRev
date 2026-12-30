@@ -18,7 +18,7 @@ import {
 
 const TUI_MODES = ['default', 'fullscreen']
 
-export const call: LocalCommandCall = async args => {
+export const call: LocalCommandCall = async (args, context) => {
   const arg = args.trim().toLowerCase()
   const currentRenderer =
     getInitialSettings().tui ??
@@ -49,6 +49,25 @@ export const call: LocalCommandCall = async args => {
   const alreadyUsing = fullscreen === isFullscreenEnvEnabled()
   if (alreadyUsing && getInitialSettings().tui !== undefined) {
     return { type: 'text', value: `Already using the ${mode} renderer.` }
+  }
+  // The restart would take running background tasks with it
+  if (!alreadyUsing) {
+    const tasks = context.taskRegistry.all()
+    if (
+      Object.values(tasks).some(
+        task =>
+          (task.status === 'running' || task.status === 'pending') &&
+          task.type !== 'remote_agent' &&
+          task.type !== 'mcp_task',
+      )
+    ) {
+      logEvent('tengu_tui_refused', { active_tasks: true })
+      return {
+        type: 'text',
+        value:
+          'Cannot switch renderers while background tasks are running — wait for them to finish (or stop them via /tasks), then run /tui again.',
+      }
+    }
   }
   const entryPath = getFullscreenEntryPath()
   const { error } = updateSettingsForSource('userSettings', { tui: mode })
