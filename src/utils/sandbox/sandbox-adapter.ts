@@ -677,9 +677,9 @@ function getSandboxUnavailableReason(): string | undefined {
   if (!isSupportedPlatform()) {
     const platform = getPlatform()
     if (platform === 'wsl') {
-      return 'sandbox.enabled is set but WSL1 is not supported (requires WSL2)'
+      return 'sandbox is enabled but WSL1 is not supported (requires WSL2)'
     }
-    return `sandbox.enabled is set but ${platform} is not supported (requires macOS, Linux, or WSL2)`
+    return `sandbox is enabled but ${platform} is not supported (requires macOS, Linux, or WSL2)`
   }
 
   const deps = checkDependencies()
@@ -689,7 +689,7 @@ function getSandboxUnavailableReason(): string | undefined {
       platform === 'macos'
         ? 'run /sandbox or /doctor for details'
         : 'install missing tools (e.g. apt install bubblewrap socat) or run /sandbox for details'
-    return `sandbox.enabled is set but dependencies are missing: ${deps.errors.join(', ')} · ${hint}`
+    return `sandbox is enabled but dependencies are missing: ${deps.errors.join(', ')} · ${hint}`
   }
 
   return undefined
