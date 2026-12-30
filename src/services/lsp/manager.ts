@@ -267,7 +267,7 @@ function createLspManagerHolder(): LspManagerHolder {
    * This should be called during Claude Code shutdown. Stops all running LSP servers
    * and clears internal state. Safe to call when not initialized (no-op).
    *
-   * NOTE: Errors during shutdown are logged for monitoring but NOT propagated to the caller.
+   * NOTE: Errors during shutdown go to the debug log and are NOT propagated to the caller.
    * State is always cleared even if shutdown fails, to prevent resource accumulation.
    * This is acceptable during application exit when recovery is not possible.
    *

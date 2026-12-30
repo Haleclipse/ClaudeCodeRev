@@ -64,9 +64,7 @@ export async function getAllLspServers(): Promise<{
       `Total LSP servers loaded: ${Object.keys(allServers).length}`,
     )
   } catch (error) {
-    // Log error for monitoring production issues.
-    // LSP is optional, so we don't throw - but we need visibility
-    // into why plugin loading fails to improve the feature.
+    // LSP is optional, so we don't throw; the failure goes to the debug log.
     logForDebugging(`Error loading LSP servers: ${errorMessage(error)}`, {
       level: 'error',
     })

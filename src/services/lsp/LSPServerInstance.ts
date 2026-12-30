@@ -136,7 +136,7 @@ export function createLSPServerInstance(
    * Starts the LSP server and initializes it with workspace information.
    *
    * If the server is already running or starting, this method returns immediately.
-   * On failure, sets state to 'error', logs for monitoring, and throws.
+   * On failure, sets state to 'error', writes to the debug log, and throws.
    *
    * @throws {Error} If server fails to start or initialize
    */
@@ -288,7 +288,7 @@ export function createLSPServerInstance(
    * Stops the LSP server gracefully.
    *
    * If already stopped or stopping, returns immediately.
-   * On failure, sets state to 'error', logs for monitoring, and throws.
+   * On failure, sets state to 'error', writes to the debug log, and throws.
    *
    * @throws {Error} If server fails to stop
    */
