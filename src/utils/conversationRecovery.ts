@@ -167,6 +167,13 @@ export type DeserializeResult = {
   turnInterruptionState: TurnInterruptionState
 }
 
+/** What an interrupted turn is continued with. */
+export function getResumePrompt(): string {
+  return (
+    process.env.CLAUDE_CODE_RESUME_PROMPT || 'Continue from where you left off.'
+  )
+}
+
 /**
  * Removes an interrupted user message and its synthetic assistant sentinel
  * from the message array. Used during gateway-triggered restarts to clean up
@@ -259,7 +266,7 @@ export function deserializeMessagesWithInterruptDetection(
     if (internalState.kind === 'interrupted_turn') {
       const [continuationMessage] = normalizeMessages([
         createUserMessage({
-          content: 'Continue from where you left off.',
+          content: getResumePrompt(),
           isMeta: true,
         }),
       ])
