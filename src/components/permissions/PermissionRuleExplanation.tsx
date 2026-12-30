@@ -3,10 +3,12 @@ import chalk from 'chalk'
 import React from 'react'
 import { Ansi, Box, Text } from '../../ink.js'
 import { useAppState } from '../../state/appStoreContext.js'
+import type { PermissionMode } from '../../utils/permissions/PermissionMode.js'
 import type {
   PermissionDecision,
   PermissionDecisionReason,
 } from '../../utils/permissions/PermissionResult.js'
+import type { PermissionRule } from '../../utils/permissions/PermissionRule.js'
 import { permissionRuleValueToString } from '../../utils/permissions/permissionRuleParser.js'
 import type { Theme } from '../../utils/theme.js'
 import ThemedText from '../design-system/ThemedText.js'
@@ -30,9 +32,28 @@ function getHookConfigFile(hookSource: string | undefined): string {
   return 'settings.json'
 }
 
+// The ask rule behind a decision, looking into the subcommands that need approval
+function findAskRule(
+  reason: PermissionDecisionReason | undefined,
+): PermissionRule | undefined {
+  if (reason?.type === 'rule' && reason.rule.ruleBehavior === 'ask') {
+    return reason.rule
+  }
+  if (reason?.type === 'subcommandResults') {
+    for (const result of reason.reasons.values()) {
+      if (result.behavior === 'ask') {
+        const rule = findAskRule(result.decisionReason)
+        if (rule) return rule
+      }
+    }
+  }
+  return undefined
+}
+
 function stringsForDecisionReason(
   reason: PermissionDecisionReason | undefined,
   toolType: 'tool' | 'command' | 'edit' | 'read',
+  mode: PermissionMode,
 ): DecisionReasonStrings | null {
   if (!reason) {
     return null
@@ -53,17 +74,39 @@ function stringsForDecisionReason(
       configString: undefined,
     }
   }
+  if (reason.type === 'subcommandResults') {
+    const askRule = findAskRule(reason)
+    if (askRule) {
+      return stringsForDecisionReason(
+        { type: 'rule', rule: askRule },
+        toolType,
+        mode,
+      )
+    }
+  }
   switch (reason.type) {
-    case 'rule':
+    case 'rule': {
+      const ruleString = chalk.bold(
+        permissionRuleValueToString(reason.rule.ruleValue),
+      )
+      if (
+        mode === 'auto' &&
+        reason.rule.ruleBehavior === 'ask' &&
+        reason.rule.source !== 'policySettings'
+      ) {
+        return {
+          reasonString: `Ask rule ${ruleString} overrides auto mode for this ${toolType}.`,
+          configString: '/permissions to let auto mode decide',
+        }
+      }
       return {
-        reasonString: `Permission rule ${chalk.bold(
-          permissionRuleValueToString(reason.rule.ruleValue),
-        )} requires confirmation for this ${toolType}.`,
+        reasonString: `Permission rule ${ruleString} requires confirmation for this ${toolType}.`,
         configString:
           reason.rule.source === 'policySettings'
             ? undefined
             : '/permissions to update rules',
       }
+    }
     case 'hook': {
       const hookReasonString = reason.reason ? `:\n${reason.reason}` : '.'
       const sourceLabel = reason.hookSource
@@ -98,6 +141,7 @@ export function PermissionRuleExplanation({
   const strings = stringsForDecisionReason(
     permissionResult?.decisionReason,
     toolType,
+    permissionMode,
   )
   if (!strings) {
     return null
