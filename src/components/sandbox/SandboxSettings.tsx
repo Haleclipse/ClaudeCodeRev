@@ -3,7 +3,10 @@ import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { CommandResultDisplay } from '../../types/command.js'
 import type { SandboxDependencyCheck } from '../../utils/sandbox/sandbox-adapter.js'
-import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
+import {
+  getTenguSandboxGbConfig,
+  SandboxManager,
+} from '../../utils/sandbox/sandbox-adapter.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
 import { Select } from '../CustomSelect/select.js'
 import { DocsLink } from '../design-system/DocsLink.js'
@@ -44,7 +47,10 @@ export function SandboxSettings({
     return 'regular'
   }
 
-  const currentMode = getCurrentMode()
+  const disableNoSandbox = getTenguSandboxGbConfig().disableNoSandbox ?? false
+  const resolvedMode = getCurrentMode()
+  const currentMode =
+    disableNoSandbox && resolvedMode === 'disabled' ? 'regular' : resolvedMode
 
   const options = [
     { label: 'Sandbox BashTool, with auto-allow', value: 'auto-allow' },
@@ -52,8 +58,11 @@ export function SandboxSettings({
       label: 'Sandbox BashTool, with regular permissions',
       value: 'regular',
     },
-    { label: 'No Sandbox', value: 'disabled' },
+    ...(disableNoSandbox ? [] : [{ label: 'No Sandbox', value: 'disabled' }]),
   ]
+
+  // Extra line under the mode list; never assigned
+  let noSandboxHint: string | undefined
 
   async function handleSelect(value: string) {
     const mode = value as SandboxMode
@@ -96,6 +105,7 @@ export function SandboxSettings({
         showSocketWarning={showSocketWarning}
         options={options}
         currentMode={currentMode}
+        noSandboxHint={noSandboxHint}
         onSelect={handleSelect}
         onComplete={onComplete}
       />
@@ -155,12 +165,14 @@ function SandboxModeTab({
   showSocketWarning,
   options,
   currentMode,
+  noSandboxHint,
   onSelect,
   onComplete,
 }: {
   showSocketWarning: boolean
   options: Array<{ label: string; value: string }>
   currentMode: SandboxMode
+  noSandboxHint?: string
   onSelect: (value: string) => void
   onComplete: Props['onComplete']
 }): React.ReactNode {
@@ -186,6 +198,11 @@ function SandboxModeTab({
         onUpFromFirstItem={focusHeader}
         isDisabled={headerFocused}
       />
+      {noSandboxHint && (
+        <Box marginTop={1}>
+          <Text dimColor>{noSandboxHint}</Text>
+        </Box>
+      )}
       <Box flexDirection="column" marginTop={1} gap={1}>
         <Text dimColor>
           <Text bold dimColor>
