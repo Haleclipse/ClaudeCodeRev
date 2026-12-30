@@ -819,6 +819,38 @@ export const connectToServer = memoize(
     },
   ): Promise<MCPServerConnection> => {
     const connectStartTime = Date.now()
+    {
+      // A config the loader marked broken, or one whose url does not parse,
+      // fails without a transport
+      let configError = serverRef.configError
+      if (!configError && 'url' in serverRef) {
+        try {
+          new URL(serverRef.url)
+        } catch {
+          configError = `'url' is not a valid URL: ${jsonStringify(serverRef.url)}. Update the server's config and reconnect.`
+        }
+      }
+      if (configError) {
+        logEvent('tengu_mcp_server_config_invalid', {
+          transportType: (serverRef.type ??
+            'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          field:
+            'url' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          source: (serverRef.configError
+            ? 'loader'
+            : 'connect') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        logMCPDebug(name, configError)
+        logMCPError(name, configError)
+        return {
+          name,
+          type: 'failed' as const,
+          config: serverRef,
+          error: configError,
+          errorCode: 'INVALID_CONFIG',
+        }
+      }
+    }
     let inProcessServer:
       | { connect(t: Transport): Promise<void>; close(): Promise<void> }
       | undefined
@@ -1331,7 +1363,12 @@ export const connectToServer = memoize(
           )
           logMCPError(name, error)
 
-          if (error instanceof UnauthorizedError) {
+          const status = (error as Error & { code?: unknown }).code
+          if (
+            error instanceof UnauthorizedError ||
+            status === 401 ||
+            status === 403
+          ) {
             return handleRemoteAuthFailure(name, serverRef, 'sse')
           }
         } else if (serverRef.type === 'http' && error instanceof Error) {
@@ -1347,7 +1384,12 @@ export const connectToServer = memoize(
           )
           logMCPError(name, error)
 
-          if (error instanceof UnauthorizedError) {
+          const status = (error as Error & { code?: unknown }).code
+          if (
+            error instanceof UnauthorizedError ||
+            status === 401 ||
+            status === 403
+          ) {
             return handleRemoteAuthFailure(name, serverRef, 'http')
           }
         } else if (
@@ -1609,11 +1651,16 @@ export const connectToServer = memoize(
           transportType === 'claudeai-proxy'
         ) {
           // The SDK's StreamableHTTP transport fires this after exhausting its
-          // own SSE reconnect attempts (default maxRetries: 2) — but it never
-          // calls onclose, so pending callTool() promises hang indefinitely.
-          // This is the definitive "transport gave up" signal.
+          // own SSE reconnect attempts (default maxRetries: 2). Only the GET
+          // stream is gone: POSTs still work, so the transport stays up and the
+          // watchdogs cover the calls in flight.
           if (error.message.includes('Maximum reconnection attempts')) {
-            closeTransportAndRejectPending('SSE reconnection exhausted')
+            logMCPDebug(
+              name,
+              'SSE GET-stream reconnection exhausted; leaving transport up (POST still works)',
+            )
+            transportErrorState.consecutiveErrors = 0
+            armCallWatchdogs()
             if (originalOnerror) {
               originalOnerror(error)
             }
@@ -1906,13 +1953,16 @@ export const connectToServer = memoize(
     } catch (error) {
       const connectionDurationMs = Date.now() - connectStartTime
       const message = errorMessage(error)
-      const errorCode =
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code !== undefined
-          ? String(error.code)
-          : undefined
+      // A network error from fetch carries its code on the cause
+      const cause = error instanceof Error ? error.cause : undefined
+      const code =
+        (error && typeof error === 'object' && 'code' in error
+          ? error.code
+          : undefined) ??
+        (cause && typeof cause === 'object' && 'code' in cause
+          ? cause.code
+          : undefined)
+      const errorCode = code !== undefined ? String(code) : undefined
       logMcpServerConnection(name, serverRef, {
         status: 'failed',
         durationMs: connectionDurationMs,

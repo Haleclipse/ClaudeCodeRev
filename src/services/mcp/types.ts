@@ -189,6 +189,8 @@ export type ScopedMcpServerConfig = McpServerConfig & {
   // (e.g. 'slack@anthropic'). Stashed at config-build time so the channel
   // gate doesn't have to race AppState.plugins.enabled hydration.
   pluginSource?: string
+  // Why the loader cannot use this config; connecting fails with it
+  configError?: string
 }
 
 export const McpJsonConfigSchema = lazySchema(() =>
