@@ -21,6 +21,7 @@ import { useIsOverlayActive } from '../context/overlayContext.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
+import { getSupportedEffortLevel } from '../utils/effort.js'
 import { cancelAllPendingLoopSessionCrons } from '../utils/loopWakeup.js'
 import type { Screen } from '../screens/REPL.js'
 import type { ConnectionSummary } from '../services/api/connectionStatus.js'
@@ -35,6 +36,7 @@ import {
   enqueuePendingNotification,
   hasCommandsInQueue,
 } from '../utils/messageQueueManager.js'
+import { getMainLoopModel } from '../utils/model/model.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
 
 /** Time window in ms during which a second press kills all background agents. */
@@ -54,14 +56,21 @@ type CancelRequestHandlerProps = {
   popCommandFromQueue?: () => void
   isLocalJSXCommand?: boolean
   /**
-   * History search, help menu, or vim INSERT mode is active in PromptInput
-   * (reported via PromptInput's onInputOverlayActiveChange).
+   * History search or help menu is active in PromptInput (reported via
+   * PromptInput's onInputOverlayActiveChange).
    */
   isInputOverlayActive?: boolean
+  /**
+   * Vim is editing in PromptInput (any mode but NORMAL), so Escape leaves the
+   * mode instead of cancelling; Ctrl+C still interrupts.
+   */
+  isVimEditing?: boolean
   inputMode?: PromptInputMode
   isInputEmpty?: boolean
   /** API connection timings of the current query, added to tengu_cancel. */
   getConnectionSummary?: () => ConnectionSummary | undefined
+  /** Message id of the response streaming now, added to tengu_cancel. */
+  getInFlightMessageId?: () => string | undefined
 }
 
 /**
@@ -80,9 +89,11 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     popCommandFromQueue,
     isLocalJSXCommand,
     isInputOverlayActive,
+    isVimEditing,
     inputMode,
     isInputEmpty,
     getConnectionSummary,
+    getInFlightMessageId,
   } = props
   const store = useAppStateStore()
   const setAppState = useSetAppState()
@@ -91,13 +102,24 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   const { addNotification, removeNotification } = useNotifications()
   const lastKillAgentsPressRef = useRef<number>(0)
   const viewSelectionMode = useAppState(s => s.viewSelectionMode)
+  const effortValue = useAppState(s => s.effortValue)
 
   const handleCancel = useCallback(() => {
+    const effortLevel = getSupportedEffortLevel(getMainLoopModel(), effortValue)
+    const messageId = getInFlightMessageId?.()
     const cancelProps = {
       source:
         'escape' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       streamMode: spinnerStore.getState()
         .mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...(effortLevel && {
+        effort_level:
+          effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      ...(messageId && {
+        message_id:
+          messageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       ...(getConnectionSummary?.() ?? {}),
     }
 
@@ -136,6 +158,8 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     setToolUseConfirmQueue,
     onCancel,
     getConnectionSummary,
+    getInFlightMessageId,
+    effortValue,
   ])
 
   // Determine if this handler should be active
@@ -162,11 +186,13 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     !isInputOverlayActive
 
   // Escape (chat:cancel) defers to mode-exit when in special mode with empty
-  // input, and to useBackgroundTaskNavigation when viewing a teammate
+  // input or when vim is editing, and to useBackgroundTaskNavigation when
+  // viewing a teammate
   const isEscapeActive =
     isContextActive &&
     (canCancelRunningTask || hasQueuedCommands) &&
     !isInSpecialModeWithEmptyInput &&
+    !isVimEditing &&
     !isViewingTeammate
 
   // Ctrl+C (app:interrupt): when viewing a teammate, stops everything and
@@ -258,9 +284,17 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
       // Second press within window -- kill all background agents
       lastKillAgentsPressRef.current = 0
       removeNotification('kill-agents-confirm')
+      const effortLevel = getSupportedEffortLevel(
+        getMainLoopModel(),
+        effortValue,
+      )
       logEvent('tengu_cancel', {
         source:
           'kill_agents' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        ...(effortLevel && {
+          effort_level:
+            effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
         ...(getConnectionSummary?.() ?? {}),
       })
       clearCommandQueue()
@@ -286,6 +320,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     removeNotification,
     killAllAgentsAndNotify,
     getConnectionSummary,
+    effortValue,
   ])
 
   // Must stay always-active: ctrl+x is consumed as a chord prefix regardless

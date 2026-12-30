@@ -70,6 +70,8 @@ import { stripAnsi } from '../../ink/stripAnsi.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, type ClickEvent, Text, useClock } from '../../ink.js'
 import { useOptionalKeybindingContext } from '../../keybindings/KeybindingContext.js'
+import { parseKeystroke } from '../../keybindings/parser.js'
+import { resolveSingleKeyBinding } from '../../keybindings/resolver.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import {
   useKeybinding,
@@ -328,10 +330,15 @@ type Props = {
   onDismissSideQuestion?: () => void
   isSideQuestionVisible?: boolean
   /**
-   * Reports whether an input overlay is active (history search, help menu,
-   * or vim INSERT mode); reported false on unmount.
+   * Reports whether an input overlay is active (history search or help menu);
+   * reported false on unmount.
    */
   onInputOverlayActiveChange: (active: boolean) => void
+  /**
+   * Reports whether vim is editing (any mode but NORMAL); reported false on
+   * unmount.
+   */
+  onVimEditingChange?: (active: boolean) => void
   /** Vim mode to start in (kept by the caller across remounts). */
   initialVimMode?: VimMode
   onVimModeChange?: (mode: VimMode) => void
@@ -389,6 +396,7 @@ function PromptInput({
   onDismissSideQuestion,
   isSideQuestionVisible,
   onInputOverlayActiveChange,
+  onVimEditingChange,
   initialVimMode,
   onVimModeChange,
   hasSuppressedDialogs,
@@ -408,20 +416,22 @@ function PromptInput({
     useIsModalOverlayActive() || isLocalJSXCommandActive
   // Vim mode, history search and the help menu are owned here (not by REPL)
   // so their changes don't re-render the whole REPL. REPL only learns whether
-  // an input overlay is active (for Esc-to-cancel) and remembers the vim mode
-  // across remounts.
+  // an input overlay is active (for Esc-to-cancel), whether vim is editing
+  // (Esc then leaves the mode) and remembers the vim mode across remounts.
   const [vimMode, setVimMode] = useState<VimMode>(initialVimMode ?? 'INSERT')
   useEffect(() => onVimModeChange?.(vimMode), [vimMode, onVimModeChange])
   const [isSearchingHistory, setIsSearchingHistory] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
-  const isInputOverlayActive =
-    isSearchingHistory ||
-    helpOpen ||
-    (isVimModeEnabled() && vimMode !== 'NORMAL')
+  const isInputOverlayActive = isSearchingHistory || helpOpen
   useEffect(() => {
     onInputOverlayActiveChange(isInputOverlayActive)
     return () => onInputOverlayActiveChange(false)
   }, [isInputOverlayActive, onInputOverlayActiveChange])
+  const isVimEditing = isVimModeEnabled() && vimMode !== 'NORMAL'
+  useEffect(() => {
+    onVimEditingChange?.(isVimEditing)
+    return () => onVimEditingChange?.(false)
+  }, [isVimEditing, onVimEditingChange])
   const [isAutoUpdating, setIsAutoUpdating] = useState(false)
   const [exitMessage, setExitMessage] = useState<{
     show: boolean
@@ -2609,15 +2619,24 @@ function PromptInput({
   // handled by TextInput directly (via onSubmit prop) and useTypeahead (for
   // autocomplete acceptance). Using useKeybindings would cause
   // stopImmediatePropagation on Enter, blocking autocomplete from seeing the key.
+  // Once Enter is bound elsewhere, the other single-key submit bindings
+  // (meta+enter, ctrl+enter) have to reach this handler (singleKey).
   const keybindingContext = useOptionalKeybindingContext()
   useEffect(() => {
     if (!keybindingContext || isModalOverlayActive) return
+    const enterSubmits =
+      resolveSingleKeyBinding(
+        parseKeystroke('enter'),
+        'Chat',
+        keybindingContext.bindings,
+      ) === 'chat:submit'
     return keybindingContext.registerHandler({
       action: 'chat:submit',
       context: 'Chat',
       handler: () => {
         void onSubmitRef.current?.(lastInternalInputRef.current)
       },
+      singleKey: !enterSubmits,
     })
   }, [keybindingContext, isModalOverlayActive])
 
