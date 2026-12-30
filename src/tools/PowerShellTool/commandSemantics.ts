@@ -182,6 +182,17 @@ const POWERSHELL_ERROR_PATTERNS: [string, RegExp][] = [
   ['native_command_error', /NativeCommandError|RemoteException/],
 ]
 
+/**
+ * Classify the output of a failed command for telemetry.
+ */
+export function classifyPowerShellError(output: string): string {
+  if (!output.trim()) return 'empty'
+  for (const [errorClass, pattern] of POWERSHELL_ERROR_PATTERNS) {
+    if (pattern.test(output)) return errorClass
+  }
+  return 'other'
+}
+
 // Names counted as `bash_builtin` when PowerShell does not recognize them: bash
 // builtins and common Unix tools
 const BASH_BUILTIN_NAMES = new Set([
@@ -254,17 +265,6 @@ const DEV_TOOL_NAMES = new Set([
   'jq',
   'code',
 ])
-
-/**
- * Classify the output of a failed command for telemetry.
- */
-export function classifyPowerShellError(output: string): string {
-  if (!output.trim()) return 'empty'
-  for (const [errorClass, pattern] of POWERSHELL_ERROR_PATTERNS) {
-    if (pattern.test(output)) return errorClass
-  }
-  return 'other'
-}
 
 /**
  * Which kind of command PowerShell could not find, for telemetry only. Null
