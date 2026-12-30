@@ -1,12 +1,10 @@
 import figures from 'figures'
 import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SettingSource } from 'src/utils/settings/constants.js'
 import { BLACK_CIRCLE } from '../../constants/figures.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
-import type { DOMElement } from '../../ink/dom.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
-import { useKeepFocus } from '../../ink/hooks/use-keep-focus.js'
 import { Box, Text } from '../../ink.js'
 import type { ResolvedAgent } from '../../tools/AgentTool/agentDisplay.js'
 import {
@@ -46,8 +44,6 @@ export function AgentsList({
   // Rendered as the Library tab of /agents: while the tab header has focus,
   // nothing is highlighted and keys go to the header.
   const { headerFocused, focusHeader } = useTabHeaderFocus()
-  const listRef = useRef<DOMElement>(null)
-  useKeepFocus(listRef, !headerFocused)
 
   // Sort agents alphabetically by name within each source group; in the
   // "all" view, agent types invoked this session come first (stable sort)
@@ -192,11 +188,10 @@ export function AgentsList({
   if (hasNoAgents) {
     return (
       <Box
-        ref={listRef}
         flexDirection="column"
         gap={1}
         tabIndex={0}
-        autoFocus
+        autoFocus={!headerFocused}
         onKeyDown={handleKeyDown}
       >
         {onCreateNew && (
@@ -231,10 +226,9 @@ export function AgentsList({
 
   return (
     <Box
-      ref={listRef}
       flexDirection="column"
       tabIndex={0}
-      autoFocus
+      autoFocus={!headerFocused}
       onKeyDown={handleKeyDown}
     >
       {changes && changes.length > 0 && (
