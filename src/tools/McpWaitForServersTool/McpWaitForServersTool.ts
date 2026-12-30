@@ -1,7 +1,6 @@
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import { z } from 'zod/v4'
 import { getMcpClientsFromAccessor } from '../../bootstrap/state.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -60,12 +59,9 @@ export function getPendingMcpServerNames(): string[] {
     .map(client => client.name)
 }
 
-// Behind tengu_ashen_kelp, for models without tool_reference support, while
-// some MCP server is still connecting
+// For models without tool_reference support, while some MCP server is still
+// connecting
 export function isWaitForMcpServersEnabled(model: string): boolean {
-  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)) {
-    return false
-  }
   if (modelSupportsToolReference(model)) return false
   return getPendingMcpServerNames().length > 0
 }

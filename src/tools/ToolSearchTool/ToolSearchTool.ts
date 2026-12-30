@@ -1,7 +1,6 @@
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import memoize from 'lodash-es/memoize.js'
 import { z } from 'zod/v4'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -368,7 +367,6 @@ export const ToolSearchTool = buildTool({
     {
       options: { tools, refreshTools, mcpClients, refreshMcpClients },
       abortController,
-      getMcp,
     },
   ) {
     const { query, max_results = 5 } = input
@@ -379,10 +377,7 @@ export const ToolSearchTool = buildTool({
     const deferredTools = currentTools.filter(isDeferredTool)
     maybeInvalidateCache(deferredTools)
 
-    const getMcpClients = () =>
-      getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
-        ? (refreshMcpClients?.() ?? mcpClients)
-        : getMcp().clients
+    const getMcpClients = () => refreshMcpClients?.() ?? mcpClients
 
     // Check for MCP servers still connecting
     function getPendingServerNames(): string[] {
@@ -572,10 +567,7 @@ export const ToolSearchTool = buildTool({
       }
 
       let retried: RefreshedSearch | undefined
-      if (
-        missing.length > 0 &&
-        getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
-      ) {
+      if (missing.length > 0) {
         const refreshed = await refreshAndSearch(
           async (deferred, pool) => {
             const hits: string[] = []
@@ -665,10 +657,7 @@ export const ToolSearchTool = buildTool({
     )
 
     let retried: RefreshedSearch | undefined
-    if (
-      matches.length === 0 &&
-      getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
-    ) {
+    if (matches.length === 0) {
       const refreshed = await refreshAndSearch(
         (deferred, pool) =>
           searchToolsWithKeywords(query, deferred, pool, max_results),
@@ -734,13 +723,7 @@ export const ToolSearchTool = buildTool({
           pending.length > DEFERRED_DELTA_LIST_CAP
             ? `${pending.slice(0, DEFERRED_DELTA_LIST_CAP).join(', ')}, …and ${pending.length - DEFERRED_DELTA_LIST_CAP} more`
             : pending.join(', ')
-        text += `. Some MCP servers are still connecting: ${names}. Their tools will become available shortly — try searching again.`
-        if (
-          getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
-        ) {
-          text +=
-            " If you're looking for a capability rather than a specific tool name, try keywords that might match the server's purpose (e.g., 'slack message', 'calendar event'). Once you find a matching tool, call it directly — do not stop after searching."
-        }
+        text += `. Some MCP servers are still connecting: ${names}. Their tools will become available shortly — try searching again. If you're looking for a capability rather than a specific tool name, try keywords that might match the server's purpose (e.g., 'slack message', 'calendar event'). Once you find a matching tool, call it directly — do not stop after searching.`
       }
       return {
         type: 'tool_result',

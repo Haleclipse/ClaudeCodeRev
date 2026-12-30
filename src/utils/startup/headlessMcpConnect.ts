@@ -7,7 +7,6 @@
 import pickBy from 'lodash-es/pickBy.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import { setMcpConnectNonBlocking } from '../../bootstrap/state.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   areMcpConfigsEqual,
   clearServerCache,
@@ -66,11 +65,7 @@ export function createHeadlessMcpConnector(opts: {
     : isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING) ||
       (opts.nonBlocking ?? false)
   setMcpConnectNonBlocking(mcpNonBlocking)
-  const midTurnRefresh = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_ashen_kelp',
-    false,
-  )
-  const deferConnect = mcpNonBlocking && midTurnRefresh
+  const deferConnect = mcpNonBlocking
   const requiredConfigs = pickBy(
     regularMcpConfigs,
     config => config.alwaysLoad === true,
@@ -259,18 +254,9 @@ async function awaitMcpConnect(
   label: string,
 ): Promise<void> {
   if (mcpNonBlocking) {
-    // With mid-turn MCP refresh the batch starts now, so its pending entries
-    // are in the store immediately; otherwise the start is deferred with
-    // setImmediate. Rejections are ignored either way.
-    if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)) {
-      void Promise.resolve(startConnect()).catch(() => {})
-    } else {
-      setImmediate(
-        (start: typeof startConnect) =>
-          void Promise.resolve(start()).catch(() => {}),
-        startConnect,
-      )
-    }
+    // The batch starts now, so its pending entries are in the store
+    // immediately. Rejections are ignored.
+    void Promise.resolve(startConnect()).catch(() => {})
     logForDebugging(`[MCP] ${label} running fully async (nonblocking)`)
     return
   }
