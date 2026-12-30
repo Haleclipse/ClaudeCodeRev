@@ -5185,7 +5185,7 @@ export function createBridgeStatusMessage(
   return {
     type: 'system',
     subtype: 'bridge_status',
-    content: `/remote-control is active. Code in CLI or at ${url}`,
+    content: `/remote-control is active · Continue here, on your phone, or at ${url}`,
     url,
     upgradeNudge,
     isMeta: false,
