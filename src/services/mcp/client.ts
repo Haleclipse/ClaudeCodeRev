@@ -121,6 +121,7 @@ import {
   getProxyFetchOptions,
   getWebSocketProxyUrl,
 } from '../../utils/proxy.js'
+import { stripUrlSecrets } from '../../utils/redact.js'
 import { recursivelySanitizeUnicode } from '../../utils/sanitization.js'
 import { trackChildProcess } from '../../utils/sdkMemoryTelemetry.js'
 import { getSessionIngressAuthToken } from '../../utils/sessionIngressAuth.js'
@@ -1017,8 +1018,8 @@ export const connectToServer = memoize(
           `Environment: ${jsonStringify({
             NODE_OPTIONS: process.env.NODE_OPTIONS || 'not set',
             UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || 'default',
-            HTTP_PROXY: process.env.HTTP_PROXY || 'not set',
-            HTTPS_PROXY: process.env.HTTPS_PROXY || 'not set',
+            HTTP_PROXY: stripUrlSecrets(process.env.HTTP_PROXY || 'not set'),
+            HTTPS_PROXY: stripUrlSecrets(process.env.HTTPS_PROXY || 'not set'),
             NO_PROXY: process.env.NO_PROXY || 'not set',
           })}`,
         )
