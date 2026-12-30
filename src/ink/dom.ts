@@ -1,5 +1,5 @@
 import type { FocusManager } from './focus.js'
-import { createLayoutNode } from './layout/engine.js'
+import Yoga from '../native-ts/yoga-layout/index.js'
 import type { LayoutNode } from './layout/node.js'
 import { LayoutDisplay, LayoutMeasureMode } from './layout/node.js'
 import measureText from './measure-text.js'
@@ -133,7 +133,7 @@ export const createNode = (nodeName: ElementNames): DOMElement => {
     attributes: {},
     childNodes: [],
     parentNode: undefined,
-    yogaNode: needsYogaNode ? createLayoutNode() : undefined,
+    yogaNode: needsYogaNode ? Yoga.Node.create() : undefined,
     dirty: false,
   }
 
