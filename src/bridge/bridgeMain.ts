@@ -4,6 +4,10 @@ import { hostname } from 'os'
 import { basename, join, resolve } from 'path'
 import { getRemoteSessionUrl } from '../constants/product.js'
 import {
+  REMOTE_CONTROL_AUTO_TAG,
+  REMOTE_CONTROL_CLI_TAG,
+} from '../constants/sessionSources.js'
+import {
   logFeatureBad,
   logFeatureOk,
   logFeatureSad,
@@ -47,10 +51,6 @@ import { createTokenRefreshScheduler } from './jwtUtils.js'
 import { getPollIntervalConfig } from './pollConfig.js'
 import { toCompatSessionId, toInfraSessionId } from './sessionIdCompat.js'
 import { createSessionSpawner, safeFilenameId } from './sessionRunner.js'
-import {
-  REMOTE_CONTROL_AUTO_TAG,
-  REMOTE_CONTROL_CLI_TAG,
-} from './sessionSources.js'
 import { getTrustedDeviceToken } from './trustedDevice.js'
 import {
   BRIDGE_LOGIN_ERROR,

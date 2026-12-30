@@ -23,7 +23,7 @@ import {
   CCR_MIRROR_TAG,
   REMOTE_CONTROL_AUTO_TAG,
   REMOTE_CONTROL_REPL_TAG,
-} from '../bridge/sessionSources.js'
+} from '../constants/sessionSources.js'
 import type { Command } from '../commands.js'
 import {
   findCommand,
