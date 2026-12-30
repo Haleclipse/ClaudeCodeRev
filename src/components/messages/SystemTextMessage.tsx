@@ -517,7 +517,7 @@ function BridgeStatusMessage({
         <Text>
           /remote-control is active
           <Text dimColor>
-            {' · Code in CLI or at '}
+            {' · Continue here, on your phone, or at '}
             <Link url={message.url}>{message.url}</Link>
           </Text>
         </Text>
