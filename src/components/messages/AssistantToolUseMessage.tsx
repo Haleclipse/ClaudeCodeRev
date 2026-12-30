@@ -118,7 +118,7 @@ export function AssistantToolUseMessage({
 
   if (!parsed) {
     // Guard against undefined tools (required prop) or unknown tool name.
-    // MCP, skill and eval_registered tools can be unavailable at render time.
+    // A missing MCP, skill or eval_registered tool only goes to the debug log.
     if (!tools) {
       logError(new Error(`Tools array is undefined for tool ${param.name}`))
     } else if (
