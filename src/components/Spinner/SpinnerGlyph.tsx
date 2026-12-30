@@ -23,6 +23,7 @@ type Props = {
   frame: number
   messageColor: keyof Theme
   stalledIntensity?: number
+  thinkingIntensity?: number
   reducedMotion?: boolean
   time?: number
 }
@@ -31,6 +32,7 @@ export function SpinnerGlyph({
   frame,
   messageColor,
   stalledIntensity = 0,
+  thinkingIntensity = 0,
   reducedMotion = false,
   time = 0,
 }: Props): React.ReactNode {
@@ -39,9 +41,11 @@ export function SpinnerGlyph({
   // Reduced motion: slowly flashing orange dot
   if (reducedMotion) {
     const isDim = Math.floor(time / (REDUCED_MOTION_CYCLE_MS / 2)) % 2 === 1
+    const dotColor = thinkingIntensity > 0 ? 'warning' : messageColor
+    const isBold = thinkingIntensity >= 0.5
     return (
       <Box flexWrap="wrap" height={1} width={2}>
-        <Text color={messageColor} dimColor={isDim}>
+        <Text color={dotColor} dimColor={isDim} bold={isBold}>
           {REDUCED_MOTION_DOT}
         </Text>
       </Box>
@@ -73,6 +77,38 @@ export function SpinnerGlyph({
     return (
       <Box flexWrap="wrap" height={1} width={2}>
         <Text color={color}>{spinnerChar}</Text>
+      </Box>
+    )
+  }
+
+  // While thinking runs long, the glyph turns toward the warning color
+  if (thinkingIntensity > 0) {
+    const baseColorStr = theme[messageColor]
+    const baseRGB = baseColorStr ? parseRGB(baseColorStr) : null
+    const warningRGB = parseRGB(theme.warning)
+    const isBold = thinkingIntensity >= 0.5
+
+    if (baseRGB && warningRGB) {
+      const interpolated = interpolateColor(
+        baseRGB,
+        warningRGB,
+        thinkingIntensity,
+      )
+      return (
+        <Box flexWrap="wrap" height={1} width={2}>
+          <Text bold={isBold} color={toRGBColor(interpolated)}>
+            {spinnerChar}
+          </Text>
+        </Box>
+      )
+    }
+
+    const color = thinkingIntensity > 0.5 ? 'warning' : messageColor
+    return (
+      <Box flexWrap="wrap" height={1} width={2}>
+        <Text bold={isBold} color={color}>
+          {spinnerChar}
+        </Text>
       </Box>
     )
   }

@@ -2,7 +2,12 @@ import figures from 'figures'
 import * as React from 'react'
 import { useMemo, useRef } from 'react'
 import { stringWidth } from '../../ink/stringWidth.js'
-import { Box, Text, useAnimationFrame } from '../../ink.js'
+import {
+  Box,
+  Text,
+  useAnimationFrame,
+  useResolvedTheme,
+} from '../../ink.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -18,7 +23,7 @@ import { GlimmerMessage } from './GlimmerMessage.js'
 import { SpinnerGlyph } from './SpinnerGlyph.js'
 import type { SpinnerMode } from './types.js'
 import { useStalledAnimation } from './useStalledAnimation.js'
-import { interpolateColor, toRGBColor } from './utils.js'
+import { interpolateColor, parseRGB, toRGBColor } from './utils.js'
 
 const SEP_WIDTH = stringWidth(' · ')
 const THINKING_BARE_WIDTH = stringWidth('thinking')
@@ -38,11 +43,15 @@ const THINKING_INACTIVE_SHIMMER = { r: 185, g: 185, b: 185 }
 const THINKING_DELAY_MS = 3000
 const THINKING_GLOW_PERIOD_S = 2
 
+// Turn times between which the thinking indicator turns to the warning color
+const THINKING_AMBER_START_MS = 10_000
+const THINKING_AMBER_FULL_MS = 20_000
+
 // Elapsed times at which the thinking label moves on to the next wording
-const THINKING_STILL_MS = 15_000
-const THINKING_MORE_MS = 30_000
-const THINKING_SOME_MORE_MS = 45_000
-const THINKING_ALMOST_DONE_MS = 60_000
+const THINKING_STILL_MS = 10_000
+const THINKING_MORE_MS = 20_000
+const THINKING_SOME_MORE_MS = 30_000
+const THINKING_ALMOST_DONE_MS = 45_000
 
 // How far a compaction is taken to be after this long: nothing reports its
 // progress, so the estimate only grows with time and stops short of done
@@ -133,6 +142,7 @@ export function SpinnerAnimationRow({
   compactingStartTime = null,
 }: SpinnerAnimationRowProps): React.ReactNode {
   const [viewportRef, time] = useAnimationFrame(reducedMotion ? null : 50)
+  const theme = useResolvedTheme()
 
   // === Elapsed time (wall-clock, derived from refs each frame) ===
   const now = Date.now()
@@ -260,6 +270,52 @@ export function SpinnerAnimationRow({
   const effectiveElapsedMs = hasRunningTeammates
     ? Math.max(elapsedTimeMs, now - turnStartRef.current)
     : elapsedTimeMs
+
+  // === Thinking amber: the longer the turn, the closer to the warning color ===
+  const targetThinkingIntensity =
+    thinkingStatus === 'thinking'
+      ? Math.min(
+          Math.max(
+            (effectiveElapsedMs - THINKING_AMBER_START_MS) /
+              (THINKING_AMBER_FULL_MS - THINKING_AMBER_START_MS),
+            0,
+          ),
+          1,
+        )
+      : 0
+  // Eased toward the target in 50ms steps; reset once thinking is over
+  const thinkingIntensityRef = useRef(0)
+  const thinkingStepTimeRef = useRef(time)
+  if (thinkingStatus !== 'thinking') {
+    thinkingIntensityRef.current = 0
+    thinkingStepTimeRef.current = time
+  } else if (
+    !reducedMotion &&
+    (targetThinkingIntensity > 0 || thinkingIntensityRef.current > 0)
+  ) {
+    const sinceStep = time - thinkingStepTimeRef.current
+    if (sinceStep >= 50) {
+      const steps = Math.floor(sinceStep / 50)
+      let intensity = thinkingIntensityRef.current
+      for (let i = 0; i < steps; i++) {
+        const gap = targetThinkingIntensity - intensity
+        if (Math.abs(gap) < 0.01) {
+          intensity = targetThinkingIntensity
+          break
+        }
+        intensity += gap * 0.1
+      }
+      thinkingIntensityRef.current = intensity
+      thinkingStepTimeRef.current = time
+    }
+  } else {
+    thinkingIntensityRef.current = targetThinkingIntensity
+    thinkingStepTimeRef.current = time
+  }
+  const thinkingIntensity = reducedMotion
+    ? targetThinkingIntensity
+    : thinkingIntensityRef.current
+
   const timerText = formatDuration(effectiveElapsedMs)
   const timerWidth = stringWidth(timerText)
 
@@ -361,13 +417,22 @@ export function SpinnerAnimationRow({
       : (Math.sin((thinkingElapsedSec * Math.PI * 2) / THINKING_GLOW_PERIOD_S) +
           1) /
         2
-  const thinkingShimmerColor = toRGBColor(
-    interpolateColor(
-      THINKING_INACTIVE,
-      THINKING_INACTIVE_SHIMMER,
-      thinkingOpacity,
-    ),
+  const shimmerRGB = interpolateColor(
+    THINKING_INACTIVE,
+    THINKING_INACTIVE_SHIMMER,
+    thinkingOpacity,
   )
+  const warningRGB =
+    thinkingIntensity > 0 ? parseRGB(theme.warning) : null
+  const thinkingShimmerColor = toRGBColor(
+    warningRGB
+      ? interpolateColor(shimmerRGB, warningRGB, thinkingIntensity)
+      : shimmerRGB,
+  )
+  // Themes without RGB colors switch to the warning color past halfway
+  const ansiThinkingColor =
+    !warningRGB && thinkingIntensity > 0.5 ? 'warning' : undefined
+  const amberColor = thinkingIntensity > 0 ? 'warning' : undefined
 
   // === Build status parts ===
   const parts = [
@@ -396,11 +461,11 @@ export function SpinnerAnimationRow({
     ...(showThinking && thinkingText
       ? [
           thinkingStatus === 'thinking' && !reducedMotion ? (
-            <Text key="thinking" color={thinkingShimmerColor}>
+            <Text key="thinking" color={ansiThinkingColor ?? thinkingShimmerColor}>
               {thinkingOnly ? `(${thinkingText})` : thinkingText}
             </Text>
           ) : (
-            <Text dimColor key="thinking">
+            <Text dimColor={!amberColor} color={amberColor} key="thinking">
               {thinkingText}
             </Text>
           ),
@@ -443,6 +508,7 @@ export function SpinnerAnimationRow({
           frame={frame}
           messageColor={messageColor}
           stalledIntensity={overrideColor ? 0 : stalledIntensity}
+          thinkingIntensity={overrideColor ? 0 : thinkingIntensity}
           reducedMotion={reducedMotion}
           time={time}
         />
@@ -454,6 +520,7 @@ export function SpinnerAnimationRow({
           flashOpacity={flashOpacity}
           shimmerColor={shimmerColor}
           stalledIntensity={overrideColor ? 0 : stalledIntensity}
+          thinkingIntensity={overrideColor ? 0 : thinkingIntensity}
         />
         {status}
       </Box>

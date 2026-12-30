@@ -14,6 +14,7 @@ type Props = {
   flashOpacity: number
   shimmerColor: keyof Theme
   stalledIntensity?: number
+  thinkingIntensity?: number
 }
 
 const ERROR_RED = { r: 171, g: 43, b: 63 }
@@ -26,6 +27,7 @@ export function GlimmerMessage({
   flashOpacity,
   shimmerColor,
   stalledIntensity = 0,
+  thinkingIntensity = 0,
 }: Props): React.ReactNode {
   const theme = useResolvedTheme()
 
@@ -64,6 +66,37 @@ export function GlimmerMessage({
 
     // Fallback for ANSI themes: use messageColor until fully stalled, then error
     const color = stalledIntensity > 0.5 ? 'error' : messageColor
+    return (
+      <>
+        <Text color={color}>{message}</Text>
+        <Text color={color}> </Text>
+      </>
+    )
+  }
+
+  // While thinking runs long, the text turns toward the warning color
+  if (thinkingIntensity > 0) {
+    const baseColorStr = theme[messageColor]
+    const baseRGB = baseColorStr ? parseRGB(baseColorStr) : null
+    const warningRGB = parseRGB(theme.warning)
+
+    if (baseRGB && warningRGB) {
+      const interpolated = interpolateColor(
+        baseRGB,
+        warningRGB,
+        thinkingIntensity,
+      )
+      const color = toRGBColor(interpolated)
+      return (
+        <>
+          <Text color={color}>{message}</Text>
+          <Text color={color}> </Text>
+        </>
+      )
+    }
+
+    // Fallback for ANSI themes: the warning color past halfway
+    const color = thinkingIntensity > 0.5 ? 'warning' : messageColor
     return (
       <>
         <Text color={color}>{message}</Text>
