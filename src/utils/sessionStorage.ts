@@ -575,7 +575,11 @@ export async function recordSessionAlias(addedDir: string): Promise<void> {
   try {
     resolvedDir = (await realpath(addedDir)).normalize('NFC')
   } catch (e) {
-    if (!isENOENT(e)) logError(e)
+    if (!isENOENT(e)) {
+      logForDebugging(`recordSessionAlias: realpath failed for ${addedDir}: ${e}`, {
+        level: 'error',
+      })
+    }
   }
 
   const sessionProjectDir =
