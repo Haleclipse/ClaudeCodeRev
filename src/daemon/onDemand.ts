@@ -270,10 +270,13 @@ async function restartZombieSupervisor(): Promise<string | null> {
     })
     return null
   }
-  const socketExists = await lstat(getDaemonControlSockPath()).then(
-    () => true,
-    () => false,
-  )
+  let socketExists = false
+  try {
+    socketExists = await lstat(getDaemonControlSockPath()).then(
+      () => true,
+      () => false,
+    )
+  } catch {}
   logForDebugging(
     `bg: supervisor pid ${lock.pid} alive but control socket unreachable — signalling restart`,
     { level: 'warn' },

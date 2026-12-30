@@ -44,6 +44,16 @@ export async function getBgDaemonStatus() {
     isServiceInstalled().catch(() => false),
     countConfiguredWorkers(getDaemonConfigPath()),
   ])
+  // The Windows pipe name comes from a key file whose read can fail
+  let controlSock: string
+  try {
+    controlSock = getDaemonControlSockPath()
+  } catch {
+    controlSock =
+      getPlatform() === 'windows'
+        ? '\\\\.\\pipe\\cc-daemon-*'
+        : '<unavailable>'
+  }
   let workersLive: number | null = null
   let workersSkewed: number | null = null
   let leaseClients: LeaseClient[] = []
@@ -84,7 +94,7 @@ export async function getBgDaemonStatus() {
       getPlatform() === 'windows'
         ? '\\\\.\\pipe\\cc-daemon-*'
         : getDaemonRuntimeDir(),
-    controlSock: getDaemonControlSockPath(),
+    controlSock,
     controlReachable: ping.ok,
     controlError: ping.ok ? undefined : (ping as { error: string }).error,
     workersLive,

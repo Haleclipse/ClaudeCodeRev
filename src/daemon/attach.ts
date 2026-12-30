@@ -1,7 +1,7 @@
 // The attach client of `claude attach` and the agents view: relays the
 // terminal to a background session over the daemon's control socket.
 import { randomUUID } from 'crypto'
-import { connect } from 'net'
+import { connect, type Socket } from 'net'
 import type { AttacherCaps } from '../bootstrap/state.js'
 import { markAgentsFleetUsed } from '../cli/fleetUsage.js'
 import { isBsAsCtrlBackspace } from '../ink/parse-keypress.js'
@@ -173,7 +173,12 @@ export async function attachToSession(
   // On Windows the cursor stays hidden while attached
   const hideCursor = getPlatform() === 'windows'
   const showCursorBytes = Buffer.from(SHOW_CURSOR, 'ascii')
-  const socket = connect(getDaemonControlSockPath())
+  let socket: Socket
+  try {
+    socket = connect(getDaemonControlSockPath())
+  } catch (error) {
+    return { outcome: 'error', msg: errorMessage(error) }
+  }
 
   function finish(outcome: AttachResult['outcome'], msg?: string): void {
     if (done) return

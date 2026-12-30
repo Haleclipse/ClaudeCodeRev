@@ -15,12 +15,18 @@ export type ControlResponse =
 /**
  * Send one request on the control socket and resolve with the first response
  * line. A timeout resolves with code ETIMEOUT; a socket error, unparseable
- * output or the connection closing with ENOCONN.
+ * output, the connection closing or failing to start with ENOCONN.
  */
 export async function sendControlRequest(
   request: object,
   options?: { timeoutMs?: number },
 ): Promise<ControlResponse> {
+  let socket: Socket
+  try {
+    socket = connect(getDaemonControlSockPath())
+  } catch (error) {
+    return { ok: false, code: 'ENOCONN', error: errorMessage(error) }
+  }
   const timeoutMs = options?.timeoutMs ?? 5000
   let resolve: (response: ControlResponse) => void
   const response = new Promise<ControlResponse>(r => {
@@ -33,7 +39,6 @@ export async function sendControlRequest(
     socket.destroy()
     resolve(result)
   }
-  const socket = connect(getDaemonControlSockPath())
   socket.setTimeout(timeoutMs, () =>
     finish({ ok: false, code: 'ETIMEOUT', error: 'control socket timeout' }),
   )
@@ -81,7 +86,14 @@ export function holdDaemonLease(label: string): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
   const open = () => {
     if (released) return
-    socket = connect(getDaemonControlSockPath())
+    try {
+      socket = connect(getDaemonControlSockPath())
+    } catch {
+      socket = null
+      timer = setTimeout(open, 1000)
+      timer.unref()
+      return
+    }
     socket.on('error', () => socket?.destroy())
     socket.once('connect', () =>
       socket?.write(
@@ -120,7 +132,13 @@ export function subscribeToWorker(
   onFrame: (frame: any) => void,
   onClose: (reason: string) => void,
 ): () => void {
-  const socket = connect(getDaemonControlSockPath())
+  let socket: Socket
+  try {
+    socket = connect(getDaemonControlSockPath())
+  } catch (error) {
+    queueMicrotask(() => onClose(errorMessage(error)))
+    return () => {}
+  }
   let closed = false
   const close = (reason: string) => {
     if (closed) return
