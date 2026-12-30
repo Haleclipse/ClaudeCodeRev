@@ -355,9 +355,9 @@ export function useVoiceIntegration({
       voicePrefixRef.current = prefix + leadingSpace + text
       // Tap mode (or voice.autoSubmit) sends the prompt right away, unless
       // the transcript is only a word or two.
+      const sendsRightAway = voiceMode === 'tap' || autoSubmit
       const autoSubmitted =
-        (voiceMode === 'tap' || autoSubmit) &&
-        text.trim().split(/\s+/).length >= 3
+        sendsRightAway && text.trim().split(/\s+/).length >= 3
       if (autoSubmitted) {
         insertTextRef.current?.submit(newInput, true)
       }
