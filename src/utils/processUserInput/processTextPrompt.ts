@@ -5,7 +5,10 @@ import type {
   SystemMessage,
   UserMessage,
 } from 'src/types/message.js'
-import { logEvent } from '../../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import type { PermissionMode } from '../../types/permissions.js'
 import type { EffortLevel } from '../effort.js'
 import { createUserMessage } from '../messages.js'
@@ -65,7 +68,10 @@ export function processTextPrompt(
     is_wakeup: isWakeup,
     prompt_index: promptIndex,
     prompt_length: otelPromptText.length,
-    ...(effortLevel && { effort_level: effortLevel }),
+    ...(effortLevel && {
+      effort_level:
+        effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
   })
 
   // If we have pasted images, create a message with image content

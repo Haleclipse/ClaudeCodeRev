@@ -581,7 +581,10 @@ export async function processSlashCommand(
       context.getEffortValue(),
     )
     logEvent('tengu_input_prompt', {
-      ...(effortLevel && { effort_level: effortLevel }),
+      ...(effortLevel && {
+        effort_level:
+          effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
     })
     // Log user prompt event for OTLP
     void logOTelEvent('user_prompt', {
