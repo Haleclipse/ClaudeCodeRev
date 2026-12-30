@@ -12,6 +12,10 @@ export class ConfigFs {
     return readFile(path, 'utf8')
   }
 
+  readBytes(path: string): Promise<Buffer> {
+    return readFile(path)
+  }
+
   write(path: string, content: string): Promise<void> {
     return writeFile(path, content, 'utf8')
   }

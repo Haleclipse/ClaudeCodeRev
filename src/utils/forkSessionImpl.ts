@@ -4,8 +4,8 @@
  */
 
 import { randomUUID } from 'crypto'
-import { readdir, readFile } from 'fs/promises'
 import { join } from 'path'
+import { getConfigFs } from './configFs.js'
 import { getWorktreePathsPortable } from './getWorktreePathsPortable.js'
 import {
   canonicalizePath,
@@ -38,7 +38,7 @@ async function findSessionSource(
   const fileName = `${sessionId}.jsonl`
   async function tryProjectDir(projectDir: string) {
     try {
-      const buf = await readFile(join(projectDir, fileName))
+      const buf = await getConfigFs().readBytes(join(projectDir, fileName))
       if (buf.length === 0) return null
       return { buf, projectDir }
     } catch {
@@ -69,7 +69,7 @@ async function findSessionSource(
   const projectsDir = getProjectsDir()
   let projectNames: string[]
   try {
-    projectNames = await readdir(projectsDir)
+    projectNames = await getConfigFs().list(projectsDir)
   } catch {
     return null
   }
