@@ -1,6 +1,7 @@
 import { type RefObject, useContext, useSyncExternalStore } from 'react'
 import AppContext from '../components/AppContext.js'
 import type { DOMElement } from '../dom.js'
+import { isInTree } from '../focus.js'
 
 const noopSubscribe = () => () => {}
 
@@ -13,12 +14,7 @@ export function useHasFocus(ref: RefObject<DOMElement | null>): boolean {
       const node = ref.current
       const active = focusManager?.activeElement
       if (!node || !active) return false
-      let current: DOMElement | undefined = active
-      while (current) {
-        if (current === node) return true
-        current = current.parentNode
-      }
-      return false
+      return isInTree(active, node)
     },
     () => false,
   )

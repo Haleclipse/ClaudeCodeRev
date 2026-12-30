@@ -10,7 +10,6 @@ const stop = {
     'Stop this background session; transcript and worktree are kept',
   immediate: true,
   isEnabled: isBgSession,
-  requires: { ink: true },
   load: () => import('./stop.js'),
 } satisfies Command
 

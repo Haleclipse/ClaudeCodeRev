@@ -112,11 +112,17 @@ export class FocusManager {
     this.notify()
   }
 
-  handleAutoFocus(node: DOMElement): void {
+  /** Moves the node to the top of the autoFocus fallback stack. */
+  pushAutoFocusFallback(node: DOMElement): void {
+    if (this.autoFocusStack.at(-1) === node) return
     const idx = this.autoFocusStack.indexOf(node)
     if (idx !== -1) this.autoFocusStack.splice(idx, 1)
     this.autoFocusStack.push(node)
     if (this.autoFocusStack.length > MAX_FOCUS_STACK) this.autoFocusStack.shift()
+  }
+
+  handleAutoFocus(node: DOMElement): void {
+    this.pushAutoFocusFallback(node)
     this.focus(node)
   }
 
@@ -285,7 +291,7 @@ function getNodeRect(node: DOMElement): Rect | undefined {
   return undefined
 }
 
-function isInTree(node: DOMElement, root: DOMElement): boolean {
+export function isInTree(node: DOMElement, root: DOMElement): boolean {
   let current: DOMElement | undefined = node
   while (current) {
     if (current === root) return true
