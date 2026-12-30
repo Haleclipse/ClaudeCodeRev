@@ -45,7 +45,7 @@ let dispatchedBefore = false
 
 export async function dispatchBgSession(
   dispatch: Dispatch,
-  /** Set when starting over after the daemon went away. */
+  /** Set when starting over after the daemon went away or was still starting. */
   retried = false,
   /** When the first attempt started; the events report the time since. */
   startedAt = Date.now(),

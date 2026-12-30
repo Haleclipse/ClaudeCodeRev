@@ -119,7 +119,6 @@ export function isSocketInitialized(): boolean {
  * When tmux is not available:
  * - TungstenTool (Tmux) will not work
  * - TeammateTool will not work (it uses tmux for pane management)
- * - Bash commands will run without tmux isolation
  */
 export async function checkTmuxAvailable(): Promise<boolean> {
   if (!tmuxAvailabilityChecked) {
@@ -155,7 +154,6 @@ export function isTmuxAvailable(): boolean {
 /**
  * Marks that the Tmux tool has been used at least once.
  * Called by TungstenTool before initialization.
- * After this is called, Shell.ts will initialize the socket for subsequent Bash commands.
  */
 export function markTmuxToolUsed(): void {
   tmuxToolUsed = true
@@ -163,7 +161,6 @@ export function markTmuxToolUsed(): void {
 
 /**
  * Returns whether the Tmux tool has been used at least once.
- * Used by Shell.ts to decide whether to initialize the socket.
  */
 export function hasTmuxToolBeenUsed(): boolean {
   return tmuxToolUsed
@@ -171,12 +168,10 @@ export function hasTmuxToolBeenUsed(): boolean {
 
 /**
  * Ensures the socket is initialized with a tmux session.
- * Called by Shell.ts when the Tmux tool has been used or the command includes "tmux".
  * Safe to call multiple times; will only initialize once.
  *
  * If tmux is not installed, this function returns gracefully without
- * initializing the socket, and Bash commands will run without tmux
- * isolation.
+ * initializing the socket.
  */
 export async function ensureSocketInitialized(): Promise<void> {
   // Already initialized

@@ -647,7 +647,7 @@ export function normalizeToolInput<T extends Tool>(
   switch (tool.name) {
     case FILE_READ_TOOL_NAME: {
       // The schema takes numeric strings too, but what goes into the transcript
-      // and to the hooks is a number
+      // is a number
       try {
         if (input === null || typeof input !== 'object') return input
         const fields = input as Record<string, unknown>,

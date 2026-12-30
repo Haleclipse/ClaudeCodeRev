@@ -15,7 +15,7 @@ import type {
 } from 'src/native-ts/yoga-layout/enums.js'
 
 // The layout vocabulary is Yoga's own: these are the Yoga enums under the
-// adapter's names, so members are number literals and nodes take them as is.
+// Layout* names, so members are number literals and nodes take them as is.
 export {
   Align as LayoutAlign,
   Display as LayoutDisplay,

@@ -14,7 +14,7 @@ import {
 import type { SecureStorage, SecureStorageData } from './types.js'
 import { mutateSecureStorage } from './writeLock.js'
 
-// Timeout for the keychain read, write and delete commands
+// Timeout for the keychain read, write, delete and lock-state commands
 const SECURITY_TIMEOUT_MS = 2000
 
 // `security -i` reads stdin with a 4096-byte fgets() buffer (BUFSIZ on darwin).

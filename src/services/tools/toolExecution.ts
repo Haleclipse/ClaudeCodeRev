@@ -925,7 +925,7 @@ async function checkPermissionsAndCallTool(
   // Speculatively start the bash allow classifier check early so it runs in
   // parallel with pre-tool hooks, deny/ask classifiers, and permission dialog
   // setup. The UI indicator (setClassifierChecking) is NOT set here — it's
-  // set in interactiveHandler.ts only when the permission check returns `ask`
+  // set in dialogPermissionHandler.ts only when the permission check returns `ask`
   // with a pendingClassifierCheck. This avoids flashing "classifier running"
   // for commands that auto-allow via prefix rules.
   if (

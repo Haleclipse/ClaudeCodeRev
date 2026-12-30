@@ -3519,8 +3519,8 @@ export async function processMCPResult(
 
 /**
  * Call an MCP tool, handling UrlElicitationRequiredError (-32042) by
- * displaying the URL elicitation to the user, waiting for the completion
- * notification, and retrying the tool call.
+ * asking the user to open the URL through requestDialog, then retrying the
+ * tool call.
  */
 type MCPToolCallResult = {
   content: MCPToolResult
@@ -3651,8 +3651,8 @@ export async function callMCPToolWithUrlElicitationRetry({
       )
 
       // Process each URL elicitation from the error.
-      // The completion notification handler (in registerElicitationHandler) sets
-      // `completed: true` on the matching queue event; the dialog reacts to this flag.
+      // Requests sent through the dialog channel are not in the elicitation queue,
+      // so completion notifications do not match them.
       for (const elicitation of elicitations) {
         const { elicitationId } = elicitation
 

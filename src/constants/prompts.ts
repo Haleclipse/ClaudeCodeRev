@@ -328,7 +328,7 @@ function getUsingYourToolsSection(enabledTools: Set<string>): string {
   return [`# Using your tools`, ...prependBullets(items)].join(`\n`)
 }
 
-// Lean prompts leave the Agent tool to its own description
+// No Agent tool section for lean prompts
 function getAgentToolSection(isLean: boolean): string | null {
   if (isLean) return null
   return isForkSubagentEnabled()

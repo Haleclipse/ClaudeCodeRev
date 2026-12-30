@@ -509,7 +509,8 @@ function columnWidths(
 
 /**
  * The outcome of a finished job (a default-agent job whose PRs are all merged
- * counts as success), else how recently a running one was updated.
+ * counts as success), else how recently a running one was updated. A
+ * self-driving job that ended in success is rated by recency like a running one.
  */
 export function deriveActivity(
   state: JobState,
@@ -542,7 +543,8 @@ export function deriveActivity(
 
 /**
  * The band of a job. A busy session counts as active before anything else; a
- * waiting one counts as blocked unless the job has settled.
+ * waiting one counts as blocked unless the job has settled; a self-driving job
+ * that ended in success does not count as settled here.
  */
 export function deriveBand(state: JobState, status?: SessionStatus): Band {
   if (status === 'busy') return 'active'

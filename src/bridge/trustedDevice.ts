@@ -28,7 +28,8 @@ import { jsonStringify } from '../utils/slowOperations.js'
  * start flowing, server still no-ops), then flip server-side.
  *
  * Enrollment (POST /auth/trusted_devices) is gated server-side by
- * account_session.created_at < 10min, so it must happen during /login.
+ * account_session.created_at < 10min. /login enrolls; after that
+ * enrollTrustedDeviceIfNeeded enrolls lazily.
  * Token is persistent (90d rolling expiry) and stored in keychain.
  *
  * See anthropics/anthropic#274559 (spec), #310375 (B1b tenant RPCs),
@@ -67,7 +68,8 @@ export function isTrustedDeviceGateEnabled(): boolean {
   return getPolicyLimitsModule().isPolicyAllowed(REQUIRE_TRUSTED_DEVICES_POLICY)
 }
 
-// Memoized — secureStorage.read() spawns a macOS `security` subprocess (~40ms).
+// Memoized (caches the promise) — secureStorage.readAsync() spawns a macOS
+// `security` subprocess (~40ms).
 // bridgeApi.ts calls this from getHeaders() on every poll/heartbeat/ack.
 // Cache cleared after enrollment (below) and on logout (clearAuthRelatedCaches).
 //
@@ -187,7 +189,8 @@ export function clearTrustedDeviceToken(): void {
 export async function enrollTrustedDevice(): Promise<void> {
   // Lazy require — utils/auth.ts transitively pulls ~1300 modules
   // (config → file → permissions → sessionStorage → commands). Daemon callers
-  // of getTrustedDeviceToken() don't need this; only /login does.
+  // of getTrustedDeviceToken() don't need this; only /login and lazy enrollment
+  // (enrollTrustedDeviceIfNeeded) do.
   /* eslint-disable @typescript-eslint/no-require-imports */
   const {
     isClaudeAISubscriber,

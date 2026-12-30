@@ -269,7 +269,7 @@ function BashPermissionRequestInner({
   }, [command, isCompound])
 
   // Track whether classifier check was ever in progress (persists after completion).
-  // classifierCheckInProgress is set once at queue-push time (interactiveHandler)
+  // classifierCheckInProgress is set once at queue-push time (dialogPermissionHandler)
   // and only ever transitions true→false, so capturing the mount-time value is
   // sufficient — no latch/ref needed. The feature() ternary keeps the property
   // read out of external builds (forbidden-string check).

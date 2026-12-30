@@ -26,15 +26,15 @@ import { withTimeout } from './sleep.js'
 export type RelaunchOptions = {
   // Command to start; defaults to getRelaunchCommand().
   launcher?: { cmd: string; prefixArgs: string[] }
-  // Arguments for the child, used instead of --resume <sessionId>.
+  // Arguments for the launched program, used instead of --resume <sessionId>.
   args?: string[]
   // Start without --resume when the current session's transcript is empty.
   freshIfNoTranscript?: boolean
-  // Runs after cleanup, right before the child is spawned.
+  // Runs after cleanup, right before the program is launched.
   preSpawn?: () => void
-  // Added to the child's environment.
+  // Added to the launched program's environment.
   env?: Record<string, string>
-  // Removed from the child's environment.
+  // Removed from the launched program's environment.
   dropEnv?: string[]
 }
 

@@ -423,7 +423,7 @@ export function verifyAndDemote(plugins: readonly LoadedPlugin[]): {
   const known = new Set(plugins.map(p => p.source))
   const enabled = new Set(plugins.filter(p => p.enabled).map(p => p.source))
   const bySource = new Map(plugins.map(p => [p.source, p]))
-  // Name-only indexes for bare deps from --plugin-dir (@inline) plugins:
+  // Name-only indexes for bare deps from directory-loaded (@inline, @skills-dir) plugins:
   // the real marketplace is unknown, so match "B" against any enabled "B@*".
   // enabledByName is a multiset: if B@epic AND B@other are both enabled,
   // demoting one mustn't make "B" disappear from the index.
@@ -444,7 +444,8 @@ export function verifyAndDemote(plugins: readonly LoadedPlugin[]): {
       if (!enabled.has(p.source)) continue
       for (const rawDep of p.manifest.dependencies ?? []) {
         const dep = qualifyDependency(rawDep, p.source)
-        // Bare dep ← @inline plugin: match by name only (see enabledByName)
+        // Bare deps from directory-loaded (@inline, @skills-dir) plugins:
+        // match by name only (see enabledByName)
         const isBare = !parsePluginIdentifier(dep).marketplace
         const satisfied = isBare
           ? (enabledByName.get(dep) ?? 0) > 0
@@ -521,7 +522,8 @@ export function findReverseDependents(
         p.source !== pluginId &&
         (p.manifest.dependencies ?? []).some(d => {
           const qualified = qualifyDependency(d, p.source)
-          // Bare dep (from @inline plugin): match by name only
+          // Bare deps from directory-loaded (@inline, @skills-dir) plugins:
+          // match by name only
           return parsePluginIdentifier(qualified).marketplace
             ? qualified === pluginId
             : qualified === targetName
