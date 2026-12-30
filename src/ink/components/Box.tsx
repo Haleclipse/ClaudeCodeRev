@@ -6,6 +6,7 @@ import type { ClickEvent } from '../events/click-event.js'
 import type { FocusEvent } from '../events/focus-event.js'
 import type { KeyboardEvent } from '../events/keyboard-event.js'
 import type { PasteEvent } from '../events/paste-event.js'
+import type { TerminalEvent } from '../events/terminal-event.js'
 import type { WheelEvent } from '../events/wheel-event.js'
 import type { Styles } from '../styles.js'
 import * as warn from '../warn.js'
@@ -44,6 +45,11 @@ export type Props = Except<Styles, 'textWrap'> & {
    */
   onWheel?: (event: WheelEvent) => void
   onWheelCapture?: (event: WheelEvent) => void
+  /** Names the keybinding scope of this element. Nothing reads it. */
+  keybindingScope?: string
+  /** Handlers of `action` events. Nothing dispatches them. */
+  onAction?: (event: TerminalEvent) => void
+  onActionCapture?: (event: TerminalEvent) => void
   /**
    * Fired when the mouse moves into this Box's rendered rect. Like DOM
    * `mouseenter`, does NOT bubble — moving between children does not
@@ -83,6 +89,9 @@ function Box({
   onPasteCapture,
   onWheel,
   onWheelCapture,
+  keybindingScope,
+  onAction,
+  onActionCapture,
   ...style
 }: PropsWithChildren<Writable<Props>>): React.ReactNode {
   'use no memo'
@@ -135,6 +144,9 @@ function Box({
       onPasteCapture={onPasteCapture}
       onWheel={onWheel}
       onWheelCapture={onWheelCapture}
+      keybindingScope={keybindingScope}
+      onAction={onAction}
+      onActionCapture={onActionCapture}
       style={style}
     >
       {children}

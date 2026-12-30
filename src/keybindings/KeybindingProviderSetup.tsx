@@ -25,6 +25,7 @@ import { logError } from '../utils/log.js'
 import { plural } from '../utils/stringUtils.js'
 import { eventToInput } from './eventToInput.js'
 import {
+  createKeyHandlerRegistry,
   KeybindingProvider,
   type PreDispatchHandler,
   useOptionalKeybindingContext,
@@ -173,6 +174,8 @@ function KeybindingSetupProvider({ children }: Props): React.ReactNode {
   // Pre-dispatch handlers registered by usePreDispatch
   const preDispatchRef = useRef(new Set<PreDispatchHandler>())
 
+  const [keyHandlerRegistry] = useState(createKeyHandlerRegistry)
+
   const registerActiveContext = useCallback(
     (context: KeybindingContextName) => {
       activeContextsRef.current.add(context)
@@ -255,6 +258,7 @@ function KeybindingSetupProvider({ children }: Props): React.ReactNode {
       unregisterActiveContext={unregisterActiveContext}
       handlerRegistryRef={handlerRegistryRef}
       preDispatchRef={preDispatchRef}
+      keyHandlerRegistry={keyHandlerRegistry}
     >
       <ChordInterceptor
         bindings={bindings}

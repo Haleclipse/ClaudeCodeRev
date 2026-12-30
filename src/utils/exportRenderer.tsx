@@ -3,6 +3,7 @@ import { Messages } from '../components/Messages.js'
 import { SYNTHETIC_MODEL } from '../constants/messages.js'
 import { stripAnsi } from '../ink/stripAnsi.js'
 import {
+  createKeyHandlerRegistry,
   KeybindingProvider,
   type PreDispatchHandler,
 } from '../keybindings/KeybindingContext.js'
@@ -32,6 +33,7 @@ function StaticKeybindingProvider({
   const handlerRegistryRef = useRef(new Map())
   const preDispatchRef = useRef(new Set<PreDispatchHandler>())
   const activeContexts = useRef(new Set<KeybindingContextName>()).current
+  const keyHandlerRegistry = useRef(createKeyHandlerRegistry())
 
   return (
     <KeybindingProvider
@@ -44,6 +46,7 @@ function StaticKeybindingProvider({
       unregisterActiveContext={() => {}}
       handlerRegistryRef={handlerRegistryRef}
       preDispatchRef={preDispatchRef}
+      keyHandlerRegistry={keyHandlerRegistry.current}
     >
       {children}
     </KeybindingProvider>

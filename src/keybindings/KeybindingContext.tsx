@@ -6,12 +6,12 @@ import React, {
   useMemo,
 } from 'react'
 import type { Key } from '../ink.js'
+import { createSignal } from '../utils/signal.js'
 import {
   type ChordResolveResult,
   getBindingDisplayText,
   resolveKeyWithChordState,
 } from './resolver.js'
-import { logKeybindingFired } from './telemetry.js'
 import type {
   KeybindingContextName,
   ParsedBinding,
@@ -36,6 +36,20 @@ export type PreDispatchHandler = (
   key: Key,
   sequence: string,
 ) => boolean | void
+
+/**
+ * Keybinding declarations of DOM scopes. Nothing declares or reads them.
+ */
+export function createKeyHandlerRegistry() {
+  return {
+    decls: new WeakMap<object, unknown>(),
+    scopesChanged: createSignal(),
+    preemptiveScopes: new Map<unknown, unknown>(),
+    swallowAll: new Map<unknown, unknown>(),
+  }
+}
+
+type KeyHandlerRegistry = ReturnType<typeof createKeyHandlerRegistry>
 
 type KeybindingContextValue = {
   /** Resolve a key input to an action name (with chord support) */
@@ -73,11 +87,11 @@ type KeybindingContextValue = {
   /** Register a handler for an action (used by useKeybinding) */
   registerHandler: (registration: HandlerRegistration) => () => void
 
-  /** Invoke all handlers for an action (used by ChordInterceptor) */
-  invokeAction: (action: string) => boolean
-
   /** Register a handler that runs before keybinding resolution (used by usePreDispatch) */
   registerPreDispatch: (handler: PreDispatchHandler) => () => void
+
+  /** Declarations of DOM scopes */
+  keyHandlerRegistry: KeyHandlerRegistry
 }
 
 const KeybindingContext = createContext<KeybindingContextValue | null>(null)
@@ -96,6 +110,7 @@ type ProviderProps = {
   handlerRegistryRef: RefObject<Map<string, Set<HandlerRegistration>>>
   /** Ref to the handlers that run before keybinding resolution */
   preDispatchRef: RefObject<Set<PreDispatchHandler>>
+  keyHandlerRegistry: KeyHandlerRegistry
   children: React.ReactNode
 }
 
@@ -109,6 +124,7 @@ export function KeybindingProvider({
   unregisterActiveContext,
   handlerRegistryRef,
   preDispatchRef,
+  keyHandlerRegistry,
   children,
 }: ProviderProps): React.ReactNode {
   const value = useMemo<KeybindingContextValue>(() => {
@@ -142,25 +158,6 @@ export function KeybindingProvider({
       }
     }
 
-    // Invoke all handlers for an action
-    const invokeAction = (action: string): boolean => {
-      const registry = handlerRegistryRef.current
-      if (!registry) return false
-
-      const handlers = registry.get(action)
-      if (!handlers || handlers.size === 0) return false
-
-      // Find handlers whose context is active
-      for (const registration of handlers) {
-        if (activeContexts.has(registration.context)) {
-          registration.handler()
-          logKeybindingFired(action)
-          return true
-        }
-      }
-      return false
-    }
-
     return {
       // Use ref for immediate access to pending chord, avoiding React state delay
       // This is critical for chord sequences where the second key might be pressed
@@ -181,8 +178,8 @@ export function KeybindingProvider({
       registerActiveContext,
       unregisterActiveContext,
       registerHandler,
-      invokeAction,
       registerPreDispatch,
+      keyHandlerRegistry,
     }
   }, [
     bindings,
@@ -194,6 +191,7 @@ export function KeybindingProvider({
     unregisterActiveContext,
     handlerRegistryRef,
     preDispatchRef,
+    keyHandlerRegistry,
   ])
 
   return (

@@ -127,6 +127,7 @@ function getEventPriority(eventType: string): number {
     case 'focus':
     case 'blur':
     case 'paste':
+    case 'action':
       return DiscreteEventPriority as number
     case 'resize':
     case 'scroll':

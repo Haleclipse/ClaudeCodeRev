@@ -67,6 +67,12 @@ export class TerminalEvent extends Event {
     }
   }
 
+  /** Handled: no default action and no further handlers. */
+  consume(): void {
+    this.preventDefault()
+    this.stopImmediatePropagation()
+  }
+
   // -- Internal setters used by the Dispatcher
 
   /** @internal */

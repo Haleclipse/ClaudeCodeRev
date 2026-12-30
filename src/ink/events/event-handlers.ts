@@ -3,6 +3,7 @@ import type { FocusEvent } from './focus-event.js'
 import type { KeyboardEvent } from './keyboard-event.js'
 import type { PasteEvent } from './paste-event.js'
 import type { ResizeEvent } from './resize-event.js'
+import type { TerminalEvent } from './terminal-event.js'
 import type { WheelEvent } from './wheel-event.js'
 
 type KeyboardEventHandler = (event: KeyboardEvent) => void
@@ -11,6 +12,7 @@ type PasteEventHandler = (event: PasteEvent) => void
 type WheelEventHandler = (event: WheelEvent) => void
 type ResizeEventHandler = (event: ResizeEvent) => void
 type ClickEventHandler = (event: ClickEvent) => void
+type ActionEventHandler = (event: TerminalEvent) => void
 type HoverEventHandler = () => void
 
 /**
@@ -31,6 +33,9 @@ export type EventHandlerProps = {
 
   onPaste?: PasteEventHandler
   onPasteCapture?: PasteEventHandler
+
+  onAction?: ActionEventHandler
+  onActionCapture?: ActionEventHandler
 
   onWheel?: WheelEventHandler
   onWheelCapture?: WheelEventHandler
@@ -55,6 +60,7 @@ export const HANDLER_FOR_EVENT: Record<
   blur: { bubble: 'onBlur', capture: 'onBlurCapture' },
   paste: { bubble: 'onPaste', capture: 'onPasteCapture' },
   wheel: { bubble: 'onWheel', capture: 'onWheelCapture' },
+  action: { bubble: 'onAction', capture: 'onActionCapture' },
   resize: { bubble: 'onResize' },
   click: { bubble: 'onClick' },
 }
@@ -87,6 +93,8 @@ export const EVENT_HANDLER_PROPS = new Set<string>([
   'onPasteCapture',
   'onWheel',
   'onWheelCapture',
+  'onAction',
+  'onActionCapture',
   'onResize',
   'onClick',
   'onMouseEnter',
