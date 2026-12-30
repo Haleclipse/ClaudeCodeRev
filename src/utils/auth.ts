@@ -1239,7 +1239,9 @@ export const getApiKeyFromConfigOrMacOSKeychain = memoize(
             return { key: result, source: '/login managed key' }
           }
         } catch (e) {
-          logError(e)
+          logForDebugging(`Failed to read API key from macOS keychain: ${e}`, {
+            level: 'error',
+          })
         }
       }
     }
@@ -1354,7 +1356,10 @@ async function maybeRemoveApiKeyFromMacOSKeychain(): Promise<void> {
   try {
     await maybeRemoveApiKeyFromMacOSKeychainThrows()
   } catch (e) {
-    logError(e)
+    logForDebugging(
+      `Failed to remove API key from macOS keychain: ${errorMessage(e)}`,
+      { level: 'error' },
+    )
   }
 }
 
@@ -1419,7 +1424,9 @@ export async function saveOAuthTokensIfNeeded(tokens: OAuthTokens): Promise<{
     clearToolSchemaCache()
     return updateStatus
   } catch (error) {
-    logError(error)
+    logForDebugging(`Failed to save OAuth tokens: ${errorMessage(error)}`, {
+      level: 'error',
+    })
     logEvent('tengu_oauth_tokens_save_exception', {
       storageBackend,
       error: errorMessage(
@@ -2190,10 +2197,9 @@ export async function getOtelHeadersFromHelper(): Promise<
 
       return cachedOtelHeaders
     } catch (error) {
-      logError(
-        new Error(
-          `Error getting OpenTelemetry headers from otelHeadersHelper (in settings): ${errorMessage(error)}`,
-        ),
+      logForDebugging(
+        `Error getting OpenTelemetry headers from otelHeadersHelper (in settings): ${errorMessage(error)}`,
+        { level: 'error' },
       )
       throw error
     } finally {
