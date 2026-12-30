@@ -242,6 +242,8 @@ export default class Ink {
   // LF-induced scroll when screen.height === terminalRows) and gates
   // alt-screen-aware SIGCONT/resize/unmount handling.
   private altScreenActive = false
+  // Set by handoffRawMode(): releasing raw mode leaves the terminal in it
+  private _handoffRawMode = false
   // Set alongside altScreenActive so SIGCONT resume knows whether to
   // re-enable mouse tracking (not all <AlternateScreen> uses want it).
   private altScreenMouseTracking = false
@@ -1261,6 +1263,18 @@ export default class Ink {
   handoffAltScreen(): void {
     this.isPaused = true
     this.altScreenActive = false
+  }
+
+  /**
+   * Leave raw mode on for another reader of the terminal: releasing the last
+   * raw mode reference no longer turns it off.
+   */
+  handoffRawMode(): void {
+    this._handoffRawMode = true
+  }
+
+  get isHandoffRawMode(): boolean {
+    return this._handoffRawMode
   }
 
   get hasUnmounted(): boolean {

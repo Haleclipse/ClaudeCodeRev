@@ -9,6 +9,7 @@ import { logError } from '../../utils/log.js'
 import { safeSetRawMode } from '../../utils/setRawMode.js'
 import { EventEmitter } from '../events/emitter.js'
 import { TerminalFocusEvent } from '../events/terminal-focus-event.js'
+import instances from '../instances.js'
 import {
   createJediTermState,
   filterJediTermInput,
@@ -377,7 +378,9 @@ export default class App extends PureComponent<Props, State> {
       this.props.stdout.write(DTN)
       // Disable bracketed paste mode
       this.props.stdout.write(DBP)
-      safeSetRawMode(stdin, false)
+      if (!instances.get(this.props.stdout)?.isHandoffRawMode) {
+        safeSetRawMode(stdin, false)
+      }
       stdin.removeListener('readable', this.handleReadable)
       stdin.unref()
     }

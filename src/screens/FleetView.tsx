@@ -5049,6 +5049,10 @@ export async function mountFleetView(root: Root): Promise<void> {
     if (fullscreen && action.type === 'open') {
       instances.get(process.stdout)?.handoffAltScreen()
     }
+    // Windows: unmounting then leaves raw mode on, for the attach
+    if (getPlatform() === 'windows' && action.type === 'open') {
+      instances.get(process.stdout)?.handoffRawMode()
+    }
     if (!fullscreen) currentRoot.render(null)
     currentRoot.unmount()
     error = undefined
