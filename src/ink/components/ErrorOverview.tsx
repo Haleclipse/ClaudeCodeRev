@@ -13,6 +13,23 @@ const cleanupPath = (path: string | undefined): string | undefined => {
   return path?.replace(`file://${process.cwd()}/`, '')
 }
 
+// A source line longer than this marks a minified or bundled file
+const MAX_EXCERPT_LINE_LENGTH = 200
+
+/** True for Bun virtual-filesystem, snapshot and Node built-in paths. */
+function isBundledPath(path: string): boolean {
+  return (
+    path.includes('$bunfs') ||
+    path.includes('~BUN') ||
+    path.includes('/snapshot/') ||
+    path.startsWith('node:')
+  )
+}
+
+function hasOverlongLine(excerpt: CodeExcerpt[]): boolean {
+  return excerpt.some(({ value }) => value.length > MAX_EXCERPT_LINE_LENGTH)
+}
+
 let stackUtils: StackUtils | undefined
 function getStackUtils(): StackUtils {
   return (stackUtils ??= new StackUtils({
@@ -34,12 +51,15 @@ export default function ErrorOverview({ error }: Props) {
   let excerpt: CodeExcerpt[] | undefined
   let lineWidth = 0
 
-  if (filePath && origin?.line) {
+  if (filePath && origin?.line && !isBundledPath(filePath)) {
     try {
       // eslint-disable-next-line custom-rules/no-sync-fs -- sync render path; error overlay can't go async without suspense restructuring
       const sourceCode = readFileSync(filePath, 'utf8')
       excerpt = codeExcerpt(sourceCode, origin.line)
 
+      if (excerpt && hasOverlongLine(excerpt)) {
+        excerpt = undefined
+      }
       if (excerpt) {
         for (const { line } of excerpt) {
           lineWidth = Math.max(lineWidth, String(line).length)
