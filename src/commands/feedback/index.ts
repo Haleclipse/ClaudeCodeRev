@@ -6,8 +6,8 @@ const feedback = {
   name: 'feedback',
   description: `Submit feedback about Claude Code`,
   argumentHint: '[report]',
-  // Listed even when feedback is unavailable; call() reports the reason
-  // instead of hiding the command (see getFeedbackUnavailableReason).
+  // Listed even when feedback is disabled; call() reports the reason
+  // instead of hiding the command (see getFeedbackAvailability).
   // The ant exclusion is not observable in the external bundle (folds to true).
   isEnabled: () => process.env.USER_TYPE !== 'ant',
   requires: { ink: true },

@@ -591,7 +591,7 @@ export class Query implements AsyncIterator<any, void> {
 
   async submitFeedback(
     description: string,
-    options?: { surface?: 'cli' | 'ccd' | 'ccw' | 'sdk' },
+    options?: { surface?: 'cli' | 'ccd' | 'ccr' | 'sdk' },
   ): Promise<any> {
     return (
       await this.request({

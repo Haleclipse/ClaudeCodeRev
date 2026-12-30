@@ -4,7 +4,7 @@ import type {
   LocalJSXCommandContext,
 } from '../../commands.js'
 import { Feedback } from '../../components/Feedback.js'
-import { getFeedbackUnavailableReason } from '../../services/feedback.js'
+import { getFeedbackAvailability } from '../../services/feedback.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
 
@@ -24,6 +24,7 @@ export function renderFeedbackComponent(
       messages?: Message[]
     }
   } = {},
+  mode: 'post' | 'bundle' = 'post',
 ): React.ReactNode {
   return (
     <Feedback
@@ -32,6 +33,7 @@ export function renderFeedbackComponent(
       initialDescription={initialDescription}
       onDone={onDone}
       backgroundTasks={backgroundTasks}
+      mode={mode}
     />
   )
 }
@@ -41,9 +43,9 @@ export async function call(
   context: LocalJSXCommandContext,
   args?: string,
 ): Promise<React.ReactNode> {
-  const unavailableReason = getFeedbackUnavailableReason()
-  if (unavailableReason) {
-    onDone(unavailableReason)
+  const availability = getFeedbackAvailability()
+  if (availability.kind === 'disabled') {
+    onDone(availability.reason)
     return null
   }
   const initialDescription = args || ''
@@ -52,5 +54,7 @@ export async function call(
     context.abortController.signal,
     context.messages,
     initialDescription,
+    {},
+    availability.kind,
   )
 }

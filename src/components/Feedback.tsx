@@ -9,12 +9,16 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growt
 import { queryHaiku } from '../services/api/claude.js'
 import { startsWithApiErrorPrefix } from '../services/api/errors.js'
 import {
+  type FeedbackScope,
   getSanitizedErrorLogs,
+  saveFeedbackBundle,
   submitFeedbackReport,
 } from '../services/feedback.js'
 import type { Message } from '../types/message.js'
 import { openBrowser } from '../utils/browser.js'
+import { logForDebugging } from '../utils/debug.js'
 import { env } from '../utils/env.js'
+import { isAbortError } from '../utils/errors.js'
 import { type GitRepoState, getGitState, getIsGit } from '../utils/git.js'
 import { logError } from '../utils/log.js'
 import { redact } from '../utils/redact.js'
@@ -22,6 +26,7 @@ import { jsonStringify } from '../utils/slowOperations.js'
 import { firstLineOf } from '../utils/stringUtils.js'
 import { asSystemPrompt } from '../utils/systemPromptType.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
+import { Select } from './CustomSelect/select.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
 import { ErrorText } from './design-system/ErrorText.js'
@@ -48,9 +53,24 @@ type Props = {
       messages?: Message[]
     }
   }
+  /** 'bundle': write a local archive instead of uploading the report */
+  mode?: 'post' | 'bundle'
 }
 
-type Step = 'userInput' | 'consent' | 'submitting' | 'done'
+type Step = 'userInput' | 'scope' | 'consent' | 'submitting' | 'done'
+
+// What the consent step says the chosen scope includes
+const SCOPE_DESCRIPTIONS: Record<FeedbackScope, string> = {
+  session: 'this session only',
+  day: 'this session + this project\u2019s other sessions from the last 24 hours',
+  week: 'this session + this project\u2019s other sessions from the last 7 days',
+}
+
+const SCOPE_OPTIONS: { label: string; value: FeedbackScope }[] = [
+  { label: 'This session only', value: 'session' },
+  { label: 'This session + the last 24 hours', value: 'day' },
+  { label: 'This session + the last 7 days', value: 'week' },
+]
 
 export function Feedback({
   abortSignal,
@@ -58,17 +78,21 @@ export function Feedback({
   initialDescription,
   onDone,
   backgroundTasks = {},
+  mode = 'post',
 }: Props): React.ReactNode {
   const [step, setStep] = useState<Step>('userInput')
   const [cursorOffset, setCursorOffset] = useState(0)
   const [description, setDescription] = useState(initialDescription ?? '')
+  // The feedback ID of an upload, the bundle ID of a local archive
   const [feedbackId, setFeedbackId] = useState<string | null>(null)
+  const [bundlePath, setBundlePath] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [envInfo, setEnvInfo] = useState<{
     isGit: boolean
     gitState: GitRepoState | null
   }>({ isGit: false, gitState: null })
   const [title, setTitle] = useState<string | null>(null)
+  const [scope, setScope] = useState<FeedbackScope>('session')
   const textInputColumns = useTerminalSize().columns - 4
   // On: no GitHub issue title is generated and the done step shows a
   // reference ID instead of offering to draft an issue
@@ -94,11 +118,33 @@ export function Feedback({
     setError(null)
     setFeedbackId(null)
 
+    if (mode === 'bundle') {
+      const bundle = await saveFeedbackBundle({
+        messages,
+        description,
+        surface: 'cli',
+        scope,
+        backgroundTasks,
+      })
+      if (bundle.success) {
+        setFeedbackId(bundle.bundleId)
+        setBundlePath(bundle.zipPath)
+        setStep('done')
+      } else {
+        setError(
+          `Couldn't save the feedback bundle to disk: ${bundle.error}`,
+        )
+        setStep('userInput')
+      }
+      return
+    }
+
     const [result, t] = await Promise.all([
       submitFeedbackReport({
         messages,
         description,
         surface: 'cli',
+        scope,
         backgroundTasks,
         signal: abortSignal,
       }),
@@ -134,7 +180,15 @@ export function Feedback({
       // Stay on userInput step so user can retry with their content preserved
       setStep('userInput')
     }
-  }, [abortSignal, backgroundTasks, description, messages, skipGitHub])
+  }, [
+    abortSignal,
+    backgroundTasks,
+    description,
+    messages,
+    mode,
+    scope,
+    skipGitHub,
+  ])
 
   // Handle cancel - this will be called by Dialog's automatic Esc handling
   const handleCancel = useCallback(() => {
@@ -171,6 +225,10 @@ export function Feedback({
         onDone('Error submitting feedback / bug report', {
           display: 'system',
         })
+      } else if (mode === 'bundle' && bundlePath) {
+        onDone(`Feedback bundle saved to \`${bundlePath}\``, {
+          display: 'system',
+        })
       } else {
         onDone('Feedback / bug report submitted', { display: 'system' })
       }
@@ -187,9 +245,16 @@ export function Feedback({
       return
     }
 
-    if (step === 'consent' && (e.key === 'return' || e.key === ' ')) {
-      e.preventDefault()
-      void submitReport()
+    if (step === 'consent') {
+      if (e.key === 'left') {
+        e.preventDefault()
+        setStep('scope')
+        return
+      }
+      if (e.key === 'return' || e.key === ' ') {
+        e.preventDefault()
+        void submitReport()
+      }
     }
   }
 
@@ -216,9 +281,23 @@ export function Feedback({
                 description="cancel"
               />
             </Byline>
+          ) : step === 'scope' ? (
+            <Byline>
+              <KeyboardShortcutHint chord="enter" action="choose" />
+              <ConfigurableShortcutHint
+                action="confirm:no"
+                context="Confirmation"
+                fallback="Esc"
+                description="cancel"
+              />
+            </Byline>
           ) : step === 'consent' ? (
             <Byline>
-              <KeyboardShortcutHint chord="enter" action="submit" />
+              <KeyboardShortcutHint
+                chord="enter"
+                action={mode === 'bundle' ? 'save' : 'submit'}
+              />
+              <KeyboardShortcutHint chord="left" action="change" />
               <ConfigurableShortcutHint
                 action="confirm:no"
                 context="Confirmation"
@@ -244,7 +323,7 @@ export function Feedback({
               columns={textInputColumns}
               onSubmit={() => {
                 setError(null)
-                setStep('consent')
+                setStep('scope')
               }}
               onExitMessage={() =>
                 onDone('Feedback cancelled', { display: 'system' })
@@ -264,9 +343,28 @@ export function Feedback({
           </Box>
         )}
 
+        {step === 'scope' && (
+          <Box flexDirection="column" gap={1}>
+            <Text>How much session history should we include?</Text>
+            <Select
+              options={SCOPE_OPTIONS}
+              defaultFocusValue={scope}
+              onChange={value => {
+                setScope(value)
+                setStep('consent')
+              }}
+              onCancel={handleCancel}
+            />
+          </Box>
+        )}
+
         {step === 'consent' && (
           <Box flexDirection="column">
-            <Text>This report will include:</Text>
+            <Text>
+              {mode === 'bundle'
+                ? 'An archive will be saved to disk containing:'
+                : 'This report will include:'}
+            </Text>
             <Box marginLeft={2} flexDirection="column">
               <Text>
                 - Your feedback / bug description:{' '}
@@ -294,13 +392,16 @@ export function Feedback({
                   </Text>
                 </Text>
               )}
-              <Text>- Current session transcript</Text>
+              <Text>
+                - Session transcript:{' '}
+                <Text dimColor>{SCOPE_DESCRIPTIONS[scope]}</Text>
+              </Text>
             </Box>
             <Box marginTop={1}>
               <Text wrap="wrap" dimColor>
-                We will use your feedback to debug related issues or to improve{' '}
-                Claude Code&apos;s functionality (eg. to reduce the risk of bugs
-                occurring in the future).
+                {mode === 'bundle'
+                  ? 'Nothing leaves this machine until you send the bundle file. Secrets (API keys, tokens, credentials) are redacted before writing.'
+                  : "We will use your feedback to debug related issues or to improve Claude Code's functionality (eg. to reduce the risk of bugs occurring in the future)."}
               </Text>
             </Box>
           </Box>
@@ -308,11 +409,42 @@ export function Feedback({
 
         {step === 'submitting' && (
           <Box flexDirection="row" gap={1}>
-            <Text>Submitting report…</Text>
+            <Text>
+              {mode === 'bundle' ? 'Saving bundle…' : 'Submitting report…'}
+            </Text>
+          </Box>
+        )}
+
+        {step === 'done' && mode === 'bundle' && (
+          <Box flexDirection="column">
+            <Text color="success">
+              <StatusIcon status="success" withSpace />
+              Feedback bundle saved
+            </Text>
+            {bundlePath && (
+              <Box marginTop={1} flexDirection="column">
+                <Text>
+                  Bundle: <Text dimColor>{bundlePath}</Text>
+                </Text>
+                <Text>
+                  Reference ID: <Text dimColor>{feedbackId}</Text>
+                </Text>
+                <Box marginTop={1}>
+                  <Text wrap="wrap">
+                    Send this file to your Anthropic account representative or
+                    attach it to your support request.
+                  </Text>
+                </Box>
+              </Box>
+            )}
+            <Box marginTop={1}>
+              <Text dimColor>Press any key to close</Text>
+            </Box>
           </Box>
         )}
 
         {step === 'done' &&
+          mode === 'post' &&
           (skipGitHub ? (
             <Box flexDirection="column">
               {error ? (
@@ -508,7 +640,14 @@ async function generateTitle(
     return title
   } catch (error) {
     // If there's any error in title generation, use a fallback title
-    logError(error)
+    if (isAbortError(error)) {
+      logForDebugging(
+        'Feedback title generation via Haiku aborted, using fallback',
+        { level: 'debug' },
+      )
+    } else {
+      logError(error)
+    }
     return createFallbackTitle(description)
   }
 }

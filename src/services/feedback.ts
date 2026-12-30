@@ -1,28 +1,36 @@
 /**
  * Feedback report submission shared by the /feedback dialog, the
  * submit_feedback control request and transcript sharing: availability checks,
- * redaction, report assembly and the upload to claude_cli_feedback.
+ * redaction, report assembly, the upload to claude_cli_feedback and the local
+ * bundle written when the report cannot be uploaded.
  */
 
 import axios from 'axios'
-import { getLastAPIRequest } from '../bootstrap/state.js'
-import type { Message } from '../types/message.js'
+import { randomBytes } from 'crypto'
+import { createWriteStream } from 'fs'
+import { mkdir, rm } from 'fs/promises'
+import { join } from 'path'
+import {
+  getLastAPIRequest,
+  getLastCancelledAPIMessageId,
+} from '../bootstrap/state.js'
+import { getOauthConfig } from '../constants/oauth.js'
+import { SYNTHETIC_MODEL } from '../constants/messages.js'
+import type { AssistantMessage, Message } from '../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../utils/auth.js'
 import { buildChunkedContentPayload } from '../utils/chunkedJsonPayload.js'
 import { flushDebugLogs, getDebugLogPath } from '../utils/debug.js'
 import { env } from '../utils/env.js'
-import { isEnvTruthy } from '../utils/envUtils.js'
+import { getClaudeConfigHomeDir, isEnvTruthy } from '../utils/envUtils.js'
+import { errorMessage } from '../utils/errors.js'
 import { tailFile } from '../utils/fsOperations.js'
 import { getHead, getIsGit } from '../utils/git.js'
 import { getAuthHeaders, getUserAgent } from '../utils/http.js'
 import { getInMemoryErrors, logError } from '../utils/log.js'
-import {
-  getLastAssistantMessage,
-  normalizeMessagesForAPI,
-} from '../utils/messages.js'
-import { isFirstPartyProvider } from '../utils/model/providers.js'
+import { normalizeMessagesForAPI } from '../utils/messages.js'
+import { getAPIProvider } from '../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
-import { redact } from '../utils/redact.js'
+import { redact, redactObject } from '../utils/redact.js'
 import {
   extractTeammateTranscriptsFromTasks,
   getTranscriptPath,
@@ -39,18 +47,24 @@ import {
   logEvent,
 } from './analytics/index.js'
 import { isPolicyAllowed } from './policyLimits/index.js'
-
-const ISSUES_URL = 'https://github.com/anthropics/claude-code/issues'
-// Fields of the feedback data serialized element by element (arrays) and
-// entry by entry (objects of arrays) when building the request body
-const FEEDBACK_ARRAY_FIELDS = new Set(['transcript'])
-const FEEDBACK_RECORD_FIELDS = new Set(['subagentTranscripts'])
-const RAW_TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024
-const DEBUG_LOG_TAIL_BYTES = 2 * 1024 * 1024
-const MAX_FEEDBACK_PAYLOAD_BYTES = 8 * 1024 * 1024
+import {
+  collectSessionTranscripts,
+  type FeedbackScope,
+} from './recentSessionTranscripts.js'
 
 /** Where the feedback flow was initiated */
-export type FeedbackSurface = 'cli' | 'ccd' | 'ccw' | 'sdk'
+export type FeedbackSurface = 'cli' | 'ccd' | 'ccr' | 'sdk'
+
+export type { FeedbackScope } from './recentSessionTranscripts.js'
+
+/**
+ * What /feedback does in this session: upload the report, save it as a local
+ * bundle (no upload channel), or nothing
+ */
+export type FeedbackAvailability =
+  | { kind: 'post' }
+  | { kind: 'disabled'; reason: string }
+  | { kind: 'bundle'; cause: 'provider' | 'no_creds'; label: string }
 
 type BackgroundTasks = {
   [taskId: string]: {
@@ -63,10 +77,13 @@ type BackgroundTasks = {
 type FeedbackData = {
   // latestAssistantMessageId is the message ID from the latest main model call
   latestAssistantMessageId: string | null
+  latestAssistantAPIMessageId: string | null
+  lastInterruptedAssistantAPIMessageId: string | null
   message_count: number
   datetime: string
   description: string
   surface: FeedbackSurface
+  scope: FeedbackScope
   platform: string
   gitRepo: boolean
   commitSha: string | null
@@ -74,46 +91,90 @@ type FeedbackData = {
   transcript: Message[]
   subagentTranscripts?: { [agentId: string]: Message[] }
   rawTranscriptJsonl?: string
+  recentSessionTranscripts?: Record<string, string>
   debugLog?: string
 }
 
-// Why /feedback can't be used in this session, or null when it can.
-export function getFeedbackUnavailableReason(): string | null {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK)) {
-    return `/feedback is not available when using Amazon Bedrock. Report issues at ${ISSUES_URL}`
-  }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX)) {
-    return `/feedback is not available when using Vertex AI. Report issues at ${ISSUES_URL}`
-  }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY)) {
-    return `/feedback is not available when using Microsoft Foundry. Report issues at ${ISSUES_URL}`
-  }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS)) {
-    return `/feedback is not available when using Claude Platform on AWS. Report issues at ${ISSUES_URL}`
-  }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)) {
-    return `/feedback is not available when using Amazon Bedrock (Mantle). Report issues at ${ISSUES_URL}`
-  }
-  if (!isFirstPartyProvider()) {
-    return `/feedback is not available on this provider. Report issues at ${ISSUES_URL}`
-  }
+export function getFeedbackAvailability(): FeedbackAvailability {
   if (isEnvTruthy(process.env.DISABLE_FEEDBACK_COMMAND)) {
-    return '/feedback has been disabled via the DISABLE_FEEDBACK_COMMAND environment variable'
+    return {
+      kind: 'disabled',
+      reason:
+        '/feedback has been disabled via the DISABLE_FEEDBACK_COMMAND environment variable',
+    }
   }
   if (isEnvTruthy(process.env.DISABLE_BUG_COMMAND)) {
-    return '/feedback has been disabled via the DISABLE_BUG_COMMAND environment variable'
+    return {
+      kind: 'disabled',
+      reason:
+        '/feedback has been disabled via the DISABLE_BUG_COMMAND environment variable',
+    }
   }
   if (isEssentialTrafficOnly()) {
-    return '/feedback has been disabled via the CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC environment variable'
+    return {
+      kind: 'disabled',
+      reason:
+        '/feedback has been disabled via the CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC environment variable',
+    }
   }
   if (!isPolicyAllowed('allow_product_feedback')) {
-    return "/feedback has been disabled by your organization's policy"
+    return {
+      kind: 'disabled',
+      reason: "/feedback has been disabled by your organization's policy",
+    }
+  }
+  switch (getAPIProvider()) {
+    case 'bedrock':
+      return { kind: 'bundle', cause: 'provider', label: 'Amazon Bedrock' }
+    case 'vertex':
+      return { kind: 'bundle', cause: 'provider', label: 'Vertex AI' }
+    case 'foundry':
+      return { kind: 'bundle', cause: 'provider', label: 'Microsoft Foundry' }
+    case 'anthropicAws':
+      return {
+        kind: 'bundle',
+        cause: 'provider',
+        label: 'Claude Platform on AWS',
+      }
+    case 'mantle':
+      return {
+        kind: 'bundle',
+        cause: 'provider',
+        label: 'Amazon Bedrock (Mantle)',
+      }
+    case 'gateway':
+      return { kind: 'bundle', cause: 'provider', label: 'an API gateway' }
+    case 'firstParty':
   }
   if (getAuthHeaders().error) {
+    return {
+      kind: 'bundle',
+      cause: 'no_creds',
+      label: 'no Anthropic credentials',
+    }
+  }
+  return { kind: 'post' }
+}
+
+// Why the report can't be uploaded from this session, or null when it can.
+export function getFeedbackUnavailableReason(): string | null {
+  const availability = getFeedbackAvailability()
+  if (availability.kind === 'post') return null
+  if (availability.kind === 'disabled') return availability.reason
+  if (availability.cause === 'no_creds') {
     return `/feedback requires Anthropic credentials (OAuth or API key). Report issues at ${ISSUES_URL}`
   }
-  return null
+  return `/feedback is not available when using ${availability.label}. Report issues at ${ISSUES_URL}`
 }
+
+const ISSUES_URL = 'https://github.com/anthropics/claude-code/issues'
+// Fields of the feedback data serialized element by element (arrays) and
+// entry by entry (objects of arrays) when building the request body
+const FEEDBACK_ARRAY_FIELDS = new Set(['transcript'])
+const FEEDBACK_RECORD_FIELDS = new Set(['subagentTranscripts'])
+const RAW_TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024
+const DEBUG_LOG_TAIL_BYTES = 2 * 1024 * 1024
+const MAX_FEEDBACK_PAYLOAD_BYTES = 8 * 1024 * 1024
 
 // Get sanitized error logs with sensitive information redacted
 export function getSanitizedErrorLogs(): Array<{
@@ -156,42 +217,35 @@ async function loadDebugLogTail(): Promise<string | null> {
   }
 }
 
-async function loadRawTranscriptJsonl(): Promise<string | null> {
-  try {
-    const { content, bytesRead, bytesTotal } = await tailFile(
-      getTranscriptPath(),
-      RAW_TRANSCRIPT_TAIL_BYTES,
-    )
-    if (bytesRead < bytesTotal) {
-      // Truncated: drop the partial first line
-      const newlineIndex = content.indexOf('\n')
-      return newlineIndex >= 0 ? content.slice(newlineIndex + 1) : null
-    }
-    return content
-  } catch {
-    return null
-  }
-}
-
 async function buildFeedbackData({
   messages,
   description,
   surface,
+  scope = 'session',
   backgroundTasks = {},
 }: {
   messages: Message[]
   description: string
   surface: FeedbackSurface
+  scope?: FeedbackScope
   backgroundTasks?: BackgroundTasks
 }) {
-  // Extract last assistant message ID from messages array
-  const lastAssistantMessage = getLastAssistantMessage(messages)
+  // The IDs of the latest reply that came from the model
+  const lastAssistantMessage = messages.findLast(
+    (message): message is AssistantMessage =>
+      message.type === 'assistant' && message.message.model !== SYNTHETIC_MODEL,
+  )
   const lastAssistantMessageId = lastAssistantMessage?.requestId ?? null
+  const lastAssistantAPIMessageId = lastAssistantMessage?.message.id ?? null
 
-  const [diskTranscripts, rawTranscriptJsonl, debugLog, isGit, head] =
+  const [diskTranscripts, sessionTranscripts, debugLog, isGit, head] =
     await Promise.all([
       loadAllSubagentTranscriptsFromDisk(),
-      loadRawTranscriptJsonl(),
+      collectSessionTranscripts({
+        transcriptPath: getTranscriptPath(),
+        scope,
+        maxRawTranscriptBytes: RAW_TRANSCRIPT_TAIL_BYTES,
+      }),
       loadDebugLogTail(),
       getIsGit(),
       getHead(),
@@ -202,10 +256,13 @@ async function buildFeedbackData({
 
   return {
     latestAssistantMessageId: lastAssistantMessageId,
+    latestAssistantAPIMessageId: lastAssistantAPIMessageId,
+    lastInterruptedAssistantAPIMessageId: getLastCancelledAPIMessageId(),
     message_count: messages.length,
     datetime: new Date().toISOString(),
     description,
     surface,
+    scope,
     platform: env.platform,
     gitRepo: isGit,
     commitSha: head || null,
@@ -217,7 +274,12 @@ async function buildFeedbackData({
     ...(Object.keys(subagentTranscripts).length > 0 && {
       subagentTranscripts,
     }),
-    ...(rawTranscriptJsonl && { rawTranscriptJsonl }),
+    ...(sessionTranscripts.rawTranscriptJsonl && {
+      rawTranscriptJsonl: sessionTranscripts.rawTranscriptJsonl,
+    }),
+    ...(sessionTranscripts.recentSessionTranscripts && {
+      recentSessionTranscripts: sessionTranscripts.recentSessionTranscripts,
+    }),
     ...(debugLog && { debugLog }),
   }
 }
@@ -300,7 +362,7 @@ async function submitFeedback(
     }
 
     const response = await axios.post(
-      'https://api.anthropic.com/api/claude_cli_feedback',
+      `${getOauthConfig().BASE_API_URL}/api/claude_cli_feedback`,
       body,
       {
         headers,
@@ -419,12 +481,14 @@ export async function submitFeedbackReport({
   messages,
   description,
   surface,
+  scope = 'session',
   backgroundTasks,
   signal,
 }: {
   messages: Message[]
   description: string
   surface: FeedbackSurface
+  scope?: FeedbackScope
   backgroundTasks?: BackgroundTasks
   signal?: AbortSignal
 }): Promise<FeedbackReportResult> {
@@ -432,6 +496,7 @@ export async function submitFeedbackReport({
     messages,
     description,
     surface,
+    scope,
     backgroundTasks,
   })
   const lastAssistantMessageId = reportData.latestAssistantMessageId
@@ -448,6 +513,7 @@ export async function submitFeedbackReport({
       transcript,
       subagentTranscripts,
       lastApiRequest,
+      recentSessionTranscripts,
       rawTranscriptJsonl,
       debugLog,
       ...strippedReport
@@ -486,6 +552,10 @@ export async function submitFeedbackReport({
         result.feedbackId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       last_assistant_message_id:
         lastAssistantMessageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      last_assistant_api_message_id:
+        reportData.latestAssistantAPIMessageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      last_interrupted_assistant_api_message_id:
+        reportData.lastInterruptedAssistantAPIMessageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     // 1P-only: freeform text approved for BQ. Join on feedback_id.
     logEventTo1P('tengu_bug_report_description', {
@@ -528,5 +598,75 @@ export async function submitFeedbackReport({
     isZdrOrg: result.isZdrOrg,
     failureReason: result.failureReason,
     statusCode: result.statusCode,
+  }
+}
+
+function getFeedbackBundleDir(): string {
+  return join(getClaudeConfigHomeDir(), 'feedback-bundles')
+}
+
+export type FeedbackBundleResult = {
+  success: boolean
+  bundleId?: string
+  zipPath?: string
+  error?: string
+}
+
+/**
+ * Write a feedback report into a local zip archive instead of uploading it, for
+ * sessions that have no upload channel. Secrets are redacted field by field
+ * before anything reaches the disk.
+ */
+export async function saveFeedbackBundle({
+  messages,
+  description,
+  surface,
+  scope = 'session',
+  backgroundTasks,
+}: {
+  messages: Message[]
+  description: string
+  surface: FeedbackSurface
+  scope?: FeedbackScope
+  backgroundTasks?: BackgroundTasks
+}): Promise<FeedbackBundleResult> {
+  const bundleId = `cc-${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${randomBytes(3).toString('hex')}`
+  const bundleDir = getFeedbackBundleDir()
+  const zipPath = join(bundleDir, `${bundleId}.zip`)
+  try {
+    const reportData = await buildFeedbackData({
+      messages,
+      description,
+      surface,
+      scope,
+      backgroundTasks,
+    })
+    const redacted = redactObject(reportData)
+    const body = buildChunkedContentPayload(
+      redacted,
+      FEEDBACK_ARRAY_FIELDS,
+      FEEDBACK_RECORD_FIELDS,
+    )
+    await mkdir(bundleDir, { recursive: true, mode: 0o700 })
+    const { Zip, ZipDeflate } = await import('fflate')
+    const output = createWriteStream(zipPath, { mode: 0o600 })
+    await new Promise<void>((resolve, reject) => {
+      output.on('error', reject)
+      const zip = new Zip((error, chunk, final) => {
+        if (error) return output.destroy(), reject(error)
+        if ((output.write(chunk), final)) output.end(() => resolve())
+      })
+      const entry = new ZipDeflate('feedback.json')
+      zip.add(entry)
+      entry.push(body, true)
+      zip.end()
+    })
+    logFeatureOk('feedback_bundle')
+    return { success: true, bundleId, zipPath }
+  } catch (error) {
+    await rm(zipPath, { force: true }).catch(() => {})
+    logError(error)
+    logFeatureBad('feedback_bundle', 'write_failed')
+    return { success: false, error: errorMessage(error) }
   }
 }
