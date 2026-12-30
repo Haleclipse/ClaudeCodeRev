@@ -62,6 +62,16 @@ export const SandboxNetworkConfigSchema = lazySchema(() =>
         ),
       httpProxyPort: z.number().optional(),
       socksProxyPort: z.number().optional(),
+      tlsTerminate: z
+        .object({
+          caCertPath: z.string().min(1).optional(),
+          caKeyPath: z.string().min(1).optional(),
+        })
+        .optional()
+        .describe(
+          '[EXPERIMENTAL] Enable in-process TLS termination so the per-request filter can see HTTPS request bodies. ' +
+            'Provide a CA cert+key, or omit both to have sandbox-runtime generate an ephemeral one for the session.',
+        ),
     })
     .optional(),
 )
