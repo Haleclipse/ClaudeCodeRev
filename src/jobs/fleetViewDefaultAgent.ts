@@ -8,6 +8,7 @@ import {
   ROUTINES_DISABLED_MESSAGE,
   ROUTINES_POLICY,
 } from '../constants/routines.js'
+import { isLowMemory } from '../daemon/lowMemory.js'
 import { parseReferences } from '../history.js'
 import {
   logFeatureBad,
@@ -264,8 +265,9 @@ export function markSpareSessionReady(sessionId: string): void {
 }
 
 /**
- * Start a spare session in `cwd` unless there is one, one is being started or
- * the spare has been discarded. `reset` lifts the latter first.
+ * Start a spare session in `cwd` unless there is one, one is being started,
+ * the spare has been discarded or memory is low. `reset` lifts the discard
+ * first.
  */
 export async function prewarmSpareSession(
   cwd: string,
@@ -273,6 +275,10 @@ export async function prewarmSpareSession(
 ): Promise<void> {
   if (reset) spareDisabled = false
   if (spareSession || sparePrewarm || spareDisabled) return
+  if (isLowMemory()) {
+    logFeatureSad('job_spare_ensure', 'low_mem')
+    return
+  }
   const sessionId = randomUUID(),
     short = sessionId.slice(0, 8)
   logForDebugging(`[PERF:bg-spare-start] ${short}`)
@@ -287,7 +293,7 @@ export async function prewarmSpareSession(
       )
       if (!spawned.ok) {
         await deleteJob(short, { internal: true }).catch(() => {})
-        logFeatureBad('job_spare_ensure', 'spawn_failed')
+        logFeatureBad('job_spare_ensure', spawned.reason ?? 'spawn_failed')
         return
       }
       if (spareDisabled) {
@@ -300,7 +306,7 @@ export async function prewarmSpareSession(
       logFeatureOk('job_spare_ensure')
     } catch {
       await deleteJob(short, { internal: true }).catch(() => {})
-      logFeatureBad('job_spare_ensure', 'spawn_failed')
+      logFeatureBad('job_spare_ensure', 'threw')
     }
   })()
   try {
@@ -549,6 +555,11 @@ export async function respawnJob(
   })
   invalidateJobState(jobDir)
   const current = (await readJobState(jobDir)) ?? latest
+  // It crashed while starting: the failure stays on record
+  if (current.state === 'failed' && current.updatedAt > latest.updatedAt) {
+    logFeatureSad('job_respawn', 'crashed_during_spawn')
+    return { ok: true, short: spawned.short, state: current }
+  }
   // A prompt to run puts the job back to work
   const base = prompt ? withPendingReply(current, prompt) : current
   // A failed job starts over

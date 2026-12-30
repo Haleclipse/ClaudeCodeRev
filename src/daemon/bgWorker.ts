@@ -67,6 +67,8 @@ const PID_POLL_MS = 5000
 const HEARTBEAT_STALL_MS = 120000
 /** A worker taken over from a previous supervisor is not retired this long. */
 const RECENT_ADOPT_MS = 120000
+/** A conversation that never got content is retired once this old. */
+const EMPTY_SESSION_GRACE_MS = 300000
 /** Longest string of a dispatch written to the roster. */
 const ROSTER_STRING_LIMIT = 4096
 
@@ -142,6 +144,7 @@ export type RetireResult =
         | 'session-cron'
         | 'routine'
         | 'grace'
+        | 'empty-idle-grace'
     }
 
 /** A spawner that runs commands under a PTY host process. */
@@ -398,6 +401,12 @@ export class BgWorker {
   private replyChain: Promise<unknown> = Promise.resolve()
   /** The outcome recorded for a killed worker. */
   private killOutcome: SettledOutcome = 'killed'
+  private deleteJobDirOnSettle = false
+
+  /** The job directory goes away with the session. */
+  get shouldDeleteJobDir(): boolean {
+    return this.deleteJobDirOnSettle
+  }
 
   get isKilling(): boolean {
     return this.phase.kind === 'retiring' && this.phase.reason === 'reap'
@@ -516,7 +525,9 @@ export class BgWorker {
    * Shut down an unattached worker whose job settled and has had no input,
    * pending work or scheduled run for `graceMs`. A spare with no job state,
    * dispatched longer ago than that, is retired too; a worker adopted less
-   * than RECENT_ADOPT_MS ago is left alone.
+   * than RECENT_ADOPT_MS ago is left alone. A `bg` job still blocked without
+   * a name, an intent or a worktree goes after EMPTY_SESSION_GRACE_MS, and its
+   * job directory with it.
    */
   async retireIfSettled(graceMs: number): Promise<RetireResult> {
     if (this.isTransitioning) {
@@ -557,6 +568,33 @@ export class BgWorker {
         return { retired: true }
       }
       return { retired: false, reason: 'no-state' }
+    }
+    if (
+      this.dispatch.source !== 'shell' &&
+      !state.name &&
+      !state.intent &&
+      !state.worktreePath &&
+      state.template === 'bg' &&
+      state.state === 'working' &&
+      state.tempo === 'blocked'
+    ) {
+      const age = Date.now() - Date.parse(state.createdAt)
+      if (age < EMPTY_SESSION_GRACE_MS) {
+        return { retired: false, reason: 'empty-idle-grace' }
+      }
+      if (!this.transitionTo({ kind: 'retiring', reason: 'grace' })) {
+        return { retired: false, reason: 'in-progress' }
+      }
+      this.deleteJobDirOnSettle = true
+      logEvent('tengu_bg_retired', {
+        short: this.dispatch
+          .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        rvSent: this.shutdownWorker(),
+        settledForMs: age,
+        state:
+          'empty-idle' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      return { retired: true }
     }
     if (!isSettledJob(state)) return { retired: false, reason: 'not-settled' }
     // A state without `inFlight` counts as having work in flight

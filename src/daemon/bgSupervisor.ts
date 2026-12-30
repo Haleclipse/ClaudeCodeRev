@@ -41,6 +41,7 @@ import {
 } from './bgWorker.js'
 import { startControlServer } from './controlServer.js'
 import { startDispatchWatcher } from './dispatch.js'
+import { getLowMemoryThreshold } from './lowMemory.js'
 import {
   ensureDaemonConfigDir,
   ensureDaemonRuntimeDir,
@@ -78,19 +79,6 @@ export type BgSupervisorOptions = {
   onYield?: () => boolean
   /** Runs when the number of leases or live sessions may have changed. */
   onKeepAliveChange?: () => void
-}
-
-/**
- * Free memory in bytes below which settled workers are retired early and no
- * spare is kept; 0 on macOS, where neither applies.
- */
-function getLowMemoryThreshold(): number {
-  if (getPlatform() === 'macos') return 0
-  return (
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_low_mem_mb', 1024) *
-    1024 *
-    1024
-  )
 }
 
 /**
@@ -524,59 +512,68 @@ function watchWorker(
           ? 'stopped'
           : 'failed'
     const detail = worker.record.detail
-    track(
-      readJobState(jobDir)
-        .then(current => {
-          // A job waiting on the user stays blocked when its session ends well.
-          // A crash of a job with no state file leaves one behind
-          if (
-            current
-              ? isSettledJob(current) ||
-                (outcome === 'done' && current.state === 'blocked')
-              : outcome !== 'crashed'
-          ) {
-            return
-          }
-          const now = new Date().toISOString()
-          const base: JobState = current ?? {
-            state: 'working',
-            detail: '',
-            tempo: 'active',
-            output: null,
-            children: null,
-            linkScanOffset: 0,
-            template:
-              worker.dispatch.agent ?? worker.dispatch.routine ?? 'bg',
-            routine: worker.dispatch.routine,
-            respawnFlags: [...worker.dispatch.respawnFlags],
-            intent: worker.record.intent,
-            name: worker.record.name,
-            sessionId: worker.record.sessionId,
-            cwd: worker.record.cwd,
-            worktreePath:
-              worker.dispatch.worktree?.path ?? worker.record.worktreePath,
-            createdAt: new Date(worker.dispatch.createdAt).toISOString(),
-            updatedAt: now,
-            firstTerminalAt: null,
-            backend: 'daemon',
-          }
-          return writeJobState(jobDir, {
-            ...base,
-            state: jobState,
-            detail:
-              jobState === 'stopped'
-                ? 'stopped'
-                : (detail || base.detail).replace(/; respawning$/, ''),
-            tempo: 'idle',
-            inFlight: undefined,
-            needs: undefined,
-            block: undefined,
-            updatedAt: now,
-            firstTerminalAt: base.firstTerminalAt ?? now,
+    if (worker.shouldDeleteJobDir) {
+      track(
+        rm(jobDir, { recursive: true, force: true }).catch(error =>
+          logError(error),
+        ),
+      )
+    } else {
+      track(
+        readJobState(jobDir)
+          .then(current => {
+            // A job waiting on the user stays blocked when its session ends
+            // well. A crash is recorded even over a settled state, and leaves a
+            // state file behind for a job that had none
+            if (
+              current
+                ? (outcome !== 'crashed' && isSettledJob(current)) ||
+                  (outcome === 'done' && current.state === 'blocked')
+                : outcome !== 'crashed'
+            ) {
+              return
+            }
+            const now = new Date().toISOString()
+            const base: JobState = current ?? {
+              state: 'working',
+              detail: '',
+              tempo: 'active',
+              output: null,
+              children: null,
+              linkScanOffset: 0,
+              template:
+                worker.dispatch.agent ?? worker.dispatch.routine ?? 'bg',
+              routine: worker.dispatch.routine,
+              respawnFlags: [...worker.dispatch.respawnFlags],
+              intent: worker.record.intent,
+              name: worker.record.name,
+              sessionId: worker.record.sessionId,
+              cwd: worker.record.cwd,
+              worktreePath:
+                worker.dispatch.worktree?.path ?? worker.record.worktreePath,
+              createdAt: new Date(worker.dispatch.createdAt).toISOString(),
+              updatedAt: now,
+              firstTerminalAt: null,
+              backend: 'daemon',
+            }
+            return writeJobState(jobDir, {
+              ...base,
+              state: jobState,
+              detail:
+                jobState === 'stopped'
+                  ? 'stopped'
+                  : (detail || base.detail).replace(/; respawning$/, ''),
+              tempo: 'idle',
+              inFlight: undefined,
+              needs: undefined,
+              block: undefined,
+              updatedAt: now,
+              firstTerminalAt: base.firstTerminalAt ?? now,
+            })
           })
-        })
-        .catch(error => logError(error)),
-    )
+          .catch(error => logError(error)),
+      )
+    }
     track(
       updateRoster(roster => {
         delete roster.workers[worker.record.short]

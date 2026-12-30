@@ -108,7 +108,8 @@ export async function runBgSpare(argv: string[]): Promise<void> {
     await mainModule
     await applyClaim(claim, mainModule)
   } catch (error) {
-    const name = error instanceof Error ? error.name : 'Error'
+    const name =
+      getErrnoCode(error) ?? (error instanceof Error ? error.name : 'Error')
     // Into the job directory of the claimed session
     setBgExitCause('spare_postclaim:' + name, claim.env.CLAUDE_JOB_DIR)
     process.stderr.write(
