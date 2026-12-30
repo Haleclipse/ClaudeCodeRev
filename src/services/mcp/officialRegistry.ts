@@ -58,6 +58,9 @@ function normalizeUrl(url: string): string | undefined {
   try {
     const u = new URL(url)
     u.search = ''
+    u.username = ''
+    u.password = ''
+    u.hash = ''
     return u.toString().replace(/\/$/, '')
   } catch {
     return undefined

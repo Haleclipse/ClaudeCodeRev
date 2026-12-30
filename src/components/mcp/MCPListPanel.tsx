@@ -550,7 +550,8 @@ function ServerItem({
     statusText = 'needs authentication'
   } else {
     statusIcon = color('error', theme)(figures.cross)
-    statusText = 'failed'
+    statusText =
+      server.client.errorCode === 'INVALID_CONFIG' ? 'config issue' : 'failed'
   }
 
   return (

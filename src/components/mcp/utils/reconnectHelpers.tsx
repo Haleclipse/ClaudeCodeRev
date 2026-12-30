@@ -18,6 +18,7 @@ export interface ReconnectResult {
 export function getConnectionFailureDetail(client: FailedMCPServer): string {
   const url = 'url' in client.config ? client.config.url : null
   const code = client.errorCode
+  if (code === 'INVALID_CONFIG') return client.error ?? code
   if (code) {
     const status = Number(code)
     const reason =

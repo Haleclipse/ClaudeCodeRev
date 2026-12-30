@@ -824,10 +824,19 @@ export function MCPRemoteServerMenu({
               ) : (
                 <Text>
                   <StatusIcon status="error" withSpace />
-                  failed
+                  {server.client.errorCode === 'INVALID_CONFIG'
+                    ? 'config issue'
+                    : 'failed'}
                 </Text>
               )}
             </Table.Row>
+
+            {server.client.type === 'failed' && server.client.error && (
+              <Table.Row>
+                <>Issue:</>
+                <Text dimColor>{server.client.error}</Text>
+              </Table.Row>
+            )}
 
             {server.transport !== 'claudeai-proxy' && (
               <Table.Row>

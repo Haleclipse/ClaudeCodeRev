@@ -461,6 +461,9 @@ export function resolvePluginMcpEnvironment(
   serverName?: string,
 ): McpServerConfig {
   const allMissingVars: string[] = []
+  // For remote servers: the url as configured, and the variables it lacks
+  let rawUrl: string | undefined
+  let urlMissingVars: string[] = []
 
   const resolveValue = (value: string): string => {
     // First substitute plugin-specific variables
@@ -520,9 +523,12 @@ export function resolvePluginMcpEnvironment(
       const remoteConfig = { ...config }
 
       // Resolve URL
+      rawUrl = remoteConfig.url
+      const missingBeforeUrl = allMissingVars.length
       if (remoteConfig.url) {
         remoteConfig.url = resolveValue(remoteConfig.url)
       }
+      urlMissingVars = allMissingVars.slice(missingBeforeUrl)
 
       // Resolve headers
       if (remoteConfig.headers) {
@@ -568,7 +574,42 @@ export function resolvePluginMcpEnvironment(
     }
   }
 
-  return resolved
+  // A remote server whose url does not parse after substitution cannot connect
+  let configError: string | undefined
+  if (
+    (resolved.type === 'sse' ||
+      resolved.type === 'http' ||
+      resolved.type === 'ws') &&
+    'url' in resolved
+  ) {
+    let urlParses = false
+    try {
+      new URL(resolved.url)
+      urlParses = true
+    } catch {}
+    if (!urlParses) {
+      configError =
+        urlMissingVars.length > 0
+          ? `Missing environment variables: ${uniq(urlMissingVars).join(', ')}`
+          : rawUrl?.includes('${user_config.')
+            ? `URL is unset or invalid — open /plugin manage and configure ${pluginName ?? 'the plugin'} options`
+            : `Plugin ${pluginName ?? plugin.source} has an invalid MCP url`
+      // Missing variables are reported above
+      if (urlMissingVars.length === 0 && errors && pluginName && serverName) {
+        errors.push({
+          type: 'mcp-config-invalid',
+          source: plugin.source,
+          plugin: pluginName,
+          serverName,
+          validationError: configError,
+        })
+      }
+    }
+  }
+
+  return configError
+    ? ({ ...resolved, configError } as McpServerConfig)
+    : resolved
 }
 
 /**

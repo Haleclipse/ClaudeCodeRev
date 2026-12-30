@@ -1,8 +1,9 @@
 import { feature } from 'bun:bundle'
-import { chmod, open, rename, stat, unlink } from 'fs/promises'
+import { chmod, open, readFile, rename, stat, unlink } from 'fs/promises'
 import mapValues from 'lodash-es/mapValues.js'
 import memoize from 'lodash-es/memoize.js'
 import { dirname, join, parse } from 'path'
+import { z } from 'zod/v4'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import type { PluginError } from '../../types/plugin.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
@@ -59,14 +60,21 @@ import { fetchClaudeAIMcpConfigsIfEligible } from './claudeai.js'
 import { expandEnvVarsInString } from './envExpansion.js'
 import {
   type ConfigScope,
+  McpClaudeAIProxyServerConfigSchema,
   type McpHTTPServerConfig,
+  McpHTTPServerConfigSchema,
   type McpJsonConfig,
-  McpJsonConfigSchema,
+  McpSdkServerConfigSchema,
   type McpServerConfig,
   McpServerConfigSchema,
+  McpSSEIDEServerConfigSchema,
   type McpSSEServerConfig,
+  McpSSEServerConfigSchema,
   type McpStdioServerConfig,
+  McpStdioServerConfigSchema,
+  McpWebSocketIDEServerConfigSchema,
   type McpWebSocketServerConfig,
+  McpWebSocketServerConfigSchema,
   type ScopedMcpServerConfig,
 } from './types.js'
 import { getProjectMcpServerStatus } from './utils.js'
@@ -788,8 +796,8 @@ export async function addMcpConfig(
   // Check if server already exists in the target scope
   switch (scope) {
     case 'project': {
-      const { servers } = getProjectMcpConfigsFromCwd()
-      if (servers[name]) {
+      const servers = await readMcpJsonServers()
+      if (Object.hasOwn(servers, name)) {
         throw new Error(`MCP server ${name} already exists in .mcp.json`)
       }
       break
@@ -819,21 +827,13 @@ export async function addMcpConfig(
   // Add based on scope
   switch (scope) {
     case 'project': {
-      const { servers: existingServers } = getProjectMcpConfigsFromCwd()
-
-      const mcpServers: Record<string, McpServerConfig> = {}
-      for (const [serverName, serverConfig] of Object.entries(
-        existingServers,
-      )) {
-        const { scope: _, ...configWithoutScope } = serverConfig
-        mcpServers[serverName] = configWithoutScope
-      }
+      // Edit the entries as written, so that the ones that do not validate stay
+      const mcpServers = await readMcpJsonServers()
       mcpServers[name] = validatedConfig
-      const mcpConfig = { mcpServers }
 
       // Write back to .mcp.json
       try {
-        await writeMcpjsonFile(mcpConfig)
+        await writeMcpjsonFile({ mcpServers } as McpJsonConfig)
       } catch (error) {
         logFeatureBad('mcp_config_add', 'mcp_config_write_failed')
         throw new Error(`Failed to write to .mcp.json: ${error}`)
@@ -881,25 +881,15 @@ export async function removeMcpConfig(
 ): Promise<void> {
   switch (scope) {
     case 'project': {
-      const { servers: existingServers } = getProjectMcpConfigsFromCwd()
+      const mcpServers = await readMcpJsonServers()
 
-      if (!existingServers[name]) {
+      if (!Object.hasOwn(mcpServers, name)) {
         throw new Error(`No MCP server found with name: ${name} in .mcp.json`)
       }
+      delete mcpServers[name]
 
-      // Strip scope information when writing back to .mcp.json
-      const mcpServers: Record<string, McpServerConfig> = {}
-      for (const [serverName, serverConfig] of Object.entries(
-        existingServers,
-      )) {
-        if (serverName !== name) {
-          const { scope: _, ...configWithoutScope } = serverConfig
-          mcpServers[serverName] = configWithoutScope
-        }
-      }
-      const mcpConfig = { mcpServers }
       try {
-        await writeMcpjsonFile(mcpConfig)
+        await writeMcpjsonFile({ mcpServers } as McpJsonConfig)
       } catch (error) {
         logFeatureBad('mcp_config_remove', 'mcp_config_write_failed')
         throw new Error(`Failed to remove from .mcp.json: ${error}`)
@@ -945,56 +935,32 @@ export async function removeMcpConfig(
 }
 
 /**
- * Get MCP configs from current directory only (no parent traversal).
- * Used by addMcpConfig and removeMcpConfig to modify the local .mcp.json file.
- * Exported for testing purposes.
+ * The `mcpServers` table of .mcp.json in the current directory as written: no
+ * per-server validation and no variable expansion. Used to edit the file.
  *
- * @returns Servers with scope information and any validation errors from current directory's .mcp.json
+ * @returns An empty table when the file is missing or empty
+ * @throws Error on other read errors, and when the file is not JSON or
+ *   `mcpServers` is not an object
  */
-export function getProjectMcpConfigsFromCwd(): {
-  servers: Record<string, ScopedMcpServerConfig>
-  errors: ValidationError[]
-} {
-  if (getIsRemoteMode()) return { servers: {}, errors: [] }
-
-  // Check if project source is enabled
-  if (!isSettingSourceEnabled('projectSettings')) {
-    return { servers: {}, errors: [] }
-  }
-
+export async function readMcpJsonServers(): Promise<Record<string, unknown>> {
   const mcpJsonPath = join(getCwd(), '.mcp.json')
-
-  // Reserved names stay, so that rewriting the file doesn't drop entries and
-  // they can still be removed, and `${VAR}` references stay unexpanded so that
-  // rewriting keeps them
-  const { config, errors } = parseMcpConfigFromFilePath({
-    filePath: mcpJsonPath,
-    expandVars: false,
-    scope: 'project',
-    filterReservedNames: false,
-  })
-
-  // Missing .mcp.json is expected, but malformed files should report errors
-  if (!config) {
-    const nonMissingErrors = errors.filter(
-      e => !e.message.startsWith('MCP config file not found'),
+  let content: string
+  try {
+    content = await readFile(mcpJsonPath, 'utf8')
+  } catch (error) {
+    if (getErrnoCode(error) === 'ENOENT') return {}
+    throw error
+  }
+  if (!content.trim()) return {}
+  const parsed = z
+    .object({ mcpServers: z.record(z.string(), z.unknown()).default({}) })
+    .safeParse(safeParseJSON(content))
+  if (!parsed.success) {
+    throw new Error(
+      '.mcp.json is malformed (not valid JSON, or mcpServers is not an object)',
     )
-    if (nonMissingErrors.length > 0) {
-      logForDebugging(
-        `MCP config errors for ${mcpJsonPath}: ${jsonStringify(nonMissingErrors.map(e => e.message))}`,
-        { level: 'error' },
-      )
-      return { servers: {}, errors: nonMissingErrors }
-    }
-    return { servers: {}, errors: [] }
   }
-
-  return {
-    servers: config.mcpServers
-      ? addScopeToServers(config.mcpServers, 'project')
-      : {},
-    errors: errors || [],
-  }
+  return parsed.data.mcpServers
 }
 
 /**
@@ -1400,7 +1366,9 @@ export async function getAllMcpConfigs(): Promise<{
 }
 
 /**
- * Parse and validate an MCP configuration object
+ * Parse and validate an MCP configuration object. Only a `mcpServers` that is
+ * not a record fails the whole config; servers are then validated one by one
+ * and those that do not pass are skipped with a warning.
  * @param params Parsing parameters
  * @returns Validated configuration with any errors
  */
@@ -1409,89 +1377,28 @@ export function parseMcpConfig(params: {
   expandVars: boolean
   scope: ConfigScope
   filePath?: string
-  filterReservedNames?: boolean
 }): {
   config: McpJsonConfig | null
   errors: ValidationError[]
 } {
-  const {
-    configObject,
-    expandVars,
-    scope,
-    filePath,
-    filterReservedNames = true,
-  } = params
-  const schemaResult = McpJsonConfigSchema().safeParse(configObject)
+  const { configObject, expandVars, scope, filePath } = params
+  const schemaResult = z
+    .object({ mcpServers: z.record(z.string(), z.unknown()) })
+    .safeParse(configObject)
   if (!schemaResult.success) {
     return {
       config: null,
-      errors: schemaResult.error.issues.map((issue): ValidationError => {
-        let message = issue.message
-        let suggestion: string | undefined
-        let serverName: string | undefined
-        // A server entry that matches none of the server schemas
-        if (
-          issue.code === 'invalid_union' &&
-          issue.path.length === 2 &&
-          issue.path[0] === 'mcpServers' &&
-          typeof issue.path[1] === 'string'
-        ) {
-          serverName = issue.path[1]
-          const server = (
-            configObject as { mcpServers?: Record<string, unknown> }
-          )?.mcpServers?.[serverName]
-          const type =
-            server && typeof server === 'object' && 'type' in server
-              ? server.type
-              : undefined
-          const knownTypes = new Set([
-            'stdio',
-            'sse',
-            'http',
-            'streamable-http',
-            'ws',
-            'sdk',
-            'sse-ide',
-            'ws-ide',
-            'claudeai-proxy',
-          ])
-          if (typeof type === 'string' && !knownTypes.has(type)) {
-            message = `Unknown MCP server type "${type}" for server "${serverName}"`
-            suggestion =
-              'Valid types are: stdio, sse, http (or streamable-http), ws, sdk'
-          } else {
-            // Report the branch with the fewest errors among those whose type
-            // matched (all branches when none did)
-            const typed = issue.errors.filter(
-              errors => !errors.some(e => e.path[0] === 'type'),
-            )
-            const branches = typed.length > 0 ? typed : issue.errors
-            const closest = branches.reduce(
-              (best, errors) => (errors.length < best.length ? errors : best),
-              branches[0] ?? [],
-            )
-            const details =
-              closest
-                .map(e => {
-                  const text = e.message.replace(/^Invalid input: /, '')
-                  return e.path.length ? `${e.path.join('.')}: ${text}` : text
-                })
-                .join('; ') || issue.message
-            message = `Invalid MCP server config for "${serverName}": ${details}`
-          }
-        }
-        return {
+      errors: schemaResult.error.issues.map(
+        (issue): ValidationError => ({
           ...(filePath && { file: filePath }),
           path: issue.path.join('.'),
-          message,
-          ...(suggestion && { suggestion }),
+          message: issue.message,
           mcpErrorMetadata: {
             scope,
-            ...(serverName && { serverName }),
             severity: 'fatal',
           },
-        }
-      }),
+        }),
+      ),
     }
   }
 
@@ -1499,42 +1406,76 @@ export function parseMcpConfig(params: {
   const errors: ValidationError[] = []
   const validatedServers: Record<string, McpServerConfig> = {}
 
+  function addWarning(name: string, message: string, suggestion?: string): void {
+    errors.push({
+      ...(filePath && { file: filePath }),
+      path: `mcpServers.${name}`,
+      message,
+      ...(suggestion && { suggestion }),
+      mcpErrorMetadata: {
+        scope,
+        serverName: name,
+        severity: 'warning',
+      },
+    })
+  }
+
   for (const [name, config] of Object.entries(schemaResult.data.mcpServers)) {
-    if (
-      filterReservedNames &&
-      name === RESERVED_WORKSPACE_MCP_SERVER_NAME &&
-      config.type !== 'sdk'
-    ) {
-      errors.push({
-        ...(filePath && { file: filePath }),
-        path: `mcpServers.${name}`,
-        message: `"${name}" is a reserved MCP server name and was not loaded`,
-        suggestion: `Rename this server in your MCP config — "${name}" is reserved for internal use`,
-        mcpErrorMetadata: {
-          scope,
-          serverName: name,
-          severity: 'warning',
-        },
-      })
+    const type =
+      config &&
+      typeof config === 'object' &&
+      'type' in config &&
+      typeof config.type === 'string'
+        ? config.type
+        : 'stdio'
+    const serverSchema = Object.hasOwn(SERVER_CONFIG_SCHEMAS, type)
+      ? SERVER_CONFIG_SCHEMAS[type]
+      : undefined
+    if (!serverSchema) {
+      addWarning(
+        name,
+        `Skipped — unknown MCP server type "${type}" for server "${name}"`,
+        'Valid types are: stdio, sse, http (or streamable-http), ws, sdk',
+      )
       continue
     }
-    let configToCheck = config
+    const serverResult = serverSchema().safeParse(config)
+    if (!serverResult.success) {
+      const details = serverResult.error.issues
+        .map(issue => {
+          const text = issue.message.replace(/^Invalid input: /, '')
+          return `${issue.path.join('.') || '(root)'}: ${text}`
+        })
+        .join('; ')
+      addWarning(
+        name,
+        `Skipped — invalid MCP server config for "${name}": ${details}`,
+      )
+      continue
+    }
+    const server = serverResult.data as McpServerConfig
+    if (
+      name === RESERVED_WORKSPACE_MCP_SERVER_NAME &&
+      server.type !== 'sdk'
+    ) {
+      addWarning(
+        name,
+        `"${name}" is a reserved MCP server name and was not loaded`,
+        `Rename this server in your MCP config — "${name}" is reserved for internal use`,
+      )
+      continue
+    }
+    let configToCheck = server
 
     if (expandVars) {
-      const { expanded, missingVars } = expandEnvVars(config)
+      const { expanded, missingVars } = expandEnvVars(server)
 
       if (missingVars.length > 0) {
-        errors.push({
-          ...(filePath && { file: filePath }),
-          path: `mcpServers.${name}`,
-          message: `Missing environment variables: ${missingVars.join(', ')}`,
-          suggestion: `Set the following environment variables: ${missingVars.join(', ')}`,
-          mcpErrorMetadata: {
-            scope,
-            serverName: name,
-            severity: 'warning',
-          },
-        })
+        addWarning(
+          name,
+          `Missing environment variables: ${missingVars.join(', ')}`,
+          `Set the following environment variables: ${missingVars.join(', ')}`,
+        )
       }
 
       configToCheck = expanded
@@ -1557,12 +1498,11 @@ export function parseMcpConfigFromFilePath(params: {
   filePath: string
   expandVars: boolean
   scope: ConfigScope
-  filterReservedNames?: boolean
 }): {
   config: McpJsonConfig | null
   errors: ValidationError[]
 } {
-  const { filePath, expandVars, scope, filterReservedNames } = params
+  const { filePath, expandVars, scope } = params
   const fs = getFsImplementation()
 
   let configContent: string
@@ -1640,8 +1580,23 @@ export function parseMcpConfigFromFilePath(params: {
     expandVars,
     scope,
     filePath,
-    filterReservedNames,
   })
+}
+
+/** The schema of a single server entry, by its `type`. */
+const SERVER_CONFIG_SCHEMAS: Record<
+  string,
+  () => z.ZodType<unknown>
+> = {
+  stdio: McpStdioServerConfigSchema,
+  sse: McpSSEServerConfigSchema,
+  'sse-ide': McpSSEIDEServerConfigSchema,
+  'ws-ide': McpWebSocketIDEServerConfigSchema,
+  http: McpHTTPServerConfigSchema,
+  'streamable-http': McpHTTPServerConfigSchema,
+  ws: McpWebSocketServerConfigSchema,
+  sdk: McpSdkServerConfigSchema,
+  'claudeai-proxy': McpClaudeAIProxyServerConfigSchema,
 }
 
 export const doesEnterpriseMcpConfigExist = memoize((): boolean => {
