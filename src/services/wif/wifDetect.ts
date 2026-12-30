@@ -65,7 +65,8 @@ export function getWIFAuthType(): 'oidc_federation' | 'user_oauth' | null {
 export function getWIFStatusLine(): string {
   const source = getWIFPrecedenceSource()
   if (source === 'env-quad') {
-    return `env-quad · org ${shortenId(process.env.ANTHROPIC_ORGANIZATION_ID ?? '')} · rule ${shortenId(process.env.ANTHROPIC_FEDERATION_RULE_ID ?? '')}`
+    const workspaceId = process.env.ANTHROPIC_WORKSPACE_ID?.trim()
+    return `env-quad · org ${shortenId(process.env.ANTHROPIC_ORGANIZATION_ID ?? '')} · rule ${shortenId(process.env.ANTHROPIC_FEDERATION_RULE_ID ?? '')}${workspaceId ? ` · ws ${workspaceId.startsWith('wrkspc_') ? shortenId(workspaceId) : workspaceId}` : ''}`
   }
   if (source === 'profile-explicit' || source === 'profile-implicit') {
     const configDir = getConfigRoot()

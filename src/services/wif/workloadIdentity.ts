@@ -115,7 +115,10 @@ export function getWIFCredentials(): Promise<CredentialResult | null> {
         return credentials
       },
     ).catch(error => {
-      logError(error)
+      logForDebugging(
+        `WIF credential resolution failed: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
       throw error instanceof WorkloadIdentityError
         ? error
         : new WorkloadIdentityError(errorMessage(error))
@@ -237,6 +240,7 @@ async function loadWIFConfig(): Promise<AnthropicConfig | null> {
       const identityTokenFile = readEnv('ANTHROPIC_IDENTITY_TOKEN_FILE')
       return {
         organization_id: organizationId,
+        workspace_id: readEnv('ANTHROPIC_WORKSPACE_ID'),
         base_url: readEnv('ANTHROPIC_BASE_URL'),
         authentication: {
           type: 'oidc_federation',
