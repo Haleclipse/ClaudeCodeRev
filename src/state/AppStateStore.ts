@@ -27,7 +27,11 @@ import type { AllowedPrompt } from '../tools/ExitPlanModeTool/ExitPlanModeV2Tool
 import type { SkillListingBudgetStats } from '../tools/SkillTool/listingBudget.js'
 import type { AgentId } from '../types/ids.js'
 import type { Message, UserMessage } from '../types/message.js'
-import type { LoadedPlugin, PluginError } from '../types/plugin.js'
+import type {
+  LoadedPlugin,
+  PluginError,
+  PluginWarning,
+} from '../types/plugin.js'
 import type { DeepImmutable } from '../types/utils.js'
 import type { AutoUpdaterResult } from '../utils/autoUpdater.js'
 import {
@@ -226,6 +230,8 @@ export type AppState = DeepImmutable<{
      * structure, context fields, and display format.
      */
     errors: PluginError[]
+    /** Problems of plugins that still loaded, e.g. a shadowed default folder */
+    warnings: PluginWarning[]
     // Installation status for background plugin/marketplace installation
     installationStatus: {
       marketplaces: Array<{
@@ -599,6 +605,7 @@ export function getDefaultAppState(): AppState {
       disabled: [],
       commands: [],
       errors: [],
+      warnings: [],
       installationStatus: {
         marketplaces: [],
         plugins: [],

@@ -39,6 +39,11 @@ export type SystemInitInputs = {
   skills: ReadonlyArray<CommandLike>
   plugins: ReadonlyArray<{ name: string; path: string; source: string }>
   pluginErrors: ReadonlyArray<{ plugin: string; type: string; message: string }>
+  pluginWarnings: ReadonlyArray<{
+    plugin: string
+    type: string
+    message: string
+  }>
   fastMode: boolean | undefined
 }
 
@@ -89,6 +94,9 @@ export function buildSystemInitMessage(inputs: SystemInitInputs): SDKMessage {
     })),
     ...(inputs.pluginErrors.length > 0 && {
       plugin_errors: inputs.pluginErrors.map(e => ({ ...e })),
+    }),
+    ...(inputs.pluginWarnings.length > 0 && {
+      plugin_warnings: inputs.pluginWarnings.map(w => ({ ...w })),
     }),
     analytics_disabled: isAnalyticsDisabled(),
     uuid: randomUUID(),

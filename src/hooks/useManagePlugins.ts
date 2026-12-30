@@ -56,6 +56,7 @@ export function useManagePlugins({
         enabled,
         disabled,
         errors: loadErrors,
+        warnings,
       } = await loadAllPluginsCacheOnly()
       // A copy, so that the errors appended below stay out of the cached result
       const errors = [...loadErrors]
@@ -183,6 +184,7 @@ export function useManagePlugins({
             disabled,
             commands,
             errors: mergedErrors,
+            warnings,
           },
         }
       })

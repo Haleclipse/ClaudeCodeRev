@@ -13,7 +13,12 @@ import {
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
-import type { PluginError } from '../../types/plugin.js'
+import {
+  getPluginWarningGuidance,
+  getPluginWarningMessage,
+  type PluginError,
+  type PluginWarning,
+} from '../../types/plugin.js'
 import { errorMessage } from '../../utils/errors.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import { loadMarketplacesWithGracefulDegradation } from '../../utils/plugins/marketplaceHelpers.js'
@@ -118,6 +123,8 @@ type ErrorRow = {
   guidance?: string | null
   action: ErrorRowAction
   scope?: string
+  /** A note about a plugin that did load, not an error */
+  isAdvisory?: boolean
 }
 
 /**
@@ -221,6 +228,7 @@ function buildErrorRows(
   otherErrors: PluginError[],
   brokenInstalledMarketplaces: Array<{ name: string; error: string }>,
   transientErrors: PluginError[],
+  warnings: PluginWarning[],
   pluginScopes: Map<string, string>,
 ): ErrorRow[] {
   const rows: ErrorRow[] = []
@@ -331,6 +339,22 @@ function buildErrorRows(
     })
   }
 
+  // --- Notes, one per plugin and none for plugins listed above ---
+  for (const warning of warnings) {
+    if (shownPluginNames.has(warning.plugin)) continue
+    shownPluginNames.add(warning.plugin)
+    const scope =
+      pluginScopes.get(warning.source) ?? pluginScopes.get(warning.plugin)
+    rows.push({
+      label: warning.plugin,
+      message: getPluginWarningMessage(warning),
+      guidance: getPluginWarningGuidance(warning),
+      action: { kind: 'none' },
+      scope,
+      isAdvisory: true,
+    })
+  }
+
   return rows
 }
 
@@ -388,6 +412,7 @@ function ErrorsTabContent({
   markPluginsChanged: () => void
 }): React.ReactNode {
   const errors = useAppState(s => s.plugins.errors)
+  const warnings = useAppState(s => s.plugins.warnings)
   const installationStatus = useAppState(s => s.plugins.installationStatus)
   const setAppState = useSetAppState()
   const [selectedIndex, setSelectedIndex] = useState(0)
@@ -461,6 +486,7 @@ function ErrorsTabContent({
     otherErrors,
     marketplaceLoadFailures,
     transientErrors,
+    warnings,
     pluginScopes,
   )
 
@@ -585,17 +611,21 @@ function ErrorsTabContent({
     <Box flexDirection="column">
       {rows.map((row, idx) => {
         const isSelected = idx === clampedIndex
+        const color = row.isAdvisory ? 'warning' : 'error'
+        const icon = isSelected
+          ? figures.pointer
+          : row.isAdvisory
+            ? figures.triangleUpOutline
+            : figures.cross
         return (
           <Box key={idx} marginLeft={1} flexDirection="column" marginBottom={1}>
             <Text>
-              <Text color={isSelected ? 'suggestion' : 'error'}>
-                {isSelected ? figures.pointer : figures.cross}{' '}
-              </Text>
+              <Text color={isSelected ? 'suggestion' : color}>{icon} </Text>
               <Text bold={isSelected}>{row.label}</Text>
               {row.scope && <Text dimColor> ({row.scope})</Text>}
             </Text>
             <Box marginLeft={3}>
-              <Text color="error">{row.message}</Text>
+              <Text color={color}>{row.message}</Text>
             </Box>
             {row.guidance && (
               <Box marginLeft={3}>

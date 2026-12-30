@@ -55,7 +55,12 @@ import {
 } from '../../services/plugins/pluginOperations.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import type { Tool } from '../../Tool.js'
-import type { LoadedPlugin, PluginError } from '../../types/plugin.js'
+import {
+  getPluginWarningGuidance,
+  getPluginWarningMessage,
+  type LoadedPlugin,
+  type PluginError,
+} from '../../types/plugin.js'
 import { count } from '../../utils/array.js'
 import { openBrowser } from '../../utils/browser.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
@@ -82,6 +87,8 @@ import {
 } from '../../utils/plugins/pluginFlagging.js'
 import {
   type PersistablePluginScope,
+  INLINE_MARKETPLACE_NAME,
+  isDirectoryMarketplaceName,
   parsePluginIdentifier,
 } from '../../utils/plugins/pluginIdentifier.js'
 import {
@@ -297,6 +304,36 @@ export function filterManagedDisabledPlugins(
   })
 }
 
+// A titled list of a plugin's errors or notes, with their guidance
+function PluginProblemList({
+  entries,
+  color,
+  noun,
+}: {
+  entries: Array<{ message: string; guidance?: string | null }>
+  color: 'error' | 'warning'
+  noun: string
+}): React.ReactNode {
+  if (entries.length === 0) return null
+  return (
+    <Box flexDirection="column">
+      <Text bold color={color}>
+        {entries.length} {plural(entries.length, noun)}:
+      </Text>
+      {entries.map((entry, i) => (
+        <Box key={i} flexDirection="column" marginLeft={2}>
+          <Text color={color}>{entry.message}</Text>
+          {entry.guidance && (
+            <Text dimColor italic>
+              {figures.arrowRight} {entry.guidance}
+            </Text>
+          )}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 export function ManagePlugins({
   setViewState: setParentViewState,
   setResult,
@@ -310,6 +347,7 @@ export function ManagePlugins({
   const mcpClients = useAppState(s => s.mcp.clients)
   const mcpTools = useAppState(s => s.mcp.tools)
   const pluginErrors = useAppState(s => s.plugins.errors)
+  const pluginWarnings = useAppState(s => s.plugins.warnings)
   const flaggedPlugins = getFlaggedPlugins()
   const skillHealth = useSkillHealth()
 
@@ -500,9 +538,10 @@ export function ManagePlugins({
       const isEnabled = mergedSettings?.enabledPlugins?.[pluginId] !== false
       const errors = pluginErrors.filter(
         e =>
-          ('plugin' in e && e.plugin === state.plugin.name) ||
-          e.source === pluginId ||
-          e.source.startsWith(`${state.plugin.name}@`),
+          !('orphan' in e && e.orphan) &&
+          (('plugin' in e && e.plugin === state.plugin.name) ||
+            e.source === pluginId ||
+            e.source.startsWith(`${state.plugin.name}@`)),
       )
 
       // Built-in plugins use 'builtin' scope; others look up from V2 data.
@@ -540,21 +579,26 @@ export function ManagePlugins({
     )
     const orphanErrorsBySource = new Map<string, typeof pluginErrors>()
     for (const error of pluginErrors) {
+      const isOrphan = 'orphan' in error && error.orphan
       if (
-        matchedPluginIds.has(error.source) ||
-        ('plugin' in error &&
-          typeof error.plugin === 'string' &&
-          matchedPluginNames.has(error.plugin))
+        !isOrphan &&
+        (matchedPluginIds.has(error.source) ||
+          ('plugin' in error &&
+            typeof error.plugin === 'string' &&
+            matchedPluginNames.has(error.plugin)))
       ) {
         continue
       }
-      const existing = orphanErrorsBySource.get(error.source) || []
+      // An orphan error gets an item of its own
+      const key = isOrphan ? `orphan:${error.source}` : error.source
+      const existing = orphanErrorsBySource.get(key) || []
       existing.push(error)
-      orphanErrorsBySource.set(error.source, existing)
+      orphanErrorsBySource.set(key, existing)
     }
     const pluginScopes = getPluginEditableScopes()
     const failedPluginItems: UnifiedInstalledItem[] = []
-    for (const [pluginId, errors] of orphanErrorsBySource) {
+    for (const [key, errors] of orphanErrorsBySource) {
+      const pluginId = key.startsWith('orphan:') ? key.slice(7) : key
       // Skip plugins that are already shown in the flagged section
       if (pluginId in flaggedPlugins) continue
       const parsed = parsePluginIdentifier(pluginId)
@@ -568,7 +612,7 @@ export function ManagePlugins({
         rawScope === 'flag' || rawScope === undefined ? 'user' : rawScope
       failedPluginItems.push({
         type: 'failed-plugin',
-        id: pluginId,
+        id: key,
         name: pluginName,
         marketplace,
         scope,
@@ -1250,6 +1294,7 @@ export function ManagePlugins({
     const item = row.item
     if (item.type === 'flagged-plugin') return
     if (item.type === 'plugin') {
+      if (item.marketplace === INLINE_MARKETPLACE_NAME) return
       const pluginId = item.id
       const mergedSettings = getSettings_DEPRECATED()
       const currentPending = pendingToggles.get(pluginId)
@@ -1420,14 +1465,20 @@ export function ManagePlugins({
     const pluginId = selectedPluginId!
     const isEnabled = mergedSettings?.enabledPlugins?.[pluginId] !== false
     const isBuiltin = selectedPlugin.marketplace === 'builtin'
+    const isDirectoryPlugin = isDirectoryMarketplaceName(
+      selectedPlugin.marketplace,
+    )
+    const isInline = selectedPlugin.marketplace === INLINE_MARKETPLACE_NAME
 
     const menuItems: Array<{ label: string; action: () => void }> = []
 
-    menuItems.push({
-      label: isEnabled ? 'Disable plugin' : 'Enable plugin',
-      action: () =>
-        void handleSingleOperation(isEnabled ? 'disable' : 'enable'),
-    })
+    if (!isInline) {
+      menuItems.push({
+        label: isEnabled ? 'Disable plugin' : 'Enable plugin',
+        action: () =>
+          void handleSingleOperation(isEnabled ? 'disable' : 'enable'),
+      })
+    }
 
     menuItems.push({
       label: favoriteIds.has(pluginId)
@@ -1436,8 +1487,9 @@ export function ManagePlugins({
       action: () => toggleFavorite(pluginId),
     })
 
-    // Update/Uninstall options — not available for built-in plugins
-    if (!isBuiltin) {
+    // Update/Uninstall options — not available for built-in and
+    // directory-loaded plugins
+    if (!isBuiltin && !isDirectoryPlugin) {
       menuItems.push({
         label: selectedPlugin.pendingUpdate
           ? 'Unmark for update'
@@ -1682,7 +1734,8 @@ export function ManagePlugins({
       isActive:
         typeof viewState === 'object' &&
         viewState.type === 'failed-plugin-details' &&
-        viewState.plugin.scope !== 'managed',
+        viewState.plugin.scope !== 'managed' &&
+        !isDirectoryMarketplaceName(viewState.plugin.marketplace),
     },
   )
 
@@ -2142,33 +2195,40 @@ export function ManagePlugins({
     const pluginId = selectedPluginId!
     const isEnabled = mergedSettings?.enabledPlugins?.[pluginId] !== false
 
-    // Compute plugin errors section
-    const filteredPluginErrors = pluginErrors.filter(
-      e =>
-        ('plugin' in e && e.plugin === selectedPlugin.plugin.name) ||
-        e.source === pluginId ||
-        e.source.startsWith(`${selectedPlugin.plugin.name}@`),
-    )
-    const pluginErrorsSection =
-      filteredPluginErrors.length === 0 ? null : (
+    // Errors and notes of this plugin
+    const isOfThisPlugin = (name: string | undefined, source: string) =>
+      name === selectedPlugin.plugin.name ||
+      source === pluginId ||
+      source.startsWith(`${selectedPlugin.plugin.name}@`)
+    const errorEntries = pluginErrors
+      .filter(
+        e =>
+          !('orphan' in e && e.orphan) &&
+          isOfThisPlugin('plugin' in e ? e.plugin : undefined, e.source),
+      )
+      .map(e => ({
+        message: formatErrorMessage(e),
+        guidance: getErrorGuidance(e),
+      }))
+    const noteEntries = pluginWarnings
+      .filter(w => isOfThisPlugin(w.plugin, w.source))
+      .map(w => ({
+        message: getPluginWarningMessage(w),
+        guidance: getPluginWarningGuidance(w),
+      }))
+    const problemsSection =
+      errorEntries.length === 0 && noteEntries.length === 0 ? null : (
         <Box flexDirection="column" marginBottom={1}>
-          <Text bold color="error">
-            {filteredPluginErrors.length}{' '}
-            {plural(filteredPluginErrors.length, 'error')}:
-          </Text>
-          {filteredPluginErrors.map((error, i) => {
-            const guidance = getErrorGuidance(error)
-            return (
-              <Box key={i} flexDirection="column" marginLeft={2}>
-                <Text color="error">{formatErrorMessage(error)}</Text>
-                {guidance && (
-                  <Text dimColor italic>
-                    {figures.arrowRight} {guidance}
-                  </Text>
-                )}
-              </Box>
-            )
-          })}
+          <PluginProblemList
+            entries={errorEntries}
+            color="error"
+            noun="error"
+          />
+          <PluginProblemList
+            entries={noteEntries}
+            color="warning"
+            noun="note"
+          />
         </Box>
       )
 
@@ -2224,8 +2284,8 @@ export function ManagePlugins({
           marketplace={selectedPlugin.marketplace}
         />
 
-        {/* Plugin errors */}
-        {pluginErrorsSection}
+        {/* Plugin errors and notes */}
+        {problemsSection}
 
         {/* Menu */}
         <Box marginTop={1} flexDirection="column">
@@ -2332,10 +2392,20 @@ export function ManagePlugins({
         {isProcessing && <Text>Processing…</Text>}
         <ErrorText error={processError} />
 
+        {isDirectoryMarketplaceName(failedPlugin.marketplace) && (
+          <Box marginTop={1}>
+            <Text dimColor>
+              This is a directory-loaded plugin — delete the directory to remove
+              it; edits there take effect after /reload-plugins.
+            </Text>
+          </Box>
+        )}
+
         <Box marginTop={1}>
           <Text dimColor italic>
             <Byline>
-              {failedPlugin.scope !== 'managed' && (
+              {failedPlugin.scope !== 'managed' &&
+                !isDirectoryMarketplaceName(failedPlugin.marketplace) && (
                 <ConfigurableShortcutHint
                   action="select:accept"
                   context="Select"

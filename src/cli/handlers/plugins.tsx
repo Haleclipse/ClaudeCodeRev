@@ -34,7 +34,12 @@ import {
   enablePluginOp,
   type PluginOperationResult,
 } from '../../services/plugins/pluginOperations.js'
-import { getPluginErrorMessage } from '../../types/plugin.js'
+import {
+  getPluginErrorMessage,
+  getPluginWarningMessage,
+  type LoadedPlugin,
+  type PluginError,
+} from '../../types/plugin.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
@@ -67,8 +72,12 @@ import {
   buildPluginId,
   parsePluginIdentifier,
   scopeToSettingSource,
+  SKILLS_DIR_MARKETPLACE_NAME,
 } from '../../utils/plugins/pluginIdentifier.js'
-import { loadAllPlugins } from '../../utils/plugins/pluginLoader.js'
+import {
+  getPluginDisplayPath,
+  loadAllPlugins,
+} from '../../utils/plugins/pluginLoader.js'
 import {
   executePluginTag,
   getPluginTagMessage,
@@ -310,6 +319,7 @@ export async function pluginListHandler(
     enabled: loadedEnabled,
     disabled: loadedDisabled,
     errors: loadErrors,
+    warnings: loadWarnings,
   } = await loadAllPlugins()
   const allLoadedPlugins = [...loadedEnabled, ...loadedDisabled]
   const inlinePlugins = allLoadedPlugins.filter(p =>
@@ -322,6 +332,23 @@ export async function pluginListHandler(
   const inlineLoadErrors = loadErrors.filter(
     e => e.source.endsWith('@inline') || e.source.startsWith('inline['),
   )
+  const inlineLoadWarnings = loadWarnings.filter(
+    w => w.source.endsWith('@inline') || w.source.startsWith('inline['),
+  )
+  // Plugins from the skills directories, and what was reported about them
+  const skillsDirPlugins = allLoadedPlugins.filter(p =>
+    p.source.endsWith(`@${SKILLS_DIR_MARKETPLACE_NAME}`),
+  )
+  const skillsDirLoadErrors = loadErrors.filter(e =>
+    e.source.endsWith(`@${SKILLS_DIR_MARKETPLACE_NAME}`),
+  )
+  const skillsDirLoadWarnings = loadWarnings.filter(w =>
+    w.source.endsWith(`@${SKILLS_DIR_MARKETPLACE_NAME}`),
+  )
+  // Orphan errors are listed on their own, not under a plugin
+  const isErrorOfPlugin = (e: PluginError, p: LoadedPlugin) =>
+    !('orphan' in e && e.orphan) &&
+    (e.source === p.source || ('plugin' in e && e.plugin === p.name))
 
   if (options.json) {
     // Create a map of plugin source to loaded plugin for quick lookup
@@ -338,6 +365,7 @@ export async function pluginListHandler(
       projectPath?: string
       mcpServers?: Record<string, unknown>
       errors?: string[]
+      notes?: string[]
     }> = []
 
     for (const pluginId of pluginIds.sort()) {
@@ -352,6 +380,9 @@ export async function pluginListHandler(
             e.source === pluginId || ('plugin' in e && e.plugin === pluginName),
         )
         .map(getPluginErrorMessage)
+      const pluginNotes = loadWarnings
+        .filter(w => w.source === pluginId || w.plugin === pluginName)
+        .map(getPluginWarningMessage)
 
       for (const installation of installations) {
         // Try to find the loaded plugin to get MCP servers
@@ -379,6 +410,7 @@ export async function pluginListHandler(
           projectPath: installation.projectPath,
           mcpServers,
           errors: pluginErrors.length > 0 ? pluginErrors : undefined,
+          notes: pluginNotes.length > 0 ? pluginNotes : undefined,
         })
       }
     }
@@ -398,6 +430,9 @@ export async function pluginListHandler(
           e => e.source === p.source || ('plugin' in e && e.plugin === p.name),
         )
         .map(getPluginErrorMessage)
+      const pNotes = inlineLoadWarnings
+        .filter(w => w.source === p.source || w.plugin === p.name)
+        .map(getPluginWarningMessage)
       plugins.push({
         id: p.source,
         version: p.manifest.version ?? 'unknown',
@@ -407,6 +442,7 @@ export async function pluginListHandler(
         mcpServers:
           servers && Object.keys(servers).length > 0 ? servers : undefined,
         errors: pErrors.length > 0 ? pErrors : undefined,
+        notes: pNotes.length > 0 ? pNotes : undefined,
       })
     }
     // Path-level inline failures (--plugin-dir /nonexistent): no LoadedPlugin
@@ -421,6 +457,39 @@ export async function pluginListHandler(
         scope: 'session',
         enabled: false,
         installPath: 'path' in e ? e.path : '',
+        errors: [getPluginErrorMessage(e)],
+      })
+    }
+
+    for (const p of skillsDirPlugins) {
+      const servers = p.mcpServers || (await loadPluginMcpServers(p))
+      const pErrors = skillsDirLoadErrors
+        .filter(e => isErrorOfPlugin(e, p))
+        .map(getPluginErrorMessage)
+      const pNotes = skillsDirLoadWarnings
+        .filter(w => w.source === p.source || w.plugin === p.name)
+        .map(getPluginWarningMessage)
+      plugins.push({
+        id: p.source,
+        version: p.manifest.version ?? 'unknown',
+        scope: p.scope ?? 'user',
+        enabled: p.enabled !== false,
+        installPath: p.path,
+        mcpServers:
+          servers && Object.keys(servers).length > 0 ? servers : undefined,
+        errors: pErrors.length > 0 ? pErrors : undefined,
+        notes: pNotes.length > 0 ? pNotes : undefined,
+      })
+    }
+    for (const e of skillsDirLoadErrors.filter(
+      e => !skillsDirPlugins.some(p => isErrorOfPlugin(e, p)),
+    )) {
+      plugins.push({
+        id: e.source,
+        version: 'unknown',
+        scope: 'user',
+        enabled: false,
+        installPath: '',
         errors: [getPluginErrorMessage(e)],
       })
     }
@@ -487,11 +556,15 @@ export async function pluginListHandler(
   }
 
   const lines: string[] = []
-  if (pluginIds.length === 0 && inlinePlugins.length === 0) {
-    // inlineLoadErrors can exist with zero inline plugins (e.g. --plugin-dir
-    // points at a nonexistent path). Don't early-exit over them — fall
-    // through to the session section so the failure is visible.
-    if (inlineLoadErrors.length === 0) {
+  if (
+    pluginIds.length === 0 &&
+    inlinePlugins.length === 0 &&
+    skillsDirPlugins.length === 0
+  ) {
+    // Load errors can exist with no such plugin (e.g. --plugin-dir points at a
+    // nonexistent path). Don't early-exit over them — fall through to the
+    // sections below so the failure is visible.
+    if (inlineLoadErrors.length === 0 && skillsDirLoadErrors.length === 0) {
       lines.push(
         'No plugins installed. Use `claude plugin install` to install a plugin.',
       )
@@ -510,6 +583,9 @@ export async function pluginListHandler(
     const pluginName = parsePluginIdentifier(pluginId).name
     const pluginErrors = loadErrors.filter(
       e => e.source === pluginId || ('plugin' in e && e.plugin === pluginName),
+    )
+    const pluginNotes = loadWarnings.filter(
+      w => w.source === pluginId || w.plugin === pluginName,
     )
 
     for (const installation of installations) {
@@ -530,6 +606,9 @@ export async function pluginListHandler(
       for (const error of pluginErrors) {
         lines.push(`    Error: ${getPluginErrorMessage(error)}`)
       }
+      for (const note of pluginNotes) {
+        lines.push(`    Note: ${getPluginWarningMessage(note)}`)
+      }
       lines.push('')
     }
   }
@@ -542,6 +621,9 @@ export async function pluginListHandler(
       const pErrors = inlineLoadErrors.filter(
         e => e.source === p.source || ('plugin' in e && e.plugin === p.name),
       )
+      const pNotes = inlineLoadWarnings.filter(
+        w => w.source === p.source || w.plugin === p.name,
+      )
       const status =
         pErrors.length > 0
           ? `${figures.cross} loaded with errors`
@@ -553,12 +635,49 @@ export async function pluginListHandler(
       for (const e of pErrors) {
         lines.push(`    Error: ${getPluginErrorMessage(e)}`)
       }
+      for (const note of pNotes) {
+        lines.push(`    Note: ${getPluginWarningMessage(note)}`)
+      }
       lines.push('')
     }
     // Path-level failures: no LoadedPlugin object exists. Show them so
     // `--plugin-dir /typo` doesn't just silently produce nothing.
     for (const e of inlineLoadErrors.filter(e =>
       e.source.startsWith('inline['),
+    )) {
+      lines.push(
+        `  ${figures.pointer} ${e.source}: ${figures.cross} ${getPluginErrorMessage(e)}`,
+        '',
+      )
+    }
+  }
+
+  if (skillsDirPlugins.length > 0 || skillsDirLoadErrors.length > 0) {
+    lines.push('Skills-directory plugins (.claude/skills/*):', '')
+    for (const p of skillsDirPlugins) {
+      const pErrors = skillsDirLoadErrors.filter(e => isErrorOfPlugin(e, p))
+      const pNotes = skillsDirLoadWarnings.filter(
+        w => w.source === p.source || w.plugin === p.name,
+      )
+      const status =
+        pErrors.length > 0
+          ? `${figures.cross} loaded with errors`
+          : `${figures.tick} loaded`
+      lines.push(`  ${figures.pointer} ${p.source}`)
+      lines.push(`    Version: ${p.manifest.version ?? 'unknown'}`)
+      lines.push(`    Scope: ${p.scope ?? 'user'}`)
+      lines.push(`    Path: ${getPluginDisplayPath(p)}`)
+      lines.push(`    Status: ${status}`)
+      for (const e of pErrors) {
+        lines.push(`    Error: ${getPluginErrorMessage(e)}`)
+      }
+      for (const note of pNotes) {
+        lines.push(`    Note: ${getPluginWarningMessage(note)}`)
+      }
+      lines.push('')
+    }
+    for (const e of skillsDirLoadErrors.filter(
+      e => !skillsDirPlugins.some(p => isErrorOfPlugin(e, p)),
     )) {
       lines.push(
         `  ${figures.pointer} ${e.source}: ${figures.cross} ${getPluginErrorMessage(e)}`,

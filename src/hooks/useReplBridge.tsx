@@ -269,6 +269,7 @@ export function useReplBridge(
             skills,
             plugins: [],
             pluginErrors: [],
+            pluginWarnings: [],
             fastMode: state.fastMode,
           }),
         ])

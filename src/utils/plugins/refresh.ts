@@ -23,7 +23,7 @@ import { reinitializeLspServerManager } from '../../services/lsp/manager.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type { AgentDefinitionsResult } from '../../tools/AgentTool/loadAgentsDir.js'
 import { getAgentDefinitionsWithOverrides } from '../../tools/AgentTool/loadAgentsDir.js'
-import type { PluginError } from '../../types/plugin.js'
+import type { PluginError, PluginWarning } from '../../types/plugin.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
 import { logError } from '../log.js'
@@ -54,6 +54,7 @@ export type RefreshActivePluginsResult = {
   error_count: number
   /** Plugin load errors, for callers that act on specific error types. */
   errors: PluginError[]
+  warnings: PluginWarning[]
   /** The refreshed agent definitions, for callers (e.g. print.ts) that also
    * maintain a local mutable reference outside AppState. */
   agentDefinitions: AgentDefinitionsResult
@@ -101,7 +102,7 @@ export async function refreshActivePlugins(
     getAgentDefinitionsWithOverrides(getOriginalCwd()),
   ])
 
-  const { enabled, disabled, errors } = pluginResult
+  const { enabled, disabled, errors, warnings } = pluginResult
 
   // Populate mcpServers/lspServers on each enabled plugin. These are lazy
   // cache slots NOT filled by loadAllPlugins() — they're written later by
@@ -138,6 +139,7 @@ export async function refreshActivePlugins(
       disabled,
       commands: pluginCommands,
       errors: mergePluginErrors(prev.plugins.errors, errors),
+      warnings,
       needsRefresh: false,
     },
     agentDefinitions,
@@ -199,6 +201,7 @@ export async function refreshActivePlugins(
     lsp_count,
     error_count: errors.length + (hook_load_failed ? 1 : 0),
     errors,
+    warnings,
     agentDefinitions,
     pluginCommands,
   }

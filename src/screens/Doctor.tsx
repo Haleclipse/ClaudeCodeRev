@@ -35,7 +35,12 @@ import {
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { useAppState } from '../state/appStoreContext.js'
-import { getPluginErrorMessage, type PluginError } from '../types/plugin.js'
+import {
+  getPluginErrorMessage,
+  getPluginWarningMessage,
+  type PluginError,
+  type PluginWarning,
+} from '../types/plugin.js'
 import {
   getGcsDistTags,
   getNpmDistTags,
@@ -133,6 +138,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   const agentDefinitions = useAppState(s => s.agentDefinitions)
   const toolPermissionContext = useAppState(s => s.toolPermissionContext)
   const pluginsErrors = useAppState(s => s.plugins.errors)
+  const pluginsWarnings = useAppState(s => s.plugins.warnings)
   useExitOnCtrlCDWithKeybindings()
 
   const [diagnostic, setDiagnostic] = useState<DiagnosticInfo | null>(null)
@@ -270,6 +276,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
         agentInfo,
         errorsExcludingMcp,
         pluginsErrors,
+        pluginsWarnings,
         contextWarnings,
         envValidationErrors,
         undefined,
@@ -281,6 +288,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       agentInfo,
       errorsExcludingMcp,
       pluginsErrors,
+      pluginsWarnings,
       contextWarnings,
       envValidationErrors,
       ineffectivePluginDisables,
@@ -504,29 +512,10 @@ export function Doctor({ onDone }: Props): React.ReactNode {
         </Box>
       )}
 
-      {/* Plugin Errors */}
-      {pluginsErrors.length > 0 && (
-        <Box flexDirection="column" marginTop={1}>
-          <Text>
-            <StatusIcon status="error" withSpace />
-            <Text bold>Plugin errors</Text>
-          </Text>
-          <Tree variant="tree">
-            <Tree.Node
-              color="error"
-              label={`${pluginsErrors.length} plugin error(s) detected:`}
-            >
-              {pluginsErrors.map((error, i) => (
-                <Tree.Node key={i} dimColor>
-                  {error.source || 'unknown'}
-                  {'plugin' in error && error.plugin ? ` [${error.plugin}]` : ''}
-                  : {getPluginErrorMessage(error)}
-                </Tree.Node>
-              ))}
-            </Tree.Node>
-          </Tree>
-        </Box>
-      )}
+      <PluginErrorsSection
+        errors={pluginsErrors}
+        warnings={pluginsWarnings}
+      />
 
       <IneffectivePluginDisablesSection
         disables={ineffectivePluginDisables}
@@ -601,6 +590,86 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   )
 }
 
+function PluginProblemRow({
+  source,
+  plugin,
+  message,
+}: {
+  source: string
+  plugin?: string
+  message: string
+}): React.ReactNode {
+  return (
+    <Tree.Node dimColor>
+      {source || 'unknown'}
+      {plugin ? ` [${plugin}]` : ''}: {message}
+    </Tree.Node>
+  )
+}
+
+/**
+ * Plugin load errors, and notes about plugins that did load.
+ */
+export function PluginErrorsSection({
+  errors,
+  warnings,
+}: {
+  errors: PluginError[]
+  warnings: PluginWarning[]
+}): React.ReactNode {
+  if (errors.length === 0 && warnings.length === 0) return null
+  return (
+    <>
+      {errors.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text>
+            <StatusIcon status="error" withSpace />
+            <Text bold>Plugin errors</Text>
+          </Text>
+          <Tree variant="tree">
+            <Tree.Node
+              color="error"
+              label={`${errors.length} plugin error(s) detected:`}
+            >
+              {errors.map((error, i) => (
+                <PluginProblemRow
+                  key={i}
+                  source={error.source}
+                  plugin={'plugin' in error ? error.plugin : undefined}
+                  message={getPluginErrorMessage(error)}
+                />
+              ))}
+            </Tree.Node>
+          </Tree>
+        </Box>
+      )}
+      {warnings.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text>
+            <StatusIcon status="warning" withSpace />
+            <Text bold>Plugin notes</Text>
+          </Text>
+          <Tree variant="tree">
+            <Tree.Node
+              color="warning"
+              label={`${warnings.length} plugin note(s):`}
+            >
+              {warnings.map((warning, i) => (
+                <PluginProblemRow
+                  key={i}
+                  source={warning.source}
+                  plugin={warning.plugin}
+                  message={getPluginWarningMessage(warning)}
+                />
+              ))}
+            </Tree.Node>
+          </Tree>
+        </Box>
+      )}
+    </>
+  )
+}
+
 // Errors from the sandbox dependency check, when the sandbox is in use here
 function getSandboxDependencyErrors(): string[] {
   return SandboxManager.isSupportedPlatform() &&
@@ -647,6 +716,7 @@ export function buildFixPrompt(
   agentInfo: AgentInfo | null,
   settingsErrors: ValidationError[],
   pluginErrors: PluginError[],
+  pluginWarnings: PluginWarning[],
   contextWarnings: ContextWarnings | null,
   envValidationErrors: ReadonlyArray<{ name: string; message: string }>,
   keybindingWarnings = defaultKeybindingLoaderStore.warnings,
@@ -683,6 +753,12 @@ export function buildFixPrompt(
   }
   for (const disable of ineffectivePluginDisables) {
     issues.push(`- Plugin setting: ${formatIneffectivePluginDisable(disable)}`)
+  }
+  for (const warning of pluginWarnings) {
+    const where = [warning.plugin, warning.source].filter(Boolean).join(' @ ')
+    issues.push(
+      `- Plugin note${where ? ` (${where})` : ''}: ${getPluginWarningMessage(warning)}`,
+    )
   }
   for (const err of sandboxErrors) {
     issues.push(`- Sandbox: ${err}\n  (See /sandbox for install instructions)`)

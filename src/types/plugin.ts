@@ -54,6 +54,7 @@ export type LoadedPlugin = {
   repository: string // Repository identifier, usually same as source
   enabled?: boolean
   isBuiltin?: boolean // true for built-in plugins that ship with the CLI
+  scope?: 'user' | 'project' // Scope of a plugin from a skills directory
   sha?: string // Git commit SHA for version pinning (from marketplace entry source)
   commandsPath?: string
   commandsPaths?: string[] // Additional command paths from manifest
@@ -322,10 +323,25 @@ export type PluginError =
       error: string
     }
 
+/**
+ * Something worth fixing in a plugin that still loaded.
+ */
+export type PluginWarning = {
+  type: 'folder-shadowed-by-manifest'
+  source: string
+  plugin: string
+  // The default component directory that is not auto-loaded
+  component: string
+  folderPath: string
+  // The plugin.json field that shadows it
+  manifestField: string
+}
+
 export type PluginLoadResult = {
   enabled: LoadedPlugin[]
   disabled: LoadedPlugin[]
   errors: PluginError[]
+  warnings: PluginWarning[]
 }
 
 export function isPluginDependencyError(error: PluginError): boolean {
@@ -431,6 +447,22 @@ export function getPluginErrorMessage(error: PluginError): string {
           : ''
       return `Autoupdate held "${error.plugin}"${heldAt} — version constraint from ${pinners}${disabledNote}`
     }
+  }
+}
+
+/** Display message of a PluginWarning. */
+export function getPluginWarningMessage(warning: PluginWarning): string {
+  switch (warning.type) {
+    case 'folder-shadowed-by-manifest':
+      return `Default ${warning.component}/ folder is ignored because plugin.json sets "${warning.manifestField}"`
+  }
+}
+
+/** What to do about a PluginWarning. */
+export function getPluginWarningGuidance(warning: PluginWarning): string {
+  switch (warning.type) {
+    case 'folder-shadowed-by-manifest':
+      return `Remove "${warning.manifestField}" from plugin.json to auto-load the folder, or add the folder's files to the "${warning.manifestField}" list if you want both`
   }
 }
 

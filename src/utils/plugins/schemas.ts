@@ -283,6 +283,10 @@ const MarketplaceNameSchema = lazySchema(() =>
     })
     .refine(name => name.toLowerCase() !== 'builtin', {
       message: 'Marketplace name "builtin" is reserved for built-in plugins',
+    })
+    .refine(name => name.toLowerCase() !== 'skills-dir', {
+      message:
+        'Marketplace name "skills-dir" is reserved for plugins auto-loaded from .claude/skills/',
     }),
 )
 
@@ -478,16 +482,16 @@ const PluginManifestCommandsSchema = lazySchema(() =>
     commands: z.union([
       // TODO (future work): allow globs?
       RelativeCommandPath().describe(
-        'Path to additional command file or skill directory (in addition to those in the commands/ directory, if it exists), relative to the plugin root',
+        'Path to a command file or skill directory, relative to the plugin root. When set, the commands/ directory is not auto-loaded — list its files here if you want both.',
       ),
       z
         .array(
           RelativeCommandPath().describe(
-            'Path to additional command file or skill directory (in addition to those in the commands/ directory, if it exists), relative to the plugin root',
+            'Path to a command file or skill directory, relative to the plugin root. When set, the commands/ directory is not auto-loaded — list its files here if you want both.',
           ),
         )
         .describe(
-          'List of paths to additional command files or skill directories',
+          'List of command file or skill directory paths. When set, the commands/ directory is not auto-loaded.',
         ),
       z
         .record(z.string(), CommandMetadataSchema())
@@ -509,15 +513,15 @@ const PluginManifestAgentsSchema = lazySchema(() =>
     agents: z.union([
       // TODO (future work): allow globs?
       RelativeMarkdownPath().describe(
-        'Path to additional agent file (in addition to those in the agents/ directory, if it exists), relative to the plugin root',
+        'Path to an agent file, relative to the plugin root. When set, the agents/ directory is not auto-loaded — list its files here if you want both.',
       ),
       z
         .array(
           RelativeMarkdownPath().describe(
-            'Path to additional agent file (in addition to those in the agents/ directory, if it exists), relative to the plugin root',
+            'Path to an agent file, relative to the plugin root. When set, the agents/ directory is not auto-loaded — list its files here if you want both.',
           ),
         )
-        .describe('List of paths to additional agent files'),
+        .describe('List of agent file paths. When set, the agents/ directory is not auto-loaded.'),
     ]),
   }),
 )
@@ -532,15 +536,15 @@ const PluginManifestSkillsSchema = lazySchema(() =>
   z.object({
     skills: z.union([
       RelativePath().describe(
-        'Path to additional skill directory (in addition to those in the skills/ directory, if it exists), relative to the plugin root',
+        'Path to a skill directory, relative to the plugin root. Loaded in addition to the skills/ directory.',
       ),
       z
         .array(
           RelativePath().describe(
-            'Path to additional skill directory (in addition to those in the skills/ directory, if it exists), relative to the plugin root',
+            'Path to a skill directory, relative to the plugin root. Loaded in addition to the skills/ directory.',
           ),
         )
-        .describe('List of paths to additional skill directories'),
+        .describe('List of skill directory paths, loaded in addition to the skills/ directory.'),
     ]),
   }),
 )
@@ -555,16 +559,16 @@ const PluginManifestOutputStylesSchema = lazySchema(() =>
   z.object({
     outputStyles: z.union([
       RelativePath().describe(
-        'Path to additional output styles directory or file (in addition to those in the output-styles/ directory, if it exists), relative to the plugin root',
+        'Path to an output-styles directory or file, relative to the plugin root. When set, the output-styles/ directory is not auto-loaded — list its files here if you want both.',
       ),
       z
         .array(
           RelativePath().describe(
-            'Path to additional output styles directory or file (in addition to those in the output-styles/ directory, if it exists), relative to the plugin root',
+            'Path to an output-styles directory or file, relative to the plugin root. When set, the output-styles/ directory is not auto-loaded — list its files here if you want both.',
           ),
         )
         .describe(
-          'List of paths to additional output styles directories or files',
+          'List of output-style directory or file paths. When set, the output-styles/ directory is not auto-loaded.',
         ),
     ]),
   }),
@@ -580,15 +584,15 @@ const PluginManifestThemesSchema = lazySchema(() =>
   z.object({
     themes: z.union([
       RelativePath().describe(
-        'Path to additional themes directory or file (in addition to those in the themes/ directory, if it exists), relative to the plugin root',
+        'Path to a themes directory or file, relative to the plugin root. When set, the themes/ directory is not auto-loaded — list its files here if you want both.',
       ),
       z
         .array(
           RelativePath().describe(
-            'Path to additional themes directory or file (in addition to those in the themes/ directory, if it exists), relative to the plugin root',
+            'Path to a themes directory or file, relative to the plugin root. When set, the themes/ directory is not auto-loaded — list its files here if you want both.',
           ),
         )
-        .describe('List of paths to additional themes directories or files'),
+        .describe('List of theme directory or file paths. When set, the themes/ directory is not auto-loaded.'),
     ]),
   }),
 )

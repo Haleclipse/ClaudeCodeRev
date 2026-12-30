@@ -59,6 +59,7 @@ import { pipeline } from 'stream/promises'
 import {
   getInlinePlugins,
   getInlinePluginUrls,
+  getOriginalCwd,
 } from '../../bootstrap/state.js'
 import {
   BUILTIN_MARKETPLACE_NAME,
@@ -71,12 +72,15 @@ import type {
   PluginError,
   PluginLoadResult,
   PluginManifest,
+  PluginWarning,
 } from '../../types/plugin.js'
 import {
   logFeatureBad,
   logFeatureOk,
   logFeatureSad,
 } from '../../services/analytics/featureHealth.js'
+// Side-effect import; no visible usage.
+import '../../services/analytics/index.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import {
@@ -93,6 +97,7 @@ import { getFsImplementation } from '../fsOperations.js'
 import { gitExe } from '../git.js'
 import { lazySchema } from '../lazySchema.js'
 import { logError } from '../log.js'
+import { shortenHomePath } from '../path.js'
 import { getProxyFetchOptions } from '../proxy.js'
 import { getSettings_DEPRECATED } from '../settings/settings.js'
 import {
@@ -133,6 +138,7 @@ import { installPluginDependencies } from './pluginDependencies.js'
 import { getPluginSeedDirs, getPluginsDirectory } from './pluginDirectories.js'
 import {
   INLINE_MARKETPLACE_NAME,
+  isDirectoryMarketplaceName,
   parsePluginIdentifier,
 } from './pluginIdentifier.js'
 import { validatePathWithinBase } from './pluginInstallationHelpers.js'
@@ -165,6 +171,21 @@ import {
   getSessionPluginCachePath,
   isPluginZipCacheEnabled,
 } from './zipCache.js'
+
+/**
+ * A plugin's install path as `claude plugin list` shows it: relative to the
+ * project for a project-scope plugin under <project>/.claude/skills/, the
+ * home directory shortened to ~ otherwise.
+ */
+export function getPluginDisplayPath(plugin: LoadedPlugin): string {
+  if (plugin.scope === 'project') {
+    const skillsDir = join(getOriginalCwd(), '.claude', 'skills')
+    if (plugin.path.startsWith(skillsDir + sep)) {
+      return '.' + sep + relative(getOriginalCwd(), plugin.path)
+    }
+  }
+  return shortenHomePath(plugin.path)
+}
 
 /**
  * Get the path where plugin cache is stored
@@ -1631,6 +1652,42 @@ async function validatePluginPaths(
 }
 
 /**
+ * Whether any path a manifest component field declares (a string, strings in an
+ * array, or the `source` of object values) lies in `defaultDir`, the directory
+ * itself included. Paths escaping the plugin root are ignored.
+ */
+function declaresPathInDirectory(
+  declared: unknown,
+  pluginPath: string,
+  defaultDir: string,
+): boolean {
+  const paths: string[] = []
+  if (typeof declared === 'string') {
+    paths.push(declared)
+  } else if (Array.isArray(declared)) {
+    for (const entry of declared) {
+      if (typeof entry === 'string') paths.push(entry)
+    }
+  } else if (declared && typeof declared === 'object') {
+    for (const value of Object.values(declared)) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        'source' in value &&
+        typeof value.source === 'string'
+      ) {
+        paths.push(value.source)
+      }
+    }
+  }
+  const prefix = defaultDir + sep
+  return paths.some(relPath => {
+    const fullPath = resolvePluginRelativePath(pluginPath, relPath)
+    return fullPath !== null && (fullPath + sep).startsWith(prefix)
+  })
+}
+
+/**
  * Creates a LoadedPlugin object from a plugin directory path.
  *
  * This is the central function that assembles a complete plugin representation
@@ -1667,7 +1724,7 @@ async function validatePluginPaths(
  * @param enabled - Initial enabled state (may be overridden by settings)
  * @param fallbackName - Name to use if manifest doesn't specify one
  * @param strict - When true, adds errors for duplicate hook files (default: true)
- * @returns Object containing the LoadedPlugin and any errors encountered
+ * @returns Object containing the LoadedPlugin and any errors and warnings encountered
  */
 export async function createPluginFromPath(
   pluginPath: string,
@@ -1678,9 +1735,11 @@ export async function createPluginFromPath(
 ): Promise<{
   plugin: LoadedPlugin
   errors: PluginError[]
+  warnings: PluginWarning[]
   hasManifest: boolean
 }> {
   const errors: PluginError[] = []
+  const warnings: PluginWarning[] = []
 
   // Step 1: Load or create the plugin manifest
   // This provides metadata about the plugin (name, version, etc.)
@@ -1711,51 +1770,70 @@ export async function createPluginFromPath(
     themesDirExists,
     _unusedDirExists,
   ] = await Promise.all([
-    !manifest.commands ? pathExists(join(pluginPath, 'commands')) : false,
-    !manifest.agents ? pathExists(join(pluginPath, 'agents')) : false,
-    // skills/ is loaded even when the manifest declares other skill paths
+    pathExists(join(pluginPath, 'commands')),
+    pathExists(join(pluginPath, 'agents')),
     pathExists(join(pluginPath, 'skills')),
-    !manifest.outputStyles
-      ? pathExists(join(pluginPath, 'output-styles'))
-      : false,
-    !(manifest.experimental?.themes ?? manifest.themes)
-      ? pathExists(join(pluginPath, 'themes'))
-      : false,
+    pathExists(join(pluginPath, 'output-styles')),
+    pathExists(join(pluginPath, 'themes')),
     // A probe that is always false; what it looked for is not visible
     false,
   ])
 
   // Report default component directories that the manifest declarations shadow
-  {
-    const all = [
-      [Boolean(manifest.commands), 'commands', 'commands'],
-      [Boolean(manifest.agents), 'agents', 'agents'],
-      [Boolean(manifest.outputStyles), 'output-styles', 'outputStyles'],
-      [Boolean(manifest.themes), 'themes', 'themes'],
-      [
-        manifest.monitors !== undefined,
-        join('monitors', 'monitors.json'),
-        'monitors',
-      ],
-    ] as const
-    const declaredDirs = all.filter(([declared]) => declared)
-    if (declaredDirs.length > 0) {
-      const existing = await Promise.all(
-        declaredDirs.map(([, defaultPath]) =>
-          pathExists(join(pluginPath, defaultPath)),
-        ),
-      )
-      const { marketplace } = parsePluginIdentifier(source)
-      declaredDirs.forEach(([, , component], index) => {
-        if (existing[index]) {
-          logPluginFolderShadowed(manifest.name, marketplace, component)
-        }
-      })
+  const { marketplace } = parsePluginIdentifier(source)
+  for (const [key, dirExists, component, dirName] of [
+    ['commands', commandsDirExists, 'commands', 'commands'],
+    ['agents', agentsDirExists, 'agents', 'agents'],
+    ['outputStyles', outputStylesDirExists, 'output-styles', 'output-styles'],
+    ['themes', themesDirExists, 'themes', 'themes'],
+  ] as const) {
+    let declared: unknown
+    let manifestField: string = key
+    if (key === 'themes') {
+      if (manifest.experimental?.themes) {
+        declared = manifest.experimental.themes
+        manifestField = 'experimental.themes'
+      } else {
+        declared = manifest.themes
+      }
+    } else {
+      declared = manifest[key]
     }
+    if (!declared || !dirExists) continue
+    logPluginFolderShadowed(manifest.name, marketplace, component)
+    const defaultDir = join(pluginPath, dirName)
+    if (declaresPathInDirectory(declared, pluginPath, defaultDir)) continue
+    logForDebugging(
+      `Plugin ${manifest.name}: ${dirName}/ folder exists but is not auto-loaded because plugin.json sets "${manifestField}"`,
+    )
+    warnings.push({
+      type: 'folder-shadowed-by-manifest',
+      source,
+      plugin: manifest.name,
+      component,
+      folderPath: defaultDir,
+      manifestField,
+    })
+  }
+  if (
+    (manifest.experimental?.monitors ?? manifest.monitors) !== undefined &&
+    (await pathExists(join(pluginPath, 'monitors', 'monitors.json')))
+  ) {
+    logPluginFolderShadowed(manifest.name, marketplace, 'monitors')
   }
 
+  // A default directory is loaded only when the manifest does not declare the
+  // field; skills/ is loaded even when the manifest declares other skill paths
+  const loadCommandsDir = !manifest.commands && commandsDirExists
+  const loadAgentsDir = !manifest.agents && agentsDirExists
+  const loadSkillsDir = skillsDirExists
+  const loadOutputStylesDir = !manifest.outputStyles && outputStylesDirExists
+  const loadThemesDir =
+    !(manifest.experimental?.themes ?? manifest.themes) && themesDirExists
+  const loadUnusedDir = false
+
   const commandsPath = join(pluginPath, 'commands')
-  if (commandsDirExists) {
+  if (loadCommandsDir) {
     plugin.commandsPath = commandsPath
   }
 
@@ -1926,7 +2004,7 @@ export async function createPluginFromPath(
 
   // Step 4: Register agents directory if detected
   const agentsPath = join(pluginPath, 'agents')
-  if (agentsDirExists) {
+  if (loadAgentsDir) {
     plugin.agentsPath = agentsPath
   }
 
@@ -1954,7 +2032,7 @@ export async function createPluginFromPath(
 
   // Step 4b: Register skills directory if detected
   const skillsPath = join(pluginPath, 'skills')
-  if (skillsDirExists) {
+  if (loadSkillsDir) {
     plugin.skillsPath = skillsPath
   }
 
@@ -1987,7 +2065,7 @@ export async function createPluginFromPath(
 
   // Step 4d: Register output-styles directory if detected
   const outputStylesPath = join(pluginPath, 'output-styles')
-  if (outputStylesDirExists) {
+  if (loadOutputStylesDir) {
     plugin.outputStylesPath = outputStylesPath
   }
 
@@ -2015,7 +2093,7 @@ export async function createPluginFromPath(
 
   // Step 4f: Register themes directory if detected
   const themesPath = join(pluginPath, 'themes')
-  if (themesDirExists) {
+  if (loadThemesDir) {
     plugin.themesPath = themesPath
   }
 
@@ -2223,7 +2301,7 @@ export async function createPluginFromPath(
     plugin.settings = pluginSettings
   }
 
-  return { plugin, errors, hasManifest: manifestPath !== null }
+  return { plugin, errors, warnings, hasManifest: manifestPath !== null }
 }
 
 /**
@@ -2368,6 +2446,7 @@ async function loadPluginsFromMarketplaces({
 }): Promise<{
   plugins: LoadedPlugin[]
   errors: PluginError[]
+  warnings: PluginWarning[]
 }> {
   const settings = getSettings_DEPRECATED()
   // Merge --add-dir plugins at lowest priority; standard settings win on conflict
@@ -2377,6 +2456,7 @@ async function loadPluginsFromMarketplaces({
   }
   const plugins: LoadedPlugin[] = []
   const errors: PluginError[] = []
+  const warnings: PluginWarning[] = []
 
   // Filter to plugin@marketplace format and validate
   const marketplacePluginEntries = Object.entries(enabledPlugins).filter(
@@ -2384,9 +2464,13 @@ async function loadPluginsFromMarketplaces({
       // Check if it's in plugin@marketplace format (includes both enabled and disabled)
       const isValidFormat = PluginIdSchema().safeParse(key).success
       if (!isValidFormat || value === undefined) return false
-      // Skip built-in plugins — handled separately by getBuiltinPlugins()
+      // Skip built-in plugins — handled separately by getBuiltinPlugins() —
+      // and plugins loaded straight from a directory
       const { marketplace } = parsePluginIdentifier(key)
-      return marketplace !== BUILTIN_MARKETPLACE_NAME
+      return (
+        marketplace !== BUILTIN_MARKETPLACE_NAME &&
+        !isDirectoryMarketplaceName(marketplace)
+      )
     },
   )
 
@@ -2535,6 +2619,7 @@ async function loadPluginsFromMarketplaces({
             pluginId,
             enabledValue === true,
             errors,
+            warnings,
             installEntry?.installPath,
           )
         : loadPluginFromMarketplaceEntry(
@@ -2544,6 +2629,7 @@ async function loadPluginsFromMarketplaces({
             pluginId,
             enabledValue === true,
             errors,
+            warnings,
             installEntry?.version,
           ))
       if (loaded && installEntry?.resolvedVersion !== undefined) {
@@ -2569,7 +2655,7 @@ async function loadPluginsFromMarketplaces({
     }
   }
 
-  return { plugins, errors }
+  return { plugins, errors, warnings }
 }
 
 /**
@@ -2590,6 +2676,7 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
   pluginId: string,
   enabled: boolean,
   errorsOut: PluginError[],
+  warningsOut: PluginWarning[],
   installPath: string | undefined,
 ): Promise<LoadedPlugin | null> {
   let pluginPath: string
@@ -2702,6 +2789,7 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
     pluginId,
     enabled,
     errorsOut,
+    warningsOut,
     pluginPath,
   )
 }
@@ -2733,6 +2821,7 @@ async function loadPluginFromMarketplaceEntry(
   pluginId: string,
   enabled: boolean,
   errorsOut: PluginError[],
+  warningsOut: PluginWarning[],
   installedVersion?: string,
 ): Promise<LoadedPlugin | null> {
   logForDebugging(
@@ -2945,6 +3034,7 @@ async function loadPluginFromMarketplaceEntry(
     pluginId,
     enabled,
     errorsOut,
+    warningsOut,
     pluginPath,
   )
 }
@@ -2962,6 +3052,7 @@ async function finishLoadingPluginFromPath(
   pluginId: string,
   enabled: boolean,
   errorsOut: PluginError[],
+  warningsOut: PluginWarning[],
   pluginPath: string,
 ): Promise<LoadedPlugin | null> {
   const errors: PluginError[] = []
@@ -2970,6 +3061,7 @@ async function finishLoadingPluginFromPath(
   const {
     plugin,
     errors: pluginErrors,
+    warnings,
     hasManifest,
   } = await createPluginFromPath(
     pluginPath,
@@ -3484,7 +3576,10 @@ async function finishLoadingPluginFromPath(
     }
   }
 
-  if (enabled) errorsOut.push(...errors)
+  if (enabled) {
+    errorsOut.push(...errors)
+    warningsOut.push(...warnings)
+  }
   return plugin
 }
 
@@ -3527,9 +3622,13 @@ async function findPluginRoot(dir: string): Promise<string> {
  */
 async function loadSessionOnlyPlugins(
   sessionPlugins: SessionPluginSpec[],
-): Promise<{ plugins: LoadedPlugin[]; errors: PluginError[] }> {
+): Promise<{
+  plugins: LoadedPlugin[]
+  errors: PluginError[]
+  warnings: PluginWarning[]
+}> {
   if (sessionPlugins.length === 0) {
-    return { plugins: [], errors: [] }
+    return { plugins: [], errors: [], warnings: [] }
   }
 
   const results = await Promise.all(
@@ -3540,6 +3639,7 @@ async function loadSessionOnlyPlugins(
       ): Promise<{
         plugin: LoadedPlugin | undefined
         errors: PluginError[]
+        warnings: PluginWarning[]
       }> => {
         try {
           let resolvedPath: string
@@ -3614,6 +3714,7 @@ async function loadSessionOnlyPlugins(
                     component: 'commands',
                   },
                 ],
+                warnings: [],
               }
             }
           }
@@ -3640,7 +3741,11 @@ async function loadSessionOnlyPlugins(
               )
             }
           }
-          const { plugin, errors: pluginErrors } = await createPluginFromPath(
+          const {
+            plugin,
+            errors: pluginErrors,
+            warnings: pluginWarnings,
+          } = await createPluginFromPath(
             resolvedPath,
             `${dirName}@${INLINE_MARKETPLACE_NAME}`, // temporary, will be updated after we know the real name
             true, // always enabled
@@ -3652,7 +3757,7 @@ async function loadSessionOnlyPlugins(
           plugin.repository = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
 
           logForDebugging(`Loaded inline plugin from path: ${plugin.name}`)
-          return { plugin, errors: pluginErrors }
+          return { plugin, errors: pluginErrors, warnings: pluginWarnings }
         } catch (error) {
           const stripQuery = (text: string) => text.replace(/\?[^\s"']*/g, '')
           const errorMsg = stripQuery(errorMessage(error))
@@ -3669,6 +3774,7 @@ async function loadSessionOnlyPlugins(
                 error: `Failed to load plugin: ${errorMsg}`,
               },
             ],
+            warnings: [],
           }
         }
       },
@@ -3678,6 +3784,7 @@ async function loadSessionOnlyPlugins(
     result.plugin ? [result.plugin] : [],
   )
   const errors = results.flatMap(result => result.errors)
+  const warnings = results.flatMap(result => result.warnings)
 
   if (plugins.length > 0) {
     logForDebugging(
@@ -3685,7 +3792,7 @@ async function loadSessionOnlyPlugins(
     )
   }
 
-  return { plugins, errors }
+  return { plugins, errors, warnings }
 }
 
 /**
@@ -3892,6 +3999,7 @@ async function assemblePluginLoadResult(
   marketplaceLoader: () => Promise<{
     plugins: LoadedPlugin[]
     errors: PluginError[]
+    warnings: PluginWarning[]
   }>,
 ): Promise<PluginLoadResult> {
   // Load marketplace plugins and session-only plugins in parallel.
@@ -3902,13 +4010,14 @@ async function assemblePluginLoadResult(
     ...getInlinePlugins().map(value => ({ kind: 'path' as const, value })),
     ...getInlinePluginUrls().map(value => ({ kind: 'url' as const, value })),
   ]
+  const none = { plugins: [], errors: [], warnings: [] }
   const [marketplaceResult, sessionResult, skillResult] = await Promise.all([
     marketplaceLoader(),
     sessionPlugins.length > 0
       ? loadSessionOnlyPlugins(sessionPlugins)
-      : Promise.resolve({ plugins: [], errors: [] }),
+      : Promise.resolve(none),
     // Skill plugin source; it has no loader.
-    Promise.resolve({ plugins: [], errors: [] }),
+    Promise.resolve(none),
   ])
   // 3. Load built-in plugins that ship with the CLI
   const builtinResult = getBuiltinPlugins()
@@ -3928,6 +4037,12 @@ async function assemblePluginLoadResult(
     ...sessionResult.errors,
     ...skillResult.errors,
     ...mergeErrors,
+  ]
+  // Warnings stay for plugins the merge or the dependency check drops
+  const allWarnings = [
+    ...marketplaceResult.warnings,
+    ...sessionResult.warnings,
+    ...skillResult.warnings,
   ]
 
   // Verify dependencies. Runs AFTER the parallel load — deps are presence
@@ -3962,6 +4077,7 @@ async function assemblePluginLoadResult(
     enabled: enabledPlugins,
     disabled: allPlugins.filter(p => !p.enabled),
     errors: allErrors,
+    warnings: allWarnings,
   }
 }
 
