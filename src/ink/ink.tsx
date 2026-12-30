@@ -117,6 +117,7 @@ import {
 } from './termio/csi.js'
 import {
   DISABLE_MOUSE_TRACKING,
+  EBP,
   ENABLE_MOUSE_TRACKING,
   ENTER_ALT_SCREEN,
   HIDE_CURSOR,
@@ -571,11 +572,13 @@ export default class Ink {
     // etc.) write their own modifyOtherKeys level on entry and reset it on
     // exit, leaving us unable to distinguish ctrl+shift+<letter> from
     // ctrl+<letter>. The pop and reset also clear modes an editor left on in
-    // terminals where nothing is re-enabled.
+    // terminals where nothing is re-enabled. Bracketed paste comes back on
+    // too, for programs that turn it off on exit.
     this.options.stdout.write(
       DISABLE_KITTY_KEYBOARD +
         DISABLE_MODIFY_OTHER_KEYS +
         '\x1b[?1004h' +
+        EBP +
         reenableExtendedKeysSequence(),
     )
   }
