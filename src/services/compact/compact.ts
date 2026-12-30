@@ -498,7 +498,7 @@ export function annotateBoundaryWithPreservedSegment(
   allMessages: readonly Message[] = messagesToKeep,
 ): SystemCompactBoundaryMessage {
   const uuids = cleanMessagesForLogging([...messagesToKeep], allMessages).map(
-    message => message.uuid,
+    message => message.uuid as UUID,
   )
   if (uuids.length === 0) return boundary
   return {
