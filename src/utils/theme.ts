@@ -148,12 +148,12 @@ const lightTheme: Theme = {
   diffRemovedWord: 'rgb(209,69,75)', // Medium red
   // Agent colors
   red_FOR_SUBAGENTS_ONLY: 'rgb(220,38,38)', // Red 600
-  blue_FOR_SUBAGENTS_ONLY: 'rgb(37,99,235)', // Blue 600
+  blue_FOR_SUBAGENTS_ONLY: 'rgb(106,155,204)',
   green_FOR_SUBAGENTS_ONLY: 'rgb(22,163,74)', // Green 600
   yellow_FOR_SUBAGENTS_ONLY: 'rgb(202,138,4)', // Yellow 600
-  purple_FOR_SUBAGENTS_ONLY: 'rgb(147,51,234)', // Purple 600
-  orange_FOR_SUBAGENTS_ONLY: 'rgb(234,88,12)', // Orange 600
-  pink_FOR_SUBAGENTS_ONLY: 'rgb(219,39,119)', // Pink 600
+  purple_FOR_SUBAGENTS_ONLY: 'rgb(130,125,189)',
+  orange_FOR_SUBAGENTS_ONLY: 'rgb(217,119,87)',
+  pink_FOR_SUBAGENTS_ONLY: 'rgb(196,102,134)',
   cyan_FOR_SUBAGENTS_ONLY: 'rgb(8,145,178)', // Cyan 600
   // Grove colors
   professionalBlue: 'rgb(106,155,204)',
@@ -469,12 +469,12 @@ const darkTheme: Theme = {
   diffRemovedWord: 'rgb(179,89,107)', // Softer red (less intense than bright red)
   // Agent colors
   red_FOR_SUBAGENTS_ONLY: 'rgb(220,38,38)', // Red 600
-  blue_FOR_SUBAGENTS_ONLY: 'rgb(37,99,235)', // Blue 600
+  blue_FOR_SUBAGENTS_ONLY: 'rgb(106,155,204)',
   green_FOR_SUBAGENTS_ONLY: 'rgb(22,163,74)', // Green 600
   yellow_FOR_SUBAGENTS_ONLY: 'rgb(202,138,4)', // Yellow 600
-  purple_FOR_SUBAGENTS_ONLY: 'rgb(147,51,234)', // Purple 600
-  orange_FOR_SUBAGENTS_ONLY: 'rgb(234,88,12)', // Orange 600
-  pink_FOR_SUBAGENTS_ONLY: 'rgb(219,39,119)', // Pink 600
+  purple_FOR_SUBAGENTS_ONLY: 'rgb(130,125,189)',
+  orange_FOR_SUBAGENTS_ONLY: 'rgb(217,119,87)',
+  pink_FOR_SUBAGENTS_ONLY: 'rgb(196,102,134)',
   cyan_FOR_SUBAGENTS_ONLY: 'rgb(8,145,178)', // Cyan 600
   // Grove colors
   professionalBlue: 'rgb(106,155,204)',
