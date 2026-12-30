@@ -80,6 +80,7 @@ import {
 import { toCompatSessionId } from './sessionIdCompat.js'
 import {
   clearTrustedDeviceTokenCache,
+  enrollTrustedDeviceIfNeeded,
   getTrustedDeviceToken,
   isProactiveEnrollmentDisabled,
   isTrustedDeviceGateEnabled,
@@ -1395,7 +1396,7 @@ export async function fetchRemoteCredentials(
   accessToken: string,
   timeoutMs: number,
 ): Promise<RemoteCredentials | TerminalCredentialsFailure | null> {
-  const token = getTrustedDeviceToken()
+  const token = await getTrustedDeviceToken()
   let creds = await fetchRemoteCredentialsRaw(
     sessionId,
     baseUrl,
@@ -1404,18 +1405,22 @@ export async function fetchRemoteCredentials(
     token,
   )
   // Untrusted-device failure with the gate on: drop the memoized token and
-  // re-read the keychain. Retry once if the token changed; a retry with no
-  // result keeps the first result.
+  // re-read the keychain, enrolling lazily when there is still none. Retry once
+  // if the token changed; a retry with no result keeps the first result.
   if (
     isTerminalCredentialsFailure(creds) &&
     creds.reason === 'untrusted_device' &&
     isTrustedDeviceGateEnabled()
   ) {
     clearTrustedDeviceTokenCache()
-    const freshToken = getTrustedDeviceToken()
+    let freshToken = await getTrustedDeviceToken()
+    if (!freshToken) {
+      await enrollTrustedDeviceIfNeeded()
+      freshToken = await getTrustedDeviceToken()
+    }
     if (freshToken !== token) {
       logForDebugging(
-        '[remote-bridge] Stale trusted-device token cache; retrying with fresh keychain read',
+        '[remote-bridge] Trusted-device token changed (cache bust or lazy enrollment); retrying',
       )
       creds =
         (await fetchRemoteCredentialsRaw(

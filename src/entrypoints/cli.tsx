@@ -241,11 +241,29 @@ async function main(): Promise<void> {
         "Error: Remote Control is disabled by your organization's policy.",
       )
     }
-    const { getTrustedDeviceUnenrolledReason } = await import(
-      '../bridge/trustedDevice.js'
-    )
-    const unenrolledReason = getTrustedDeviceUnenrolledReason()
+    const [
+      { initSinks },
+      { initialize1PEventLogging, shutdown1PEventLogging },
+      { shutdownDatadog },
+      { sleep },
+    ] = await Promise.all([
+      import('../utils/sinks.js'),
+      import('../services/analytics/firstPartyEventLogger.js'),
+      import('../services/analytics/datadog.js'),
+      import('../utils/sleep.js'),
+    ])
+    initSinks()
+    initialize1PEventLogging()
+
+    const { getTrustedDeviceUnenrolledReason, enrollTrustedDeviceIfNeeded } =
+      await import('../bridge/trustedDevice.js')
+    await enrollTrustedDeviceIfNeeded()
+    const unenrolledReason = await getTrustedDeviceUnenrolledReason()
     if (unenrolledReason) {
+      await Promise.race([
+        Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
+        sleep(500, undefined, { unref: true }),
+      ]).catch(() => {})
       exitWithError(`Error: ${unenrolledReason}`)
     }
 

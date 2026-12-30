@@ -5,6 +5,7 @@ import { getBridgeAccessToken } from '../../bridge/bridgeConfig.js'
 import { getBridgeDisabledReason } from '../../bridge/bridgeEnabled.js'
 import { checkReplBridgeMinVersion } from '../../bridge/replBridgeConfig.js'
 import {
+  enrollTrustedDeviceIfNeeded,
   isProactiveEnrollmentDisabled,
   isTrustedDeviceUnenrolled,
   PROACTIVE_ENROLLMENT_DISABLED_MESSAGE,
@@ -347,7 +348,8 @@ async function checkBridgePrerequisites(): Promise<PrerequisiteFailure | null> {
     return { kind: 'error', message: BRIDGE_LOGIN_INSTRUCTION }
   }
 
-  if (isTrustedDeviceUnenrolled()) {
+  await enrollTrustedDeviceIfNeeded()
+  if (await isTrustedDeviceUnenrolled()) {
     if (isProactiveEnrollmentDisabled()) {
       return { kind: 'error', message: PROACTIVE_ENROLLMENT_DISABLED_MESSAGE }
     }

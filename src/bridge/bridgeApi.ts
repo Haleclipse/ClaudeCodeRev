@@ -39,7 +39,7 @@ type BridgeApiDeps = {
    * and the server falls through to its flag-off/no-op path. The CLI-side
    * gate is tengu_sessions_elevated_auth_enforcement (see trustedDevice.ts).
    */
-  getTrustedDeviceToken?: () => string | undefined
+  getTrustedDeviceToken?: () => Promise<string | undefined>
 }
 
 /** Allowlist pattern for server-provided IDs used in URL path segments. */
@@ -78,7 +78,9 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
   let consecutiveEmptyPolls = 0
   const EMPTY_POLL_LOG_INTERVAL = 100
 
-  function getHeaders(accessToken: string): Record<string, string> {
+  async function getHeaders(
+    accessToken: string,
+  ): Promise<Record<string, string>> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
@@ -86,7 +88,7 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
       'anthropic-beta': environmentsBeta.header,
       'x-environment-runner-version': deps.runnerVersion,
     }
-    const deviceToken = deps.getTrustedDeviceToken?.()
+    const deviceToken = await deps.getTrustedDeviceToken?.()
     if (deviceToken) {
       headers['X-Trusted-Device-Token'] = deviceToken
     }
@@ -155,7 +157,7 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
           )
 
           const response = await withOAuthRetry(
-            (token: string) =>
+            async (token: string) =>
               axios.post<{
                 environment_id: string
                 environment_secret: string
@@ -185,7 +187,7 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
                   }),
                 },
                 {
-                  headers: getHeaders(token),
+                  headers: await getHeaders(token),
                   timeout: 15_000,
                   validateStatus: status => status < 500,
                 },
@@ -223,7 +225,7 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
       const response = await axios.get<WorkResponse | null>(
         `${deps.baseUrl}/v1/environments/${environmentId}/work/poll`,
         {
-          headers: getHeaders(environmentSecret),
+          headers: await getHeaders(environmentSecret),
           params:
             reclaimOlderThanMs !== undefined
               ? { reclaim_older_than_ms: reclaimOlderThanMs }
@@ -276,7 +278,7 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
         `${deps.baseUrl}/v1/environments/${environmentId}/work/${workId}/ack`,
         {},
         {
-          headers: getHeaders(sessionToken),
+          headers: await getHeaders(sessionToken),
           timeout: 10_000,
           validateStatus: s => s < 500,
         },
@@ -297,12 +299,12 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
       debug(`[bridge:api] POST .../work/${workId}/stop force=${force}`)
 
       const response = await withOAuthRetry(
-        (token: string) =>
+        async (token: string) =>
           axios.post(
             `${deps.baseUrl}/v1/environments/${environmentId}/work/${workId}/stop`,
             { force },
             {
-              headers: getHeaders(token),
+              headers: await getHeaders(token),
               timeout: 10_000,
               validateStatus: s => s < 500,
             },
@@ -320,11 +322,11 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
       debug(`[bridge:api] DELETE /v1/environments/bridge/${environmentId}`)
 
       const response = await withOAuthRetry(
-        (token: string) =>
+        async (token: string) =>
           axios.delete(
             `${deps.baseUrl}/v1/environments/bridge/${environmentId}`,
             {
-              headers: getHeaders(token),
+              headers: await getHeaders(token),
               timeout: 10_000,
               validateStatus: s => s < 500,
             },
@@ -344,12 +346,12 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
       debug(`[bridge:api] POST /v1/sessions/${sessionId}/archive`)
 
       const response = await withOAuthRetry(
-        (token: string) =>
+        async (token: string) =>
           axios.post(
             `${deps.baseUrl}/v1/sessions/${sessionId}/archive`,
             {},
             {
-              headers: getHeaders(token),
+              headers: await getHeaders(token),
               timeout: 10_000,
               validateStatus: s => s < 500,
             },
@@ -386,12 +388,12 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
           )
 
           const response = await withOAuthRetry(
-            (token: string) =>
+            async (token: string) =>
               axios.post(
                 `${deps.baseUrl}/v1/environments/${environmentId}/bridge/reconnect`,
                 { session_id: sessionId },
                 {
-                  headers: getHeaders(token),
+                  headers: await getHeaders(token),
                   timeout: 10_000,
                   validateStatus: s => s < 500,
                 },
@@ -425,7 +427,7 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
         `${deps.baseUrl}/v1/environments/${environmentId}/work/${workId}/heartbeat`,
         {},
         {
-          headers: getHeaders(sessionToken),
+          headers: await getHeaders(sessionToken),
           timeout: 10_000,
           validateStatus: s => s < 500,
         },
@@ -453,7 +455,7 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
         `${deps.baseUrl}/v1/sessions/${sessionId}/events`,
         { events: [event] },
         {
-          headers: getHeaders(sessionToken),
+          headers: await getHeaders(sessionToken),
           timeout: 10_000,
           validateStatus: s => s < 500,
         },

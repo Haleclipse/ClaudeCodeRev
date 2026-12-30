@@ -73,16 +73,18 @@ export function isTrustedDeviceGateEnabled(): boolean {
 //
 // Only the storage read is memoized — the GrowthBook gate is checked live so
 // that a gate flip after GrowthBook refresh takes effect without a restart.
-export const readStoredTrustedDeviceToken = memoize((): string | undefined => {
-  // Env var takes precedence for testing/canary.
-  const envToken = process.env.CLAUDE_TRUSTED_DEVICE_TOKEN
-  if (envToken) {
-    return envToken
-  }
-  return getSecureStorage().read()?.trustedDeviceToken
-})
+export const readStoredTrustedDeviceToken = memoize(
+  async (): Promise<string | undefined> => {
+    // Env var takes precedence for testing/canary.
+    const envToken = process.env.CLAUDE_TRUSTED_DEVICE_TOKEN
+    if (envToken) {
+      return envToken
+    }
+    return (await getSecureStorage().readAsync())?.trustedDeviceToken
+  },
+)
 
-export function getTrustedDeviceToken(): string | undefined {
+export async function getTrustedDeviceToken(): Promise<string | undefined> {
   if (!isTrustedDeviceGateEnabled()) {
     return undefined
   }
@@ -93,11 +95,11 @@ export function getTrustedDeviceToken(): string | undefined {
  * The trusted device gate is on (isTrustedDeviceGateEnabled) and
  * readStoredTrustedDeviceToken finds no token.
  */
-export function isTrustedDeviceUnenrolled(): boolean {
+export async function isTrustedDeviceUnenrolled(): Promise<boolean> {
   if (!isTrustedDeviceGateEnabled()) {
     return false
   }
-  if (readStoredTrustedDeviceToken()) {
+  if (await readStoredTrustedDeviceToken()) {
     return false
   }
   return true
@@ -107,8 +109,10 @@ export function isTrustedDeviceUnenrolled(): boolean {
  * Why Remote Control cannot start on an unenrolled device
  * (isTrustedDeviceUnenrolled). null otherwise.
  */
-export function getTrustedDeviceUnenrolledReason(): string | null {
-  if (!isTrustedDeviceUnenrolled()) {
+export async function getTrustedDeviceUnenrolledReason(): Promise<
+  string | null
+> {
+  if (!(await isTrustedDeviceUnenrolled())) {
     return null
   }
   if (isProactiveEnrollmentDisabled()) {
@@ -119,6 +123,23 @@ export function getTrustedDeviceUnenrolledReason(): string | null {
 
 export function clearTrustedDeviceTokenCache(): void {
   readStoredTrustedDeviceToken.cache?.clear?.()
+}
+
+/**
+ * Enroll with the existing OAuth token when this device is not enrolled
+ * (isTrustedDeviceUnenrolled) and proactive enrollment is not disabled.
+ */
+export async function enrollTrustedDeviceIfNeeded(): Promise<void> {
+  if (!(await isTrustedDeviceUnenrolled())) {
+    return
+  }
+  if (isProactiveEnrollmentDisabled()) {
+    return
+  }
+  logForDebugging(
+    '[trusted-device] Not enrolled, attempting lazy enrollment with OAuth token',
+  )
+  await enrollTrustedDevice()
 }
 
 /**
@@ -160,16 +181,19 @@ export function clearTrustedDeviceToken(): void {
  * (post-login hooks) don't block the login flow.
  *
  * The server gates enrollment on account_session.created_at < 10min, so
- * this must be called immediately after a fresh /login. Calling it later
- * (e.g. lazy enrollment on /bridge 403) will fail with 403 stale_session.
+ * /login calls this immediately. Lazy enrollment (enrollTrustedDeviceIfNeeded)
+ * of an older session fails with 403 stale_session.
  */
 export async function enrollTrustedDevice(): Promise<void> {
   // Lazy require — utils/auth.ts transitively pulls ~1300 modules
   // (config → file → permissions → sessionStorage → commands). Daemon callers
   // of getTrustedDeviceToken() don't need this; only /login does.
   /* eslint-disable @typescript-eslint/no-require-imports */
-  const { isClaudeAISubscriber, getClaudeAIOAuthTokens } =
-    require('../utils/auth.js') as typeof import('../utils/auth.js')
+  const {
+    isClaudeAISubscriber,
+    getClaudeAIOAuthTokens,
+    checkAndRefreshOAuthTokenIfNeeded,
+  } = require('../utils/auth.js') as typeof import('../utils/auth.js')
   /* eslint-enable @typescript-eslint/no-require-imports */
   if (!isFirstPartyProvider() || !isClaudeAISubscriber()) {
     return
@@ -207,6 +231,13 @@ export async function enrollTrustedDevice(): Promise<void> {
       )
       return
     }
+    if (isEssentialTrafficOnly()) {
+      logForDebugging(
+        '[trusted-device] Essential traffic only, skipping enrollment',
+      )
+      return
+    }
+    await checkAndRefreshOAuthTokenIfNeeded()
     const accessToken = getClaudeAIOAuthTokens()?.accessToken
     if (!accessToken) {
       logForDebugging('[trusted-device] No OAuth token, skipping enrollment')
@@ -215,13 +246,6 @@ export async function enrollTrustedDevice(): Promise<void> {
     // Always re-enroll on /login — the existing token may belong to a
     // different account (account-switch without /logout). Skipping enrollment
     // would send the old account's token on the new account's bridge calls.
-
-    if (isEssentialTrafficOnly()) {
-      logForDebugging(
-        '[trusted-device] Essential traffic only, skipping enrollment',
-      )
-      return
-    }
 
     const baseUrl = getOauthConfig().BASE_API_URL
     let response

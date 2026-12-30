@@ -810,7 +810,7 @@ export async function teleportFromSessionsAPI(
       const { readStoredTrustedDeviceToken } = await import(
         '../bridge/trustedDevice.js'
       )
-      trustedDeviceToken = readStoredTrustedDeviceToken()
+      trustedDeviceToken = await readStoredTrustedDeviceToken()
     }
     let logs = await getTeleportEvents(
       sessionId,
