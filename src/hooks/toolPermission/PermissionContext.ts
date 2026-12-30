@@ -510,6 +510,7 @@ export {
   createPermissionContext,
   createPermissionQueueOps,
   createResolveOnce,
+  getPendingActionLabel,
   withPendingActionSignal,
 }
 export type {

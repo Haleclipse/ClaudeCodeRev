@@ -59,6 +59,8 @@ import {
 import { getOauthConfig } from '../../constants/oauth.js'
 import { PRODUCT_URL } from '../../constants/product.js'
 import { MAX_MCP_RESULT_SIZE_CHARS_OVERRIDE } from '../../constants/toolLimits.js'
+import type { RequestDialog } from '../../dialogs/dialogContract.js'
+import { mcpUrlElicitationDialog } from '../../dialogs/elicitationKind.js'
 import { registerMCPClientAccessors } from '../../skills/mcpSkillBuilders.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import {
@@ -161,7 +163,6 @@ import {
   StdoutOverflowError,
 } from './boundedStdioTransport.js'
 import {
-  type ElicitationWaitingState,
   runElicitationHooks,
   runElicitationResultHooks,
 } from './elicitationHandler.js'
@@ -2276,7 +2277,7 @@ export const fetchToolsForClient = memoizeWithLRU(
                             })
                           }
                         : undefined,
-                    handleElicitation: context.handleElicitation,
+                    requestDialog: context.requestDialog,
                     hasResultSizeAnnotation: hasMaxResultSizeOverride,
                   })
 
@@ -3560,7 +3561,7 @@ export async function callMCPToolWithUrlElicitationRetry({
   setAppState,
   onProgress,
   callToolFn = callMCPTool,
-  handleElicitation,
+  requestDialog,
   hasResultSizeAnnotation = false,
   imageLimits,
   toolExecution,
@@ -3589,13 +3590,9 @@ export async function callMCPToolWithUrlElicitationRetry({
     taskRegistry?: TaskRegistry
     toolUseId?: string
   }) => Promise<MCPToolCallResult>
-  /** Handler for URL elicitations when no hook handles them.
-   * In print/SDK mode, delegates to structuredIO. In REPL, falls back to queue. */
-  handleElicitation?: (
-    serverName: string,
-    params: ElicitRequestURLParams,
-    signal: AbortSignal,
-  ) => Promise<ElicitResult>
+  /** Asks the user about URL elicitations when no hook handles them; without
+   * it they are cancelled. */
+  requestDialog?: RequestDialog
   /** Tool declares anthropic/maxResultSizeChars; passed through to processMCPResult. */
   hasResultSizeAnnotation?: boolean
   imageLimits: ImageLimits
@@ -3681,61 +3678,13 @@ export async function callMCPToolWithUrlElicitationRetry({
           continue
         }
 
-        // Resolve the URL elicitation via callback (print/SDK mode) or queue (REPL mode).
-        let userResult: ElicitResult
-        if (handleElicitation) {
-          // Print/SDK mode: delegate to structuredIO which sends a control request
-          userResult = await handleElicitation(serverName, elicitation, signal)
-        } else {
-          // REPL mode: queue for ElicitationDialog with two-phase consent/waiting flow
-          const waitingState: ElicitationWaitingState = {
-            actionLabel: 'Retry now',
-            showCancel: true,
-          }
-          userResult = await new Promise<ElicitResult>(resolve => {
-            const onAbort = () => {
-              void resolve({ action: 'cancel' })
-            }
-            if (signal.aborted) {
-              onAbort()
-              return
-            }
-            signal.addEventListener('abort', onAbort, { once: true })
-
-            setAppState(prev => ({
-              ...prev,
-              elicitation: {
-                queue: [
-                  ...prev.elicitation.queue,
-                  {
-                    serverName,
-                    requestId: `error-elicit-${elicitationId}`,
-                    params: elicitation,
-                    signal,
-                    waitingState,
-                    respond: result => {
-                      // Phase 1 consent: accept is a no-op (doesn't resolve retry Promise)
-                      if (result.action === 'accept') {
-                        return
-                      }
-                      // Decline or cancel: resolve the retry Promise
-                      signal.removeEventListener('abort', onAbort)
-                      void resolve(result)
-                    },
-                    onWaitingDismiss: action => {
-                      signal.removeEventListener('abort', onAbort)
-                      if (action === 'retry') {
-                        void resolve({ action: 'accept' })
-                      } else {
-                        void resolve({ action: 'cancel' })
-                      }
-                    },
-                  },
-                ],
-              },
-            }))
-          })
-        }
+        const userResult: ElicitResult = requestDialog
+          ? await requestDialog(
+              mcpUrlElicitationDialog,
+              { serverName, params: elicitation },
+              { signal },
+            )
+          : { action: 'cancel' }
 
         // Run ElicitationResult hooks — they can modify or block the response
         const finalResult = await runElicitationResultHooks(

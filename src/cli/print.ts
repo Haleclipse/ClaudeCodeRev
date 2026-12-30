@@ -110,6 +110,14 @@ import {
 } from 'src/services/mcp/channelAllowlist.js'
 import { parsePluginIdentifier } from 'src/utils/plugins/pluginIdentifier.js'
 import { fromArray } from 'src/utils/generators.js'
+import type {
+  DialogContract,
+  RequestDialog,
+} from 'src/dialogs/dialogContract.js'
+import {
+  type ElicitationDialogPayload,
+  mcpUrlElicitationDialog,
+} from 'src/dialogs/elicitationKind.js'
 import { ask } from 'src/QueryEngine.js'
 import type { PermissionPromptTool } from 'src/utils/queryHelpers.js'
 import {
@@ -545,6 +553,35 @@ function getElicitationPermissionDisplay(
     title: str('title'),
     displayName: str('displayName'),
     description: str('description'),
+  }
+}
+
+/**
+ * requestDialog of print/SDK mode: only the MCP URL elicitation dialog has a
+ * counterpart, an elicitation control request; other dialogs get their default.
+ */
+function createSdkRequestDialog(structuredIO: StructuredIO): RequestDialog {
+  return async function <Payload, Result>(
+    contract: DialogContract<Payload, Result>,
+    payload: Payload,
+    options?: { signal?: AbortSignal },
+  ): Promise<Result> {
+    if (contract.kind === mcpUrlElicitationDialog.kind) {
+      const elicitation = payload as ElicitationDialogPayload
+      return (await structuredIO.handleElicitation(
+        elicitation.serverName,
+        elicitation.params.message,
+        undefined,
+        options?.signal,
+        elicitation.params.mode,
+        elicitation.params.url,
+        'elicitationId' in elicitation.params
+          ? elicitation.params.elicitationId
+          : undefined,
+        getElicitationPermissionDisplay(elicitation.params._meta),
+      )) as Result
+    }
+    return contract.default
   }
 }
 
@@ -2796,17 +2833,7 @@ function runHeadlessStreaming(
                   forwardSubagentText: options.forwardSubagentText,
                   onCommandLifecycle: structuredIO.onCommandLifecycle,
                   sessionState: structuredIO.sessionState,
-                  handleElicitation: (serverName, params, elicitSignal) =>
-                    structuredIO.handleElicitation(
-                      serverName,
-                      params.message,
-                      undefined,
-                      elicitSignal,
-                      params.mode,
-                      params.url,
-                      'elicitationId' in params ? params.elicitationId : undefined,
-                      getElicitationPermissionDisplay(params._meta),
-                    ),
+                  requestDialog: createSdkRequestDialog(structuredIO),
                   agents: currentAgents,
                   allowedAgentTypes,
                   orphanedPermission: cmd.orphanedPermission,
@@ -4039,7 +4066,7 @@ function runHeadlessStreaming(
                     imageLimits: DEFAULT_IMAGE_LIMITS,
                     signal: callAbortController.signal,
                     setAppState,
-                    handleElicitation: async () => ({ action: 'cancel' }),
+                    requestDialog: undefined,
                   })
                   if (sessionAbortController.signal.aborted) return
                   if (result.urlElicitationDeclined) {

@@ -207,8 +207,9 @@ export type QueryEngineConfig = {
   jsonSchema?: Record<string, unknown>
   verbose?: boolean
   replayUserMessages?: boolean
-  /** Handler for URL elicitations triggered by MCP tool -32042 errors. */
-  handleElicitation?: ToolUseContext['handleElicitation']
+  /** ToolUseContext.requestDialog, for URL elicitations triggered by MCP tool
+   * -32042 errors. */
+  requestDialog?: ToolUseContext['requestDialog']
   onCommandLifecycle?: ToolUseContext['onCommandLifecycle']
   sessionState?: SessionState
   includePartialMessages?: boolean
@@ -468,7 +469,7 @@ export class QueryEngine {
       },
       onChangeAPIKey: () => {},
       onPermissionDenial: recordPermissionDenial,
-      handleElicitation: this.config.handleElicitation,
+      requestDialog: this.config.requestDialog,
       onCommandLifecycle: this.config.onCommandLifecycle,
       sessionState: this.config.sessionState,
       options: {
@@ -796,7 +797,7 @@ export class QueryEngine {
       applyMessageOp: () => {},
       onChangeAPIKey: () => {},
       onPermissionDenial: recordPermissionDenial,
-      handleElicitation: this.config.handleElicitation,
+      requestDialog: this.config.requestDialog,
       onCommandLifecycle: this.config.onCommandLifecycle,
       sessionState: this.config.sessionState,
       options: {
@@ -1843,7 +1844,7 @@ export async function* ask({
   replayUserMessages = false,
   includePartialMessages = false,
   forwardSubagentText = false,
-  handleElicitation,
+  requestDialog,
   onCommandLifecycle,
   sessionState,
   agents = [],
@@ -1891,7 +1892,7 @@ export async function* ask({
   replayUserMessages?: boolean
   includePartialMessages?: boolean
   forwardSubagentText?: boolean
-  handleElicitation?: ToolUseContext['handleElicitation']
+  requestDialog?: ToolUseContext['requestDialog']
   onCommandLifecycle?: ToolUseContext['onCommandLifecycle']
   sessionState?: SessionState
   agents?: AgentDefinition[]
@@ -1929,7 +1930,7 @@ export async function* ask({
     taskBudget,
     jsonSchema,
     verbose,
-    handleElicitation,
+    requestDialog,
     onCommandLifecycle,
     sessionState,
     replayUserMessages,

@@ -37,7 +37,7 @@ import { hasPermissionsToUseTool } from '../utils/permissions/permissions.js'
 import { SHELL_TOOL_NAMES } from '../utils/shell/shellToolUtils.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { handleCoordinatorPermission } from './toolPermission/handlers/coordinatorHandler.js'
-import { handleInteractivePermission } from './toolPermission/handlers/interactiveHandler.js'
+import { dispatchInteractivePermission } from './toolPermission/handlers/dialogPermissionHandler.js'
 import { handleSwarmWorkerPermission } from './toolPermission/handlers/swarmWorkerHandler.js'
 import {
   createPermissionContext,
@@ -341,7 +341,7 @@ function useCanUseTool(
                 }
 
                 // Show dialog and start hooks/classifier in background
-                handleInteractivePermission(
+                dispatchInteractivePermission(
                   {
                     ctx,
                     description,
