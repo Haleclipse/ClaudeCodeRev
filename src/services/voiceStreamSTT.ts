@@ -14,7 +14,6 @@
 import type { ClientRequest, IncomingMessage } from 'http'
 import WebSocket from 'ws'
 import { getOauthConfig } from '../constants/oauth.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
@@ -26,6 +25,7 @@ import { getClientPlatform, getUserAgent } from '../utils/http.js'
 import { getWebSocketTLSOptions } from '../utils/mtls.js'
 import { getWebSocketProxyUrl } from '../utils/proxy.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
 
 const KEEPALIVE_MSG = '{"type":"KeepAlive"}'
 const CLOSE_STREAM_MSG = '{"type":"CloseStream"}'
@@ -96,6 +96,14 @@ type VoiceStreamMessage =
 
 // ─── Availability ──────────────────────────────────────────────────────
 
+/** Whether to ask the server to forward interim transcripts while typing. */
+export function isTypedInterimsEnabled(): boolean {
+  if (isEnvTruthy(process.env.CLAUDE_CODE_VOICE_FORWARD_INTERIMS_TYPED)) {
+    return true
+  }
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_brick_follow', false)
+}
+
 export function isVoiceStreamAvailable(): boolean {
   // voice_stream uses the same OAuth as Claude Code — available when the
   // user is authenticated with Anthropic (Claude.ai subscriber or has
@@ -105,14 +113,6 @@ export function isVoiceStreamAvailable(): boolean {
   }
   const tokens = getClaudeAIOAuthTokens()
   return tokens !== null && tokens.accessToken !== null
-}
-
-/** Whether to ask the server to forward interim transcripts while typing. */
-export function isTypedInterimsEnabled(): boolean {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_VOICE_FORWARD_INTERIMS_TYPED)) {
-    return true
-  }
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_brick_follow', false)
 }
 
 // ─── Connection ────────────────────────────────────────────────────────
