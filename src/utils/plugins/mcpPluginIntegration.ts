@@ -459,7 +459,7 @@ export function resolvePluginMcpEnvironment(
   errors?: PluginError[],
   pluginName?: string,
   serverName?: string,
-): McpServerConfig {
+): McpServerConfig & { configError?: string } {
   const allMissingVars: string[] = []
   // For remote servers: the url as configured, and the variables it lacks
   let rawUrl: string | undefined
@@ -607,9 +607,7 @@ export function resolvePluginMcpEnvironment(
     }
   }
 
-  return configError
-    ? ({ ...resolved, configError } as McpServerConfig)
-    : resolved
+  return configError ? { ...resolved, configError } : resolved
 }
 
 /**
