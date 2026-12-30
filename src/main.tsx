@@ -3578,6 +3578,7 @@ async function run(): Promise<CommanderCommand> {
               null,
               nonMcpErrors,
               [],
+              [],
               null,
               [],
               [],
@@ -4238,6 +4239,7 @@ async function run(): Promise<CommanderCommand> {
           disabled: [],
           commands: [],
           errors: [],
+          warnings: [],
           installationStatus: {
             marketplaces: [],
             plugins: [],
