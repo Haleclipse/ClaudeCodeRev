@@ -47,6 +47,10 @@ import { createTokenRefreshScheduler } from './jwtUtils.js'
 import { getPollIntervalConfig } from './pollConfig.js'
 import { toCompatSessionId, toInfraSessionId } from './sessionIdCompat.js'
 import { createSessionSpawner, safeFilenameId } from './sessionRunner.js'
+import {
+  REMOTE_CONTROL_AUTO_TAG,
+  REMOTE_CONTROL_CLI_TAG,
+} from './sessionSources.js'
 import { getTrustedDeviceToken } from './trustedDevice.js'
 import {
   BRIDGE_LOGIN_ERROR,
@@ -2643,6 +2647,7 @@ export async function bridgeMain(args: string[]): Promise<void> {
         baseUrl,
         getAccessToken: getBridgeAccessToken,
         permissionMode,
+        tags: [REMOTE_CONTROL_CLI_TAG],
       })
       if (initialSessionId) {
         logForDebugging(
@@ -2906,6 +2911,7 @@ export async function runBridgeHeadless(
         baseUrl,
         getAccessToken: opts.getAccessToken,
         permissionMode: opts.permissionMode,
+        tags: [REMOTE_CONTROL_AUTO_TAG],
       })
       if (sid) {
         initialSessionId = sid

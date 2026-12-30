@@ -19,6 +19,11 @@ import {
 import { extractInboundMessageFields } from '../bridge/inboundMessages.js'
 import type { BridgeState, ReplBridgeHandle } from '../bridge/replBridge.js'
 import { setReplBridgeHandle } from '../bridge/replBridgeHandle.js'
+import {
+  CCR_MIRROR_TAG,
+  REMOTE_CONTROL_AUTO_TAG,
+  REMOTE_CONTROL_REPL_TAG,
+} from '../bridge/sessionSources.js'
 import type { Command } from '../commands.js'
 import {
   findCommand,
@@ -297,6 +302,7 @@ export function useReplBridge(
     if (!replBridgeEnabled || getIsRemoteMode()) return
 
     const outboundOnly = replBridgeOutboundOnly
+    const explicit = store.getState().replBridgeExplicit
     function notifyBridgeFailed(detail?: string, wasConnected = false): void {
       logForDebugging(
         `[bridge:repl] notifyBridgeFailed detail="${detail}" outboundOnly=${outboundOnly} wasConnected=${wasConnected}`,
@@ -530,7 +536,9 @@ export function useReplBridge(
 
         const handle = await initReplBridge({
           outboundOnly,
-          tags: outboundOnly ? ['ccr-mirror'] : undefined,
+          tags: outboundOnly
+            ? [CCR_MIRROR_TAG]
+            : [explicit ? REMOTE_CONTROL_REPL_TAG : REMOTE_CONTROL_AUTO_TAG],
           getToolPermissionContext: () =>
             store.getState().toolPermissionContext,
           onInboundMessage: msg =>

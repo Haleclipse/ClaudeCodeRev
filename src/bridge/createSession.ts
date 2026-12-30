@@ -36,6 +36,7 @@ export async function createBridgeSession({
   baseUrl: baseUrlOverride,
   getAccessToken,
   permissionMode,
+  tags,
 }: {
   environmentId: string
   title?: string
@@ -46,6 +47,7 @@ export async function createBridgeSession({
   baseUrl?: string
   getAccessToken?: () => string | undefined
   permissionMode?: string
+  tags?: string[]
 }): Promise<string | null> {
   const { getClaudeAIOAuthTokens } = await import('../utils/auth.js')
   const { getOrganizationUUID } = await import('../services/oauth/client.js')
@@ -86,6 +88,7 @@ export async function createBridgeSession({
     environment_id: environmentId,
     source: 'remote-control',
     ...(permissionMode && { permission_mode: permissionMode }),
+    ...(tags?.length && { tags }),
   }
 
   const headers = {
