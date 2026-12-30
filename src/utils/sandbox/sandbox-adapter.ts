@@ -711,7 +711,8 @@ function getLinuxGlobPatternWarnings(): string[] {
       return []
     }
 
-    const permissions = getSettings_DEPRECATED()?.permissions || {}
+    const settings = getSettings_DEPRECATED()
+    const permissions = settings?.permissions || {}
     const warnings: string[] = []
 
     // Helper to check if a path has glob characters (excluding trailing /**)
