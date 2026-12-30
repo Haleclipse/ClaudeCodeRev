@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { memo, type ReactNode } from 'react'
+import figures from 'figures'
 import { DIAMOND_OPEN } from '../../constants/figures.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../ink/stringWidth.js'
@@ -91,18 +92,20 @@ function HighlightedText({
   query,
   color,
   dimColor,
+  bold,
   contiguousOnly,
 }: {
   text: string
   query: string | undefined
   color: keyof Theme | undefined
   dimColor: boolean
+  bold?: boolean
   contiguousOnly?: boolean
 }): ReactNode {
   const ranges = query ? findMatchRanges(text, query, contiguousOnly) : []
   if (ranges.length === 0) {
     return (
-      <Text color={color} dimColor={dimColor}>
+      <Text color={color} dimColor={dimColor} bold={bold}>
         {text}
       </Text>
     )
@@ -116,6 +119,7 @@ function HighlightedText({
         key={start}
         color={isMatch ? 'suggestion' : color}
         dimColor={!isMatch && dimColor}
+        bold={bold}
       >
         {text.slice(start, end)}
       </Text>,
@@ -238,6 +242,11 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
 
   const textColor = item.color || (isSelected ? 'suggestion' : undefined)
   const shouldDim = !isSelected
+  // Emoji items are marked with a pointer and drawn bold when selected
+  const isEmoji = item.id.startsWith('emoji:')
+  const prefix = isEmoji ? (isSelected ? `${figures.pointer} ` : '  ') : ''
+  const prefixWidth = stringWidth(prefix)
+  const boldRow = isEmoji && isSelected
 
   // Truncate and pad the display text to fixed width
   let displayText = item.displayText
@@ -245,7 +254,7 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
     displayText = truncateToWidth(displayText, displayTextWidth - 2)
   }
   const namePadding = ' '.repeat(
-    Math.max(0, displayTextWidth - stringWidth(displayText)),
+    Math.max(0, displayTextWidth - stringWidth(displayText) - prefixWidth),
   )
 
   const tagText = item.tag ? `[${item.tag}] ` : ''
@@ -268,13 +277,19 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
 
   const firstRow = (
     <Text wrap="truncate">
+      {prefix ? (
+        <Text color={textColor} dimColor={shouldDim} bold={boldRow}>
+          {prefix}
+        </Text>
+      ) : null}
       <HighlightedText
         text={displayText}
         query={item.query}
         color={textColor}
         dimColor={shouldDim}
+        bold={boldRow}
       />
-      <Text color={textColor} dimColor={shouldDim}>
+      <Text color={textColor} dimColor={shouldDim} bold={boldRow}>
         {namePadding}
       </Text>
       {tagText ? <Text dimColor>{tagText}</Text> : null}
@@ -283,6 +298,7 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
         query={item.query}
         color={descriptionColor}
         dimColor={!isSelected}
+        bold={boldRow}
         contiguousOnly
       />
     </Text>
@@ -305,6 +321,7 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
           query={item.query}
           color={descriptionColor}
           dimColor={!isSelected}
+          bold={boldRow}
           contiguousOnly
         />
       </Text>
