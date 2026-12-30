@@ -71,6 +71,7 @@ import { logError } from './utils/log.js'
 import { isBetaTracingEnabled } from './utils/telemetry/betaSessionTracing.js'
 import {
   PROMPT_TOO_LONG_ERROR_MESSAGE,
+  getPromptTooLongTokenGap,
   isPromptTooLongMessage,
 } from './services/api/errors.js'
 import { logAntError, logForDebugging } from './utils/debug.js'
@@ -1485,6 +1486,10 @@ async function* queryLoop(
           return { reason: 'rapid_refill_breaker' }
         }
         const ptlDetectedAt = performance.now()
+        const initialTokenGap =
+          isWithheld413 && lastMessage
+            ? getPromptTooLongTokenGap(lastMessage)
+            : undefined
         const { swap, emittedEarlyCompactStart } = await takePrecomputedSwap({
           toolUseContext,
           messages: messagesForQuery,
@@ -1508,6 +1513,7 @@ async function* queryLoop(
               },
               precomputed: swap,
               userWaitStartedAt: ptlDetectedAt,
+              initialTokenGap,
             }),
           toolUseContext,
         )
