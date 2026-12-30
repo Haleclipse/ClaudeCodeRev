@@ -162,8 +162,6 @@ import {
 import { ManagedSettingsSecurityDialog } from '../components/ManagedSettingsSecurityDialog/ManagedSettingsSecurityDialog.js'
 import { useManagedSettingsSecurityPrompt } from '../components/ManagedSettingsSecurityDialog/useManagedSettingsSecurityPrompt.js'
 import { ElicitationDialog } from '../components/mcp/ElicitationDialog.js'
-import { PromptDialog } from '../components/hooks/PromptDialog.js'
-import type { PromptRequest, PromptResponse } from '../types/hooks.js'
 import PromptInput from '../components/PromptInput/PromptInput.js'
 import { PromptInputBanner } from '../components/PromptInput/PromptInputBanner.js'
 import { PromptInputQueuedCommands } from '../components/PromptInput/PromptInputQueuedCommands.js'
@@ -1716,16 +1714,6 @@ export function REPL({
         resolvePromise: (allowConnection: boolean) => void
       }>
     >([])
-  const [promptQueue, setPromptQueue] = useState<
-    Array<{
-      request: PromptRequest
-      title: string
-      toolInputSummary?: string | null
-      resolve: (response: PromptResponse) => void
-      reject: (error: Error) => void
-    }>
-  >([])
-
   // Track bridge cleanup functions for sandbox permission requests so the
   // local dialog handler can cancel the remote prompt when the local user
   // responds first. Keyed by host to support concurrent same-host requests.
@@ -1782,7 +1770,6 @@ export function REPL({
     sessionTitle ?? aiTitle ?? agentTitle ?? haikuTitle ?? 'Claude Code'
   const isWaitingForApproval =
     toolUseConfirmQueue.length > 0 ||
-    promptQueue.length > 0 ||
     pendingWorkerRequest ||
     pendingSandboxRequest
   // Local-jsx commands (like /plugin, /config) show user-facing dialogs that
@@ -2604,7 +2591,6 @@ export function REPL({
   const showSpinner =
     (!toolJSX || toolJSX.showSpinner === true) &&
     toolUseConfirmQueue.length === 0 &&
-    promptQueue.length === 0 &&
     // Show spinner during input processing, API call, while teammates are running,
     // or while pending task notifications are queued (prevents spinner bounce between consecutive notifications)
     (isLoading ||
@@ -2625,7 +2611,6 @@ export function REPL({
   // This is used to prevent the survey from opening while prompts are active
   const hasActivePrompt =
     toolUseConfirmQueue.length > 0 ||
-    promptQueue.length > 0 ||
     sandboxPermissionRequestQueue.length > 0 ||
     elicitation.queue.length > 0 ||
     workerSandboxPermissions.queue.length > 0 ||
@@ -2633,7 +2618,6 @@ export function REPL({
 
   useReportNeedsInput({
     sandboxHost: sandboxPermissionRequestQueue[0]?.hostPattern.host,
-    promptTitle: promptQueue[0]?.title,
     elicitationServer: elicitation.queue[0]?.serverName,
     workerSandboxHost: workerSandboxPermissions.queue[0]?.host,
   })
@@ -3098,7 +3082,6 @@ export function REPL({
     | 'message-selector'
     | 'sandbox-permission'
     | 'tool-permission'
-    | 'prompt'
     | 'worker-sandbox-permission'
     | 'elicitation'
     | 'managed-settings-security'
@@ -3132,7 +3115,6 @@ export function REPL({
 
     if (allowDialogsWithAnimation && toolUseConfirmQueue[0])
       return 'tool-permission'
-    if (allowDialogsWithAnimation && promptQueue[0]) return 'prompt'
     // Worker sandbox permission prompts (network access) from swarm workers
     if (allowDialogsWithAnimation && workerSandboxPermissions.queue[0])
       return 'worker-sandbox-permission'
@@ -3210,7 +3192,6 @@ export function REPL({
     isPromptInputActive &&
     (sandboxPermissionRequestQueue[0] ||
       toolUseConfirmQueue[0] ||
-      promptQueue[0] ||
       workerSandboxPermissions.queue[0] ||
       elicitation.queue[0] ||
       managedSettingsSecurityPrompt ||
@@ -3322,13 +3303,6 @@ export function REPL({
       // Tool use confirm handles the abort signal itself
       toolUseConfirmQueue[0]?.onAbort()
       setToolUseConfirmQueue([])
-    } else if (focusedInputDialog === 'prompt') {
-      // Reject all pending prompts and clear the queue
-      for (const item of promptQueue) {
-        item.reject(new Error('Prompt cancelled by user'))
-      }
-      setPromptQueue([])
-      abortController?.abort(reason)
     } else if (activeRemote.isRemoteMode) {
       // Remote mode: send interrupt signal to CCR
       activeRemote.cancelRequest()
@@ -3654,18 +3628,6 @@ export function REPL({
       .resolvedTools
   }, [store, combinedInitialTools, mainThreadAgentDefinition])
 
-  const requestPrompt = useCallback(
-    (title: string, toolInputSummary?: string | null) =>
-      (request: PromptRequest): Promise<PromptResponse> =>
-        new Promise<PromptResponse>((resolve, reject) => {
-          setPromptQueue(prev => [
-            ...prev,
-            { request, title, toolInputSummary, resolve, reject },
-          ])
-        }),
-    [],
-  )
-
   const getToolUseContext = useCallback(
     (
       messages: MessageType[],
@@ -3833,7 +3795,6 @@ export function REPL({
         },
         resume,
         setConversationId,
-        requestPrompt: feature('HOOK_PROMPTS') ? requestPrompt : undefined,
         contentReplacementState: contentReplacementStateRef.current,
       }
     },
@@ -3854,7 +3815,6 @@ export function REPL({
       dispatchMessageOp,
       onChangeDynamicMcpConfig,
       resume,
-      requestPrompt,
       disabled,
       customSystemPrompt,
       appendSystemPrompt,
@@ -7026,29 +6986,6 @@ export function REPL({
                         }
                         sandboxBridgeCleanupRef.current.delete(approvedHost)
                       }
-                    }}
-                  />
-                )}
-                {focusedInputDialog === 'prompt' && (
-                  <PromptDialog
-                    key={promptQueue[0]!.request.prompt}
-                    title={promptQueue[0]!.title}
-                    toolInputSummary={promptQueue[0]!.toolInputSummary}
-                    request={promptQueue[0]!.request}
-                    onRespond={selectedKey => {
-                      const item = promptQueue[0]
-                      if (!item) return
-                      item.resolve({
-                        prompt_response: item.request.prompt,
-                        selected: selectedKey,
-                      })
-                      setPromptQueue(([, ...tail]) => tail)
-                    }}
-                    onAbort={() => {
-                      const item = promptQueue[0]
-                      if (!item) return
-                      item.reject(new Error('Prompt cancelled by user'))
-                      setPromptQueue(([, ...tail]) => tail)
                     }}
                   />
                 )}
