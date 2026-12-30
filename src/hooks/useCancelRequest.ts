@@ -14,6 +14,8 @@ import {
   useSetAppState,
 } from 'src/state/appStoreContext.js'
 import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
+import { getSupportedEffortLevel } from 'src/utils/effort.js'
+import { getMainLoopModel } from 'src/utils/model/model.js'
 import { spinnerStore } from '../components/Spinner/spinnerStore.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import { useNotifications } from '../context/notifications.js'
@@ -21,7 +23,6 @@ import { useIsOverlayActive } from '../context/overlayContext.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
-import { getSupportedEffortLevel } from '../utils/effort.js'
 import { cancelAllPendingLoopSessionCrons } from '../utils/loopWakeup.js'
 import type { Screen } from '../screens/REPL.js'
 import type { ConnectionSummary } from '../services/api/connectionStatus.js'
@@ -36,7 +37,6 @@ import {
   enqueuePendingNotification,
   hasCommandsInQueue,
 } from '../utils/messageQueueManager.js'
-import { getMainLoopModel } from '../utils/model/model.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
 
 /** Time window in ms during which a second press kills all background agents. */
