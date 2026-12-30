@@ -1161,6 +1161,17 @@ export const MarketplaceSourceSchema = lazySchema(() =>
         .string()
         .describe('Local directory containing .claude-plugin/marketplace.json'),
     }),
+    z
+      .object({
+        source: z.literal('skills-dir'),
+      })
+      .describe(
+        'Policy-list sentinel for the ~/.claude/skills/ auto-load (@skills-dir plugins). ' +
+          'In strictKnownMarketplaces: opt the scan back IN (by default any allowlist blocks it). ' +
+          'In blockedMarketplaces: turn the scan OFF without otherwise restricting marketplaces. ' +
+          'Only meaningful in those two managed-settings lists (areLocalPluginDirsAllowedByPolicy); ' +
+          'known_marketplaces.json / marketplace add etc. ignore it.',
+      ),
     z.object({
       source: z.literal('hostPattern'),
       hostPattern: z

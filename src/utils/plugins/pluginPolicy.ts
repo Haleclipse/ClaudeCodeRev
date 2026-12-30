@@ -37,11 +37,23 @@ export function getStrictKnownMarketplaces(): MarketplaceSource[] | null {
 }
 
 /**
- * Whether organization policy lets skills-dir plugins be enabled: only without
- * a strict marketplace allowlist.
+ * Whether organization policy lets plugins from the local skills directories be
+ * enabled: never when blockedMarketplaces lists `skills-dir`, otherwise only
+ * without a strict marketplace allowlist or with `skills-dir` in it.
  */
-export function isSkillsDirPluginEnableAllowed(): boolean {
-  return getStrictKnownMarketplaces() === null
+export function areLocalPluginDirsAllowedByPolicy(): boolean {
+  if (getBlockedMarketplaces()?.some(entry => entry.source === 'skills-dir')) {
+    return false
+  }
+  const allowlist = getStrictKnownMarketplaces()
+  return allowlist === null || allowlist.some(entry => entry.source === 'skills-dir')
+}
+
+/**
+ * Refusal shown when policy does not allow plugins from a local directory.
+ */
+export function getLocalPluginDirsBlockedMessage(dir: string): string {
+  return `Plugins from ${dir}/ are blocked by your organization's managed settings (strictKnownMarketplaces or blockedMarketplaces). Ask your administrator to add {"source":"skills-dir"} to strictKnownMarketplaces, or remove it from blockedMarketplaces.`
 }
 
 /**
@@ -386,6 +398,10 @@ export function isSourceAllowedByPolicy(source: MarketplaceSource): boolean {
     // Handle pathPattern entries - match file/directory .path by regex
     if (allowed.source === 'pathPattern') {
       return doesSourceMatchPathPattern(source, allowed)
+    }
+    // The skills-dir sentinel names no marketplace source
+    if (allowed.source === 'skills-dir') {
+      return false
     }
     // Handle regular source entries - exact match
     return areSourcesEqual(source, allowed)

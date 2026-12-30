@@ -75,8 +75,9 @@ import {
 } from '../../utils/plugins/pluginLoader.js'
 import { deletePluginOptions } from '../../utils/plugins/pluginOptionsStorage.js'
 import {
+  areLocalPluginDirsAllowedByPolicy,
+  getLocalPluginDirsBlockedMessage,
   isPluginBlockedByPolicy,
-  isSkillsDirPluginEnableAllowed,
   isSourceAllowedByPolicy,
 } from '../../utils/plugins/pluginPolicy.js'
 import { getPluginEditableScopes } from '../../utils/plugins/pluginStartupCheck.js'
@@ -857,10 +858,12 @@ export async function setPluginEnabledOp(
       }
     }
     if (enabled && marketplace === SKILLS_DIR_MARKETPLACE_NAME) {
-      if (!isSkillsDirPluginEnableAllowed()) {
+      if (!areLocalPluginDirsAllowedByPolicy()) {
         return {
           success: false,
-          message: `Plugins from ${shortenHomePath(join(getClaudeConfigHomeDir(), 'skills'))}/ are blocked by your organization's strictKnownMarketplaces policy and cannot be enabled.`,
+          message: getLocalPluginDirsBlockedMessage(
+            shortenHomePath(join(getClaudeConfigHomeDir(), 'skills')),
+          ),
         }
       }
     }

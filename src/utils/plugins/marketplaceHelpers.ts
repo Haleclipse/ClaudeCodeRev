@@ -175,6 +175,8 @@ export function formatSourceForDisplay(source: MarketplaceSource): string {
       return `hostPattern:${source.hostPattern}`
     case 'pathPattern':
       return `pathPattern:${source.pathPattern}`
+    case 'skills-dir':
+      return 'skills-dir'
     case 'settings':
       return `settings:${source.name} (${source.plugins.length} ${plural(source.plugins.length, 'plugin')})`
     default:

@@ -2516,11 +2516,14 @@ async function loadPluginsFromMarketplaces({
   // fail-closed: unknown source + active policy → block.
   //
   // Allowlist: any value (including []) is active — empty allowlist = deny all.
-  // Blocklist: empty [] is a semantic no-op — only non-empty counts as active.
+  // Blocklist: only entries that name a marketplace source count — an empty []
+  // or one holding just the skills-dir sentinel is a no-op.
   const strictAllowlist = getStrictKnownMarketplaces()
   const blocklist = getBlockedMarketplaces()
   const hasEnterprisePolicy =
-    strictAllowlist !== null || (blocklist !== null && blocklist.length > 0)
+    strictAllowlist !== null ||
+    (blocklist !== null &&
+      blocklist.some(entry => entry.source !== 'skills-dir'))
 
   // Pre-load marketplace catalogs once per marketplace rather than re-reading
   // known_marketplaces.json + marketplace.json for every plugin. This is the
