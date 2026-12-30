@@ -448,17 +448,6 @@ export function redactedJsonPreview(value: unknown, maxLength = 200): string {
 }
 
 /**
- * Convert a gitleaks rule ID (kebab-case) to a human-readable label.
- * e.g., "github-pat" → "GitHub PAT", "aws-access-token" → "AWS Access Token"
- */
-function ruleIdToLabel(ruleId: string): string {
-  return ruleId
-    .split('-')
-    .map(part => LABEL_WORDS[part] ?? capitalize(part))
-    .join(' ')
-}
-
-/**
  * The URL without user name, password, query string, fragment and trailing
  * slash. A value that is not a URL with a host is cut at `?` and `#`, and
  * keeps only what follows the last `@`.
@@ -478,4 +467,15 @@ export function stripUrlSecrets<T extends string | undefined>(value: T): T {
     const at = base.lastIndexOf('@')
     return (at >= 0 ? base.slice(at + 1) : base) as T
   }
+}
+
+/**
+ * Convert a gitleaks rule ID (kebab-case) to a human-readable label.
+ * e.g., "github-pat" → "GitHub PAT", "aws-access-token" → "AWS Access Token"
+ */
+function ruleIdToLabel(ruleId: string): string {
+  return ruleId
+    .split('-')
+    .map(part => LABEL_WORDS[part] ?? capitalize(part))
+    .join(' ')
 }
