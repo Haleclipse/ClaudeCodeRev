@@ -184,6 +184,27 @@ export function keystrokesEqual(
 }
 
 /**
+ * The action a single keystroke is bound to in a context (later bindings win).
+ * Only single-keystroke bindings count; returns null when there is none, or
+ * when the winning binding unbinds the key.
+ */
+export function resolveSingleKeyBinding(
+  keystroke: ParsedKeystroke,
+  context: KeybindingContextName,
+  bindings: ParsedBinding[],
+): string | null {
+  let action: string | null = null
+  for (const binding of bindings) {
+    if (binding.context !== context || binding.chord.length !== 1) continue
+    const boundKey = binding.chord[0]
+    if (boundKey && keystrokesEqual(boundKey, keystroke)) {
+      action = binding.action
+    }
+  }
+  return action
+}
+
+/**
  * Check if a chord prefix matches the beginning of a binding's chord.
  */
 function chordPrefixMatches(
