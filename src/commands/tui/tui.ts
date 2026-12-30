@@ -52,9 +52,11 @@ export const call: LocalCommandCall = async (args, context) => {
   }
   // The restart would take running background tasks with it
   if (!alreadyUsing) {
-    const tasks = context.taskRegistry.all()
+    const tasks: Array<{ status: string; type?: string }> = Object.values(
+      context.taskRegistry.all(),
+    )
     if (
-      Object.values(tasks).some(
+      tasks.some(
         task =>
           (task.status === 'running' || task.status === 'pending') &&
           task.type !== 'remote_agent' &&
