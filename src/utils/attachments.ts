@@ -2212,7 +2212,10 @@ async function processMcpResourceAttachments(
         } catch (error) {
           logEvent('tengu_at_mention_mcp_resource_error', {})
           logAtMentionEvent({ mentionType: 'mcp_resource', success: false })
-          logError(error)
+          logForDebugging(
+            `MCP resource read failed for ${serverName} ${uri}: ${error instanceof Error ? error.message : String(error)}`,
+            { level: 'error' },
+          )
           return null
         }
       } catch {
@@ -2310,7 +2313,10 @@ export async function getChangedFiles(
               content: data,
             }
           } catch (compressionError) {
-            logError(compressionError)
+            logForDebugging(
+              `Failed to read changed image file ${normalizedPath}: ${compressionError instanceof Error ? compressionError.message : String(compressionError)}`,
+              { level: 'error' },
+            )
             logEvent('tengu_watched_file_compression_failed', {
               file: normalizedPath,
             } as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
