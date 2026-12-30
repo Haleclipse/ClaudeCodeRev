@@ -88,6 +88,7 @@ export default function TextInput(props: Props): React.ReactNode {
         highlights={props.highlights}
         invert={invert}
         hidePlaceholderText={isVoiceRecording}
+        cursorCellPainted={voiceCursor != null}
         {...props}
       />
     </Box>

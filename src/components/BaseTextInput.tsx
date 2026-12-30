@@ -20,6 +20,8 @@ type BaseTextInputComponentProps = BaseTextInputProps & {
   highlights?: TextHighlight[]
   invert?: (text: string) => string
   hidePlaceholderText?: boolean
+  /** The caret cell is painted with something else; keep the native cursor hidden. */
+  cursorCellPainted?: boolean
 }
 
 /**
@@ -31,6 +33,7 @@ export function BaseTextInput({
   terminalFocus,
   invert,
   hidePlaceholderText,
+  cursorCellPainted,
   ...props
 }: BaseTextInputComponentProps): React.ReactNode {
   const {
@@ -45,13 +48,12 @@ export function BaseTextInput({
   // screen magnifiers track it — so parking here makes CJK input appear
   // inline and lets accessibility tools follow the input. The Box ref below
   // is the yoga layout origin; (cursorLine, cursorColumn) is relative to it.
-  // Only active when the input is focused, showing its cursor, and the
-  // terminal itself has focus.
+  // Only active when the input is focused and showing its cursor.
   const cursorRef = useDeclaredCursor({
     line: cursorLine,
     column: cursorColumn,
-    active: Boolean(props.focus && props.showCursor && terminalFocus),
-    visible: true,
+    active: Boolean(props.focus && props.showCursor),
+    visible: !cursorCellPainted,
   })
   // The same Box is also the focus target for keyboard and paste events.
   const boxRef = useRef<DOMElement | null>(null)
