@@ -197,7 +197,7 @@ export async function executePromptSuggestion(
   context: REPLHookContext,
   jobState?: ClassifierJobState['lastResult'],
 ): Promise<void> {
-  if (context.querySource !== 'repl_main_thread') return
+  if (!context.querySource?.startsWith('repl_main_thread')) return
   // Nobody is looking: a detached bg session, or the terminal lost focus. A bg
   // session blocked without questions gets a suggestion either way
   const focus = getTerminalFocusState(),
