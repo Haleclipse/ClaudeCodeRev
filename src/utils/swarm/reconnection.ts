@@ -80,10 +80,9 @@ export function initializeTeammateContextFromSession(
   // Read team file to get lead agent ID
   const teamFile = readTeamFile(teamName)
   if (!teamFile) {
-    logError(
-      new Error(
-        `[initializeTeammateContextFromSession] Could not read team file for ${teamName} (agent: ${agentName})`,
-      ),
+    logForDebugging(
+      `[initializeTeammateContextFromSession] Could not read team file for ${teamName} (agent: ${agentName}) — team may have been disbanded`,
+      { level: 'error' },
     )
     return
   }

@@ -5,7 +5,6 @@ import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { errorMessage } from './errors.js'
-import { logError } from './log.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 import type { DailyActivity, DailyModelTokens, SessionStats } from './stats.js'
 
@@ -225,7 +224,9 @@ export async function saveStatsCache(
       `Stats cache saved successfully (lastComputedDate: ${cache.lastComputedDate})`,
     )
   } catch (error) {
-    logError(error)
+    logForDebugging(`Failed to save stats cache: ${errorMessage(error)}`, {
+      level: 'error',
+    })
   }
 }
 

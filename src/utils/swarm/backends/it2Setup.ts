@@ -10,7 +10,6 @@ import {
   execFileNoThrow,
   execFileNoThrowWithCwd,
 } from '../../../utils/execFileNoThrow.js'
-import { logError } from '../../../utils/log.js'
 
 /**
  * Package manager types for installing it2.
@@ -129,7 +128,9 @@ export async function installIt2(
 
   if (result.code !== 0) {
     const error = result.stderr || 'Unknown installation error'
-    logError(new Error(`[it2Setup] Failed to install it2: ${error}`))
+    logForDebugging(`[it2Setup] Failed to install it2: ${error}`, {
+      level: 'error',
+    })
     logFeatureBad('swarm_iterm2_it2_install', `${packageManager}_install_failed`)
     return {
       success: false,

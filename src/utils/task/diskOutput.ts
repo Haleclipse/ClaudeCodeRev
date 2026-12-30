@@ -9,6 +9,7 @@ import {
 } from 'fs/promises'
 import { join } from 'path'
 import { getSessionId } from '../../bootstrap/state.js'
+import { logForDebugging } from '../debug.js'
 import { getErrnoCode } from '../errors.js'
 import { readFileRange, tailFile } from '../fsOperations.js'
 import { logError } from '../log.js'
@@ -213,12 +214,21 @@ export class DiskTaskOutput {
       // unhandled rejection while the flush promise resolved anyway — callers
       // saw an empty file with no error. Retry once for the transient case
       // (queue is intact if open() failed), then log and give up.
-      logError(e)
+      logForDebugging(`Task output drain failed (will retry once): ${e}`, {
+        level: 'error',
+      })
       if (this.#queue.length > 0) {
         try {
           await this.#drainAllChunks()
         } catch (e2) {
-          logError(e2)
+          const code = getErrnoCode(e2)
+          if (code === 'ENOSPC' || code === 'EDQUOT') {
+            logForDebugging(`Task output drain retry failed (${code}): ${e2}`, {
+              level: 'error',
+            })
+          } else {
+            logError(e2)
+          }
         }
       }
     } finally {

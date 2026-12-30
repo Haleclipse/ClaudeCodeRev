@@ -1,7 +1,6 @@
 import type { AgentColorName } from '../../../tools/AgentTool/agentColorManager.js'
 import { logForDebugging } from '../../../utils/debug.js'
 import { execFileNoThrow } from '../../../utils/execFileNoThrow.js'
-import { logError } from '../../../utils/log.js'
 import { count } from '../../array.js'
 import { sleep } from '../../sleep.js'
 import {
@@ -447,10 +446,9 @@ export class TmuxBackend implements PaneBackend {
       : await runTmuxInUserSession(args)
 
     if (result.code !== 0) {
-      logError(
-        new Error(
-          `[TmuxBackend] Failed to get pane count for ${target} (exit ${result.code}): ${result.stderr}`,
-        ),
+      logForDebugging(
+        `[TmuxBackend] Failed to get pane count for ${target} (exit ${result.code}): ${result.stderr}`,
+        { level: 'error' },
       )
       return null
     }

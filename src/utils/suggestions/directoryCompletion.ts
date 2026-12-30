@@ -2,8 +2,8 @@ import { LRUCache } from 'lru-cache'
 import { basename, dirname, join, sep } from 'path'
 import type { SuggestionItem } from 'src/components/PromptInput/PromptInputFooterSuggestions.js'
 import { getCwd } from 'src/utils/cwd.js'
+import { logForDebugging } from 'src/utils/debug.js'
 import { getFsImplementation } from 'src/utils/fsOperations.js'
-import { logError } from 'src/utils/log.js'
 import { expandPath } from 'src/utils/path.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 // Types
@@ -113,7 +113,10 @@ export async function scanDirectory(
 
     return directories
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Directory completion: failed to scan ${dirPath}: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     return []
   }
 }
@@ -201,7 +204,9 @@ export async function scanDirectoryForPaths(
     pathCache.set(cacheKey, paths)
     return paths
   } catch (error) {
-    logError(error)
+    logForDebugging(`Failed to scan directory for path completion: ${error}`, {
+      level: 'error',
+    })
     return []
   }
 }

@@ -15,7 +15,6 @@ import { checkHasTrustDialogAccepted } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage, toError } from '../errors.js'
 import { getAuthHeaders } from '../http.js'
-import { logError } from '../log.js'
 import { jsonStringify } from '../slowOperations.js'
 import { getClaudeCodeUserAgent } from '../userAgent.js'
 
@@ -138,8 +137,9 @@ export class BigQueryMetricsExporter implements PushMetricExporter {
       )
       resultCallback({ code: ExportResultCode.SUCCESS })
     } catch (error) {
-      logForDebugging(`BigQuery metrics export failed: ${errorMessage(error)}`)
-      logError(error)
+      logForDebugging(`BigQuery metrics export failed: ${errorMessage(error)}`, {
+        level: 'error',
+      })
       resultCallback({
         code: ExportResultCode.FAILED,
         error: toError(error),
