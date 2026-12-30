@@ -67,7 +67,7 @@ const CommandFrontmatterSchema = lazySchema(() =>
   }),
 )
 
-const SkillFrontmatterSchema = lazySchema(() =>
+export const SkillFrontmatterSchema = lazySchema(() =>
   CommandFrontmatterSchema().extend({
     when_to_use: text()
       .optional()
