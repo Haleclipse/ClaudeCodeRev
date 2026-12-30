@@ -6,6 +6,9 @@ import { getInitialSettings } from '../../utils/settings/settings.js'
 export const SKILL_BUDGET_CONTEXT_PERCENT = 0.01
 export const CHARS_PER_TOKEN = 4
 
+// Context window assumed when the caller gives none
+const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000
+
 // Default per-entry hard cap (skillListingMaxDescChars). The listing is for
 // discovery only — the Skill tool loads full content on invoke, so verbose
 // whenToUse strings waste turn-1 cache_creation tokens without improving match
@@ -33,7 +36,10 @@ export function getCharBudget(
     return Number(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET)
   }
   const fraction = getSkillListingBudgetFraction()
-  const budget = (contextWindowTokens ?? 200_000) * bytesPerToken * fraction
+  const budget =
+    (contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) *
+    bytesPerToken *
+    fraction
   return Math.max(1, Math.floor(budget))
 }
 
