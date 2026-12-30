@@ -10,8 +10,7 @@ import { expandEnvVarsInString } from '../../services/mcp/envExpansion.js'
 import type { LoadedPlugin, PluginError } from '../../types/plugin.js'
 import { uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
-import { isENOENT, toError } from '../errors.js'
-import { logError } from '../log.js'
+import { isENOENT } from '../errors.js'
 import { jsonParse } from '../slowOperations.js'
 import { getPluginDataDir } from './pluginDirectories.js'
 import {
@@ -75,7 +74,7 @@ export async function loadPluginLspServers(
       Object.assign(servers, result.data)
     } else {
       const errorMsg = `LSP config validation failed for .lsp.json in plugin ${plugin.name}: ${result.error.message}`
-      logError(new Error(errorMsg))
+      logForDebugging(errorMsg, { level: 'error' })
       errors.push({
         type: 'lsp-config-invalid',
         plugin: plugin.name,
@@ -87,12 +86,12 @@ export async function loadPluginLspServers(
   } catch (error) {
     // .lsp.json is optional, ignore if it doesn't exist
     if (!isENOENT(error)) {
-      const _errorMsg =
+      const errorMsg =
         error instanceof Error
           ? `Failed to read/parse .lsp.json in plugin ${plugin.name}: ${error.message}`
           : `Failed to read/parse .lsp.json file in plugin ${plugin.name}`
 
-      logError(toError(error))
+      logForDebugging(errorMsg, { level: 'error' })
 
       errors.push({
         type: 'lsp-config-invalid',
@@ -144,8 +143,7 @@ async function loadLspServersFromManifest(
       const validatedPath = validatePathWithinPlugin(plugin.path, decl)
       if (!validatedPath) {
         const securityMsg = `Security: Path traversal attempt blocked in plugin ${plugin.name}: ${decl}`
-        logError(new Error(securityMsg))
-        logForDebugging(securityMsg, { level: 'warn' })
+        logForDebugging(securityMsg, { level: 'error' })
         errors.push({
           type: 'lsp-config-invalid',
           plugin: plugin.name,
@@ -169,7 +167,7 @@ async function loadLspServersFromManifest(
           Object.assign(servers, result.data)
         } else {
           const errorMsg = `LSP config validation failed for ${decl} in plugin ${plugin.name}: ${result.error.message}`
-          logError(new Error(errorMsg))
+          logForDebugging(errorMsg, { level: 'error' })
           errors.push({
             type: 'lsp-config-invalid',
             plugin: plugin.name,
@@ -179,12 +177,12 @@ async function loadLspServersFromManifest(
           })
         }
       } catch (error) {
-        const _errorMsg =
+        const errorMsg =
           error instanceof Error
             ? `Failed to read/parse LSP config from ${decl} in plugin ${plugin.name}: ${error.message}`
             : `Failed to read/parse LSP config file ${decl} in plugin ${plugin.name}`
 
-        logError(toError(error))
+        logForDebugging(errorMsg, { level: 'error' })
 
         errors.push({
           type: 'lsp-config-invalid',
@@ -205,7 +203,7 @@ async function loadLspServersFromManifest(
           servers[serverName] = result.data
         } else {
           const errorMsg = `LSP config validation failed for inline server "${serverName}" in plugin ${plugin.name}: ${result.error.message}`
-          logError(new Error(errorMsg))
+          logForDebugging(errorMsg, { level: 'error' })
           errors.push({
             type: 'lsp-config-invalid',
             plugin: plugin.name,
@@ -290,8 +288,7 @@ export function resolvePluginLspEnvironment(
   if (allMissingVars.length > 0) {
     const uniqueMissingVars = uniq(allMissingVars)
     const warnMsg = `Missing environment variables in plugin LSP config: ${uniqueMissingVars.join(', ')}`
-    logError(new Error(warnMsg))
-    logForDebugging(warnMsg, { level: 'warn' })
+    logForDebugging(warnMsg, { level: 'error' })
   }
 
   return resolved

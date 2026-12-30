@@ -15,7 +15,6 @@ import { join } from 'path'
 import { logForDebugging } from '../debug.js'
 import { errorMessage, getErrnoCode } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
-import { logError } from '../log.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
 import { getPluginsDirectory } from './pluginDirectories.js'
@@ -168,7 +167,10 @@ async function saveInstallCountsCache(
     await rename(tempPath, cachePath)
     logForDebugging('Install counts cache saved successfully')
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Failed to save install counts cache: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
     // Clean up temp file if it exists
     try {
       await unlink(tempPath)
@@ -255,8 +257,9 @@ export async function getInstallCounts(): Promise<Map<string, number> | null> {
     return map
   } catch (error) {
     // Log error and return null so UI can hide counts
-    logError(error)
-    logForDebugging(`Failed to fetch install counts: ${errorMessage(error)}`)
+    logForDebugging(`Failed to fetch install counts: ${errorMessage(error)}`, {
+      level: 'error',
+    })
     return null
   }
 }

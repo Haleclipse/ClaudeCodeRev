@@ -162,8 +162,6 @@ export function loadMcpServerUserConfig(
     )
     return { ...nonSensitive, ...sensitive }
   } catch (error) {
-    const errorObj = toError(error)
-    logError(errorObj)
     logForDebugging(
       `Failed to load user config for ${pluginId}/${serverName}: ${error}`,
       { level: 'error' },
@@ -333,7 +331,10 @@ export async function saveMcpServerUserConfig(
     )
   } catch (error) {
     const errorObj = toError(error)
-    logError(errorObj)
+    logForDebugging(
+      `Failed to save user config for ${pluginId}/${serverName}: ${errorObj.message}`,
+      { level: 'error' },
+    )
     throw new Error(
       `Failed to save user configuration for ${pluginId}/${serverName}: ${errorObj.message}`,
     )
@@ -453,8 +454,6 @@ async function loadCacheMetadata(
   } catch (error) {
     const code = getErrnoCode(error)
     if (code === 'ENOENT') return null
-    const errorObj = toError(error)
-    logError(errorObj)
     logForDebugging(`Failed to load MCPB cache metadata: ${error}`, {
       level: 'error',
     })
@@ -536,7 +535,9 @@ async function downloadMcpb(
     const fullError = new Error(
       `Failed to download MCPB file from ${url}: ${errorMsg}`,
     )
-    logError(fullError)
+    logForDebugging(`Failed to download MCPB file from ${url}: ${errorMsg}`, {
+      level: 'error',
+    })
     throw fullError
   }
 }
@@ -820,7 +821,7 @@ export async function loadMcpbFile(
     } catch (error) {
       if (isENOENT(error)) {
         const err = new Error(`MCPB file not found: ${localPath}`)
-        logError(err)
+        logForDebugging(`MCPB file not found: ${localPath}`, { level: 'error' })
         throw err
       }
       throw error
@@ -845,7 +846,9 @@ export async function loadMcpbFile(
   const manifestData = unzipped['manifest.json']
   if (!manifestData) {
     const error = new Error('No manifest.json found in MCPB file')
-    logError(error)
+    logForDebugging(`No manifest.json found in MCPB file: ${mcpbFilePath}`, {
+      level: 'error',
+    })
     throw error
   }
 

@@ -14,8 +14,6 @@ import { logEvent } from '../../services/analytics/index.js'
 import { getGlobalConfig, saveGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
-import { toError } from '../errors.js'
-import { logError } from '../log.js'
 import { checkGitAvailable, markGitUnavailable } from './gitAvailability.js'
 import {
   addMarketplaceSource,
@@ -309,10 +307,6 @@ export async function checkAndInstallOfficialMarketplace(): Promise<OfficialMark
         }))
       } catch (saveError) {
         configSaveFailed = true
-        // Log the error properly so it gets tracked
-        const configError = toError(saveError)
-        logError(configError)
-
         logForDebugging(
           `Failed to save marketplace auto-install git_unavailable state: ${saveError}`,
           { level: 'error' },
@@ -389,7 +383,6 @@ export async function checkAndInstallOfficialMarketplace(): Promise<OfficialMark
       `Failed to auto-install official marketplace: ${errorMessage}`,
       { level: 'error' },
     )
-    logError(toError(error))
 
     const retryCount =
       (config.officialMarketplaceAutoInstallRetryCount || 0) + 1
@@ -410,10 +403,6 @@ export async function checkAndInstallOfficialMarketplace(): Promise<OfficialMark
       }))
     } catch (saveError) {
       configSaveFailed = true
-      // Log the error properly so it gets tracked
-      const configError = toError(saveError)
-      logError(configError)
-
       logForDebugging(
         `Failed to save marketplace auto-install failure state: ${saveError}`,
         { level: 'error' },

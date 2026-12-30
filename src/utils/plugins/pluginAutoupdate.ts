@@ -18,7 +18,6 @@ import type { PluginError } from '../../types/plugin.js'
 import { shouldSkipPluginAutoupdate } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
-import { logError } from '../log.js'
 import { sleep } from '../sleep.js'
 import {
   getPendingUpdatesDetails,
@@ -360,7 +359,9 @@ export function autoUpdateMarketplacesAndPluginsInBackground(): Promise<void> {
         }
       }
     } catch (error) {
-      logError(error)
+      logForDebugging(`Plugin autoupdate: failed: ${errorMessage(error)}`, {
+        level: 'error',
+      })
     }
   })()
 }

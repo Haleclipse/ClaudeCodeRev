@@ -1574,7 +1574,10 @@ async function loadAndCacheMarketplace(
             lastError = toError(err)
 
             // Log SSH failure for monitoring
-            logError(lastError)
+            logForDebugging(
+              `SSH clone failed for ${source.repo}: ${lastError.message}`,
+              { level: 'error' },
+            )
 
             // SSH failed despite being configured, try HTTPS fallback
             safeCallProgress(
@@ -1605,7 +1608,10 @@ async function loadAndCacheMarketplace(
               lastError = toError(httpsErr)
 
               // Log HTTPS failure for monitoring (both SSH and HTTPS failed)
-              logError(lastError)
+              logForDebugging(
+                `Failed to clone marketplace repo ${source.repo} via HTTPS after SSH fallback: ${lastError.message}`,
+                { level: 'error' },
+              )
             }
           }
         } else {
@@ -1633,7 +1639,10 @@ async function loadAndCacheMarketplace(
 
             // Always try SSH as fallback for ANY HTTPS failure
             // Log HTTPS failure for monitoring
-            logError(lastError)
+            logForDebugging(
+              `HTTPS git clone failed for marketplace ${source.repo}: ${lastError.message}`,
+              { level: 'error' },
+            )
 
             // HTTPS failed, try SSH as fallback
             safeCallProgress(
@@ -1664,7 +1673,10 @@ async function loadAndCacheMarketplace(
               lastError = toError(sshErr)
 
               // Log SSH failure for monitoring (both HTTPS and SSH failed)
-              logError(lastError)
+              logForDebugging(
+                `SSH clone fallback also failed for ${source.repo}: ${lastError.message}`,
+                { level: 'error' },
+              )
             }
           }
         }
@@ -2117,9 +2129,9 @@ export async function removeMarketplaceSource(name: string): Promise<void> {
     if (needsUpdate) {
       const result = updateSettingsForSource(source, updates)
       if (result.error) {
-        logError(result.error)
         logForDebugging(
           `Failed to clean up marketplace '${name}' from ${source} settings: ${result.error.message}`,
+          { level: 'error' },
         )
       } else {
         logForDebugging(

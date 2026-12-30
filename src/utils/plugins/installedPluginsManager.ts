@@ -20,6 +20,7 @@ import {
   errorMessage,
   getErrnoCode,
   isENOENT,
+  isSystemError,
   toError,
 } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
@@ -390,8 +391,10 @@ function saveInstalledPluginsV2(data: InstalledPluginsFileV2): void {
       `Saved ${Object.keys(data.plugins).length} installed plugins to ${filePath}`,
     )
   } catch (error) {
-    const _errorMsg = errorMessage(error)
-    logError(toError(error))
+    logForDebugging(
+      `Failed to save installed_plugins.json to ${filePath}: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
     throw error
   }
 }
@@ -729,7 +732,14 @@ export async function initializeVersionedPlugins(): Promise<void> {
   try {
     await migrateFromEnabledPlugins()
   } catch (error) {
-    logError(error)
+    if (isSystemError(error)) {
+      logForDebugging(
+        `Plugin migration skipped (fs error): ${errorMessage(error)}`,
+        { level: 'error' },
+      )
+    } else {
+      logError(error)
+    }
   }
 
   // Step 3: Initialize in-memory session state
