@@ -28,21 +28,6 @@ import { applySandboxToSettings } from './sandboxSettings.js'
 /** Time a closed subprocess gets to exit on its own before SIGTERM */
 const SIGTERM_DELAY_MS = 2000
 
-/**
- * Why spawning `executable` failed with ENOENT: the file is there but could not
- * be launched, or it is missing.
- */
-function describeSpawnENOENT(executable: string, native: boolean): string {
-  if (existsSync(executable)) {
-    return native
-      ? `Claude Code native binary at ${executable} exists but failed to launch.`
-      : `Claude Code executable at ${executable} exists but failed to launch.`
-  }
-  return native
-    ? `Claude Code native binary not found at ${executable}. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.`
-    : `Claude Code executable not found at ${executable}. Is options.pathToClaudeCodeExecutable set?`
-}
-
 const activeProcesses = new Set<SpawnedProcess>()
 let exitHandlerRegistered = false
 
@@ -66,6 +51,21 @@ function isNativeBinary(executablePath: string): boolean {
   return !scriptExtensions.some(extension =>
     executablePath.endsWith(extension),
   )
+}
+
+/**
+ * Why spawning `executable` failed with ENOENT: the file is there but could not
+ * be launched, or it is missing.
+ */
+function describeSpawnENOENT(executable: string, native: boolean): string {
+  if (existsSync(executable)) {
+    return native
+      ? `Claude Code native binary at ${executable} exists but failed to launch.`
+      : `Claude Code executable at ${executable} exists but failed to launch.`
+  }
+  return native
+    ? `Claude Code native binary not found at ${executable}. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.`
+    : `Claude Code executable not found at ${executable}. Is options.pathToClaudeCodeExecutable set?`
 }
 
 export type ProcessTransportOptions = Omit<
