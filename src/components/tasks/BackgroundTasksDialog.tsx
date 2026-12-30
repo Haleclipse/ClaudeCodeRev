@@ -346,7 +346,7 @@ export function BackgroundTasksDialog({
 
     if (e.key === 'left') {
       e.preventDefault()
-      onDone('Background tasks dialog dismissed', { display: 'system' })
+      onDone('Background tasks dialog dismissed', { display: 'skip' })
       return
     }
 
@@ -471,7 +471,7 @@ export function BackgroundTasksDialog({
         // If we skipped the list on mount, close the dialog entirely.
         if (skippedListOnMount.current) {
           onDoneEvent('Background tasks dialog dismissed', {
-            display: 'system',
+            display: 'skip',
           })
         } else {
           setViewState({ mode: 'list' })
@@ -494,7 +494,7 @@ export function BackgroundTasksDialog({
     if (onBack) {
       onBack()
     } else if (skippedListOnMount.current && allSelectableItems.length <= 1) {
-      onDone('Background tasks dialog dismissed', { display: 'system' })
+      onDone('Background tasks dialog dismissed', { display: 'skip' })
     } else {
       skippedListOnMount.current = false
       setViewState({ mode: 'list' })
@@ -634,7 +634,7 @@ export function BackgroundTasksDialog({
             task={task}
             onDone={() =>
               onDone('Background tasks dialog dismissed', {
-                display: 'system',
+                display: 'skip',
               })
             }
             onBack={goBackToList}
@@ -729,7 +729,7 @@ export function BackgroundTasksDialog({
   ]
 
   const handleCancel = () =>
-    onDone('Background tasks dialog dismissed', { display: 'system' })
+    onDone('Background tasks dialog dismissed', { display: 'skip' })
 
   return (
     <Box
