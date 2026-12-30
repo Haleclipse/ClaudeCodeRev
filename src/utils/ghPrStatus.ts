@@ -12,6 +12,7 @@ import { atomicWriteFile } from './atomicWrite.js'
 import { limit } from './concurrency.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
+import { getErrnoCode } from './errors.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import {
   getBranch,
@@ -237,6 +238,8 @@ async function fetchPrStatusViaRest(
       },
       redirect: 'manual',
       signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+      // No connection reuse
+      keepalive: false,
     })
     if (response.status === 304) {
       // The cached PR still holds
@@ -275,6 +278,9 @@ async function fetchPrStatusViaRest(
     logFeatureBad('github_pr_status_direct', 'fetch_threw', {
       error_name: ((error as Error)?.name ??
         'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      errno_code: (getErrnoCode(error) ??
+        getErrnoCode((error as Error)?.cause) ??
+        '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     return null
   }
@@ -345,6 +351,7 @@ async function fetchReviewDecision(
       body,
       redirect: 'error',
       signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+      keepalive: false,
     })
     if (!response.ok) return null
     const parsed = reviewDecisionSchema().safeParse(await response.json())
