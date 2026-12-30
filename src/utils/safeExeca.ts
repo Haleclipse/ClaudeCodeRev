@@ -34,24 +34,6 @@ export async function execaSafe(
   return execa(file, args, options)
 }
 
-/** Synchronous execaSafe. */
-export function execaSyncSafe(
-  file: string,
-  args: readonly string[] = [],
-  options?: SyncOptions,
-): ExecaSyncReturnValue {
-  if (isWindows()) {
-    const resolved = resolveWindowsExecutable(file)
-    if (resolved === null) {
-      throw new Error(
-        `Command '${file}' not found or is in an unsafe location (current directory)`,
-      )
-    }
-    return execaSync(resolved, args, options)
-  }
-  return execaSync(file, args, options)
-}
-
 /**
  * Run a shell command line (`shell: true`). The shell does its own command
  * lookup, so there is no executable to pre-resolve here.

@@ -1,6 +1,6 @@
 import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import { feature } from 'bun:bundle'
-import React, { useContext, useState } from 'react'
+import React, { Suspense, use, useContext, useState } from 'react'
 import { ERROR_MESSAGE_USER_ABORT } from 'src/services/compact/compact.js'
 import { isRateLimitErrorMessage } from 'src/services/rateLimitMessages.js'
 import {
@@ -60,18 +60,23 @@ type Props = {
   messageUuid?: string
 }
 
-function InvalidApiKeyMessage(): React.ReactNode {
-  const isKeychainLocked = isMacOsKeychainLocked()
+function KeychainLockedHint(): React.ReactNode {
+  if (!use(isMacOsKeychainLocked())) {
+    return null
+  }
+  return (
+    <Text dimColor>· Run in another terminal: security unlock-keychain</Text>
+  )
+}
 
+function InvalidApiKeyMessage(): React.ReactNode {
   return (
     <MessageResponse>
       <Box flexDirection="column">
         <Text color="error">{INVALID_API_KEY_ERROR_MESSAGE}</Text>
-        {isKeychainLocked && (
-          <Text dimColor>
-            · Run in another terminal: security unlock-keychain
-          </Text>
-        )}
+        <Suspense fallback={null}>
+          <KeychainLockedHint />
+        </Suspense>
       </Box>
     </MessageResponse>
   )

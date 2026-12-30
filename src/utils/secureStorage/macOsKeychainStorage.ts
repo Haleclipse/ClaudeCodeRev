@@ -1,7 +1,7 @@
 import { logForDebugging } from '../debug.js'
 import { execFileNoThrow } from '../execFileNoThrow.js'
-import { execSyncWithDefaults_DEPRECATED } from '../execFileNoThrowPortable.js'
-import { execaSafe, execaSyncSafe } from '../safeExeca.js'
+import { execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING } from '../execFileNoThrowPortable.js'
+import { execaSafe } from '../safeExeca.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import {
   CREDENTIALS_SERVICE_SUFFIX,
@@ -40,7 +40,7 @@ export const macOsKeychainStorage = {
         CREDENTIALS_SERVICE_SUFFIX,
       )
       const username = getUsername()
-      const result = execSyncWithDefaults_DEPRECATED(
+      const result = execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(
         `security find-generic-password -a "${username}" -w -s "${storageServiceName}"`,
         { timeout: SECURITY_TIMEOUT_MS },
       )
@@ -212,7 +212,11 @@ async function doReadAsync(): Promise<SecureStorageData | null> {
     const { stdout, code } = await execFileNoThrow(
       'security',
       ['find-generic-password', '-a', username, '-w', '-s', storageServiceName],
-      { useCwd: false, preserveOutputOnError: false },
+      {
+        useCwd: false,
+        preserveOutputOnError: false,
+        timeout: SECURITY_TIMEOUT_MS,
+      },
     )
     if (code === 0 && stdout) {
       return jsonParse(stdout.trim())
@@ -223,37 +227,34 @@ async function doReadAsync(): Promise<SecureStorageData | null> {
   return null
 }
 
-let keychainLockedCache: boolean | undefined
+let keychainLockedCache: Promise<boolean> | undefined
 
 /**
  * Checks if the macOS keychain is locked.
- * Returns true if on macOS and keychain is locked (exit code 36 from security show-keychain-info).
+ * Resolves true if on macOS and keychain is locked (exit code 36 from security show-keychain-info).
  * This commonly happens in SSH sessions where the keychain isn't automatically unlocked.
  *
- * Cached for process lifetime — execaSync('security', ...) is a ~27ms sync
- * subprocess spawn, and this is called from render (AssistantTextMessage).
- * During virtual-scroll remounts on sessions with "Not logged in" messages,
- * each remount re-spawned security(1), adding 27ms/message to the commit.
+ * The promise is cached for process lifetime — this is called from render
+ * (AssistantTextMessage), and during virtual-scroll remounts on sessions with
+ * "Not logged in" messages each remount would otherwise re-spawn security(1).
  * Keychain lock state doesn't change during a CLI session.
  */
-export function isMacOsKeychainLocked(): boolean {
+export function isMacOsKeychainLocked(): Promise<boolean> {
   if (keychainLockedCache !== undefined) return keychainLockedCache
   // Only check on macOS
   if (process.platform !== 'darwin') {
-    keychainLockedCache = false
-    return false
+    keychainLockedCache = Promise.resolve(false)
+    return keychainLockedCache
   }
 
-  try {
-    const result = execaSyncSafe('security', ['show-keychain-info'], {
-      reject: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+  keychainLockedCache = execaSafe('security', ['show-keychain-info'], {
+    reject: false,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: SECURITY_TIMEOUT_MS,
+  })
     // Exit code 36 indicates the keychain is locked
-    keychainLockedCache = result.exitCode === 36
-  } catch {
+    .then(result => result.exitCode === 36)
     // If the command fails for any reason, assume keychain is not locked
-    keychainLockedCache = false
-  }
+    .catch(() => false)
   return keychainLockedCache
 }

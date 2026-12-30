@@ -73,7 +73,7 @@ import {
   isRunningOnHomespace,
 } from './envUtils.js'
 import { errorMessage } from './errors.js'
-import { execSyncWithDefaults_DEPRECATED } from './execFileNoThrow.js'
+import { execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING } from './execFileNoThrow.js'
 import { fetchTlsFingerprint } from './gatewayTls.js'
 import * as lockfile from './lockfile.js'
 import { logError } from './log.js'
@@ -1243,7 +1243,7 @@ export const getApiKeyFromConfigOrMacOSKeychain = memoize(
       } else {
         const storageServiceName = getMacOsKeychainStorageServiceName()
         try {
-          const result = execSyncWithDefaults_DEPRECATED(
+          const result = execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(
             `security find-generic-password -a "${getUsername()}" -w -s "${storageServiceName}"`,
           )
           if (result) {

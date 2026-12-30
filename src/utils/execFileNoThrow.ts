@@ -7,7 +7,7 @@ import { getCwd } from '../utils/cwd.js'
 import { logError } from './log.js'
 import { resolveWindowsExecutable } from './windowsExecutable.js'
 
-export { execSyncWithDefaults_DEPRECATED } from './execFileNoThrowPortable.js'
+export { execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING } from './execFileNoThrowPortable.js'
 
 const MS_IN_SECOND = 1000
 const SECONDS_IN_MINUTE = 60

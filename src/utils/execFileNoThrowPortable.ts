@@ -17,12 +17,14 @@ type ExecSyncOptions = {
  * @deprecated Use `execa` directly with `{ shell: true, reject: false }` for non-blocking execution.
  * Sync exec calls block the event loop and cause performance issues.
  */
-export function execSyncWithDefaults_DEPRECATED(command: string): string | null
+export function execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(
+  command: string,
+): string | null
 /**
  * @deprecated Use `execa` directly with `{ shell: true, reject: false }` for non-blocking execution.
  * Sync exec calls block the event loop and cause performance issues.
  */
-export function execSyncWithDefaults_DEPRECATED(
+export function execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(
   command: string,
   options: ExecSyncOptions,
 ): string | null
@@ -30,7 +32,7 @@ export function execSyncWithDefaults_DEPRECATED(
  * @deprecated Use `execa` directly with `{ shell: true, reject: false }` for non-blocking execution.
  * Sync exec calls block the event loop and cause performance issues.
  */
-export function execSyncWithDefaults_DEPRECATED(
+export function execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(
   command: string,
   abortSignal: AbortSignal,
   timeout?: number,
@@ -39,7 +41,7 @@ export function execSyncWithDefaults_DEPRECATED(
  * @deprecated Use `execa` directly with `{ shell: true, reject: false }` for non-blocking execution.
  * Sync exec calls block the event loop and cause performance issues.
  */
-export function execSyncWithDefaults_DEPRECATED(
+export function execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(
   command: string,
   optionsOrAbortSignal?: ExecSyncOptions | AbortSignal,
   timeout = 10 * SECONDS_IN_MINUTE * MS_IN_SECOND,

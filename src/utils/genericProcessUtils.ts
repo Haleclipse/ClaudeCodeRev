@@ -1,6 +1,6 @@
 import {
   execFileNoThrowWithCwd,
-  execSyncWithDefaults_DEPRECATED,
+  execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING,
 } from './execFileNoThrow.js'
 // Side-effect import; no visible usage.
 import './fsOperations.js'
@@ -133,7 +133,7 @@ export function getProcessCommand(pid: string | number): string | null {
         ? `powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \\"ProcessId=${pidStr}\\").CommandLine"`
         : `ps -o command= -p ${pidStr}`
 
-    const result = execSyncWithDefaults_DEPRECATED(command, { timeout: 1000 })
+    const result = execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(command, { timeout: 1000 })
     return result ? result.trim() : null
   } catch {
     return null
@@ -147,7 +147,7 @@ export function getProcessCommand(pid: string | number): string | null {
  */
 export function getProcessStartTokenSync(pid: number): string | undefined {
   try {
-    const result = execSyncWithDefaults_DEPRECATED(
+    const result = execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(
       `LC_ALL=C TZ=UTC ps -o lstart= -p ${pid}`,
       { timeout: 1000 },
     )
@@ -281,7 +281,7 @@ export function getChildPids(pid: string | number): number[] {
         ? `powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \\"ParentProcessId=${pidStr}\\").ProcessId"`
         : `pgrep -P ${pidStr}`
 
-    const result = execSyncWithDefaults_DEPRECATED(command, { timeout: 1000 })
+    const result = execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(command, { timeout: 1000 })
     if (!result) {
       return []
     }
