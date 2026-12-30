@@ -14,11 +14,7 @@ import { capitalize } from '../utils/stringUtils.js'
 import { isBackgroundAgentsDisabled } from './fleetOptOut.js'
 
 export function isAgentsFleetEnabled(): boolean {
-  return (
-    !isBackgroundAgentsDisabled() &&
-    (isEssentialTrafficOnly() ||
-      getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false))
-  )
+  return !isBackgroundAgentsDisabled()
 }
 
 /**
