@@ -72,26 +72,49 @@ function buildConversationChain(entries: any[]): any[] {
   const byUuid = new Map<string, any>()
   for (const entry of entries) byUuid.set(entry.uuid, entry)
 
-  // Splice each compaction's preserved segment back into the chain
+  // Splice each compaction's preserved messages back into the chain: by the
+  // ordered preservedMessages list when recorded, else by preservedSegment
   for (const entry of byUuid.values()) {
     if (entry.type !== 'system' || entry.subtype !== 'compact_boundary') {
       continue
     }
+    const preserved = entry.compactMetadata?.preservedMessages
     const segment = entry.compactMetadata?.preservedSegment
-    if (!segment) continue
-    const head = byUuid.get(segment.headUuid)
-    if (head) {
-      byUuid.set(segment.headUuid, {
-        ...head,
-        parentUuid: segment.anchorUuid,
-      })
-    }
-    for (const [uuid, child] of byUuid) {
+    if (preserved) {
       if (
-        child.parentUuid === segment.anchorUuid &&
-        uuid !== segment.headUuid
+        preserved.uuids.length === 0 ||
+        preserved.uuids.some((uuid: string) => !byUuid.has(uuid))
       ) {
-        byUuid.set(uuid, { ...child, parentUuid: segment.tailUuid })
+        continue
+      }
+      let parentUuid = preserved.anchorUuid
+      for (const uuid of preserved.uuids) {
+        const message = byUuid.get(uuid)
+        byUuid.set(uuid, { ...message, parentUuid })
+        parentUuid = uuid
+      }
+      const headUuid = preserved.uuids[0],
+        tailUuid = preserved.uuids.at(-1)
+      for (const [uuid, child] of byUuid) {
+        if (child.parentUuid === preserved.anchorUuid && uuid !== headUuid) {
+          byUuid.set(uuid, { ...child, parentUuid: tailUuid })
+        }
+      }
+    } else if (segment) {
+      const head = byUuid.get(segment.headUuid)
+      if (head) {
+        byUuid.set(segment.headUuid, {
+          ...head,
+          parentUuid: segment.anchorUuid,
+        })
+      }
+      for (const [uuid, child] of byUuid) {
+        if (
+          child.parentUuid === segment.anchorUuid &&
+          uuid !== segment.headUuid
+        ) {
+          byUuid.set(uuid, { ...child, parentUuid: segment.tailUuid })
+        }
       }
     }
   }

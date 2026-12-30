@@ -258,7 +258,7 @@ async function getTranscriptStats(): Promise<{
     // skipped at the fd level so peak scales with output, not file size. The
     // one surviving attr-snap at EOF is a no-op for the count functions
     // (neither checks type === 'attribution-snapshot'). When the last
-    // boundary has preservedSegment the reader returns full (no truncate);
+    // boundary has preserved messages the reader returns full (no truncate);
     // the findLastIndex below still slices to post-boundary.
     const scan = await readTranscriptForLoad(filePath, fileSize)
     const buf = scan.postBoundaryBuf

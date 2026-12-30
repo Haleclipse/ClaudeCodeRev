@@ -68,7 +68,7 @@ import type {
 } from '../types/message.js'
 import type { QueueOperationMessage } from '../types/messageQueueTypes.js'
 import type { PermissionMode } from '../types/permissions.js'
-import { uniq } from './array.js'
+import { count, uniq } from './array.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import {
   envSessionKind,
@@ -2269,18 +2269,72 @@ export function removeExtraFields(
 }
 
 /**
+ * The preserved messages of a compact boundary, oldest first: the recorded
+ * preservedMessages list when the boundary has one, else the tail→head walk of
+ * preservedSegment over parentUuid. Undefined when the boundary preserves
+ * nothing or the walk broke (which is logged).
+ */
+function getPreservedMessageList(
+  metadata: SystemCompactBoundaryMessage['compactMetadata'],
+  messages: Map<UUID, TranscriptMessage>,
+):
+  | {
+      preserved: { anchorUuid: UUID; uuids: UUID[] }
+      source: 'list' | 'walk'
+    }
+  | undefined {
+  if (metadata.preservedMessages) {
+    return { preserved: metadata.preservedMessages, source: 'list' }
+  }
+  const segment = metadata.preservedSegment as
+    | { headUuid: UUID; anchorUuid: UUID; tailUuid: UUID }
+    | undefined
+  if (!segment) return
+
+  const walkSeen = new Set<UUID>()
+  const uuids: UUID[] = []
+  let cur = messages.get(segment.tailUuid)
+  while (cur && !walkSeen.has(cur.uuid)) {
+    walkSeen.add(cur.uuid)
+    uuids.push(cur.uuid)
+    if (cur.uuid === segment.headUuid) {
+      uuids.reverse()
+      return {
+        preserved: { anchorUuid: segment.anchorUuid, uuids },
+        source: 'walk',
+      }
+    }
+    cur = cur.parentUuid ? messages.get(cur.parentUuid) : undefined
+  }
+  // tail→head walk broke — a UUID in the preserved segment isn't in the
+  // transcript. Known cause: mid-turn-yielded attachment pushed to
+  // mutableMessages but never recordTranscript'd (SDK subprocess restarted
+  // before next turn's qe:420 flush).
+  logEvent('tengu_relink_walk_broken', {
+    source: 'walk' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    tailInTranscript: messages.has(segment.tailUuid),
+    headInTranscript: messages.has(segment.headUuid),
+    anchorInTranscript: messages.has(segment.anchorUuid),
+    walkSteps: walkSeen.size,
+    transcriptSize: messages.size,
+  })
+  return
+}
+
+/**
  * Splice the preserved segment back into the chain after compaction.
  *
  * Preserved messages exist in the JSONL with their ORIGINAL pre-compact
- * parentUuids (recordTranscript dedup-skipped them — can't rewrite).
- * The internal chain (keep[i+1]→keep[i]) is intact; only endpoints need
- * patching: head→anchor, and anchor's other children→tail. Anchor is the
- * last summary for suffix-preserving, boundary itself for prefix-preserving.
+ * parentUuids (recordTranscript dedup-skipped them — can't rewrite). The
+ * preserved uuids are linked in order: the first to the anchor, each next one
+ * to the one before it; anchor's other children move to the last one. Anchor
+ * is the last summary for suffix-preserving, boundary itself for
+ * prefix-preserving.
  *
- * Only the LAST seg-boundary is relinked — earlier segs were summarized
- * into it. Everything physically before the absolute-last boundary (except
- * preservedUuids) is deleted, which handles all multi-boundary shapes
- * without special-casing.
+ * Only the LAST boundary with preserved messages is relinked — earlier ones
+ * were summarized into it. Everything physically before the absolute-last
+ * boundary (except the preserved uuids) is deleted, which handles all
+ * multi-boundary shapes without special-casing.
  *
  * Mutates the Map in place. Returns the preserved tail's uuid when a live
  * segment was relinked, else undefined.
@@ -2288,13 +2342,11 @@ export function removeExtraFields(
 function applyPreservedSegmentRelinks(
   messages: Map<UUID, TranscriptMessage>,
 ): UUID | undefined {
-  type Seg = NonNullable<
-    SystemCompactBoundaryMessage['compactMetadata']['preservedSegment']
-  >
-
-  // Find the absolute-last boundary and the last seg-boundary (can differ:
-  // manual /compact after reactive compact → seg is stale).
-  let lastSeg: Seg | undefined
+  // Find the absolute-last boundary and the last one with preserved messages
+  // (can differ: manual /compact after reactive compact → seg is stale).
+  let lastMetadata:
+    | SystemCompactBoundaryMessage['compactMetadata']
+    | undefined
   let lastSegBoundaryIdx = -1
   let absoluteLastBoundaryIdx = -1
   const entryIndex = new Map<UUID, number>()
@@ -2303,73 +2355,63 @@ function applyPreservedSegmentRelinks(
     entryIndex.set(entry.uuid, i)
     if (isCompactBoundaryMessage(entry)) {
       absoluteLastBoundaryIdx = i
-      const seg = entry.compactMetadata?.preservedSegment
-      if (seg) {
-        lastSeg = seg
+      const metadata = entry.compactMetadata
+      if (metadata?.preservedMessages || metadata?.preservedSegment) {
+        lastMetadata = metadata
         lastSegBoundaryIdx = i
       }
     }
     i++
   }
   // No seg anywhere → no-op. findUnresolvedToolUse etc. read the full map.
-  if (!lastSeg) return
+  if (!lastMetadata) return
 
   // Seg stale (no-seg boundary came after): skip relink, still prune at
   // absolute — otherwise the stale preserved chain becomes a phantom leaf.
   const segIsLive = lastSegBoundaryIdx === absoluteLastBoundaryIdx
 
-  // Validate tail→head BEFORE mutating so malformed metadata is a true
-  // no-op (walk stops at headUuid, doesn't need the relink to run first).
-  const preservedUuids = new Set<UUID>()
-  if (segIsLive) {
-    const walkSeen = new Set<UUID>()
-    let cur = messages.get(lastSeg.tailUuid)
-    let reachedHead = false
-    while (cur && !walkSeen.has(cur.uuid)) {
-      walkSeen.add(cur.uuid)
-      preservedUuids.add(cur.uuid)
-      if (cur.uuid === lastSeg.headUuid) {
-        reachedHead = true
-        break
-      }
-      cur = cur.parentUuid ? messages.get(cur.parentUuid) : undefined
-    }
-    if (!reachedHead) {
-      // tail→head walk broke — a UUID in the preserved segment isn't in the
-      // transcript. Returning here skips the prune below, so resume loads
-      // the full pre-compact history. Known cause: mid-turn-yielded
-      // attachment pushed to mutableMessages but never recordTranscript'd
-      // (SDK subprocess restarted before next turn's qe:420 flush).
-      logEvent('tengu_relink_walk_broken', {
-        tailInTranscript: messages.has(lastSeg.tailUuid),
-        headInTranscript: messages.has(lastSeg.headUuid),
-        anchorInTranscript: messages.has(lastSeg.anchorUuid),
-        walkSteps: walkSeen.size,
-        transcriptSize: messages.size,
-      })
-      return
-    }
+  // Resolve the list BEFORE mutating so malformed metadata is a true no-op:
+  // returning here skips the prune below, so resume loads the full
+  // pre-compact history.
+  const found = segIsLive
+    ? getPreservedMessageList(lastMetadata, messages)
+    : undefined
+  if (segIsLive && !found) return
+  const live =
+    found && found.preserved.uuids.length > 0 ? found.preserved : undefined
+  if (live?.uuids.some(uuid => !messages.has(uuid))) {
+    logEvent('tengu_relink_walk_broken', {
+      source:
+        found?.source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      listed: live.uuids.length,
+      present: count(live.uuids, uuid => messages.has(uuid)),
+      anchorInTranscript: messages.has(live.anchorUuid),
+      transcriptSize: messages.size,
+    })
+    return
   }
 
-  if (segIsLive) {
-    const head = messages.get(lastSeg.headUuid)
-    if (head) {
-      messages.set(lastSeg.headUuid, {
-        ...head,
-        parentUuid: lastSeg.anchorUuid,
-      })
+  const orderedUuids = live?.uuids ?? []
+  const preservedUuids = new Set<UUID>(orderedUuids)
+  if (live) {
+    const tailUuid = orderedUuids.at(-1)!
+    let parentUuid = live.anchorUuid
+    for (const uuid of orderedUuids) {
+      const msg = messages.get(uuid)!
+      messages.set(uuid, { ...msg, parentUuid })
+      parentUuid = uuid
     }
     // Tail-splice: anchor's other children → tail. No-op if already pointing
     // at tail (the useLogMessages race case).
     for (const [uuid, msg] of messages) {
-      if (msg.parentUuid === lastSeg.anchorUuid && uuid !== lastSeg.headUuid) {
-        messages.set(uuid, { ...msg, parentUuid: lastSeg.tailUuid })
+      if (msg.parentUuid === live.anchorUuid && uuid !== orderedUuids[0]) {
+        messages.set(uuid, { ...msg, parentUuid: tailUuid })
       }
     }
     // Zero stale usage: on-disk input_tokens reflect pre-compact context
     // (~190K) — stripStaleUsage only patched in-memory copies that were
     // dedup-skipped. Without this, resume → immediate autocompact spiral.
-    for (const uuid of preservedUuids) {
+    for (const uuid of orderedUuids) {
       const msg = messages.get(uuid)
       if (msg?.type !== 'assistant') continue
       messages.set(uuid, {
@@ -2402,7 +2444,7 @@ function applyPreservedSegmentRelinks(
     }
   }
   for (const uuid of toDelete) messages.delete(uuid)
-  return segIsLive ? lastSeg.tailUuid : undefined
+  return orderedUuids.at(-1)
 }
 
 /**
@@ -4105,14 +4147,14 @@ function walkChainBeforeParse(buf: Buffer): Buffer {
  *
  * The first pass indexes message lines (uuid, parentUuid, sidechain flag)
  * without parsing them. The second parses metadata lines plus either every
- * indexed message or — unless `keepAllLeaves` is set or a preserved segment
- * has to be relinked — just the chain from the last main-chain message back to
- * its root.
+ * indexed message or — unless `keepAllLeaves` is set or preserved messages
+ * have to be relinked — just the chain from the last main-chain message back
+ * to its root.
  *
  * - Attribution-snapshot lines are never decoded: only the byte range of the
  *   most recent one is recorded, so the caller can re-read just that line.
- * - A compact_boundary without a preservedSegment drops the index built so
- *   far and forgets any earlier attribution snapshot. The second pass calls
+ * - A compact_boundary without a preservedSegment or preservedMessages drops
+ *   the index built so far and forgets any earlier attribution snapshot. The second pass calls
  *   `onCompactBoundary` (the caller resets its message state) before the
  *   boundary itself is fed to `onEntry`.
  */
@@ -4245,7 +4287,10 @@ function scanTranscriptChunks(
         boundary?.type === 'system' &&
         boundary.subtype === 'compact_boundary'
       ) {
-        if (boundary.compactMetadata?.preservedSegment) {
+        if (
+          boundary.compactMetadata?.preservedSegment ||
+          boundary.compactMetadata?.preservedMessages
+        ) {
           hasPreservedSegment = true
         } else {
           resetOffsets.add(fileOffset)

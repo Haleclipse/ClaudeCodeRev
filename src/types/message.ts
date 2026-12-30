@@ -1,6 +1,7 @@
 // @generated-stub — missing from sourcemap, see scripts/gen-stubs.ts
 // Type definitions inferred from codebase usage patterns
 
+import type { UUID } from 'crypto'
 import type { BetaContentBlock, BetaMessage, BetaUsage, ContentBlockParam, ToolUseBlock, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/index.js'
 
 export type MessageOrigin = 'keyboard' | 'SendUserMessage' | 'queue' | 'hook' | 'agent' | string
@@ -12,6 +13,8 @@ export type CompactMetadata = {
   userContext?: string
   direction?: 'forward' | 'backward'
   preservedSegment?: unknown
+  /** Ordered messagesToKeep UUIDs; readers relink by these over preservedSegment */
+  preservedMessages?: { anchorUuid: UUID; uuids: UUID[] }
   trigger?: string
   preTokens?: number
   postTokens?: number

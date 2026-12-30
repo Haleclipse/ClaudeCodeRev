@@ -553,7 +553,7 @@ function compactBoundaryMarker(): Buffer {
 
 /**
  * Confirm a byte-matched line is a real compact_boundary (marker can appear
- * inside user content) and check for preservedSegment.
+ * inside user content) and check for preservedSegment or preservedMessages.
  */
 function parseBoundaryLine(
   line: string,
@@ -562,13 +562,19 @@ function parseBoundaryLine(
     const parsed = JSON.parse(line) as {
       type?: string
       subtype?: string
-      compactMetadata?: { preservedSegment?: unknown }
+      compactMetadata?: {
+        preservedSegment?: unknown
+        preservedMessages?: unknown
+      }
     }
     if (parsed.type !== 'system' || parsed.subtype !== 'compact_boundary') {
       return null
     }
     return {
-      hasPreservedSegment: Boolean(parsed.compactMetadata?.preservedSegment),
+      hasPreservedSegment: Boolean(
+        parsed.compactMetadata?.preservedSegment ||
+          parsed.compactMetadata?.preservedMessages,
+      ),
     }
   } catch {
     return null

@@ -1101,19 +1101,21 @@ export class QueryEngine {
           firstAssistantMessageAt = Date.now()
         }
         // Before writing a compact boundary, flush any in-memory-only
-        // messages up through the preservedSegment tail. Attachments and
+        // messages up through the preserved tail. Attachments and
         // progress are now recorded inline (their switch cases below), but
-        // this flush still matters for the preservedSegment tail walk.
+        // this flush still matters for relinking the preserved messages.
         // If the SDK subprocess restarts before then (claude-desktop kills
         // between turns), tailUuid points to a never-written message →
-        // applyPreservedSegmentRelinks fails its tail→head walk → returns
-        // without pruning → resume loads full pre-compact history.
+        // applyPreservedSegmentRelinks finds a preserved uuid missing →
+        // returns without pruning → resume loads full pre-compact history.
         if (
           persistSession &&
           message.type === 'system' &&
           message.subtype === 'compact_boundary'
         ) {
-          const tailUuid = message.compactMetadata?.preservedSegment?.tailUuid
+          const tailUuid =
+            message.compactMetadata?.preservedMessages?.uuids.at(-1) ??
+            message.compactMetadata?.preservedSegment?.tailUuid
           if (tailUuid) {
             const tailIdx = this.mutableMessages.findLastIndex(
               m => m.uuid === tailUuid,
