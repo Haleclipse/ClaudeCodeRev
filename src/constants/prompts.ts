@@ -49,7 +49,6 @@ import {
   isLeanPromptEnabled,
 } from '../utils/model/leanPrompt.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
-import { getFastModeModelDisplay } from '../utils/fastMode.js'
 import { feature } from 'bun:bundle'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { shouldUseGlobalCacheScope } from '../utils/betas.js'
@@ -741,7 +740,7 @@ export async function computeSimpleEnvInfo(
       : `Claude Code is available as a CLI in the terminal, desktop app (Mac/Windows), web app (claude.ai/code), and IDE extensions (VS Code, JetBrains).`,
     process.env.USER_TYPE === 'ant' && isUndercover()
       ? null
-      : `Fast mode for Claude Code uses Claude ${getFastModeModelDisplay()} with faster output (it does not downgrade to a smaller model). It can be toggled with /fast and is only available on ${getFastModeModelDisplay()}.`,
+      : `Fast mode for Claude Code uses Claude Opus with faster output (it does not downgrade to a smaller model). It can be toggled with /fast and is available on Opus 4.6 and Opus 4.7.`,
   ].filter(item => item !== null)
 
   return [
@@ -763,7 +762,7 @@ function computeStaticEnvInfo(modelId: string): string {
     cutoff ? `Assistant knowledge cutoff is ${cutoff}.` : null,
     `The most recent Claude model family is Claude 4.X. Model IDs — Opus 4.7: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.opus}', Sonnet 4.6: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.sonnet}', Haiku 4.5: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.haiku}'. When building AI applications, default to the latest and most capable Claude models.`,
     `Claude Code is available as a CLI in the terminal, desktop app (Mac/Windows), web app (claude.ai/code), and IDE extensions (VS Code, JetBrains).`,
-    `Fast mode for Claude Code uses Claude Opus 4.6 with faster output (it does not downgrade to a smaller model). It can be toggled with /fast and is only available on Opus 4.6.`,
+    `Fast mode for Claude Code uses Claude Opus with faster output (it does not downgrade to a smaller model). It can be toggled with /fast and is available on Opus 4.6 and Opus 4.7.`,
   ].filter(item => item !== null)
 
   return [`# Environment`, ...prependBullets(items)].join(`\n`)
