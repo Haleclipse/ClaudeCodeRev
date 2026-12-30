@@ -14,6 +14,8 @@ export type SpinnerState = {
   overrideShimmerColor: keyof Theme | null
   isCompacting: boolean
   compactingHintText: string | null
+  /** When the running compaction started. */
+  compactingStartTime: number | null
 }
 
 const INITIAL_SPINNER_STATE: SpinnerState = {
@@ -23,6 +25,7 @@ const INITIAL_SPINNER_STATE: SpinnerState = {
   overrideShimmerColor: null,
   isCompacting: false,
   compactingHintText: null,
+  compactingStartTime: null,
 }
 
 export const spinnerStore = createStore<SpinnerState>(INITIAL_SPINNER_STATE)
@@ -58,11 +61,25 @@ export function setCompactingState(
   isCompacting: boolean,
   hintText: string | null = null,
 ): void {
-  spinnerStore.setState(prev =>
-    prev.isCompacting === isCompacting && prev.compactingHintText === hintText
-      ? prev
-      : { ...prev, isCompacting, compactingHintText: hintText },
-  )
+  const now = Date.now()
+  spinnerStore.setState(prev => {
+    if (
+      prev.isCompacting === isCompacting &&
+      prev.compactingHintText === hintText
+    ) {
+      return prev
+    }
+    // A new hint keeps the start of the running compaction
+    const compactingStartTime = isCompacting
+      ? (prev.compactingStartTime ?? now)
+      : null
+    return {
+      ...prev,
+      isCompacting,
+      compactingHintText: hintText,
+      compactingStartTime,
+    }
+  })
 }
 
 export function clearSpinnerOverrides(): void {
@@ -71,7 +88,8 @@ export function clearSpinnerOverrides(): void {
     prev.overrideColor === null &&
     prev.overrideShimmerColor === null &&
     !prev.isCompacting &&
-    prev.compactingHintText === null
+    prev.compactingHintText === null &&
+    prev.compactingStartTime === null
       ? prev
       : {
           ...prev,
@@ -80,6 +98,7 @@ export function clearSpinnerOverrides(): void {
           overrideShimmerColor: null,
           isCompacting: false,
           compactingHintText: null,
+          compactingStartTime: null,
         },
   )
 }

@@ -22,17 +22,19 @@ type Props = {
    * Optional color for the empty portion of the bar
    */
   emptyColor?: keyof Theme
+
+  /**
+   * "block" fills with eighth blocks over the empty color as background;
+   * "pill" draws a parallelogram per cell
+   */
+  variant?: 'block' | 'pill'
 }
 
 const BLOCKS = [' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█']
+const PILL_FILLED = '▰'
+const PILL_EMPTY = '▱'
 
-export function ProgressBar({
-  ratio: inputRatio,
-  width,
-  fillColor,
-  emptyColor,
-}: Props): React.ReactNode {
-  const ratio = Math.min(1, Math.max(0, inputRatio))
+const renderBlocks = (ratio: number, width: number): string => {
   const whole = Math.floor(ratio * width)
   const segments = [BLOCKS.at(-1)!.repeat(whole)]
   if (whole < width) {
@@ -45,10 +47,34 @@ export function ProgressBar({
       segments.push(BLOCKS[0]!.repeat(empty))
     }
   }
+  return segments.join('')
+}
+
+const clampRatio = (ratio: number): number => Math.min(1, Math.max(0, ratio))
+
+export function ProgressBar({
+  ratio: inputRatio,
+  width,
+  fillColor,
+  emptyColor,
+  variant = 'block',
+}: Props): React.ReactNode {
+  const ratio = clampRatio(inputRatio)
+  if (variant === 'pill') {
+    const filled = Math.round(ratio * width)
+    return (
+      <Text>
+        <Text color={fillColor}>{PILL_FILLED.repeat(filled)}</Text>
+        <Text color={emptyColor} dimColor={emptyColor === undefined}>
+          {PILL_EMPTY.repeat(width - filled)}
+        </Text>
+      </Text>
+    )
+  }
 
   return (
     <Text color={fillColor} backgroundColor={emptyColor}>
-      {segments.join('')}
+      {renderBlocks(ratio, width)}
     </Text>
   )
 }

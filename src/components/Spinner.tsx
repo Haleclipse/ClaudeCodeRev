@@ -50,7 +50,7 @@ import {
 } from '../bootstrap/state.js'
 
 import { TeammateSpinnerTree } from './Spinner/TeammateSpinnerTree.js'
-import { useAnimationFrame } from '../ink.js'
+import { useAnimationFrame, useClock } from '../ink.js'
 import { getGlobalConfig } from '../utils/config.js'
 export type { SpinnerMode } from './Spinner/index.js'
 
@@ -83,6 +83,7 @@ type InnerProps = Props & {
   overrideMessage?: string | null
   isCompacting?: boolean
   compactingHintText?: string | null
+  compactingStartTime?: number | null
 }
 
 // Thin wrapper: branches on isBriefOnly so the two variants have independent
@@ -96,6 +97,7 @@ export function SpinnerWithVerb(props: Props): React.ReactNode {
     overrideShimmerColor,
     isCompacting,
     compactingHintText,
+    compactingStartTime,
   } = useSpinnerState()
   const isBriefOnly = useAppState(s => s.isBriefOnly)
   // REPL overrides isBriefOnly→false when viewing a teammate transcript
@@ -130,6 +132,7 @@ export function SpinnerWithVerb(props: Props): React.ReactNode {
       overrideShimmerColor={overrideShimmerColor}
       isCompacting={isCompacting}
       compactingHintText={compactingHintText}
+      compactingStartTime={compactingStartTime}
     />
   )
 }
@@ -145,6 +148,7 @@ function SpinnerWithVerbInner({
   overrideMessage,
   isCompacting,
   compactingHintText,
+  compactingStartTime,
   spinnerSuffix,
   verbose,
   hasActiveTools = false,
@@ -180,10 +184,11 @@ function SpinnerWithVerbInner({
     'thinking' | number | null
   >(null)
   const thinkingStartRef = useRef<number | null>(null)
+  const clock = useClock()
 
   useEffect(() => {
-    let showDurationTimer: ReturnType<typeof setTimeout> | null = null
-    let clearStatusTimer: ReturnType<typeof setTimeout> | null = null
+    let cancelShowDuration: (() => void) | null = null
+    let cancelClearStatus: (() => void) | null = null
 
     if (mode === 'thinking') {
       // Started thinking
@@ -203,21 +208,27 @@ function SpinnerWithVerbInner({
       const showDuration = (): void => {
         setThinkingStatus(duration)
         // Clear after 2s
-        clearStatusTimer = setTimeout(setThinkingStatus, 2000, null)
+        cancelClearStatus = clock.setTimeout(
+          () => setThinkingStatus(null),
+          2000,
+        )
       }
 
       if (remainingThinkingTime > 0) {
-        showDurationTimer = setTimeout(showDuration, remainingThinkingTime)
+        cancelShowDuration = clock.setTimeout(
+          showDuration,
+          remainingThinkingTime,
+        )
       } else {
         showDuration()
       }
     }
 
     return () => {
-      if (showDurationTimer) clearTimeout(showDurationTimer)
-      if (clearStatusTimer) clearTimeout(clearStatusTimer)
+      cancelShowDuration?.()
+      cancelClearStatus?.()
     }
-  }, [mode])
+  }, [mode, clock])
 
   // Find the current in-progress task and next pending task
   const currentTodo = tasksV2?.find(
@@ -429,6 +440,7 @@ function SpinnerWithVerbInner({
         thinkingStatus={thinkingStatus}
         effortSuffix={effortSuffix}
         isCompacting={isCompacting}
+        compactingStartTime={compactingStartTime}
       />
       {showSpinnerTree && hasRunningTeammates ? (
         <TeammateSpinnerTree

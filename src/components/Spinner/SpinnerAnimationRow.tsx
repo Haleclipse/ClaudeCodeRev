@@ -13,6 +13,7 @@ import { toInkColor } from '../../utils/ink.js'
 import type { Theme } from '../../utils/theme.js'
 import { Byline } from '../design-system/Byline.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { ProgressBar } from '../design-system/ProgressBar.js'
 import { GlimmerMessage } from './GlimmerMessage.js'
 import { SpinnerGlyph } from './SpinnerGlyph.js'
 import type { SpinnerMode } from './types.js'
@@ -38,6 +39,19 @@ const THINKING_STILL_MS = 15_000
 const THINKING_MORE_MS = 30_000
 const THINKING_SOME_MORE_MS = 45_000
 const THINKING_ALMOST_DONE_MS = 60_000
+
+// The progress line under the spinner while compacting
+const COMPACT_BAR_MAX_WIDTH = 40
+const COMPACT_BAR_MIN_WIDTH = 8
+const COMPACT_BAR_MARGIN = 2
+
+// How far a compaction is taken to be after this long: nothing reports its
+// progress, so the estimate only grows with time and stops short of done
+function estimateCompactPercent(elapsedMs: number): number {
+  const seconds = Math.max(0, elapsedMs) / 1000,
+    fraction = 1 - Math.exp(-seconds / 90)
+  return Math.min(95, Math.round(fraction * 100))
+}
 
 export type SpinnerAnimationRowProps = {
   // Animation inputs
@@ -74,6 +88,7 @@ export type SpinnerAnimationRowProps = {
   effortSuffix: string
   /** Compaction is in progress, which does not count as a stall. */
   isCompacting?: boolean
+  compactingStartTime?: number | null
 }
 
 function getThinkingStatusText(elapsedMs: number): string {
@@ -116,6 +131,7 @@ export function SpinnerAnimationRow({
   thinkingStatus,
   effortSuffix,
   isCompacting = false,
+  compactingStartTime = null,
 }: SpinnerAnimationRowProps): React.ReactNode {
   const [viewportRef, time] = useAnimationFrame(reducedMotion ? null : 50)
 
@@ -269,6 +285,26 @@ export function SpinnerAnimationRow({
         : null
   let thinkingWidthValue = thinkingText ? stringWidth(thinkingText) : 0
 
+  // === Compaction progress ===
+  // The percentage never goes back while one compaction runs
+  const compactPercentRef = useRef(0)
+  const compactPercent =
+    isCompacting && compactingStartTime !== null
+      ? Math.max(
+          compactPercentRef.current,
+          estimateCompactPercent(now - compactingStartTime),
+        )
+      : null
+  compactPercentRef.current = compactPercent ?? 0
+  const compactPercentText =
+    compactPercent !== null ? `${compactPercent}%` : null
+  const compactBarWidth = Math.min(
+    COMPACT_BAR_MAX_WIDTH,
+    columns - COMPACT_BAR_MARGIN - 6,
+  )
+  const showCompactBar =
+    compactPercent !== null && compactBarWidth >= COMPACT_BAR_MIN_WIDTH
+
   // === Progressive width gating ===
   const messageWidth = glimmerMessageWidth + 2
   const sep = SEP_WIDTH
@@ -402,30 +438,41 @@ export function SpinnerAnimationRow({
     ) : null
 
   return (
-    <Box
-      ref={viewportRef}
-      flexDirection="row"
-      flexWrap="wrap"
-      marginTop={1}
-      width="100%"
-    >
-      <SpinnerGlyph
-        frame={frame}
-        messageColor={messageColor}
-        stalledIntensity={overrideColor ? 0 : stalledIntensity}
-        reducedMotion={reducedMotion}
-        time={time}
-      />
-      <GlimmerMessage
-        message={message}
-        mode={mode}
-        messageColor={messageColor}
-        glimmerIndex={glimmerIndex}
-        flashOpacity={flashOpacity}
-        shimmerColor={shimmerColor}
-        stalledIntensity={overrideColor ? 0 : stalledIntensity}
-      />
-      {status}
+    <Box ref={viewportRef} flexDirection="column" width="100%">
+      <Box flexDirection="row" flexWrap="wrap" marginTop={1} width="100%">
+        <SpinnerGlyph
+          frame={frame}
+          messageColor={messageColor}
+          stalledIntensity={overrideColor ? 0 : stalledIntensity}
+          reducedMotion={reducedMotion}
+          time={time}
+        />
+        <GlimmerMessage
+          message={message}
+          mode={mode}
+          messageColor={messageColor}
+          glimmerIndex={glimmerIndex}
+          flashOpacity={flashOpacity}
+          shimmerColor={shimmerColor}
+          stalledIntensity={overrideColor ? 0 : stalledIntensity}
+        />
+        {status}
+      </Box>
+      {showCompactBar && compactPercent !== null && (
+        <Box
+          flexDirection="row"
+          gap={1}
+          marginLeft={COMPACT_BAR_MARGIN}
+          width="100%"
+        >
+          <ProgressBar
+            ratio={compactPercent / 100}
+            width={compactBarWidth}
+            variant="pill"
+          />
+          <Text dimColor>{compactPercentText}</Text>
+        </Box>
+      )}
     </Box>
   )
 }
