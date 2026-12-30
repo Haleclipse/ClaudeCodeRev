@@ -516,7 +516,13 @@ export function deriveActivity(
   prStatuses?: PrStatuses,
 ): Activity {
   const outcome = jobOutcome(state.state)
-  if (outcome && state.tempo !== 'active') return outcome
+  if (
+    outcome &&
+    state.tempo !== 'active' &&
+    !(outcome === 'success' && isSelfDriving(state))
+  ) {
+    return outcome
+  }
   const pulls = state.children?.filter(child => child.kind !== 'frame')
   if (
     prStatuses &&
@@ -540,7 +546,12 @@ export function deriveActivity(
  */
 export function deriveBand(state: JobState, status?: SessionStatus): Band {
   if (status === 'busy') return 'active'
-  if (isSettledJob(state)) return 'completed'
+  if (
+    isSettledJob(state) &&
+    !(jobOutcome(state.state) === 'success' && isSelfDriving(state))
+  ) {
+    return 'completed'
+  }
   if (state.tempo === 'blocked' || status === 'waiting') return 'blocked'
   return 'active'
 }
@@ -576,15 +587,19 @@ export function stateBucket(
   if (job.activity === 'stopped') return 'done'
   if (status === 'waiting') return 'blocked'
   // An open pull request awaits review when it fails, or warns without approval
-  const awaitsReview = job.state.children?.some(child => {
-    const details = prStatuses?.get(child.href)
-    if (details?.state !== 'OPEN') return false
-    const tone = getPrStatusTone(details)
-    return (
-      tone === 'error' || (tone === 'warning' && details.review !== 'APPROVED')
-    )
-  })
-  if (awaitsReview) return 'review'
+  if (
+    !isSelfDriving(job.state) &&
+    job.state.children?.some(child => {
+      const details = prStatuses?.get(child.href)
+      if (details?.state !== 'OPEN') return false
+      const tone = getPrStatusTone(details)
+      return (
+        tone === 'error' || (tone === 'warning' && details.review !== 'APPROVED')
+      )
+    })
+  ) {
+    return 'review'
+  }
   if (job.activity === 'success') return 'done'
   if (job.state.tempo === 'blocked') return 'blocked'
   return 'working'
@@ -1268,6 +1283,15 @@ export function isLoopJob(state: {
   const isLoop = (text?: string) =>
     text?.trim().toLowerCase().startsWith('/loop') ?? false
   return isLoop(state.intent) || isLoop(state.initialPrompt)
+}
+
+// Jobs that keep starting their own turns: routines, session crons and loops
+export function isSelfDriving(state: JobState): boolean {
+  return (
+    state.routine !== undefined ||
+    (state.inFlight?.kinds.includes('session_cron') ?? false) ||
+    isLoopJob(state)
+  )
 }
 
 /** The row icon; null while busy (the spinner is drawn instead). */
@@ -4366,7 +4390,10 @@ export function FleetView({
     { version, cwd: displayCwd } = getLogoDisplayData(),
     modelName = renderModelSetting(getMainLoopModel()),
     cwdLabel = truncatePath(
-      displayCwd,
+      // The directory a dispatch would start in, when it is another one
+      !!displayCwd && targetDir !== cwd && targetDir !== canonicalCwd
+        ? shortenHomePath(targetDir)
+        : displayCwd,
       Math.max(
         columns - 11 - (modelName ? stringWidth(modelName) + 3 : 0),
         10,
