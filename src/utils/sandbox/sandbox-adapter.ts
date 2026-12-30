@@ -36,6 +36,8 @@ import {
 } from '../../services/analytics/featureHealth.js'
 // Side-effect import; no visible usage.
 import '../../services/analytics/growthbook.js'
+// Side-effect import; no visible usage.
+import '../../services/analytics/index.js'
 import { logForDebugging } from '../debug.js'
 import { expandPath } from '../path.js'
 import { getPlatform, type Platform } from '../platform.js'
@@ -156,9 +158,11 @@ export function resolveSandboxFilesystemPath(
   return expandPath(pattern, getSettingsRootPathForSource(source))
 }
 
-export function getTenguSandboxGbConfig() {
-  return {}
-}
+export const getTenguSandboxGbConfig = memoize(
+  (): { disableNoSandbox?: boolean } => {
+    return {}
+  },
+)
 
 /**
  * Check if only managed sandbox domains should be used.
@@ -540,6 +544,9 @@ const checkDependencies = memoize((): SandboxDependencyCheck => {
 
 function getSandboxEnabledSetting(): boolean {
   try {
+    if (getTenguSandboxGbConfig().disableNoSandbox && !isScrubEnabled()) {
+      return true
+    }
     const settings = getSettings_DEPRECATED()
     return settings?.sandbox?.enabled ?? false
   } catch (error) {
@@ -919,6 +926,7 @@ async function reset(): Promise<void> {
   // Clear memoized caches
   checkDependencies.cache.clear?.()
   isSupportedPlatform.cache.clear?.()
+  getTenguSandboxGbConfig.cache.clear?.()
   initializationPromise = undefined
 
   // Reset the base sandbox manager
