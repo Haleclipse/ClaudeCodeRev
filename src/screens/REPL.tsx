@@ -1268,7 +1268,7 @@ export function REPL({
     return false
   })
   // Nothing reads this state
-  useState(() => {
+  const [unreadState, setUnreadState] = useState(() => {
     return false
   })
   const showRemoteCallout = useAppState(s => s.showRemoteCallout)
