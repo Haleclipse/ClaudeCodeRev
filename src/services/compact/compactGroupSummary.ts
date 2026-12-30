@@ -85,7 +85,7 @@ export type GroupedSummaryResult =
     }
 
 type StepPlan = {
-  mode: 'gap_unparseable' | 'gap_guided'
+  mode: 'gap_unparseable' | 'gap_guided' | 'seeded'
   step: number
 }
 
@@ -239,14 +239,15 @@ function planStep(
 
 /**
  * Summarize everything after the last compact boundary except the newest
- * API-round groups. Starts by preserving one group; on prompt-too-long,
- * preserves more groups (sized from the token gap) and retries; on a
- * media-size error, retries once with media stripped.
+ * API-round groups. Starts by preserving one group, or, given the token gap of
+ * a rejected request and more than three groups, as many more as that gap
+ * takes; on prompt-too-long, preserves more groups (sized from the token gap)
+ * and retries; on a media-size error, retries once with media stripped.
  */
 export async function summarizeGroupsForReactiveCompact(
   messages: Message[],
   cacheSafeParams: CacheSafeParams,
-  options?: { customInstructions?: string },
+  options?: { customInstructions?: string; initialTokenGap?: number },
 ): Promise<GroupedSummaryResult> {
   const candidates = getMessagesAfterCompactBoundary(messages).filter(
     m => m.type !== 'progress',
@@ -268,6 +269,22 @@ export async function summarizeGroupsForReactiveCompact(
     undefined
   let groupTokens: number[] | undefined
   let strippedMedia = false
+
+  if (options?.initialTokenGap !== undefined && totalGroups > 3) {
+    groupTokens = groups.map(g => roughTokenCountEstimationForMessages(g))
+    // The newest group is preserved in any case
+    const uncovered =
+      options.initialTokenGap - (groupTokens[totalGroups - 1] ?? 0)
+    if (uncovered > 0) {
+      const step = stepFromTokenGap(groupTokens, totalGroups - 1, uncovered)
+      groupsPreserved = 1 + step
+      lastStep = {
+        mode: 'seeded',
+        step,
+        tokenGap: options.initialTokenGap,
+      }
+    }
+  }
 
   while (groupsPreserved < totalGroups) {
     if (signal.aborted) {

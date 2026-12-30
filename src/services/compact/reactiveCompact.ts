@@ -155,6 +155,8 @@ export async function tryReactiveCompact(params: {
   precomputed?: PrecomputedSwap
   /** When the query loop started on the rejection (performance.now()) */
   userWaitStartedAt?: number
+  /** Tokens over the limit, from the rejection; seeds the first split */
+  initialTokenGap?: number
 }): Promise<CompactionResult | null> {
   const {
     hasAttempted,
@@ -163,6 +165,7 @@ export async function tryReactiveCompact(params: {
     messages,
     cacheSafeParams,
     precomputed,
+    initialTokenGap,
   } = params
   const shouldAttempt =
     !hasAttempted &&
@@ -232,6 +235,7 @@ export async function tryReactiveCompact(params: {
             summarizeForReactiveCompact(messages, cacheSafeParams, {
               customInstructions: hookResult.newCustomInstructions,
               userWaitStartedAt: startTime,
+              initialTokenGap,
             }),
         }
       })()
@@ -309,6 +313,7 @@ export async function summarizeForReactiveCompact(
     customInstructions?: string
     trigger?: 'auto' | 'manual'
     userWaitStartedAt?: number
+    initialTokenGap?: number
   },
 ): Promise<ReactiveCompactOutcome> {
   const preCompactTokens = tokenCountWithEstimation(messages)
@@ -317,7 +322,10 @@ export async function summarizeForReactiveCompact(
   const summary = await summarizeGroupsForReactiveCompact(
     messages,
     cacheSafeParams,
-    { customInstructions: options?.customInstructions },
+    {
+      customInstructions: options?.customInstructions,
+      initialTokenGap: options?.initialTokenGap,
+    },
   )
   if (!summary.ok) {
     logEvent('tengu_reactive_compact_failed', {
