@@ -13,6 +13,19 @@ export type APIProvider =
   | 'mantle'
   | 'gateway'
 
+/** Names of the third-party providers, shown on the welcome banner and in /status. */
+export const API_PROVIDER_DISPLAY_NAMES: Record<
+  Exclude<APIProvider, 'firstParty'>,
+  string
+> = {
+  bedrock: 'Amazon Bedrock',
+  vertex: 'Google Vertex AI',
+  foundry: 'Microsoft Foundry',
+  anthropicAws: 'Claude Platform on AWS',
+  mantle: 'Amazon Bedrock (Mantle)',
+  gateway: 'Cloud gateway',
+}
+
 export function getAPIProvider(): APIProvider {
   return isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK)
     ? 'bedrock'

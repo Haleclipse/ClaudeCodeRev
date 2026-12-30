@@ -30,6 +30,7 @@ import {
 } from './ide.js'
 import { modelDisplayString } from './model/model.js'
 import {
+  API_PROVIDER_DISPLAY_NAMES,
   type APIProvider,
   getAPIProvider,
   getSecondaryAPIProvider,
@@ -370,14 +371,6 @@ export function buildAPIProviderProperties(): Property[] {
   const apiProvider = getAPIProvider()
 
   const properties: Property[] = []
-  const providerLabels: Record<Exclude<APIProvider, 'firstParty'>, string> = {
-    bedrock: 'Amazon Bedrock',
-    vertex: 'Google Vertex AI',
-    foundry: 'Microsoft Foundry',
-    anthropicAws: 'Claude Platform on AWS',
-    mantle: 'Amazon Bedrock (Mantle)',
-    gateway: 'Cloud gateway',
-  }
 
   if (apiProvider !== 'firstParty') {
     const secondaryProvider = getSecondaryAPIProvider() as Exclude<
@@ -385,8 +378,8 @@ export function buildAPIProviderProperties(): Property[] {
       'firstParty'
     > | null
     const providerLabel = secondaryProvider
-      ? `${providerLabels[apiProvider]} + ${providerLabels[secondaryProvider]}`
-      : providerLabels[apiProvider]
+      ? `${API_PROVIDER_DISPLAY_NAMES[apiProvider]} + ${API_PROVIDER_DISPLAY_NAMES[secondaryProvider]}`
+      : API_PROVIDER_DISPLAY_NAMES[apiProvider]
 
     properties.push({
       label: 'API provider',
