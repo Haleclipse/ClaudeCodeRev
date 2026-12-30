@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useClock } from '../../ink.js'
+import { useOptionalKeybindingContext } from '../../keybindings/KeybindingContext.js'
+import { usePreDispatch } from '../../keybindings/useKeybinding.js'
 
 // Delay before accepting a digit as a response, to prevent accidental
 // submissions when users start messages with numbers (e.g., numbered lists).
@@ -13,7 +15,8 @@ const DEFAULT_MOUNT_DELAY_MS = 600
 /**
  * Detects when the prompt input is exactly one valid digit, debounces to
  * avoid accidental submissions (e.g., "1. First item"), clears the input,
- * and fires a callback.
+ * and fires a callback. Enter while the debounce is pending answers at once,
+ * instead of submitting the digit as a chat message.
  *
  * Used by survey components that accept numeric responses typed directly
  * into the main prompt input.
@@ -53,6 +56,56 @@ export function useDebouncedDigitInput<T extends string = string>({
   // the effect to re-run (which would reset the debounce timer every render).
   const callbacksRef = useRef({ setInputValue, isValidDigit, onDigit })
   callbacksRef.current = { setInputValue, isValidDigit, onDigit }
+
+  const keybindingContext = useOptionalKeybindingContext()
+  const keybindingContextRef = useRef(keybindingContext)
+  keybindingContextRef.current = keybindingContext
+
+  usePreDispatch(
+    (input, key) => {
+      if (
+        !key.return ||
+        key.shift ||
+        key.ctrl ||
+        key.meta ||
+        key.super ||
+        !enabled ||
+        (once && hasTriggeredRef.current)
+      ) {
+        return
+      }
+      // With a keybinding context, the key has to be bound to submit
+      const context = keybindingContextRef.current
+      if (context) {
+        const result = context.resolve(input, key, [
+          ...context.activeContexts,
+          'Chat',
+          'Global',
+        ])
+        if (result.type !== 'match' || result.action !== 'chat:submit') return
+      }
+      if (
+        enabledAtRef.current !== null &&
+        Date.now() - enabledAtRef.current < mountDelayMs
+      ) {
+        return
+      }
+      if (inputValue === initialInputValue.current || inputValue.length !== 1) {
+        return
+      }
+      const digit = inputValue.normalize('NFKC')
+      if (!callbacksRef.current.isValidDigit(digit)) return
+      if (debounceRef.current !== null) {
+        debounceRef.current()
+        debounceRef.current = null
+      }
+      hasTriggeredRef.current = true
+      callbacksRef.current.setInputValue('')
+      callbacksRef.current.onDigit(digit)
+      return true
+    },
+    { isActive: enabled },
+  )
 
   useEffect(() => {
     if (!enabled || (once && hasTriggeredRef.current)) {
