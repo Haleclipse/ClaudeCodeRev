@@ -114,6 +114,10 @@ import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { firstLineOf } from './stringUtils.js'
 import {
+  formatTerminalSequence,
+  writeTerminalSequence,
+} from './terminalSequence.js'
+import {
   normalizeLegacyToolName,
   getLegacyToolNames,
   permissionRuleValueFromString,
@@ -387,6 +391,8 @@ export type ElicitationResponse = ElicitResult
 export interface HookResult {
   message?: HookResultMessage
   systemMessage?: string
+  /** Terminal sequence that passed the allowlist, ready to write */
+  terminalSequence?: string
   blockingError?: HookBlockingError
   /** UserPromptSubmit: omit the original prompt from the block message */
   suppressOriginalPrompt?: boolean
@@ -531,6 +537,7 @@ function parseHookOutput(stdout: string): {
         decision: '"approve" | "block" (optional)',
         reason: 'string (optional)',
         systemMessage: 'string (optional)',
+        terminalSequence: 'string (optional)',
         permissionDecision: '"allow" | "deny" | "ask" (optional)',
         hookSpecificOutput: {
           'for PreToolUse': {
@@ -659,6 +666,17 @@ function processHookJSONOutput({
   // Handle systemMessage field
   if (json.systemMessage) {
     result.systemMessage = json.systemMessage
+  }
+
+  if (json.terminalSequence) {
+    const sequence = formatTerminalSequence(json.terminalSequence)
+    if (sequence !== null) {
+      result.terminalSequence = sequence
+    } else {
+      logForDebugging(
+        `Hook ${hookName} (${hookEvent}) returned a terminalSequence that was rejected by the allowlist (only OSC 0/1/2/9/99/777 and BEL are permitted)`,
+      )
+    }
   }
 
   // Handle PreToolUse specific
@@ -1170,14 +1188,16 @@ async function execCommandHook(
   // findGitBashPath() returns null when Git Bash is not installed; bash hooks
   // then throw. PowerShell hooks never call it.
   //
-  // Off Windows the two shell forms are detached: the child starts a new
-  // session, without a controlling terminal.
+  // Off Windows all three forms are detached: the child starts a new
+  // session, without a controlling terminal; hooks reach the terminal through
+  // terminalSequence.
   const detached = !isWindows
   let child: ChildProcessWithoutNullStreams
   if (execArgv) {
     child = spawn(execArgv[0], execArgv[1], {
       env: envVars,
       cwd: safeCwd,
+      detached,
       windowsHide: true,
     }) as ChildProcessWithoutNullStreams
   } else if (shellType === 'powershell') {
@@ -3321,6 +3341,10 @@ export async function* executeHooks({
       }
     }
 
+    if (result.terminalSequence) {
+      writeTerminalSequence(result.terminalSequence)
+    }
+
     // Collect additional context from hooks
     if (result.additionalContext) {
       outputSizes.additionalContextChars += result.additionalContext.length
@@ -3569,6 +3593,22 @@ export type HookOutsideReplResult = {
   systemMessage?: string
 }
 
+// Writes the terminalSequence of a sync hook output, if the allowlist takes it
+function emitHookTerminalSequence(
+  json: HookJSONOutput | undefined,
+  hookName: string,
+): void {
+  if (!json || !isSyncHookJSONOutput(json) || !json.terminalSequence) return
+  const sequence = formatTerminalSequence(json.terminalSequence)
+  if (sequence !== null) {
+    writeTerminalSequence(sequence)
+  } else {
+    logForDebugging(
+      `Hook ${hookName} returned a terminalSequence that was rejected by the allowlist (only OSC 0/1/2/9/99/777 and BEL are permitted)`,
+    )
+  }
+}
+
 export function hasBlockingResult(results: HookOutsideReplResult[]): boolean {
   return results.some(r => r.blocked)
 }
@@ -3715,6 +3755,7 @@ export async function executeHooksOutsideREPL({
           const blocked =
             isSyncHookJSONOutput(json) && json.decision === 'block'
 
+          emitHookTerminalSequence(json, hookName)
           logForDebugging(`${hookName} [callback] completed successfully`)
 
           return {
@@ -3794,6 +3835,7 @@ export async function executeHooksOutsideREPL({
             json && isSyncHookJSONOutput(json) ? json : undefined
           const blocked = syncJson?.decision === 'block'
 
+          emitHookTerminalSequence(json, hookName)
           return {
             command,
             succeeded: true,
@@ -3903,6 +3945,7 @@ export async function executeHooksOutsideREPL({
               { level: 'verbose' },
             )
           }
+          emitHookTerminalSequence(httpJson, hookName)
           const jsonBlocked =
             httpJson &&
             isSyncHookJSONOutput(httpJson) &&
@@ -3999,6 +4042,7 @@ export async function executeHooksOutsideREPL({
             { level: 'verbose' },
           )
         }
+        emitHookTerminalSequence(json, hookName)
 
         // Blocked if exit code 2 or JSON decision: 'block'
         const jsonBlocked =

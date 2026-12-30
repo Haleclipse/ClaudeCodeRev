@@ -5,6 +5,7 @@ import type { RefObject } from 'react'
 import * as React from 'react'
 import {
   useCallback,
+  useContext,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -18,7 +19,10 @@ import type { Command } from '../commands.js'
 import { BLACK_CIRCLE } from '../constants/figures.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
-import { useTerminalNotification } from '../ink/useTerminalNotification.js'
+import {
+  TerminalWriteContext,
+  useTerminalNotification,
+} from '../ink/useTerminalNotification.js'
 import { Box, Text } from '../ink.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import type { Screen } from '../screens/REPL.js'
@@ -63,6 +67,10 @@ import {
 } from '../utils/messages.js'
 import { getConfigSetting } from '../utils/settings/configSettings.js'
 import { plural } from '../utils/stringUtils.js'
+import {
+  pushTerminalWriter,
+  removeTerminalWriter,
+} from '../utils/terminalSequence.js'
 import { renderableSearchText } from '../utils/transcriptSearch.js'
 import { Divider } from './design-system/Divider.js'
 import type { UnseenDivider } from './FullscreenLayout.js'
@@ -926,6 +934,14 @@ const MessagesImpl = ({
     !isMessageSelectorVisible
 
   const hasToolsInProgress = inProgressToolUseIDs.size > 0
+
+  // Let hooks' terminalSequence reach the terminal through ink
+  const writeRaw = useContext(TerminalWriteContext)
+  useEffect(() => {
+    if (!writeRaw) return
+    pushTerminalWriter(writeRaw)
+    return () => removeTerminalWriter(writeRaw)
+  }, [writeRaw])
 
   // Report progress to terminal (for terminals that support OSC 9;4)
   const { progress } = useTerminalNotification()

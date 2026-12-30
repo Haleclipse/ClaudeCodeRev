@@ -1058,6 +1058,12 @@ export const SyncHookJSONOutputSchema = lazySchema(() =>
     stopReason: z.string().optional(),
     decision: z.enum(['approve', 'block']).optional(),
     systemMessage: z.string().optional(),
+    terminalSequence: z
+      .string()
+      .optional()
+      .describe(
+        'A terminal escape sequence (e.g. OSC 9 / OSC 777 desktop-notification) for Claude Code to emit on your behalf. Only notification/title OSCs (0, 1, 2, 9, 99, 777) and BEL are permitted; anything else is dropped.',
+      ),
     reason: z.string().optional(),
     hookSpecificOutput: z
       .union([
@@ -1763,6 +1769,16 @@ export const SDKCompactBoundaryMessageSchema = lazySchema(() =>
             'boundary for prefix-preserving partial compact) so resume ' +
             'includes preserved content. Unset when compaction summarizes ' +
             'everything (no messagesToKeep).',
+        ),
+      preserved_messages: z
+        .object({
+          anchor_uuid: UUIDPlaceholder(),
+          uuids: z.array(UUIDPlaceholder()),
+        })
+        .optional()
+        .describe(
+          'Ordered messagesToKeep UUIDs. Supersedes preserved_segment — ' +
+            'readers look up each UUID directly and relink uuids[i] to uuids[i-1] (uuids[0] to anchor_uuid) instead of walking the parentUuid chain. Unset when compaction summarizes everything.',
         ),
     }),
     uuid: UUIDPlaceholder(),
