@@ -84,6 +84,7 @@ async function loadAgentFromFile(
     const { frontmatter, content: markdownContent } = parseFrontmatter(
       content,
       filePath,
+      { normalizeKeys: true },
     )
 
     // YAML may parse the name as a non-string (e.g. a boolean keyword)
@@ -98,6 +99,7 @@ async function loadAgentFromFile(
     // Parse agent metadata from frontmatter
     const whenToUse =
       coerceDescriptionToString(frontmatter.description, agentType) ??
+      coerceDescriptionToString(frontmatter.when_to_use, agentType) ??
       coerceDescriptionToString(frontmatter['when-to-use'], agentType) ??
       `Agent from ${pluginName} plugin`
 

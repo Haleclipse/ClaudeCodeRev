@@ -52,6 +52,7 @@ async function loadOutputStyleFromFile(
     const { frontmatter, content: markdownContent } = parseFrontmatter(
       content,
       filePath,
+      { normalizeKeys: true },
     )
 
     const fileName = basename(filePath, '.md')

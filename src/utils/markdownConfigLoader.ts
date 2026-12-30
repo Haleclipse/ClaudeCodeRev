@@ -583,7 +583,9 @@ async function loadMarkdownFiles(dir: string): Promise<
     files.map(async filePath => {
       try {
         const rawContent = await readFile(filePath, { encoding: 'utf-8' })
-        const { frontmatter, content } = parseFrontmatter(rawContent, filePath)
+        const { frontmatter, content } = parseFrontmatter(rawContent, filePath, {
+          normalizeKeys: true,
+        })
 
         return {
           filePath,
