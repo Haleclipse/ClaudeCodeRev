@@ -3,7 +3,10 @@ import React, { useCallback, useMemo, useState } from 'react'
 import { getMainThreadAgentType } from '../../bootstrap/state.js'
 import type { CommandResultDisplay } from '../../commands.js'
 import { DOWN_ARROW, UP_ARROW } from '../../constants/figures.js'
-import { useModalOrTerminalSize } from '../../context/modalContext.js'
+import {
+  useIsInsideModal,
+  useModalOrTerminalSize,
+} from '../../context/modalContext.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { clamp } from '../../ink/layout/geometry.js'
 import { Box, color, Link, Text, useTheme } from '../../ink.js'
@@ -48,9 +51,11 @@ type ListRow = {
   selectableIndex?: number
 }
 
-// Terminal rows not available to the list, and the smallest list height
+// Terminal rows not available to the list (fewer inside a modal), and the
+// smallest list height
 const CHROME_ROWS = 12
 const MIN_VISIBLE_ROWS = 5
+const MIN_LIST_ROWS = 3
 
 // Define scope order for display (constant, outside component)
 // 'dynamic' (built-in) is rendered separately at the end
@@ -174,6 +179,7 @@ export function MCPListPanel({
 }: Props): React.ReactNode {
   const [selectedIndex, setSelectedIndex] = useState(0)
   const { rows } = useModalOrTerminalSize(useTerminalSize())
+  const isInsideModal = useIsInsideModal()
 
   // Servers the main-thread agent contributed are listed under their own
   // scope, so keep them out of the agent-only section.
@@ -421,8 +427,10 @@ export function MCPListPanel({
   // A list taller than the space left shows a window of rows around the
   // selection, with the counts of rows above and below it
   const limit = Math.max(
-    MIN_VISIBLE_ROWS,
-    rows - CHROME_ROWS - (hasFailedClients ? 1 : 0),
+    MIN_LIST_ROWS,
+    rows -
+      (isInsideModal ? MIN_VISIBLE_ROWS : CHROME_ROWS) -
+      (hasFailedClients ? 1 : 0),
   )
   const overflow = listRows.length > limit
   const size = overflow ? Math.max(1, limit - 2) : limit
