@@ -95,6 +95,10 @@ type MCPOAuthFlowErrorReason =
   | 'state_mismatch'
   | 'port_unavailable'
   | 'sdk_auth_failed'
+  | 'dcr_failed'
+  | 'discovery_failed'
+  | 'entra_specific'
+  | 'redirect_uri_mismatch'
   | 'token_exchange_failed'
   | 'unknown'
 
@@ -111,6 +115,31 @@ const SENSITIVE_OAUTH_PARAMS = [
   'code_verifier',
   'code',
 ]
+
+/**
+ * Narrows an "SDK auth failed" message, with its cause, to a dynamic client
+ * registration or metadata discovery failure.
+ */
+function classifySdkAuthFailure(
+  message: string,
+  cause: unknown,
+): MCPOAuthFlowErrorReason {
+  if (
+    message.includes('dynamic client registration') ||
+    message.includes('saveable for dynamic registration') ||
+    (cause instanceof OAuthError &&
+      cause.errorCode === 'invalid_client_metadata')
+  ) {
+    return 'dcr_failed'
+  }
+  if (
+    (message.includes('trying to load') && message.includes('metadata')) ||
+    message.includes('Incompatible auth server')
+  ) {
+    return 'discovery_failed'
+  }
+  return 'sdk_auth_failed'
+}
 
 /**
  * Redacts sensitive OAuth query parameters from a URL for safe logging.
@@ -1287,7 +1316,11 @@ export async function performMCPOAuthFlow(
         } catch (error) {
           logMCPDebug(serverName, `SDK auth error: ${error}`)
           cleanup()
-          rejectOnce(new Error(`SDK auth failed: ${errorMessage(error)}`))
+          rejectOnce(
+            new Error(`SDK auth failed: ${errorMessage(error)}`, {
+              cause: error,
+            }),
+          )
         }
       }
 
@@ -1442,27 +1475,38 @@ export async function performMCPOAuthFlow(
     let oauthErrorCode: string | undefined
     let httpStatus: number | undefined
 
+    const msg = errorMessage(error)
+    // The error sdkAuth threw, kept on the "SDK auth failed" error
+    const cause = error instanceof Error ? error.cause : undefined
     if (error instanceof AuthenticationCancelledError) {
       reason = 'cancelled'
+    } else if (/AADSTS\d/.test(msg)) {
+      reason = 'entra_specific'
+    } else if (/redirect[_ ]uri/i.test(msg)) {
+      reason = 'redirect_uri_mismatch'
     } else if (authorizationCodeObtained) {
       reason = 'token_exchange_failed'
-    } else {
-      const msg = errorMessage(error)
-      if (msg.includes('Authentication timeout')) {
-        reason = 'timeout'
-      } else if (msg.includes('OAuth state mismatch')) {
-        reason = 'state_mismatch'
-      } else if (msg.includes('OAuth error:')) {
-        reason = 'provider_denied'
-      } else if (
-        msg.includes('already in use') ||
-        msg.includes('EADDRINUSE') ||
-        msg.includes('callback server failed') ||
-        msg.includes('No available port')
-      ) {
-        reason = 'port_unavailable'
-      } else if (msg.includes('SDK auth failed')) {
-        reason = 'sdk_auth_failed'
+    } else if (msg.includes('Authentication timeout')) {
+      reason = 'timeout'
+    } else if (msg.includes('OAuth state mismatch')) {
+      reason = 'state_mismatch'
+    } else if (msg.includes('OAuth error:')) {
+      reason = 'provider_denied'
+    } else if (
+      msg.includes('already in use') ||
+      msg.includes('EADDRINUSE') ||
+      msg.includes('callback server failed') ||
+      msg.includes('No available port')
+    ) {
+      reason = 'port_unavailable'
+    } else if (msg.includes('SDK auth failed')) {
+      reason = classifySdkAuthFailure(msg, cause)
+    }
+    if (cause instanceof OAuthError) {
+      oauthErrorCode = cause.errorCode
+      const statusMatch = cause.message.match(/^HTTP (\d{3}):/)
+      if (statusMatch) {
+        httpStatus = Number(statusMatch[1])
       }
     }
 
