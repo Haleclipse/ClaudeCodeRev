@@ -228,6 +228,8 @@ async function fetchPrStatusViaRest(
   try {
     const response = await fetch(url, {
       ...getProxyFetchOptions({ url }),
+      // No connection reuse
+      keepalive: false,
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -238,8 +240,6 @@ async function fetchPrStatusViaRest(
       },
       redirect: 'manual',
       signal: AbortSignal.timeout(GH_TIMEOUT_MS),
-      // No connection reuse
-      keepalive: false,
     })
     if (response.status === 304) {
       // The cached PR still holds
@@ -342,6 +342,7 @@ async function fetchReviewDecision(
   try {
     const response = await fetch(url, {
       ...getProxyFetchOptions({ url }),
+      keepalive: false,
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -351,7 +352,6 @@ async function fetchReviewDecision(
       body,
       redirect: 'error',
       signal: AbortSignal.timeout(GH_TIMEOUT_MS),
-      keepalive: false,
     })
     if (!response.ok) return null
     const parsed = reviewDecisionSchema().safeParse(await response.json())
