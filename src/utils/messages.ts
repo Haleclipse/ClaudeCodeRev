@@ -97,6 +97,8 @@ import {
 } from './attachments.js'
 import { quote } from './bash/shellQuote.js'
 import { isMidConversationSystemEnabled } from './betas.js'
+// Side-effect import; no visible usage.
+import './envUtils.js'
 import { formatNumber, formatTokens } from './format.js'
 import { jsonStringify } from './slowOperations.js'
 import { THINKING_REMINDER } from './thinkingReminder.js'
