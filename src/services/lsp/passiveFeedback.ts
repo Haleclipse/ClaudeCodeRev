@@ -323,7 +323,7 @@ export function registerLSPNotificationHandlers(
     const failedServers = registrationErrors
       .map(e => `${e.serverName} (${e.error})`)
       .join(', ')
-    // Log aggregate failures for tracking
+    // Log aggregate failures
     logForDebugging(
       `LSP notification handler registration: ${successCount}/${totalServers} succeeded. ` +
         `Failed servers: ${failedServers}. ` +

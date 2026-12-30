@@ -184,7 +184,7 @@ export const LSPTool = buildTool({
         }
       }
       const err = toError(error)
-      // Log filesystem access errors for tracking
+      // Log filesystem access errors
       logForDebugging(
         `Failed to access file stats for LSP operation on ${input.filePath}: ${err.message}`,
         { level: 'error' },
@@ -394,7 +394,7 @@ export const LSPTool = buildTool({
       const err = toError(error)
       const errorMessage = err.message
 
-      // Log error for tracking
+      // Log the error
       logForDebugging(
         `LSP tool request failed for ${input.operation} on ${input.filePath}: ${errorMessage}`,
         { level: 'error' },
