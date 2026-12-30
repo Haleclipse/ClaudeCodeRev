@@ -225,6 +225,16 @@ export function withPendingReply(state: JobState, text: string): JobState {
   }
 }
 
+/** What a reply shows while the supervisor cannot be reached. */
+function supervisorUnreachableMessage(): string {
+  return `Couldn't reach the ${bgSupervisorNoun()} — it may be restarting. Press Enter to retry`
+}
+
+/** Whether `replyToJob` failed because the supervisor could not be reached. */
+export function isSupervisorUnreachableMessage(message: string): boolean {
+  return message === supervisorUnreachableMessage()
+}
+
 /** Written into a job directory on attach; the session then generates a recap. */
 export const RECAP_TRIGGER_FILE = 'recap.trigger'
 export const JOB_NOT_RUNNING_MESSAGE =
@@ -341,7 +351,7 @@ export async function replyToJob(
     if (!writtenState) {
       logFeatureBad('job_reply', 'job_reply_daemon_unreachable')
     }
-    return `Couldn't reach the ${bgSupervisorNoun()} — it may be restarting. Press Enter to retry`
+    return supervisorUnreachableMessage()
   }
   if (!writtenState) logFeatureBad('job_reply', 'job_reply_send_failed')
   return `Couldn't send your message — ${response.error}`

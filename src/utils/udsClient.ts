@@ -42,7 +42,7 @@ type SessionRecord = {
 
 export type LiveSession = Omit<SessionRecord, 'file'>
 
-type SessionStatus = 'busy' | 'idle' | 'waiting'
+type SessionStatus = 'busy' | 'shell' | 'idle' | 'waiting'
 
 const SESSION_KINDS: SessionKind[] = [
   'interactive',
@@ -57,7 +57,7 @@ function parseSessionKind(kind: unknown): SessionKind | undefined {
     : undefined
 }
 
-const SESSION_STATUSES: SessionStatus[] = ['busy', 'idle', 'waiting']
+const SESSION_STATUSES: SessionStatus[] = ['busy', 'shell', 'idle', 'waiting']
 
 function parseSessionStatus(status: unknown): SessionStatus | undefined {
   return SESSION_STATUSES.includes(status as SessionStatus)

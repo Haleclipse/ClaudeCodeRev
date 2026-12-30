@@ -446,7 +446,7 @@ export function markTurnAborted(
         {
           ...record,
           tempo: 'idle',
-          inFlight: undefined,
+          inFlight: getInflightWork(),
           updatedAt: new Date().toISOString(),
         },
         { tempo: 'idle' },

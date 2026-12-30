@@ -30,7 +30,7 @@ import { getAgentId } from './teammate.js'
 import { withResolvers } from './withResolvers.js'
 
 export type SessionKind = 'interactive' | 'bg' | 'daemon' | 'daemon-worker'
-export type SessionStatus = 'busy' | 'idle' | 'waiting'
+export type SessionStatus = 'busy' | 'shell' | 'idle' | 'waiting'
 
 /** Written to the PID file as `peerProtocol`. */
 const PEER_PROTOCOL_VERSION = 1

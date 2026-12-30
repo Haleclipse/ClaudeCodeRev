@@ -3,13 +3,10 @@
 // `/stop` and left-arrow on an empty prompt.
 import {
   getFeatureValue_CACHED_MAY_BE_STALE,
-  hasGrowthBookCachedValue,
-  hasGrowthBookEnvOverride,
   initializeGrowthBook,
 } from '../services/analytics/growthbook.js'
-import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
+import { isEnvTruthy } from '../utils/envUtils.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
-import { withTimeout } from '../utils/sleep.js'
 import { capitalize } from '../utils/stringUtils.js'
 import { isBackgroundAgentsDisabled } from './fleetOptOut.js'
 
@@ -18,10 +15,8 @@ export function isAgentsFleetEnabled(): boolean {
 }
 
 /**
- * Get the inputs of `isAgentsFleetEnabled` ready: load the settings, then give
- * GrowthBook up to 1500ms to initialize. No wait with essential traffic only,
- * when disabled, with an environment override of `tengu_slate_meadow`, or when
- * it is cached as true and `tengu_quiet_harbor` is cached too.
+ * Get the inputs of `isAgentsFleetEnabled` ready: load the settings, then start
+ * GrowthBook without waiting for it.
  */
 export async function ensureFleetGateHydrated(): Promise<void> {
   if (getSessionSettingsCache() === null) {
@@ -30,20 +25,7 @@ export async function ensureFleetGateHydrated(): Promise<void> {
     )
     getSettingsWithErrors()
   }
-  if (
-    isEssentialTrafficOnly() ||
-    isBackgroundAgentsDisabled() ||
-    hasGrowthBookEnvOverride('tengu_slate_meadow') ||
-    (getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false) &&
-      hasGrowthBookCachedValue('tengu_quiet_harbor'))
-  ) {
-    return
-  }
-  await withTimeout(
-    initializeGrowthBook(),
-    1500,
-    'gb-before-fleet-gate',
-  ).catch(() => {})
+  void initializeGrowthBook().catch(() => {})
 }
 
 export function isDaemonCliEnabled(): boolean {
@@ -90,8 +72,16 @@ export function daemonHint(command: string): string {
 }
 
 export function fleetGateRejected(command: string): never {
-  process.stderr.write(
-    `'${command}' is not enabled. If this is unexpected, retry in a moment.\n`,
-  )
+  process.stderr.write(`'${command}' is not available in this environment.\n`)
   process.exit(1)
+}
+
+/** Set on the agents view's relaunch of itself. */
+export const AGENT_VIEW_RELAUNCH_ENV_KEY = 'CLAUDE_CODE_AGENT_VIEW_RELAUNCH'
+
+/** Whether this process is such a relaunch; the variable is removed. */
+export function consumeAgentViewRelaunchMarker(): boolean {
+  const relaunched = isEnvTruthy(process.env[AGENT_VIEW_RELAUNCH_ENV_KEY])
+  delete process.env[AGENT_VIEW_RELAUNCH_ENV_KEY]
+  return relaunched
 }
