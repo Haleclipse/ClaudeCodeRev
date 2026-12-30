@@ -4386,17 +4386,15 @@ export function FleetView({
         ? sortedJobs.filter(job => groupOf.get(job.id) === focusedRow.group)
         : [],
     { version, cwd: displayCwd } = getLogoDisplayData(),
-    modelName = renderModelSetting(getMainLoopModel()),
-    cwdLabel = truncatePath(
-      // The directory a dispatch would start in, when it is another one
-      !!displayCwd && targetDir !== cwd && targetDir !== canonicalCwd
-        ? shortenHomePath(targetDir)
-        : displayCwd,
-      Math.max(
-        columns - 11 - (modelName ? stringWidth(modelName) + 3 : 0),
-        10,
-      ),
-    )
+    modelName = renderModelSetting(getMainLoopModel())
+  // The header names the directory a dispatch would start in, when it is
+  // another one
+  const isElsewhere =
+    !!displayCwd && targetDir !== cwd && targetDir !== canonicalCwd
+  const cwdLabel = truncatePath(
+    isElsewhere ? shortenHomePath(targetDir) : displayCwd,
+    Math.max(columns - 11 - (modelName ? stringWidth(modelName) + 3 : 0), 10),
+  )
 
   return (
     <Box
