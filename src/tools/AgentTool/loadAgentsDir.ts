@@ -564,8 +564,9 @@ export function parseAgentFromJson(
     return agent
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
-    logForDebugging(`Error parsing agent '${name}' from JSON: ${errorMessage}`)
-    logError(error)
+    logForDebugging(`Error parsing agent '${name}' from JSON: ${errorMessage}`, {
+      level: 'error',
+    })
     return null
   }
 }
@@ -584,8 +585,9 @@ export function parseAgentsFromJson(
       .filter((agent): agent is CustomAgentDefinition => agent !== null)
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
-    logForDebugging(`Error parsing agents from JSON: ${errorMessage}`)
-    logError(error)
+    logForDebugging(`Error parsing agents from JSON: ${errorMessage}`, {
+      level: 'error',
+    })
     return []
   }
 }
@@ -802,8 +804,9 @@ export function parseAgentFromMarkdown(
     return agentDef
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
-    logForDebugging(`Error parsing agent from ${filePath}: ${errorMessage}`)
-    logError(error)
+    logForDebugging(`Error parsing agent from ${filePath}: ${errorMessage}`, {
+      level: 'error',
+    })
     return null
   }
 }
