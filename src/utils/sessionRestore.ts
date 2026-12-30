@@ -9,6 +9,7 @@ import {
   setOriginalCwd,
   switchSession,
 } from '../bootstrap/state.js'
+import { SYNTHETIC_MODEL } from '../constants/messages.js'
 import { clearSystemPromptSections } from '../constants/systemPromptSections.js'
 import { restoreCostStateForSession } from '../cost-tracker.js'
 import type { AppState } from '../state/AppStateStore.js'
@@ -48,7 +49,10 @@ import type { FileHistorySnapshot } from './fileHistory.js'
 import { fileHistoryRestoreStateFromLog } from './fileHistory.js'
 import { registerMainThreadAgentHooks } from './mainThreadAgentHooks.js'
 import { createSystemMessage } from './messages.js'
-import { parseUserSpecifiedModel } from './model/model.js'
+import { CANONICAL_MODEL_IDS } from './model/configs.js'
+import { getCanonicalName, parseUserSpecifiedModel } from './model/model.js'
+import { isModelAllowed } from './model/modelAllowlist.js'
+import { isFirstPartyLikeProvider } from './model/providers.js'
 import { permissionModeFromString } from './permissions/PermissionMode.js'
 import { getPlansDirectory } from './plans.js'
 import { setCwd } from './Shell.js'
@@ -322,6 +326,37 @@ export async function refreshAgentDefinitionsForModeSwitch(
 /**
  * Result of processing a resumed/continued conversation for rendering.
  */
+// The model of the transcript's last reply, to resume on it, when nothing on
+// the launch side picked one. A reply from a model that is not built in or not
+// allowed gives up on restoring.
+function getTranscriptModel(
+  messages: Message[],
+  mainLoopModel: AppState['mainLoopModel'],
+): string | undefined {
+  if (
+    mainLoopModel !== null ||
+    getMainLoopModelOverride() ||
+    !isFirstPartyLikeProvider()
+  ) {
+    return
+  }
+  const known = new Set(CANONICAL_MODEL_IDS.map(getCanonicalName))
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (
+      message?.type !== 'assistant' ||
+      message.isMeta ||
+      message.message.model === SYNTHETIC_MODEL
+    ) {
+      continue
+    }
+    const model = message.message.model
+    if (!known.has(getCanonicalName(model)) || !isModelAllowed(model)) return
+    return model
+  }
+  return
+}
+
 export type ProcessedResume = {
   messages: Message[]
   fileHistorySnapshots?: FileHistorySnapshot[]
@@ -597,6 +632,13 @@ export async function processResumedConversation(
     result.permissionMode,
     context.permissionModeCliSet,
   )
+  const transcriptModel = getTranscriptModel(
+    result.messages,
+    context.initialState.mainLoopModel,
+  )
+  if (transcriptModel) {
+    setMainLoopModelOverride(transcriptModel)
+  }
   const restoredAttribution = opts.includeAttribution
     ? computeRestoredAttributionState(result)
     : undefined
@@ -657,6 +699,7 @@ export async function processResumedConversation(
       ...initialState,
       initialMessage,
       ...(resumedAgentType && { agent: resumedAgentType }),
+      ...(transcriptModel && { mainLoopModel: transcriptModel }),
       ...(restoredAttribution && { attribution: restoredAttribution }),
       ...(standaloneAgentContext && { standaloneAgentContext }),
       ...(restoredPermissionMode && {
