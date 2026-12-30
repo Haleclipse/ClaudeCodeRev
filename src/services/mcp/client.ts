@@ -563,6 +563,21 @@ function handleRemoteAuthFailure(
 }
 
 /**
+ * Fetch wrapper for servers on the session ingress proxy: a request without
+ * an Authorization header gets the session token current at that moment.
+ */
+function wrapFetchWithSessionIngressAuth(innerFetch: FetchLike): FetchLike {
+  return async (url, init) => {
+    const headers = new Headers(init?.headers)
+    if (!headers.has('Authorization')) {
+      const token = getSessionIngressAuthToken()
+      if (token) headers.set('Authorization', `Bearer ${token}`)
+    }
+    return innerFetch(url, { ...init, headers })
+  }
+}
+
+/**
  * Fetch wrapper for claude.ai proxy connections. Attaches the OAuth bearer
  * token and retries once on 401 via handleOAuth401Error (force-refresh).
  *
@@ -812,10 +827,8 @@ export const connectToServer = memoize(
 
       // Only servers on a CCR proxy URL of the session ingress origin get the
       // session ingress JWT (isSessionIngressProxyUrl)
-      const sessionIngressToken =
+      const usesSessionIngressAuth =
         'url' in serverRef && isSessionIngressProxyUrl(serverRef.url)
-          ? getSessionIngressAuthToken()
-          : null
 
       if (serverRef.type === 'sse') {
         // Create an auth provider for this server
@@ -928,6 +941,9 @@ export const connectToServer = memoize(
         const combinedHeaders = await getMcpServerHeaders(name, serverRef)
 
         const tlsOptions = getWebSocketTLSOptions()
+        const sessionIngressToken = usesSessionIngressAuth
+          ? getSessionIngressAuthToken()
+          : null
         const wsHeaders = {
           'User-Agent': getMCPUserAgent(),
           ...(sessionIngressToken && {
@@ -982,36 +998,32 @@ export const connectToServer = memoize(
         // Get combined headers (static + dynamic)
         const combinedHeaders = await getMcpServerHeaders(name, serverRef)
 
-        // Check if this server has stored OAuth tokens. If so, the SDK's
-        // authProvider will set Authorization — don't override with the
-        // session ingress token (SDK merges requestInit AFTER authProvider).
-        // CCR proxy URLs (ccr_shttp_mcp) have no stored OAuth, so they still
-        // get the ingress token. See PR #24454 discussion.
-        const hasOAuthTokens = !!(await authProvider.tokens())
-
         // Use the auth provider with StreamableHTTPClientTransport
         const proxyOptions = getProxyFetchOptions({ url: serverRef.url })
 
+        // Use fresh timeout per request to avoid stale AbortSignal bug.
+        // Step-up detection wraps innermost so the 403 is seen before the
+        // SDK's handler calls auth() → tokens().
+        let fetchFn = wrapFetchWithTimeout(
+          wrapFetchWithStepUpDetection(
+            wrapFetchWithBodyLimit(createFetchWithInit()),
+            authProvider,
+          ),
+        )
+        // Requests the SDK leaves without an Authorization header (no OAuth
+        // token from the authProvider) get the session ingress JWT
+        if (usesSessionIngressAuth) {
+          fetchFn = wrapFetchWithSessionIngressAuth(fetchFn)
+        }
+
         const transportOptions: StreamableHTTPClientTransportOptions = {
           authProvider,
-          // Use fresh timeout per request to avoid stale AbortSignal bug.
-          // Step-up detection wraps innermost so the 403 is seen before the
-          // SDK's handler calls auth() → tokens().
-          fetch: wrapFetchWithTimeout(
-            wrapFetchWithStepUpDetection(
-              wrapFetchWithBodyLimit(createFetchWithInit()),
-              authProvider,
-            ),
-          ),
+          fetch: fetchFn,
           requestInit: {
             ...proxyOptions,
             headers: {
               'User-Agent': getMCPUserAgent(),
               'Accept-Encoding': 'identity',
-              ...(sessionIngressToken &&
-                !hasOAuthTokens && {
-                  Authorization: `Bearer ${sessionIngressToken}`,
-                }),
               ...combinedHeaders,
             },
           },
