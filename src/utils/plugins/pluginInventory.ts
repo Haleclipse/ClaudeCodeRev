@@ -89,13 +89,16 @@ export async function getPluginInventory(
     listMarkdownFiles([plugin.agentsPath, ...(plugin.agentsPaths ?? [])]),
     listSkillDirs([plugin.skillsPath, ...(plugin.skillsPaths ?? [])]),
   ])
-  // What is loaded, else what the marketplace entry declares
+  // What is loaded, else what the marketplace entry declares; MCP servers are
+  // also looked up in the plugin's .mcp.json before that
   const hooks = plugin.hooksConfig
     ? Object.keys(plugin.hooksConfig)
     : declaredKeys(entry?.hooks)
-  const mcpServers = plugin.mcpServers
+  const ownServers = plugin.mcpServers
     ? Object.keys(plugin.mcpServers)
-    : declaredKeys(entry?.mcpServers)
+    : await readMcpJsonServerNames(plugin.path)
+  const mcpServers =
+    ownServers.length > 0 ? ownServers : declaredKeys(entry?.mcpServers)
   return { commands, agents, skills, hooks, mcpServers }
 }
 
@@ -264,6 +267,25 @@ function declaredKeys(declared: unknown): string[] {
     .flat()
     .filter(d => d != null && typeof d === 'object')
     .flatMap(Object.keys)
+}
+
+/**
+ * Server names in the plugin's own .mcp.json: the keys of `mcpServers`, or of
+ * the whole object without it. Empty when the file cannot be read or parsed.
+ */
+async function readMcpJsonServerNames(pluginPath: string): Promise<string[]> {
+  try {
+    const raw = await fs.readFile(path.join(pluginPath, '.mcp.json'), 'utf-8')
+    const parsed = JSON.parse(raw)
+    if (parsed == null || typeof parsed !== 'object') return []
+    const servers =
+      'mcpServers' in parsed && typeof parsed.mcpServers === 'object'
+        ? parsed.mcpServers
+        : parsed
+    return servers == null ? [] : Object.keys(servers)
+  } catch {
+    return []
+  }
 }
 
 async function listMarkdownFiles(
