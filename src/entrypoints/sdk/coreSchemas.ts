@@ -1733,6 +1733,18 @@ export const SDKSystemMessageSchema = lazySchema(() =>
       .describe(
         '@internal Plugin load-time errors (e.g., unsatisfied dependency version). Affected plugins are demoted and absent from `plugins[]`. The key is omitted when there are no errors; CI can fail on `(plugin_errors?.length ?? 0) > 0`.',
       ),
+    plugin_warnings: z
+      .array(
+        z.object({
+          plugin: z.string(),
+          type: z.string(),
+          message: z.string(),
+        }),
+      )
+      .optional()
+      .describe(
+        '@internal Plugin authoring feedback (e.g., a default folder shadowed by a manifest key). Unlike plugin_errors, the plugin loaded and is present in `plugins[]`. The key is omitted when there are no warnings.',
+      ),
     fast_mode_state: FastModeStateSchema().optional(),
     analytics_disabled: z
       .boolean()

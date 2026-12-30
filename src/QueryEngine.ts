@@ -60,6 +60,7 @@ import { SYNTHETIC_OUTPUT_TOOL_NAME } from './tools/SyntheticOutputTool/Syntheti
 import type { Message, MessageOrigin } from './types/message.js'
 import {
   getPluginErrorMessage,
+  getPluginWarningMessage,
   isInitPluginError,
 } from './types/plugin.js'
 import type { OrphanedPermission } from './types/textInputTypes.js'
@@ -879,11 +880,17 @@ export class QueryEngine {
     // ref-tracked plugins. CCR populates the cache via CLAUDE_CODE_SYNC_PLUGIN_INSTALL
     // (headlessPluginInstall) or CLAUDE_CODE_PLUGIN_SEED_DIR before this runs;
     // SDK callers that need fresh source can call /reload-plugins.
-    const [skills, { enabled: enabledPlugins, errors: pluginLoadErrors }] =
-      await Promise.all([
-        getSlashCommandToolSkills(getCwd()),
-        loadAllPluginsCacheOnly(),
-      ])
+    const [
+      skills,
+      {
+        enabled: enabledPlugins,
+        errors: pluginLoadErrors,
+        warnings: pluginLoadWarnings,
+      },
+    ] = await Promise.all([
+      getSlashCommandToolSkills(getCwd()),
+      loadAllPluginsCacheOnly(),
+    ])
     headlessProfilerCheckpoint('after_skills_plugins')
 
     yield buildSystemInitMessage({
@@ -901,6 +908,16 @@ export class QueryEngine {
         type: e.type,
         message: getPluginErrorMessage(e),
       })),
+      pluginWarnings: pluginLoadWarnings
+        .filter(
+          w =>
+            w.source.endsWith('@inline') || w.source.startsWith('inline['),
+        )
+        .map(w => ({
+          plugin: w.source,
+          type: w.type,
+          message: getPluginWarningMessage(w),
+        })),
       fastMode: initialAppState.fastMode,
     })
 
