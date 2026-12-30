@@ -1354,6 +1354,7 @@ export function useTypeahead({
       commands,
       setSuggestionsState,
       clearSuggestions,
+      fetchFileSuggestions,
       debouncedFetchFileSuggestions,
       debouncedFetchSlackChannels,
       debouncedFetchSlashTemplateSuggestions,
