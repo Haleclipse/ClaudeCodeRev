@@ -59,6 +59,9 @@ export function applyFlagSettings(
       if (next.mainLoopModelForSession !== mainLoopModelForSession) {
         next = { ...next, mainLoopModelForSession }
       }
+      if (next.mainLoopModel !== mainLoopModelForSession) {
+        next = { ...next, mainLoopModel: mainLoopModelForSession }
+      }
     }
     return next
   })

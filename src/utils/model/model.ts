@@ -7,6 +7,7 @@
  */
 import {
   getInferenceProfileBackingModelCached,
+  getInitialMainLoopModel,
   getMainLoopModelOverride,
 } from '../../bootstrap/state.js'
 import {
@@ -88,8 +89,10 @@ export function isNonCustomOpusModel(model: ModelName): boolean {
  * Priority order within this function:
  * 1. Model override during session (from /model command) - highest priority
  * 2. Model override at startup (from --model flag)
- * 3. ANTHROPIC_MODEL environment variable
- * 4. Settings (from user's saved settings)
+ * 3. The model recorded at startup (ANTHROPIC_MODEL or the settings model),
+ *    so another session writing the user settings does not change this one
+ * 4. ANTHROPIC_MODEL environment variable
+ * 5. Settings (from user's saved settings)
  */
 export function getUserSpecifiedModelSetting(): ModelSetting | undefined {
   let specifiedModel: ModelSetting | undefined
@@ -98,8 +101,11 @@ export function getUserSpecifiedModelSetting(): ModelSetting | undefined {
   if (modelOverride !== undefined) {
     specifiedModel = modelOverride
   } else {
-    const settings = getSettings_DEPRECATED() || {}
-    specifiedModel = process.env.ANTHROPIC_MODEL || settings.model || undefined
+    specifiedModel =
+      getInitialMainLoopModel() ??
+      process.env.ANTHROPIC_MODEL ??
+      getSettings_DEPRECATED()?.model ??
+      undefined
   }
 
   // Ignore the user-specified model if it's not in the availableModels allowlist.
