@@ -134,6 +134,18 @@ export function getErrnoCode(e: unknown): string | undefined {
 }
 
 /**
+ * True if `e` is a system-call error: an object with a numeric `errno`.
+ */
+export function isSystemError(e: unknown): e is NodeJS.ErrnoException {
+  return (
+    e !== null &&
+    typeof e === 'object' &&
+    'errno' in e &&
+    typeof e.errno === 'number'
+  )
+}
+
+/**
  * True if the error is ENOENT (file or directory does not exist).
  * Replaces `(e as NodeJS.ErrnoException).code === 'ENOENT'`.
  */
@@ -199,6 +211,32 @@ export function isFsInaccessible(e: unknown): e is NodeJS.ErrnoException {
     code === 'EPERM' ||
     code === 'ENOTDIR' ||
     code === 'ELOOP'
+  )
+}
+
+/**
+ * True if `isAlsoExpected(e)` is truthy, or `e` is an axios error that has no
+ * response status or has status 401, 403 or 429.
+ *
+ * Checks the `.isAxiosError` marker property directly, like
+ * classifyAxiosError.
+ */
+export function isExpectedNetworkError(
+  e: unknown,
+  isAlsoExpected?: (e: unknown) => boolean,
+): boolean {
+  if (isAlsoExpected?.(e)) return true
+  if (
+    !e ||
+    typeof e !== 'object' ||
+    !('isAxiosError' in e) ||
+    !e.isAxiosError
+  ) {
+    return false
+  }
+  const status = (e as { response?: { status?: number } }).response?.status
+  return (
+    status === undefined || status === 401 || status === 403 || status === 429
   )
 }
 
