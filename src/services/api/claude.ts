@@ -3422,6 +3422,11 @@ async function* queryModel(
           errorModel = fallbackError.retryContext.model
         }
 
+        if (error instanceof APIUserAbortError) {
+          releaseStreamResources()
+          return
+        }
+
         if (error instanceof APIError) {
           extractQuotaStatusFromError(error)
         }
@@ -3459,11 +3464,6 @@ async function* queryModel(
           ),
         })
 
-        if (error instanceof APIUserAbortError) {
-          releaseStreamResources()
-          return
-        }
-
         yield getAssistantMessageFromErrorWithStatus(error, errorModel, {
           messages,
           messagesForAPI,
@@ -3483,6 +3483,13 @@ async function* queryModel(
       if (errorFromRetry instanceof CannotRetryError) {
         error = errorFromRetry.originalError
         errorModel = errorFromRetry.retryContext.model
+      }
+
+      // Don't yield an assistant error message for user aborts
+      // The interruption message is handled in query.ts
+      if (error instanceof APIUserAbortError) {
+        releaseStreamResources()
+        return
       }
 
       // Extract quota status from error headers if it's a rate limit error
@@ -3523,13 +3530,6 @@ async function* queryModel(
           options.activeSkill,
         ),
       })
-
-      // Don't yield an assistant error message for user aborts
-      // The interruption message is handled in query.ts
-      if (error instanceof APIUserAbortError) {
-        releaseStreamResources()
-        return
-      }
 
       options.connection?.push({ type: 'failed', error: toError(error) })
       yield getAssistantMessageFromErrorWithStatus(error, errorModel, {
