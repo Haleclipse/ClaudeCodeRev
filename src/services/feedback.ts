@@ -630,7 +630,13 @@ export async function saveFeedbackBundle({
   scope?: FeedbackScope
   backgroundTasks?: BackgroundTasks
 }): Promise<FeedbackBundleResult> {
-  const bundleId = `cc-${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${randomBytes(3).toString('hex')}`
+  const now = new Date()
+  const timestamp = now
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace('T', '-')
+    .slice(0, 15)
+  const bundleId = `cc-${timestamp}-${randomBytes(3).toString('hex')}`
   const bundleDir = getFeedbackBundleDir()
   const zipPath = join(bundleDir, `${bundleId}.zip`)
   try {
