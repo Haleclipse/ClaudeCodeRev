@@ -661,21 +661,23 @@ function describeLastToolUse(messages: AssistantMessage[]): string {
       b => b.type === 'tool_use' && b.name !== TOOL_SEARCH_TOOL_NAME,
     )
     if (block?.type !== 'tool_use') continue
-    const input = block.input as Record<string, unknown> | undefined,
-      target =
-        (Array.isArray(input?.questions) &&
-        typeof input.questions[0]?.question === 'string'
-          ? input.questions[0].question
-          : undefined) ??
-        (typeof input?.description === 'string'
-          ? input.description
-          : typeof input?.command === 'string'
-            ? input.command
-            : typeof input?.file_path === 'string'
-              ? input.file_path
-              : typeof input?.pattern === 'string'
-                ? input.pattern
-                : '')
+    const input = block.input as Record<string, unknown> | undefined
+    const question =
+      Array.isArray(input?.questions) &&
+      typeof input.questions[0]?.question === 'string'
+        ? input.questions[0].question
+        : undefined
+    const target =
+      question ??
+      (typeof input?.description === 'string'
+        ? input.description
+        : typeof input?.command === 'string'
+          ? input.command
+          : typeof input?.file_path === 'string'
+            ? input.file_path
+            : typeof input?.pattern === 'string'
+              ? input.pattern
+              : '')
     return target
       ? `${block.name} · ${truncate(redact(target), 80)}`
       : block.name

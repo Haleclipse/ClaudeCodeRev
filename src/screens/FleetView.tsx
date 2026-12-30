@@ -587,7 +587,7 @@ export function stateBucket(
   if (job.activity === 'stopped') return 'done'
   if (status === 'waiting') return 'blocked'
   // An open pull request awaits review when it fails, or warns without approval
-  if (
+  const awaitsReview =
     !isSelfDriving(job.state) &&
     job.state.children?.some(child => {
       const details = prStatuses?.get(child.href)
@@ -597,9 +597,7 @@ export function stateBucket(
         tone === 'error' || (tone === 'warning' && details.review !== 'APPROVED')
       )
     })
-  ) {
-    return 'review'
-  }
+  if (awaitsReview) return 'review'
   if (job.activity === 'success') return 'done'
   if (job.state.tempo === 'blocked') return 'blocked'
   return 'working'

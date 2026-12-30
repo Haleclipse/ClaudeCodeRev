@@ -300,11 +300,12 @@ export function hasReachedPrecomputeThreshold(
   // The configured window only applies while auto-compact is on
   const configuredWindow = config.enabled ? autoCompactWindow : undefined
   const effectiveWindow = getEffectiveContextWindowSize(model, configuredWindow)
-  const threshold =
+  const isReactive =
     isReactiveCompactEnabled(model) &&
     !isAutoCompactWindowUserConfigured(model, autoCompactWindow)
-      ? getReactivePrecomputeThreshold(effectiveWindow, config)
-      : getAutoCompactThreshold(effectiveWindow, config)
+  const threshold = isReactive
+    ? getReactivePrecomputeThreshold(effectiveWindow, config)
+    : getAutoCompactThreshold(effectiveWindow, config)
   return tokenUsage >= threshold
 }
 
