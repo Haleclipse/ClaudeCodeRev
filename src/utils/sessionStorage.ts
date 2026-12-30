@@ -2269,59 +2269,6 @@ export function removeExtraFields(
 }
 
 /**
- * The preserved messages of a compact boundary, oldest first: the recorded
- * preservedMessages list when the boundary has one, else the tail→head walk of
- * preservedSegment over parentUuid. Undefined when the boundary preserves
- * nothing or the walk broke (which is logged).
- */
-function getPreservedMessageList(
-  metadata: SystemCompactBoundaryMessage['compactMetadata'],
-  messages: Map<UUID, TranscriptMessage>,
-):
-  | {
-      preserved: { anchorUuid: UUID; uuids: UUID[] }
-      source: 'list' | 'walk'
-    }
-  | undefined {
-  if (metadata.preservedMessages) {
-    return { preserved: metadata.preservedMessages, source: 'list' }
-  }
-  const segment = metadata.preservedSegment as
-    | { headUuid: UUID; anchorUuid: UUID; tailUuid: UUID }
-    | undefined
-  if (!segment) return
-
-  const walkSeen = new Set<UUID>()
-  const uuids: UUID[] = []
-  let cur = messages.get(segment.tailUuid)
-  while (cur && !walkSeen.has(cur.uuid)) {
-    walkSeen.add(cur.uuid)
-    uuids.push(cur.uuid)
-    if (cur.uuid === segment.headUuid) {
-      uuids.reverse()
-      return {
-        preserved: { anchorUuid: segment.anchorUuid, uuids },
-        source: 'walk',
-      }
-    }
-    cur = cur.parentUuid ? messages.get(cur.parentUuid) : undefined
-  }
-  // tail→head walk broke — a UUID in the preserved segment isn't in the
-  // transcript. Known cause: mid-turn-yielded attachment pushed to
-  // mutableMessages but never recordTranscript'd (SDK subprocess restarted
-  // before next turn's qe:420 flush).
-  logEvent('tengu_relink_walk_broken', {
-    source: 'walk' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    tailInTranscript: messages.has(segment.tailUuid),
-    headInTranscript: messages.has(segment.headUuid),
-    anchorInTranscript: messages.has(segment.anchorUuid),
-    walkSteps: walkSeen.size,
-    transcriptSize: messages.size,
-  })
-  return
-}
-
-/**
  * Splice the preserved segment back into the chain after compaction.
  *
  * Preserved messages exist in the JSONL with their ORIGINAL pre-compact
@@ -2445,6 +2392,59 @@ function applyPreservedSegmentRelinks(
   }
   for (const uuid of toDelete) messages.delete(uuid)
   return orderedUuids.at(-1)
+}
+
+/**
+ * The preserved messages of a compact boundary, oldest first: the recorded
+ * preservedMessages list when the boundary has one, else the tail→head walk of
+ * preservedSegment over parentUuid. Undefined when the boundary preserves
+ * nothing or the walk broke (which is logged).
+ */
+function getPreservedMessageList(
+  metadata: SystemCompactBoundaryMessage['compactMetadata'],
+  messages: Map<UUID, TranscriptMessage>,
+):
+  | {
+      preserved: { anchorUuid: UUID; uuids: UUID[] }
+      source: 'list' | 'walk'
+    }
+  | undefined {
+  if (metadata.preservedMessages) {
+    return { preserved: metadata.preservedMessages, source: 'list' }
+  }
+  const segment = metadata.preservedSegment as
+    | { headUuid: UUID; anchorUuid: UUID; tailUuid: UUID }
+    | undefined
+  if (!segment) return
+
+  const walkSeen = new Set<UUID>()
+  const uuids: UUID[] = []
+  let cur = messages.get(segment.tailUuid)
+  while (cur && !walkSeen.has(cur.uuid)) {
+    walkSeen.add(cur.uuid)
+    uuids.push(cur.uuid)
+    if (cur.uuid === segment.headUuid) {
+      uuids.reverse()
+      return {
+        preserved: { anchorUuid: segment.anchorUuid, uuids },
+        source: 'walk',
+      }
+    }
+    cur = cur.parentUuid ? messages.get(cur.parentUuid) : undefined
+  }
+  // tail→head walk broke — a UUID in the preserved segment isn't in the
+  // transcript. Known cause: mid-turn-yielded attachment pushed to
+  // mutableMessages but never recordTranscript'd (SDK subprocess restarted
+  // before next turn's qe:420 flush).
+  logEvent('tengu_relink_walk_broken', {
+    source: 'walk' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    tailInTranscript: messages.has(segment.tailUuid),
+    headInTranscript: messages.has(segment.headUuid),
+    anchorInTranscript: messages.has(segment.anchorUuid),
+    walkSteps: walkSeen.size,
+    transcriptSize: messages.size,
+  })
+  return
 }
 
 /**
