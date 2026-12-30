@@ -181,6 +181,8 @@ export type BaseAgentDefinition = {
 export type BuiltInAgentDefinition = BaseAgentDefinition & {
   source: 'built-in'
   baseDir: 'built-in'
+  /** Used in place of whenToUse for lean-prompt models */
+  whenToUseLean?: string
   callback?: () => void
   getSystemPrompt: (params: {
     toolUseContext: Pick<ToolUseContext, 'options'>

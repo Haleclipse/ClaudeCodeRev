@@ -39,11 +39,18 @@ function getToolsDescription(agent: AgentDefinition): string {
 
 /**
  * Format one agent line for the agent_listing_delta attachment message:
- * `- type: whenToUse (Tools: ...)`.
+ * `- type: whenToUse (Tools: ...)`. With `lean`, the agent's whenToUseLean
+ * replaces whenToUse when it has one.
  */
-export function formatAgentLine(agent: AgentDefinition): string {
+export function formatAgentLine(
+  agent: AgentDefinition,
+  lean?: boolean,
+): string {
   const toolsDescription = getToolsDescription(agent)
-  return `- ${agent.agentType}: ${agent.whenToUse} (Tools: ${toolsDescription})`
+  const whenToUse =
+    (lean && (agent as { whenToUseLean?: string }).whenToUseLean) ||
+    agent.whenToUse
+  return `- ${agent.agentType}: ${whenToUse} (Tools: ${toolsDescription})`
 }
 
 /**
@@ -185,11 +192,12 @@ The agent starts with no context from this conversation, so the prompt briefs it
   // tool description static across MCP/plugin/permission changes so the
   // tools-block prompt cache doesn't bust every time an agent loads.
   const listViaAttachment = shouldInjectAgentListInMessages()
+  const lean = isLeanPromptEnabled(model)
 
   const agentListSection = listViaAttachment
     ? `Available agent types are listed in <system-reminder> messages in the conversation.`
     : `Available agent types and the tools they have access to:
-${effectiveAgents.map(agent => formatAgentLine(agent)).join('\n')}`
+${effectiveAgents.map(agent => formatAgentLine(agent, lean)).join('\n')}`
 
   // "Don't spawn agents unless asked" steering for Pro: subagents start cold and
   // re-derive context, which is the expensive path on smaller plans
@@ -240,7 +248,7 @@ If the target is already known, use the direct tool: ${FILE_READ_TOOL_NAME} for 
 
   // Lean-prompt models get a short list instead of the usage notes, the fork
   // section and the examples
-  if (isLeanPromptEnabled(model)) {
+  if (lean) {
     const backgroundNote =
       // eslint-disable-next-line custom-rules/no-process-env-top-level
       !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS) &&

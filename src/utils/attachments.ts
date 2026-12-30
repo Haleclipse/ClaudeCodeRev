@@ -1684,11 +1684,13 @@ export function getAgentListingDeltaAttachment(
   added.sort((a, b) => a.agentType.localeCompare(b.agentType))
   removed.sort()
 
+  const lean = isLeanPromptEnabled(toolUseContext.options.mainLoopModel)
+
   return [
     {
       type: 'agent_listing_delta',
       addedTypes: added.map(a => a.agentType),
-      addedLines: added.map(formatAgentLine),
+      addedLines: added.map(a => formatAgentLine(a, lean)),
       removedTypes: removed,
       isInitial: announced.size === 0,
       showConcurrencyNote: getSubscriptionType() !== 'pro',
