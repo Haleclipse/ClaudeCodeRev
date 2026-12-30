@@ -83,6 +83,7 @@ import { parsePluginIdentifier } from '../../utils/plugins/pluginIdentifier.js'
 import { enqueueSdkEvent } from '../../utils/sdkEventQueue.js'
 import { writeAgentMetadata } from '../../utils/sessionStorage.js'
 import { sleep } from '../../utils/sleep.js'
+import { truncateByCodePoints } from '../../utils/stringUtils.js'
 import { buildEffectiveSystemPrompt } from '../../utils/systemPrompt.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
@@ -168,6 +169,15 @@ function getAutoBackgroundMs(): number {
 }
 
 // Multi-agent type constants are defined inline inside gated blocks to enable dead code elimination
+
+// A requested subagent type that matches no name exactly is compared again with
+// case, spaces, dashes and underscores folded away
+function normalizeAgentTypeName(name: string): string {
+  return name
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\p{White_Space}\p{Pd}_]+/gu, '')
+}
 
 // Base input schema without multi-agent parameters
 const baseInputSchema = lazySchema(() =>
@@ -532,29 +542,81 @@ export const AgentTool = buildTool({
         AGENT_TOOL_NAME,
       )
 
-      const found = agents.find(agent => agent.agentType === effectiveType)
+      let found = agents.find(agent => agent.agentType === effectiveType)
       if (!found) {
-        // Check if the agent exists but is denied by permission rules
-        const agentExistsButDenied = allAgents.find(
-          agent => agent.agentType === effectiveType,
-        )
-        if (agentExistsButDenied) {
-          const denyRule = getDenyRuleForAgent(
-            appState.toolPermissionContext,
-            AGENT_TOOL_NAME,
-            effectiveType,
-          )
-          logFeatureBad('subagent_launch', 'subagent_type_denied')
+        const normalized = normalizeAgentTypeName(effectiveType)
+        const requestedNormalized = truncateByCodePoints(normalized, 60)
+        const availableTypes = agents.map(a => a.agentType)
+        const available = new Set(availableTypes)
+        // Every loaded agent is a candidate, so that an ambiguous or an
+        // unavailable name can be reported as such
+        const matches = normalized
+          ? allAgents.filter(
+              a => normalizeAgentTypeName(a.agentType) === normalized,
+            )
+          : []
+        if (matches.length > 1) {
+          logEvent('tengu_subagent_type_miss', {
+            requestedNormalized:
+              requestedNormalized as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            availableCount: agents.length,
+            ambiguousCount: matches.length,
+          })
+          logFeatureBad('subagent_launch', 'subagent_type_ambiguous')
+          const usable = matches
+            .map(a => a.agentType)
+            .filter(agentType => available.has(agentType))
           throw new Error(
-            `Agent type '${effectiveType}' has been denied by permission rule '${AGENT_TOOL_NAME}(${effectiveType})' from ${denyRule?.source ?? 'settings'}.`,
+            `Agent type '${effectiveType}' is ambiguous \u2014 matches ${matches
+              .map(a =>
+                available.has(a.agentType)
+                  ? a.agentType
+                  : `${a.agentType} (unavailable)`,
+              )
+              .join(
+                ', ',
+              )}. ${usable.length > 0 ? `Use the exact name: ${usable.join(' or ')}` : `None of these are available. Available agents: ${availableTypes.join(', ')}`}`,
           )
         }
-        logFeatureBad('subagent_launch', 'subagent_type_not_found')
-        throw new Error(
-          `Agent type '${effectiveType}' not found. Available agents: ${agents
-            .map(a => a.agentType)
-            .join(', ')}`,
-        )
+        if (matches.length === 1) {
+          const match = matches[0]!
+          if (available.has(match.agentType)) {
+            found = match
+            if (found.color) {
+              setAgentColor(effectiveType, found.color)
+            }
+            logEvent('tengu_subagent_type_normalized', {
+              requestedNormalized:
+                requestedNormalized as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              matched:
+                found.agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            })
+          } else {
+            const agentType = match.agentType
+            const denyRule = getDenyRuleForAgent(
+              appState.toolPermissionContext,
+              AGENT_TOOL_NAME,
+              agentType,
+            )
+            if (denyRule) {
+              logFeatureBad('subagent_launch', 'subagent_type_denied')
+              throw new Error(
+                `Agent type '${agentType}' has been denied by permission rule '${AGENT_TOOL_NAME}(${agentType})' from ${denyRule.source}.`,
+              )
+            }
+          }
+        }
+        if (!found) {
+          logEvent('tengu_subagent_type_miss', {
+            requestedNormalized:
+              requestedNormalized as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            availableCount: agents.length,
+          })
+          logFeatureBad('subagent_launch', 'subagent_type_not_found')
+          throw new Error(
+            `Agent type '${effectiveType}' not found. Available agents: ${availableTypes.join(', ')}`,
+          )
+        }
       }
       selectedAgent = found
     }
