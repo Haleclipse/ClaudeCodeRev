@@ -2270,7 +2270,10 @@ function runHeadlessStreaming(
         }
       }
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `Headless plugin install / MCP reconcile failed: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
     }
     return pluginsInstalled
   }
@@ -2441,10 +2444,9 @@ function runHeadlessStreaming(
           const timeout = sleep(timeoutMs).then(() => 'timeout' as const)
           const result = await Promise.race([pluginInstallPromise, timeout])
           if (result === 'timeout') {
-            logError(
-              new Error(
-                `CLAUDE_CODE_SYNC_PLUGIN_INSTALL: plugin installation timed out after ${timeoutMs}ms`,
-              ),
+            logForDebugging(
+              `CLAUDE_CODE_SYNC_PLUGIN_INSTALL: plugin installation timed out after ${timeoutMs}ms`,
+              { level: 'error' },
             )
             logEvent('tengu_sync_plugin_install_timeout', {
               timeout_ms: timeoutMs,
@@ -2784,16 +2786,11 @@ function runHeadlessStreaming(
                   cwd: cwd(),
                   tools: allTools,
                   refreshTools: () => buildAllTools(getAppState()),
-                  refreshMcpClients: getFeatureValue_CACHED_MAY_BE_STALE(
-                    'tengu_ashen_kelp',
-                    false,
-                  )
-                    ? () => [
-                        ...getAppState().mcp.clients,
-                        ...sdkClients,
-                        ...dynamicMcpState.clients,
-                      ]
-                    : undefined,
+                  refreshMcpClients: () => [
+                    ...getAppState().mcp.clients,
+                    ...sdkClients,
+                    ...dynamicMcpState.clients,
+                  ],
                   verbose: options.verbose,
                   mcpClients: allMcpClients,
                   thinkingConfig,
@@ -3909,7 +3906,10 @@ function runHeadlessStreaming(
               logError(cmdsR.reason)
             }
             if (mcpR.status === 'rejected') {
-              logError(mcpR.reason)
+              logForDebugging(
+                `reload_plugins: applyPluginMcpDiff failed: ${errorMessage(mcpR.reason)}`,
+                { level: 'error' },
+              )
             }
             if (pluginsR.status === 'fulfilled') {
               plugins = pluginsR.value.enabled.map(p => ({
@@ -6351,7 +6351,9 @@ export async function loadInitialMessages(
         ),
       }
     } catch (error) {
-      logError(error)
+      logForDebugging(`Teleport in print mode failed: ${errorMessage(error)}`, {
+        level: 'error',
+      })
       gracefulShutdownSync(1)
       return { messages: [] }
     }
@@ -7007,7 +7009,9 @@ export async function reconcileMcpServers(
         try {
           await client.cleanup()
         } catch (e) {
-          logError(e)
+          logForDebugging(`MCP client cleanup failed for ${name}: ${e}`, {
+            level: 'error',
+          })
         }
       }
       // Clear the memoization cache

@@ -131,7 +131,10 @@ async function cleanupOldFilesInDirectory(
         }
       } catch (error) {
         // Log but continue processing other files
-        logError(error as Error)
+        logForDebugging(
+          `Failed to clean up file ${file.name} in ${dirPath}: ${error}`,
+          { level: 'error' },
+        )
       }
     }
   } catch (error: unknown) {
@@ -411,7 +414,9 @@ async function cleanupOldHfiAuthFile(): Promise<CleanupResult> {
     }
   } catch (error) {
     if (!isENOENT(error)) {
-      logError(error as Error)
+      logForDebugging(`Failed to clean up HFI auth file: ${error}`, {
+        level: 'error',
+      })
       result.errors++
     }
   }
@@ -692,6 +697,14 @@ export async function cleanupOldDebugLogs(): Promise<CleanupResult> {
   return result
 }
 
+// Bundles /feedback wrote for sessions that have no upload channel
+async function cleanupOldFeedbackBundles(): Promise<CleanupResult> {
+  return cleanupSingleDirectory(
+    join(getClaudeConfigHomeDir(), 'feedback-bundles'),
+    '.zip',
+  )
+}
+
 const ONE_DAY_MS = 24 * 60 * 60 * 1000
 
 /**
@@ -848,6 +861,7 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldSessionEnvDirs()
   await cleanupOldTaskDirs()
   await cleanupOldDebugLogs()
+  await cleanupOldFeedbackBundles()
   await cleanupOldDumpPrompts()
   await cleanupOldShellSnapshots()
   await cleanupOldDaemonJobFiles()
