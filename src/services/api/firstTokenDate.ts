@@ -1,10 +1,7 @@
-import axios from 'axios'
-import { getOauthConfig } from '../../constants/oauth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
-import { getAuthHeadersAsync } from '../../utils/http.js'
 import { logError } from '../../utils/log.js'
-import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
 import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
+import { firstPartyApi } from '../http/firstParty.js'
 
 /**
  * Fetch the user's first Claude Code token date and store in config.
@@ -19,25 +16,19 @@ export async function fetchAndStoreClaudeCodeFirstTokenDate(): Promise<void> {
       return
     }
 
-    const authHeaders = await getAuthHeadersAsync()
-    if (authHeaders.error) {
-      logError(new Error(`Failed to get auth headers: ${authHeaders.error}`))
-      logFeatureBad('api_first_token_date_fetch', 'request_failed')
+    const res = await firstPartyApi.get<{ first_token_date?: string | null }>(
+      '/api/organization/claude_code_first_token_date',
+      { auth: 'async', timeout: 10000 },
+    )
+    if (!res.ok) {
+      if (res.reason === 'no-auth') {
+        logError(new Error(`Failed to get auth headers: ${res.detail}`))
+        logFeatureBad('api_first_token_date_fetch', 'request_failed')
+      }
       return
     }
 
-    const oauthConfig = getOauthConfig()
-    const url = `${oauthConfig.BASE_API_URL}/api/organization/claude_code_first_token_date`
-
-    const response = await axios.get(url, {
-      headers: {
-        ...authHeaders.headers,
-        'User-Agent': getClaudeCodeUserAgent(),
-      },
-      timeout: 10000,
-    })
-
-    const firstTokenDate = response.data?.first_token_date ?? null
+    const firstTokenDate = res.data?.first_token_date ?? null
 
     // Validate the date if it's not null
     if (firstTokenDate !== null) {

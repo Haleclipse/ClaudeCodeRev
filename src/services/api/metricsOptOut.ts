@@ -1,16 +1,12 @@
-import axios from 'axios'
 import { hasProfileScope, isClaudeAISubscriber } from '../../utils/auth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
-import {
-  getAuthHeadersAsync,
-  withOAuth401Retry,
-} from '../../utils/http.js'
+import { withOAuth401Retry } from '../../utils/http.js'
 import { logError } from '../../utils/log.js'
 import { memoizeWithTTLAsync } from '../../utils/memoize.js'
-import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
 import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
+import { firstPartyApi } from '../http/firstParty.js'
 
 type MetricsEnabledResponse = {
   metrics_logging_enabled: boolean
@@ -34,23 +30,18 @@ const DISK_CACHE_TTL_MS = 24 * 60 * 60 * 1000
  * This is wrapped by memoizeWithTTLAsync to add caching behavior
  */
 async function _fetchMetricsEnabled(): Promise<MetricsEnabledResponse> {
-  const authResult = await getAuthHeadersAsync()
-  if (authResult.error) {
-    throw new Error(`Auth error: ${authResult.error}`)
+  const res = await firstPartyApi.get<MetricsEnabledResponse>(
+    '/api/claude_code/organizations/metrics_enabled',
+    { auth: 'async', timeout: 5000, bypassEssentialTrafficOnly: true },
+  )
+  if (!res.ok) {
+    throw new Error(
+      res.reason === 'no-auth'
+        ? `Auth error: ${res.detail}`
+        : `metrics_enabled unavailable: ${res.reason}`,
+    )
   }
-
-  const headers = {
-    'Content-Type': 'application/json',
-    'User-Agent': getClaudeCodeUserAgent(),
-    ...authResult.headers,
-  }
-
-  const endpoint = `https://api.anthropic.com/api/claude_code/organizations/metrics_enabled`
-  const response = await axios.get<MetricsEnabledResponse>(endpoint, {
-    headers,
-    timeout: 5000,
-  })
-  return response.data
+  return res.data
 }
 
 async function _checkMetricsEnabledAPI(): Promise<MetricsStatus> {

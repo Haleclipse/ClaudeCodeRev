@@ -1,7 +1,5 @@
-import axios from 'axios'
-import { getOauthConfig } from '../../constants/oauth.js'
-import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
 import { withFeatureHealth } from '../analytics/featureHealth.js'
+import { firstPartyApi } from '../http/firstParty.js'
 
 export type AdminRequestType = 'limit_increase' | 'seat_upgrade'
 
@@ -51,18 +49,20 @@ export async function createAdminRequest(
   params: AdminRequestCreateParams,
 ): Promise<AdminRequest> {
   return withFeatureHealth('api_admin_request_create', async () => {
-    const { accessToken, orgUUID } = await prepareApiRequest()
-
-    const headers = {
-      ...getOAuthHeaders(accessToken),
-      'x-organization-uuid': orgUUID,
+    const res = await firstPartyApi.post<AdminRequest>(
+      '/api/oauth/organizations/:orgUUID/admin_requests',
+      params,
+      { auth: 'teleport-org' },
+    )
+    if (!res.ok) {
+      throw new Error(
+        res.reason === 'no-auth'
+          ? res.detail
+          : `admin_requests: ${res.reason}`,
+      )
     }
 
-    const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests`
-
-    const response = await axios.post<AdminRequest>(url, params, { headers })
-
-    return response.data
+    return res.data
   })
 }
 
@@ -76,23 +76,24 @@ export async function getMyAdminRequests(
   statuses: AdminRequestStatus[],
 ): Promise<AdminRequest[] | null> {
   return withFeatureHealth('api_admin_request_list', async () => {
-    const { accessToken, orgUUID } = await prepareApiRequest()
-
-    const headers = {
-      ...getOAuthHeaders(accessToken),
-      'x-organization-uuid': orgUUID,
-    }
-
-    let url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests/me?request_type=${requestType}`
+    const query = new URLSearchParams({ request_type: requestType })
     for (const status of statuses) {
-      url += `&statuses=${status}`
+      query.append('statuses', status)
     }
 
-    const response = await axios.get<AdminRequest[] | null>(url, {
-      headers,
-    })
+    const res = await firstPartyApi.get<AdminRequest[] | null>(
+      `/api/oauth/organizations/:orgUUID/admin_requests/me?${query}`,
+      { auth: 'teleport-org' },
+    )
+    if (!res.ok) {
+      throw new Error(
+        res.reason === 'no-auth'
+          ? res.detail
+          : `admin_requests/me: ${res.reason}`,
+      )
+    }
 
-    return response.data
+    return res.data
   })
 }
 
@@ -108,19 +109,18 @@ export async function checkAdminRequestEligibility(
   requestType: AdminRequestType,
 ): Promise<AdminRequestEligibilityResponse | null> {
   return withFeatureHealth('api_admin_request_eligibility', async () => {
-    const { accessToken, orgUUID } = await prepareApiRequest()
-
-    const headers = {
-      ...getOAuthHeaders(accessToken),
-      'x-organization-uuid': orgUUID,
+    const res = await firstPartyApi.get<AdminRequestEligibilityResponse>(
+      `/api/oauth/organizations/:orgUUID/admin_requests/eligibility?request_type=${requestType}`,
+      { auth: 'teleport-org' },
+    )
+    if (!res.ok) {
+      throw new Error(
+        res.reason === 'no-auth'
+          ? res.detail
+          : `admin_requests/eligibility: ${res.reason}`,
+      )
     }
 
-    const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/admin_requests/eligibility?request_type=${requestType}`
-
-    const response = await axios.get<AdminRequestEligibilityResponse>(url, {
-      headers,
-    })
-
-    return response.data
+    return res.data
   })
 }
