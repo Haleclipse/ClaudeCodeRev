@@ -917,6 +917,16 @@ async function installFromGit(
 }
 
 /**
+ * Whether GitHub shorthand sources are cloned over HTTPS instead of SSH.
+ */
+function prefersHttpsForGitHub(): boolean {
+  return (
+    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_PLUGIN_PREFER_HTTPS)
+  )
+}
+
+/**
  * Install a plugin from GitHub
  */
 async function installFromGitHub(
@@ -930,8 +940,8 @@ async function installFromGitHub(
       `Invalid GitHub repository format: ${repo}. Expected format: owner/repo`,
     )
   }
-  // Use HTTPS for CCR (no SSH keys), SSH for normal CLI
-  const gitUrl = isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+  // Use HTTPS for CCR (no SSH keys) or on request, SSH otherwise
+  const gitUrl = prefersHttpsForGitHub()
     ? `https://github.com/${repo}.git`
     : `git@github.com:${repo}.git`
   return installFromGit(gitUrl, targetPath, ref, sha)
@@ -940,12 +950,12 @@ async function installFromGitHub(
 /**
  * Resolve a git-subdir `url` field to a clonable git URL.
  * Accepts GitHub owner/repo shorthand (converted to ssh or https depending on
- * CLAUDE_CODE_REMOTE) or any URL that passes validateGitUrl (https, http,
- * file, git@ ssh).
+ * CLAUDE_CODE_REMOTE and CLAUDE_CODE_PLUGIN_PREFER_HTTPS) or any URL that
+ * passes validateGitUrl (https, http, file, git@ ssh).
  */
 function resolveGitSubdirUrl(url: string): string {
   if (/^[a-zA-Z0-9-_.]+\/[a-zA-Z0-9-_.]+$/.test(url)) {
-    return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+    return prefersHttpsForGitHub()
       ? `https://github.com/${url}.git`
       : `git@github.com:${url}.git`
   }

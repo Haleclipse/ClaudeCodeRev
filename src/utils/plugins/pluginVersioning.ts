@@ -191,7 +191,8 @@ export function getGitUrlForPluginSource(source: PluginSource): string | null {
 }
 
 function githubRepoToGitUrl(repo: string): string {
-  return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+  return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_PLUGIN_PREFER_HTTPS)
     ? `https://github.com/${repo}.git`
     : `git@github.com:${repo}.git`
 }
