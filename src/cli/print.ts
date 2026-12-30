@@ -158,6 +158,7 @@ import reject from 'lodash-es/reject.js'
 import { isPolicyAllowed } from 'src/services/policyLimits/index.js'
 import { DEFAULT_IMAGE_LIMITS } from 'src/constants/apiLimits.js'
 import type { ReplBridgeHandle } from 'src/bridge/replBridge.js'
+import { REMOTE_CONTROL_SDK_TAG } from '../constants/sessionSources.js'
 import { getRemoteSessionUrl } from 'src/constants/product.js'
 import { buildBridgeConnectUrl } from 'src/bridge/bridgeStatusUtil.js'
 import { extractInboundMessageFields } from 'src/bridge/inboundMessages.js'
@@ -4995,6 +4996,7 @@ function runHeadlessStreaming(
                   'src/bridge/initReplBridge.js'
                 )
                 const handle = await initReplBridge({
+                  tags: [REMOTE_CONTROL_SDK_TAG],
                   getToolPermissionContext: () =>
                     getAppState().toolPermissionContext,
                   onInboundMessage(msg) {
