@@ -789,6 +789,9 @@ export async function gitClone(
   if (sha?.startsWith('-')) {
     throw new Error(`Invalid sha "${sha}": cannot start with "-"`)
   }
+  if (ref?.startsWith('-')) {
+    throw new Error(`Invalid ref "${ref}": cannot start with "-"`)
+  }
 
   // Use --recurse-submodules to initialize submodules
   // Always start with shallow clone for efficiency
@@ -801,8 +804,9 @@ export async function gitClone(
     '--shallow-submodules',
   ]
 
-  // Add --branch flag for specific ref (works for both branches and tags)
-  if (ref) {
+  // Add --branch flag for specific ref (works for both branches and tags). With
+  // a pinned sha the clone does not name the ref, which may be gone upstream
+  if (ref && !sha) {
     args.push('--branch', ref)
   }
 
@@ -850,7 +854,12 @@ export async function gitClone(
       )
       const unshallowResult = await execFileNoThrowWithCwd(
         gitExe(),
-        [...GIT_SSH_BATCH_MODE_ARGS, 'fetch', '--unshallow'],
+        [
+          ...GIT_SSH_BATCH_MODE_ARGS,
+          'fetch',
+          '--unshallow',
+          ...(ref ? ['origin', ref] : []),
+        ],
         { cwd: targetPath, env, stdin: 'ignore' },
       )
 
@@ -972,10 +981,10 @@ function resolveGitSubdirUrl(url: string): string {
  * for a million-file repo can be hundreds of MB, all avoided here.
  *
  * Sequence:
- * 1. clone --depth 1 --filter=tree:0 --no-checkout [--branch ref]
+ * 1. clone --depth 1 --filter=tree:0 --no-checkout [--branch ref, without sha]
  * 2. sparse-checkout set --cone -- <path>
- * 3. If sha: fetch --depth 1 origin <sha> (fallback: --unshallow), then
- *    checkout <sha>. The partial-clone filter is stored in remote config so
+ * 3. If sha: fetch --depth 1 origin <sha> (fallback: --unshallow [origin ref]),
+ *    then checkout <sha>. The partial-clone filter is stored in remote config so
  *    subsequent fetches respect it; --unshallow gets all commits but trees
  *    and blobs remain lazy.
  *    If no sha: checkout HEAD (points to ref if --branch was used).
@@ -1001,6 +1010,9 @@ export async function installFromGitSubdir(
   if (sha?.startsWith('-')) {
     throw new Error(`Invalid sha "${sha}": cannot start with "-"`)
   }
+  if (ref?.startsWith('-')) {
+    throw new Error(`Invalid ref "${ref}": cannot start with "-"`)
+  }
 
   const gitUrl = resolveGitSubdirUrl(url)
   // Clone into a sibling temp dir (same filesystem → rename works, no EXDEV).
@@ -1014,7 +1026,7 @@ export async function installFromGitSubdir(
     '--filter=tree:0',
     '--no-checkout',
   ]
-  if (ref) {
+  if (ref && !sha) {
     cloneArgs.push('--branch', ref)
   }
   cloneArgs.push('--', gitUrl, cloneDir)
@@ -1063,7 +1075,12 @@ export async function installFromGitSubdir(
         )
         const unshallow = await execFileNoThrowWithCwd(
           gitExe(),
-          [...GIT_SSH_BATCH_MODE_ARGS, 'fetch', '--unshallow'],
+          [
+            ...GIT_SSH_BATCH_MODE_ARGS,
+            'fetch',
+            '--unshallow',
+            ...(ref ? ['origin', ref] : []),
+          ],
           { cwd: cloneDir, env, stdin: 'ignore' },
         )
         if (unshallow.code !== 0) {
