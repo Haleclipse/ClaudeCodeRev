@@ -9,7 +9,6 @@ import { readFile } from 'fs/promises'
 import { logForDebugging } from '../utils/debug.js'
 import { isEnvTruthy, isRunningOnHomespace } from '../utils/envUtils.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
-import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
 
 // Lazy-loaded native audio module. audio-capture.node links against
@@ -509,7 +508,10 @@ function startArecordRecording(
   })
 
   child.on('error', err => {
-    logError(err)
+    logForDebugging(
+      `[voice] arecord spawn failed: ${err instanceof Error ? err.message : String(err)}`,
+      { level: 'error' },
+    )
     activeRecorder = null
     onEnd()
   })
