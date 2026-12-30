@@ -1,7 +1,7 @@
 import { type StructuredPatchHunk, structuredPatch } from 'diff'
-import { logError } from 'src/utils/log.js'
 import { expandPath } from 'src/utils/path.js'
 import { countCharInString, escapeRegExp } from 'src/utils/stringUtils.js'
+import { logForDebugging } from '../../utils/debug.js'
 import {
   DIFF_TIMEOUT_MS,
   getPatchForDisplay,
@@ -757,7 +757,10 @@ export function normalizeFileEditInput({
     // If there's any error reading the file, just return original input.
     // ENOENT is expected when the file doesn't exist yet (e.g., new file).
     if (!isENOENT(error)) {
-      logError(error)
+      logForDebugging(
+        `Failed to read ${file_path} for edit normalization: ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'error' },
+      )
     }
   }
 

@@ -30,6 +30,7 @@ import {
 import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { getCwd } from '../../utils/cwd.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from '../../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../../utils/errors.js'
 import {
@@ -1171,7 +1172,10 @@ export async function readImageWithTokenBudget(
         },
       }
     } catch (e) {
-      logError(e)
+      logForDebugging(
+        `Image compression failed for ${filePath}: ${e instanceof Error ? e.message : String(e)}`,
+        { level: 'error' },
+      )
       // Fallback: heavily compressed version from the SAME buffer
       try {
         const sharp = await getImageProcessor()
@@ -1185,7 +1189,10 @@ export async function readImageWithTokenBudget(
 
         return createImageResponse(fallbackBuffer, 'jpeg', originalSize)
       } catch (error) {
-        logError(error)
+        logForDebugging(
+          `Fallback image compression failed for ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+          { level: 'error' },
+        )
         return createImageResponse(imageBuffer, detectedFormat, originalSize)
       }
     }

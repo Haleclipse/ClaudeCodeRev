@@ -25,7 +25,6 @@ import {
   setAwaitingPlanApproval,
 } from '../../utils/inProcessTeammateHelpers.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-import { logError } from '../../utils/log.js'
 import {
   getPlan,
   getPlanFilePath,
@@ -262,7 +261,12 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // after: the only other persistFileSnapshotIfRemote call (api.ts) runs
     // in normalizeToolInput, pre-permission — it captured the old plan.
     if (inputPlan !== undefined && filePath) {
-      await writeFile(filePath, inputPlan, 'utf-8').catch(e => logError(e))
+      await writeFile(filePath, inputPlan, 'utf-8').catch(e =>
+        logForDebugging(
+          `Failed to persist plan to ${filePath}: ${e instanceof Error ? e.message : String(e)}`,
+          { level: 'error' },
+        ),
+      )
       void persistFileSnapshotIfRemote()
     }
 

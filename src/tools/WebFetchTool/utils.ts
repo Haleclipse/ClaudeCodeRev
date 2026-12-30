@@ -5,6 +5,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { queryHaiku } from '../../services/api/claude.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { AbortError } from '../../utils/errors.js'
 import { getWebFetchUserAgent } from '../../utils/http.js'
 import { logError } from '../../utils/log.js'
@@ -204,7 +205,10 @@ export async function checkDomainBlocklist(
       error: new Error(`Domain check returned status ${response.status}`),
     }
   } catch (e) {
-    logError(e)
+    logForDebugging(
+      `Domain blocklist check failed for ${domain}: ${e instanceof Error ? e.message : String(e)}`,
+      { level: 'error' },
+    )
     return { status: 'check_failed', error: e as Error }
   }
 }

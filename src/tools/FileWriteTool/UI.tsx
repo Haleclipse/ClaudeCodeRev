@@ -17,7 +17,9 @@ import { Box, Text } from '../../ink.js'
 import type { ToolProgressData } from '../../Tool.js'
 import type { ProgressMessage } from '../../types/message.js'
 import { getCwd } from '../../utils/cwd.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { getPatchForDisplay } from '../../utils/diff.js'
+import { isSystemError } from '../../utils/errors.js'
 import { getDisplayPath } from '../../utils/file.js'
 import { logError } from '../../utils/log.js'
 import { getPlansDirectory } from '../../utils/plans.js'
@@ -266,7 +268,14 @@ async function loadRejectionDiff(
     return { type: 'update', patch, oldContent }
   } catch (e) {
     // User may have manually applied the change while the diff was shown.
-    logError(e as Error)
+    if (isSystemError(e)) {
+      logForDebugging(
+        `Failed to load rejection diff for ${filePath}: ${e.message}`,
+        { level: 'error' },
+      )
+    } else {
+      logError(e as Error)
+    }
     return { type: 'error' }
   }
 }

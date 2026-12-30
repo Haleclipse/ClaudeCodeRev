@@ -48,7 +48,6 @@ import {
   fetchSingleFileGitDiff,
   type ToolUseDiff,
 } from '../../utils/gitDiff.js'
-import { logError } from '../../utils/log.js'
 import { expandPath } from '../../utils/path.js'
 import {
   checkWritePermissionForTool,
@@ -559,15 +558,15 @@ export const FileEditTool = buildTool({
         .catch((err: Error) => {
           logForDebugging(
             `LSP: Failed to notify server of file change for ${absoluteFilePath}: ${err.message}`,
+            { level: 'error' },
           )
-          logError(err)
         })
       // didSave: File has been saved to disk (triggers diagnostics in TypeScript server)
       lspManager.saveFile(absoluteFilePath).catch((err: Error) => {
         logForDebugging(
           `LSP: Failed to notify server of file save for ${absoluteFilePath}: ${err.message}`,
+          { level: 'error' },
         )
-        logError(err)
       })
     }
 

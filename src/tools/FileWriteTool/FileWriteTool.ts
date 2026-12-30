@@ -43,7 +43,6 @@ import {
   type ToolUseDiff,
 } from '../../utils/gitDiff.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-import { logError } from '../../utils/log.js'
 import { expandPath } from '../../utils/path.js'
 import {
   checkWritePermissionForTool,
@@ -407,15 +406,15 @@ export const FileWriteTool = buildTool({
       lspManager.changeFile(fullFilePath, content).catch((err: Error) => {
         logForDebugging(
           `LSP: Failed to notify server of file change for ${fullFilePath}: ${err.message}`,
+          { level: 'error' },
         )
-        logError(err)
       })
       // didSave: File has been saved to disk (triggers diagnostics in TypeScript server)
       lspManager.saveFile(fullFilePath).catch((err: Error) => {
         logForDebugging(
           `LSP: Failed to notify server of file save for ${fullFilePath}: ${err.message}`,
+          { level: 'error' },
         )
-        logError(err)
       })
     }
 

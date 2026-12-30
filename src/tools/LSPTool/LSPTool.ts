@@ -185,10 +185,9 @@ export const LSPTool = buildTool({
       }
       const err = toError(error)
       // Log filesystem access errors for tracking
-      logError(
-        new Error(
-          `Failed to access file stats for LSP operation on ${input.filePath}: ${err.message}`,
-        ),
+      logForDebugging(
+        `Failed to access file stats for LSP operation on ${input.filePath}: ${err.message}`,
+        { level: 'error' },
       )
       return {
         result: false,
@@ -396,10 +395,9 @@ export const LSPTool = buildTool({
       const errorMessage = err.message
 
       // Log error for tracking
-      logError(
-        new Error(
-          `LSP tool request failed for ${input.operation} on ${input.filePath}: ${errorMessage}`,
-        ),
+      logForDebugging(
+        `LSP tool request failed for ${input.operation} on ${input.filePath}: ${errorMessage}`,
+        { level: 'error' },
       )
 
       const output: Output = {
@@ -653,11 +651,10 @@ function formatResult(
       // Log and filter out locations with undefined uris
       const invalidLocations = locations.filter(loc => !loc || !loc.uri)
       if (invalidLocations.length > 0) {
-        logError(
-          new Error(
-            `LSP server returned ${invalidLocations.length} location(s) with undefined URI for goToDefinition on ${cwd}. ` +
-              `This indicates malformed data from the LSP server.`,
-          ),
+        logForDebugging(
+          `LSP server returned ${invalidLocations.length} location(s) with undefined URI for goToDefinition on ${cwd}. ` +
+            `This indicates malformed data from the LSP server.`,
+          { level: 'error' },
         )
       }
 
@@ -682,11 +679,10 @@ function formatResult(
       // Log and filter out locations with undefined uris
       const invalidLocations = locations.filter(loc => !loc || !loc.uri)
       if (invalidLocations.length > 0) {
-        logError(
-          new Error(
-            `LSP server returned ${invalidLocations.length} location(s) with undefined URI for findReferences on ${cwd}. ` +
-              `This indicates malformed data from the LSP server.`,
-          ),
+        logForDebugging(
+          `LSP server returned ${invalidLocations.length} location(s) with undefined URI for findReferences on ${cwd}. ` +
+            `This indicates malformed data from the LSP server.`,
+          { level: 'error' },
         )
       }
 
@@ -731,11 +727,10 @@ function formatResult(
         sym => !sym || !sym.location || !sym.location.uri,
       )
       if (invalidSymbols.length > 0) {
-        logError(
-          new Error(
-            `LSP server returned ${invalidSymbols.length} symbol(s) with undefined location URI for workspaceSymbol on ${cwd}. ` +
-              `This indicates malformed data from the LSP server.`,
-          ),
+        logForDebugging(
+          `LSP server returned ${invalidSymbols.length} symbol(s) with undefined location URI for workspaceSymbol on ${cwd}. ` +
+            `This indicates malformed data from the LSP server.`,
+          { level: 'error' },
         )
       }
 
@@ -766,11 +761,10 @@ function formatResult(
       // Log and filter out locations with undefined uris
       const invalidLocations = locations.filter(loc => !loc || !loc.uri)
       if (invalidLocations.length > 0) {
-        logError(
-          new Error(
-            `LSP server returned ${invalidLocations.length} location(s) with undefined URI for goToImplementation on ${cwd}. ` +
-              `This indicates malformed data from the LSP server.`,
-          ),
+        logForDebugging(
+          `LSP server returned ${invalidLocations.length} location(s) with undefined URI for goToImplementation on ${cwd}. ` +
+            `This indicates malformed data from the LSP server.`,
+          { level: 'error' },
         )
       }
 

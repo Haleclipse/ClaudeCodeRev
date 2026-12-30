@@ -11,7 +11,9 @@ import { FilePathLink } from '../../components/FilePathLink.js'
 import { Text } from '../../ink.js'
 import type { Tools } from '../../Tool.js'
 import type { Message, ProgressMessage } from '../../types/message.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { adjustHunkLineNumbers, CONTEXT_LINES } from '../../utils/diff.js'
+import { isFsInaccessible } from '../../utils/errors.js'
 import { FILE_NOT_FOUND_CWD_NOTE, getDisplayPath } from '../../utils/file.js'
 import { logError } from '../../utils/log.js'
 import { getPlansDirectory } from '../../utils/plans.js'
@@ -318,7 +320,14 @@ async function loadRejectionDiff(
     }
   } catch (e) {
     // User may have manually applied the change while the diff was shown.
-    logError(e as Error)
+    if (isFsInaccessible(e)) {
+      logForDebugging(
+        `Failed to load rejection diff for ${filePath}: ${e.message}`,
+        { level: 'error' },
+      )
+    } else {
+      logError(e as Error)
+    }
     return { patch: [], firstLine: null, fileContent: undefined }
   }
 }
