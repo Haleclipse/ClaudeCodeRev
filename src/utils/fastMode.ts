@@ -130,19 +130,26 @@ export function getFastModeUnavailableReason(): string | null {
 }
 
 // @[MODEL LAUNCH]: Update supported Fast Mode models.
-// CLAUDE_CODE_ENABLE_OPUS_4_7_FAST_MODE adds Opus 4.7 to fast mode and makes it
-// the model fast mode switches to
-export function isOpus47FastModeEnabled(): boolean {
-  return isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_OPUS_4_7_FAST_MODE)
+// Fast mode runs on Opus 4.6. CLAUDE_CODE_ENABLE_OPUS_4_7_FAST_MODE adds Opus
+// 4.7 to fast mode and makes it the model fast mode switches to, unless
+// CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE keeps it on 4.6
+export function isFastModeOnOpus46(): boolean {
+  if (isEnvTruthy(process.env.CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE)) {
+    return true
+  }
+  if (isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_OPUS_4_7_FAST_MODE)) {
+    return false
+  }
+  return true
 }
 
 export function getFastModeModelDisplay(): string {
-  return isOpus47FastModeEnabled() ? 'Opus 4.7' : 'Opus 4.6'
+  return isFastModeOnOpus46() ? 'Opus 4.6' : 'Opus 4.7'
 }
 
 export function getFastModeModel(): string {
   return (
-    (isOpus47FastModeEnabled() ? 'opus' : 'claude-opus-4-6') +
+    (isFastModeOnOpus46() ? 'claude-opus-4-6' : 'opus') +
     (isOpus1mMergeEnabled() ? '[1m]' : '')
   )
 }
@@ -174,10 +181,8 @@ export function isFastModeSupportedByModel(
   const model = modelSetting ?? getDefaultMainLoopModelSetting()
   const parsedModel = parseUserSpecifiedModel(model)
   const lowerModel = parsedModel.toLowerCase()
-  return (
-    lowerModel.includes('opus-4-6') ||
-    (isOpus47FastModeEnabled() && lowerModel.includes('opus-4-7'))
-  )
+  if (isFastModeOnOpus46()) return lowerModel.includes('opus-4-6')
+  return lowerModel.includes('opus-4-6') || lowerModel.includes('opus-4-7')
 }
 
 // --- Fast mode runtime state ---

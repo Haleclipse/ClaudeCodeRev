@@ -16,7 +16,7 @@ import {
   COST_HAIKU_45,
   formatModelPricing,
 } from '../modelCost.js'
-import { isOpus47FastModeEnabled } from '../fastMode.js'
+import { isFastModeOnOpus46 } from '../fastMode.js'
 import { getSettings_DEPRECATED } from '../settings/settings.js'
 import { checkOpus1mAccess, checkSonnet1mAccess } from './check1mAccess.js'
 import {
@@ -165,9 +165,9 @@ function getOpus46Option(
 
 function getOpus47Option(fastMode = false): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
-  const pricingSuffix = isOpus47FastModeEnabled()
-    ? getOpusPricingSuffix(fastMode)
-    : ` · ${formatModelPricing(COST_TIER_5_25)}`
+  const pricingSuffix = isFastModeOnOpus46()
+    ? ` · ${formatModelPricing(COST_TIER_5_25)}`
+    : getOpusPricingSuffix(fastMode)
   return {
     value: is3P ? getModelStrings().opus47 : 'opus',
     label: 'Opus',
@@ -204,9 +204,9 @@ export function getOpus46_1MOption(
 
 function getOpus47_1MOption(fastMode = false): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
-  const pricingSuffix = isOpus47FastModeEnabled()
-    ? getOpusPricingSuffix(fastMode)
-    : ` · ${formatModelPricing(COST_TIER_5_25)}`
+  const pricingSuffix = isFastModeOnOpus46()
+    ? ` · ${formatModelPricing(COST_TIER_5_25)}`
+    : getOpusPricingSuffix(fastMode)
   return {
     value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
     label: 'Opus (1M context)',
@@ -307,9 +307,9 @@ function getMergedOpus1MOption(
   fastMode = false,
 ): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
-  const pricingSuffix = isOpus47FastModeEnabled()
-    ? getOpusPricingSuffix(fastMode)
-    : ` · ${formatModelPricing(COST_TIER_5_25)}`
+  const pricingSuffix = isFastModeOnOpus46()
+    ? ` · ${formatModelPricing(COST_TIER_5_25)}`
+    : getOpusPricingSuffix(fastMode)
   return {
     value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
     label: 'Opus (1M context)',
