@@ -2445,7 +2445,7 @@
       "referencedFrom": [
         "src/entrypoints/sdk/coreTypes.ts:22",
         "src/services/api/emptyUsage.ts:1",
-        "src/services/api/logging.ts:39"
+        "src/services/api/logging.ts:36"
       ]
     },
     {
@@ -3350,7 +3350,7 @@
         "src/services/PromptSuggestion/speculation.ts:24",
         "src/services/api/claude.ts:47",
         "src/services/api/errors.ts:15",
-        "src/services/api/logging.ts:21",
+        "src/services/api/logging.ts:18",
         "src/services/api/nonMessageEvents.ts:1",
         "src/services/api/promptCacheBreakDetection.ts:8",
         "src/services/api/withRetry.ts:10",
