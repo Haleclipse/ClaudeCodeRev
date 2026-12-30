@@ -10,7 +10,6 @@ import { hasEmbeddedSearchTools } from '../embeddedTools.js'
 import { getClaudeConfigHomeDir } from '../envUtils.js'
 import { pathExists } from '../file.js'
 import { getFsImplementation } from '../fsOperations.js'
-import { logError } from '../log.js'
 import { getPlatform } from '../platform.js'
 import { getPluginBinDirs } from '../plugins/pluginLoader.js'
 import { ripgrepCommand } from '../ripgrep.js'
@@ -569,8 +568,9 @@ export const createAndSaveSnapshot = async (
             } else {
               logForDebugging(`No stderr output captured`)
             }
-            logError(
-              new Error(`Failed to create shell snapshot: ${error.message}`),
+            logForDebugging(
+              `Failed to create shell snapshot: ${error.message}`,
+              { level: 'error' },
             )
             // Convert signal name to number if present
             const signalNumber = execError?.signal
@@ -638,11 +638,12 @@ export const createAndSaveSnapshot = async (
         },
       )
     } catch (error) {
-      logForDebugging(`Unexpected error during snapshot creation: ${error}`)
+      logForDebugging(`Unexpected error during snapshot creation: ${error}`, {
+        level: 'error',
+      })
       if (error instanceof Error) {
         logForDebugging(`Error stack trace: ${error.stack}`)
       }
-      logError(error)
       logEvent('tengu_shell_snapshot_error', {})
       resolve(undefined)
     }

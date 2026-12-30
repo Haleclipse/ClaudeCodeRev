@@ -108,8 +108,8 @@ async function countTokensWithFallback(
   } catch (err) {
     logForDebugging(
       `countTokensWithFallback: haiku fallback failed: ${errorMessage(err)}`,
+      { level: 'error' },
     )
-    logError(err)
     return null
   }
 }

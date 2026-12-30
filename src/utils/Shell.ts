@@ -18,7 +18,6 @@ import { logForDebugging } from './debug.js'
 import { errorMessage, isENOENT } from './errors.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
-import { logError } from './log.js'
 import {
   createAbortedCommand,
   createFailedCommand,
@@ -149,7 +148,7 @@ export async function findSuitableShell(): Promise<string> {
     const errorMsg =
       'No suitable shell found. Claude CLI requires a Posix shell environment. ' +
       'Please ensure you have a valid shell installed and the SHELL environment variable set.'
-    logError(new Error(errorMsg))
+    logForDebugging(errorMsg, { level: 'error' })
     throw new Error(errorMsg)
   }
 

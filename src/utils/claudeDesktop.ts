@@ -5,9 +5,9 @@ import {
   type McpServerConfig,
   McpStdioServerConfigSchema,
 } from '../services/mcp/types.js'
+import { logForDebugging } from './debug.js'
 import { getErrnoCode } from './errors.js'
 import { safeParseJSON } from './json.js'
-import { logError } from './log.js'
 import { getPlatform, SUPPORTED_PLATFORMS } from './platform.js'
 
 export async function getClaudeDesktopConfigPath(): Promise<string> {
@@ -87,7 +87,10 @@ export async function getClaudeDesktopConfigPath(): Promise<string> {
       // usersDir doesn't exist or can't be read
     }
   } catch (dirError) {
-    logError(dirError)
+    logForDebugging(
+      `Failed scanning /mnt/c/Users for Claude Desktop config: ${dirError}`,
+      { level: 'error' },
+    )
   }
 
   throw new Error(
@@ -146,7 +149,9 @@ export async function readClaudeDesktopMcpServers(): Promise<
 
     return servers
   } catch (error) {
-    logError(error)
+    logForDebugging(`Failed to read Claude Desktop MCP servers: ${error}`, {
+      level: 'error',
+    })
     return {}
   }
 }

@@ -58,7 +58,9 @@ export function readFileSafe(filepath: string): string | null {
     const fs = getFsImplementation()
     return fs.readFileSync(filepath, { encoding: 'utf8' })
   } catch (error) {
-    logError(error)
+    logForDebugging(`readFileSafe failed for ${filepath}: ${error}`, {
+      level: 'error',
+    })
     return null
   }
 }
@@ -150,7 +152,16 @@ export function detectLineEndings(
     const content = buffer.toString(encoding, 0, bytesRead)
     return detectLineEndingsForString(content)
   } catch (error) {
-    logError(error)
+    if (isFsInaccessible(error)) {
+      logForDebugging(
+        `detectLineEndings failed for expected reason: ${error.code}`,
+        {
+          level: 'debug',
+        },
+      )
+    } else {
+      logError(error)
+    }
     return 'LF'
   }
 }
@@ -221,7 +232,9 @@ export function findSimilarFile(filePath: string): string | undefined {
   } catch (error) {
     // Missing dir (ENOENT) is expected; for other errors log and return undefined
     if (!isENOENT(error)) {
-      logError(error)
+      logForDebugging(`findSimilarFile failed for ${filePath}: ${error}`, {
+        level: 'error',
+      })
     }
     return undefined
   }
@@ -593,7 +606,10 @@ export function getDesktopPath(): string {
         }
       }
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `Failed to enumerate /mnt/c/Users for Windows desktop path: ${error}`,
+        { level: 'error' },
+      )
     }
   }
 

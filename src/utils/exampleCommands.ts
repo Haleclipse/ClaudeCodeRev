@@ -2,10 +2,10 @@ import memoize from 'lodash-es/memoize.js'
 import sample from 'lodash-es/sample.js'
 import { getCwd } from '../utils/cwd.js'
 import { getCurrentProjectConfig, saveCurrentProjectConfig } from './config.js'
+import { logForDebugging } from './debug.js'
 import { env } from './env.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { getIsGit, gitExe } from './git.js'
-import { logError } from './log.js'
 import { getGitEmail } from './user.js'
 
 // Patterns that mark a file as non-core (auto-generated, dependency, or config).
@@ -132,7 +132,10 @@ async function getFrequentlyModifiedFiles(): Promise<string[]> {
 
     return pickDiverseCoreFiles(sorted, 5)
   } catch (err) {
-    logError(err as Error)
+    logForDebugging(
+      `Failed to collect frequently-modified files from git history: ${err}`,
+      { level: 'error' },
+    )
     return []
   }
 }

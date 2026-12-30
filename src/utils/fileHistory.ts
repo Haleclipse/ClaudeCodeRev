@@ -275,7 +275,10 @@ export async function fileHistoryTrackEdit(
   try {
     backup = await createBackup(filePath, 1)
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `FileHistory: failed to back up ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     logEvent('tengu_file_history_track_edit_failed', {})
     return
   }
@@ -366,7 +369,10 @@ export async function fileHistoryMakeSnapshot(
             nextVersion,
           )
         } catch (error) {
-          logError(error)
+          logForDebugging(
+            `FileHistory: Failed to back up ${trackingPath}: ${error}`,
+            { level: 'error' },
+          )
           logEvent('tengu_file_history_backup_file_failed', {})
         }
       }),
@@ -565,7 +571,10 @@ async function applySnapshot(
         filesChanged.push(filePath)
       }
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `FileHistory: [Rewind] Failed to restore ${trackingPath}: ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'error' },
+      )
       logEvent('tengu_file_history_rewind_restore_file_failed', {
         dryRun: false,
       })
@@ -799,8 +808,9 @@ async function restoreBackup(
   } catch (e: unknown) {
     if (isENOENT(e)) {
       logEvent('tengu_file_history_rewind_restore_file_failed', {})
-      logError(
-        new Error(`FileHistory: [Rewind] Backup file not found: ${backupPath}`),
+      logForDebugging(
+        `FileHistory: [Rewind] Backup file not found: ${backupPath}`,
+        { level: 'error' },
       )
       return
     }
@@ -968,17 +978,15 @@ export async function copyFileHistoryForResume(log: LogOption): Promise<void> {
                 return
               }
               if (code === 'ENOENT') {
-                logError(
-                  new Error(
-                    `FileHistory: Failed to copy backup ${backupFileName} on restore (backup file does not exist in ${previousSessionId})`,
-                  ),
+                logForDebugging(
+                  `FileHistory: Failed to copy backup ${backupFileName} on restore (backup file does not exist in ${previousSessionId})`,
+                  { level: 'error' },
                 )
                 throw e
               }
-              logError(
-                new Error(
-                  `FileHistory: Error hard linking backup file from previous session`,
-                ),
+              logForDebugging(
+                `FileHistory: hard link failed (${code}), falling back to copy: ${oldBackupPath} -> ${newBackupPath}`,
+                { level: 'error' },
               )
               // Fallback to copy if hard link fails
               try {

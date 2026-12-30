@@ -246,7 +246,10 @@ Find sessions whose transcript content matches the query by grepping the .jsonl 
   try {
     sessionIds = uniq(jsonParse(idsJson) as string[])
   } catch (error) {
-    logError(error)
+    logForDebugging(
+      `Agentic search: failed to parse session_ids array from model response: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     return []
   }
 

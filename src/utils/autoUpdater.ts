@@ -296,11 +296,17 @@ async function acquireLock(): Promise<boolean> {
         if (getErrnoCode(mkdirErr) === 'EEXIST') {
           return false
         }
-        logError(mkdirErr as Error)
+        logForDebugging(
+          `Failed to create config dir or update lock file: ${mkdirErr}`,
+          { level: 'error' },
+        )
         return false
       }
     }
-    logError(err as Error)
+    logForDebugging(
+      `AutoUpdater: failed to create update lock file ${lockPath}: ${err}`,
+      { level: 'error' },
+    )
     return false
   }
 }
@@ -320,7 +326,10 @@ async function releaseLock(): Promise<void> {
     if (isENOENT(err)) {
       return
     }
-    logError(err as Error)
+    logForDebugging(
+      `AutoUpdater: failed to release update lock file ${lockPath}: ${err}`,
+      { level: 'error' },
+    )
   }
 }
 
@@ -355,7 +364,10 @@ async function getInstallationPrefix(): Promise<string | null> {
     )
   }
   if (prefixResult.code !== 0) {
-    logError(new Error(`Failed to check ${isBun ? 'bun' : 'npm'} permissions`))
+    logForDebugging(
+      `Failed to check ${isBun ? 'bun' : 'npm'} permissions (exit ${prefixResult.code}): ${prefixResult.stderr.trim()}`,
+      { level: 'error' },
+    )
     return null
   }
   return prefixResult.stdout.trim()
@@ -375,11 +387,9 @@ export async function checkGlobalInstallPermissions(): Promise<{
       await access(prefix, fsConstants.W_OK)
       return { hasPermissions: true, npmPrefix: prefix }
     } catch {
-      logError(
-        new AutoUpdaterError(
-          'Insufficient permissions for global npm install.',
-        ),
-      )
+      logForDebugging('Insufficient permissions for global npm install.', {
+        level: 'error',
+      })
       return { hasPermissions: false, npmPrefix: prefix }
     }
   } catch (error) {
@@ -574,9 +584,9 @@ export async function installGlobalPackage(
 ): Promise<InstallStatus> {
   if (!(await acquireLock())) {
     logFeatureSad('update_apply', 'update_apply_lock_contention')
-    logError(
-      new AutoUpdaterError('Another process is currently installing an update'),
-    )
+    logForDebugging('Another process is currently installing an update', {
+      level: 'error',
+    })
     // Log the lock contention
     logEvent('tengu_auto_updater_lock_contention', {
       pid: process.pid,
@@ -592,7 +602,9 @@ export async function installGlobalPackage(
     // Check if we're using npm from Windows path in WSL
     if (packageManager === 'npm' && env.isNpmFromWindowsPath()) {
       logFeatureBad('update_apply', 'update_apply_wsl_windows_npm')
-      logError(new Error('Windows NPM detected in WSL environment'))
+      logForDebugging('Windows NPM detected in WSL environment', {
+        level: 'error',
+      })
       logEvent('tengu_auto_updater_windows_npm_in_wsl', {
         currentVersion:
           MACRO.VERSION as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -696,16 +708,15 @@ To fix this issue:
       const output = `${installResult.stdout} ${installResult.stderr}`
       if (/\b(EACCES|EPERM|permission denied)\b/i.test(output)) {
         logFeatureBad('update_apply', 'update_apply_no_permissions')
-        logError(
-          new AutoUpdaterError('Insufficient permissions for global npm install.'),
-        )
+        logForDebugging('Insufficient permissions for global npm install.', {
+          level: 'error',
+        })
         return 'no_permissions'
       }
       logFeatureBad('update_apply', 'update_apply_npm_install_failed')
-      const error = new AutoUpdaterError(
-        `Failed to install new version of claude: ${output}`,
-      )
-      logError(error)
+      logForDebugging(`Failed to install new version of claude: ${output}`, {
+        level: 'error',
+      })
       return 'install_failed'
     }
 

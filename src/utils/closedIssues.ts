@@ -3,6 +3,7 @@ import { dirname, join } from 'path'
 import { getIsNonInteractiveSession } from '../bootstrap/state.js'
 import { uniq } from './array.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
+import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { isENOENT } from './errors.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
@@ -82,7 +83,9 @@ export async function fetchClosedIssues(): Promise<number | null> {
           closedAt: issue.closedAt,
         }))
     } catch (error) {
-      logError(error)
+      logForDebugging(`Failed to parse gh issue list output: ${error}`, {
+        level: 'error',
+      })
     }
   }
 
@@ -92,7 +95,9 @@ export async function fetchClosedIssues(): Promise<number | null> {
       await mkdir(dirname(cachePath), { recursive: true })
       await writeFile(cachePath, jsonStringify(issues), { encoding: 'utf-8' })
     } catch (error) {
-      logError(error)
+      logForDebugging(`Failed to write closed-issues cache: ${error}`, {
+        level: 'error',
+      })
     }
   }
 
