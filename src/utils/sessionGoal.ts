@@ -49,7 +49,7 @@ export const goalSetReminder = (condition: string): string =>
 
 const GOAL_TRUST_REQUIRED_MESSAGE =
   '/goal is only available in trusted workspaces. Restart, accept the trust dialog, and try again.'
-const GOAL_POLICY_DISABLED_MESSAGE =
+const GOAL_HOOKS_DISABLED_MESSAGE =
   "/goal can't run while hooks are disabled (disableAllHooks or allowManagedHooksOnly is set in settings or by policy)."
 
 /** What setting and clearing the goal reach into. */
@@ -122,7 +122,7 @@ export function getGoalUnavailableReason(): {
     shouldDisableAllHooksIncludingManaged() ||
     shouldAllowManagedHooksOnly()
   ) {
-    return { message: GOAL_POLICY_DISABLED_MESSAGE, code: 'hooks_gate' }
+    return { message: GOAL_HOOKS_DISABLED_MESSAGE, code: 'hooks_gate' }
   }
   if (!getIsNonInteractiveSession() && !checkHasTrustDialogAccepted()) {
     return { message: GOAL_TRUST_REQUIRED_MESSAGE, code: 'trust_gate' }
