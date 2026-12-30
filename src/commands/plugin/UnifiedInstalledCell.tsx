@@ -4,17 +4,27 @@ import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutH
 import { Badge } from '../../components/design-system/Badge.js'
 import { ListItem } from '../../components/design-system/ListItem.js'
 import { Box, color, Text, useTheme } from '../../ink.js'
+import type { SkillHealth } from '../../services/api/skillHealth.js'
 import { plural } from '../../utils/stringUtils.js'
 import type { UnifiedInstalledItem } from './unifiedTypes.js'
 
 type Props = {
   item: UnifiedInstalledItem
   isSelected: boolean
+  health?: SkillHealth
 }
+
+// Dot color per health rating
+const HEALTH_COLORS = {
+  good: 'success',
+  warn: 'warning',
+  poor: 'error',
+} as const
 
 export function UnifiedInstalledCell({
   item,
   isSelected,
+  health,
 }: Props): React.ReactNode {
   const [theme] = useTheme()
 
@@ -43,6 +53,9 @@ export function UnifiedInstalledCell({
       <ListItem isFocused={isSelected} styled={false}>
         <Text>
           <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
+          {health && (
+            <Text> {color(HEALTH_COLORS[health], theme)(figures.bullet)}</Text>
+          )}
           <Text dimColor={!isSelected}>
             {' '}
             <Badge color="userMessageBackground" textColor="text">

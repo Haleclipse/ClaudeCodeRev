@@ -33,6 +33,7 @@ import {
   useKeybinding,
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
+import { useSkillHealth } from '../../services/api/skillHealth.js'
 import { useMcpToggleEnabled } from '../../services/mcp/MCPConnectionManager.js'
 import type {
   MCPServerConnection,
@@ -310,6 +311,7 @@ export function ManagePlugins({
   const mcpTools = useAppState(s => s.mcp.tools)
   const pluginErrors = useAppState(s => s.plugins.errors)
   const flaggedPlugins = getFlaggedPlugins()
+  const skillHealth = useSkillHealth()
 
   // Search state
   const [isSearchMode, setIsSearchModeRaw] = useState(false)
@@ -2671,6 +2673,11 @@ export function ManagePlugins({
                 key={`${row.section}:${row.item.id}`}
                 item={row.item}
                 isSelected={isSelected}
+                health={
+                  row.item.type === 'plugin'
+                    ? skillHealth?.get(row.item.name)
+                    : undefined
+                }
               />
             )
         }
