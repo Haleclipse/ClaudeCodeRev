@@ -2,6 +2,7 @@ import type { BetaMessageStreamParams } from '@anthropic-ai/sdk/resources/beta/m
 import type { Attributes, Meter, MetricOptions } from '@opentelemetry/api'
 import type { logs } from '@opentelemetry/api-logs'
 import type { LoggerProvider } from '@opentelemetry/sdk-logs'
+import type { Resource } from '@opentelemetry/resources'
 import type { MeterProvider } from '@opentelemetry/sdk-metrics'
 import type { BasicTracerProvider } from '@opentelemetry/sdk-trace-base'
 import { realpathSync } from 'fs'
@@ -157,11 +158,16 @@ type State = {
   meterProvider: MeterProvider | null
   // Tracer provider state
   tracerProvider: BasicTracerProvider | null
+  // The OTel resource, built once and shared by the providers
+  cachedTelemetryResource: Resource | null
   // Agent color state
   agentColorMap: Map<string, AgentColorName>
   agentColorIndex: number
   // Last API request for bug reports
   lastAPIRequest: Omit<BetaMessageStreamParams, 'messages'> | null
+  // API message id of the reply that was streaming when the user last
+  // cancelled a turn
+  lastCancelledAPIMessageId: string | null
   // Messages from the last API request (ant-only; reference, not clone).
   // Captures the exact post-compaction, CLAUDE.md-injected message set sent
   // to the API so /share's serialized_conversation.json reflects reality.
@@ -414,11 +420,13 @@ function getInitialState(): State {
     // Meter provider state
     meterProvider: null,
     tracerProvider: null,
+    cachedTelemetryResource: null,
     // Agent color state
     agentColorMap: new Map(),
     agentColorIndex: 0,
     // Last API request for bug reports
     lastAPIRequest: null,
+    lastCancelledAPIMessageId: null,
     lastAPIRequestMessages: null,
     // Last auto-mode classifier request(s) for /share transcript
     lastClassifierRequests: null,
@@ -530,6 +538,7 @@ export function regenerateSessionId(
   STATE.sessionId = randomUUID() as SessionId
   STATE.sessionProjectDir = null
   STATE.promptIndex = 0
+  STATE.lastCancelledAPIMessageId = null
   sessionSwitched.emit(STATE.sessionId)
   return STATE.sessionId
 }
@@ -1182,6 +1191,12 @@ export function getTracerProvider(): BasicTracerProvider | null {
 export function setTracerProvider(provider: BasicTracerProvider | null): void {
   STATE.tracerProvider = provider
 }
+export function getCachedTelemetryResource(): Resource | null {
+  return STATE.cachedTelemetryResource
+}
+export function setCachedTelemetryResource(resource: Resource | null): void {
+  STATE.cachedTelemetryResource = resource
+}
 
 export function getIsNonInteractiveSession(): boolean {
   return !STATE.isInteractive
@@ -1407,6 +1422,14 @@ export function getLastAPIRequest(): Omit<
   'messages'
 > | null {
   return STATE.lastAPIRequest
+}
+
+export function setLastCancelledAPIMessageId(messageId: string | null): void {
+  STATE.lastCancelledAPIMessageId = messageId
+}
+
+export function getLastCancelledAPIMessageId(): string | null {
+  return STATE.lastCancelledAPIMessageId
 }
 
 export function setLastAPIRequestMessages(
