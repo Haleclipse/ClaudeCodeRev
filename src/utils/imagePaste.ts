@@ -88,14 +88,18 @@ function getClipboardCommands() {
       checkImage: [
         'powershell',
         '-NoProfile',
+        '-NonInteractive',
+        '-Sta',
         '-Command',
-        '(Get-Clipboard -Format Image) -ne $null',
+        'Add-Type -AssemblyName System.Windows.Forms; if (-not [System.Windows.Forms.Clipboard]::ContainsImage()) { exit 1 }',
       ],
       saveImage: [
         'powershell',
         '-NoProfile',
+        '-NonInteractive',
+        '-Sta',
         '-Command',
-        `$img = Get-Clipboard -Format Image; if ($img) { $img.Save(${powerShellPath}, [System.Drawing.Imaging.ImageFormat]::Png) }`,
+        `Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage(); if ($null -eq $img) { exit 1 }; $img.Save(${powerShellPath}, [System.Drawing.Imaging.ImageFormat]::Png)`,
       ],
       getPath: ['powershell', '-NoProfile', '-Command', 'Get-Clipboard'],
       deleteFile: [
