@@ -459,7 +459,10 @@ function startSoxRecording(
   })
 
   child.on('error', err => {
-    logError(err)
+    logForDebugging(
+      `[voice] SoX rec spawn failed: ${err instanceof Error ? err.message : String(err)}`,
+      { level: 'error' },
+    )
     activeRecorder = null
     onEnd()
   })

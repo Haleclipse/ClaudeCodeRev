@@ -290,7 +290,10 @@ export async function getImagePathFromClipboard(): Promise<string | null> {
     }
     return result.stdout.trim()
   } catch (e) {
-    logError(e as Error)
+    logForDebugging(
+      `Failed to read image path from clipboard: ${e instanceof Error ? e.message : String(e)}`,
+      { level: 'error' },
+    )
     return null
   }
 }
@@ -410,7 +413,10 @@ export async function tryReadImageFromPath(
       }
     }
   } catch (e) {
-    logError(e as Error)
+    logForDebugging(
+      `Failed to read pasted image file ${imagePath}: ${e instanceof Error ? e.message : String(e)}`,
+      { level: 'error' },
+    )
     return null
   }
   if (!imageBuffer) {
