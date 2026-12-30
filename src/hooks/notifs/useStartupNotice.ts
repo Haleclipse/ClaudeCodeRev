@@ -9,7 +9,7 @@ import {
 const STARTUP_NOTICE_KEY = 'startup-notice'
 
 /**
- * Show the text of `tengu_porch_bell_9f` as a warning notification, following
+ * Show the text of `tengu_startup_notice` as a warning notification, following
  * GrowthBook refreshes; an empty value takes it down. Not in remote mode.
  */
 export function useStartupNotice(): void {
@@ -19,7 +19,7 @@ export function useStartupNotice(): void {
     if (getIsRemoteMode()) return
     let shownText = ''
     const update = () => {
-      const text = getFeatureValue_CACHED_MAY_BE_STALE('tengu_porch_bell_9f', '')
+      const text = getFeatureValue_CACHED_MAY_BE_STALE('tengu_startup_notice', '')
       if (text === shownText) return
       shownText = text
       if (!text) {
