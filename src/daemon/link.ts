@@ -74,7 +74,8 @@ export async function sendControlRequest(
 }
 
 /**
- * Keep a lease connection to the daemon open, reconnecting 1s after a drop.
+ * Keep a lease connection to the daemon open, reconnecting 1s after a drop or a
+ * connection that fails to start.
  * The lease carries `label`, the working directory and the pid of the holder.
  * Neither the socket nor the timer keeps the process alive. Returns a function
  * that releases the lease.
@@ -123,8 +124,8 @@ export function holdDaemonLease(label: string): () => void {
 
 /**
  * Subscribe to a worker: every frame goes to `onFrame`; an error response, a
- * socket error or the connection closing goes to `onClose`. Returns a function
- * that unsubscribes.
+ * socket error, the connection closing or failing to start goes to `onClose`.
+ * Returns a function that unsubscribes.
  */
 export function subscribeToWorker(
   short: string,
