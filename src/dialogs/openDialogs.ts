@@ -3,7 +3,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { createStore } from '../state/store.js'
-import { createSignal } from '../utils/primitives/signal.js'
+import { createSignal } from '../utils/signal.js'
 import type { DialogRequest } from './createDialogBus.js'
 
 export type ClosedDialog =

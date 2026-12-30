@@ -1,7 +1,7 @@
 /**
  * Request / reply bus between the callers of requestDialog and the dialog host.
  */
-import { createSignal } from '../utils/primitives/signal.js'
+import { createSignal } from '../utils/signal.js'
 import { withResolvers } from '../utils/withResolvers.js'
 
 export type DialogRequest = {
