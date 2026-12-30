@@ -4,6 +4,7 @@
  */
 
 import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage, isExpectedNetworkError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { sleep } from '../../utils/sleep.js'
 import {
@@ -74,6 +75,14 @@ export type TaxPreview = {
   tax_label: string | null
 }
 
+// Failures that only go to the debug log: ones with a message for the user, ones
+// that are not HTTP errors, and expected network errors
+const isExpectedFailure = (error: unknown): boolean =>
+  isExpectedNetworkError(
+    error,
+    e => getUserFacingErrorMessage(e) !== null || !isAxiosError(e),
+  )
+
 // Monthly spend limit set when extra usage is turned on, in cents
 const DEFAULT_SPEND_LIMIT_CENTS = 2000
 // Presets offered when the server lists no bundles. They have no id, so buying
@@ -141,7 +150,11 @@ export async function enableExtraUsage(): Promise<boolean> {
     logFeatureOk('api_overage_enable')
     return true
   } catch (error) {
-    logError(error)
+    if (isExpectedFailure(error)) {
+      logForDebugging(`overage setup failed: ${errorMessage(error)}`, { level: 'error' })
+    } else {
+      logError(error)
+    }
     logFeatureBad('api_overage_enable', 'request_failed')
     return false
   }
@@ -171,7 +184,11 @@ export async function updateSpendLimit(
     logFeatureOk('api_spend_limit_update')
     return true
   } catch (error) {
-    logError(error)
+    if (isExpectedFailure(error)) {
+      logForDebugging(`updateSpendLimit failed: ${errorMessage(error)}`, { level: 'error' })
+    } else {
+      logError(error)
+    }
     logFeatureBad('api_spend_limit_update', 'request_failed')
     return false
   }
@@ -211,7 +228,11 @@ export async function updateAutoReload(
     logFeatureOk('api_auto_reload_update')
     return true
   } catch (error) {
-    logError(error)
+    if (isExpectedFailure(error)) {
+      logForDebugging(`auto_reload_settings update failed: ${errorMessage(error)}`, { level: 'error' })
+    } else {
+      logError(error)
+    }
     logFeatureBad('api_auto_reload_update', 'request_failed')
     return false
   }
@@ -238,7 +259,11 @@ export async function fetchPrepaidBalance(): Promise<PrepaidBalance | null> {
     logFeatureOk('api_prepaid_balance_fetch')
     return result.data
   } catch (error) {
-    logError(error)
+    if (isExpectedFailure(error)) {
+      logForDebugging(`prepaid balance fetch failed: ${errorMessage(error)}`, { level: 'error' })
+    } else {
+      logError(error)
+    }
     logFeatureBad('api_prepaid_balance_fetch', 'request_failed')
     return null
   }
@@ -286,7 +311,13 @@ export async function fetchPrepaidBundles(): Promise<PrepaidBundles | null> {
       logFeatureOk('api_bundles_fetch')
       return null
     }
-    logError(error)
+    if (isExpectedFailure(error)) {
+      logForDebugging(`getAvailableBundles failed: ${errorMessage(error)}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error)
+    }
     logFeatureSad('api_bundles_fetch', 'request_failed')
     return null
   }
