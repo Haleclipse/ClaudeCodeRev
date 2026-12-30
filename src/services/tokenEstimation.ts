@@ -300,19 +300,23 @@ export function roughTokenCountEstimationForMessages(
     message?: { content?: unknown }
     attachment?: Attachment
   }[],
+  bytesPerToken?: number,
 ): number {
   let totalTokens = 0
   for (const message of messages) {
-    totalTokens += roughTokenCountEstimationForMessage(message)
+    totalTokens += roughTokenCountEstimationForMessage(message, bytesPerToken)
   }
   return totalTokens
 }
 
-export function roughTokenCountEstimationForMessage(message: {
-  type: string
-  message?: { content?: unknown }
-  attachment?: Attachment
-}): number {
+export function roughTokenCountEstimationForMessage(
+  message: {
+    type: string
+    message?: { content?: unknown }
+    attachment?: Attachment
+  },
+  bytesPerToken?: number,
+): number {
   if (
     (message.type === 'assistant' ||
       message.type === 'user' ||
@@ -325,6 +329,7 @@ export function roughTokenCountEstimationForMessage(message: {
         | Array<Anthropic.ContentBlock>
         | Array<Anthropic.ContentBlockParam>
         | undefined,
+      bytesPerToken,
     )
   }
 
@@ -332,7 +337,10 @@ export function roughTokenCountEstimationForMessage(message: {
     const userMessages = normalizeAttachmentForAPI(message.attachment)
     let total = 0
     for (const userMsg of userMessages) {
-      total += roughTokenCountEstimationForContent(userMsg.message.content)
+      total += roughTokenCountEstimationForContent(
+        userMsg.message.content,
+        bytesPerToken,
+      )
     }
     return total
   }

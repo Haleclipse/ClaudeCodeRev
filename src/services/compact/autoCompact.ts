@@ -14,7 +14,10 @@ import { errorMessage, hasExactErrorMessage } from '../../utils/errors.js'
 import { formatTokens } from '../../utils/format.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
-import { getCanonicalName } from '../../utils/model/model.js'
+import {
+  bytesPerTokenForModel,
+  getCanonicalName,
+} from '../../utils/model/model.js'
 import { getConfigSetting } from '../../utils/settings/configSettings.js'
 import { Stream } from '../../utils/stream.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
@@ -359,7 +362,9 @@ export async function shouldAutoCompact(
     }
   }
 
-  const tokenCount = tokenCountWithEstimation(messages) - snipTokensFreed
+  const tokenCount =
+    tokenCountWithEstimation(messages, bytesPerTokenForModel(model)) -
+    snipTokensFreed
   const pressure = getContextPressureForModel(
     tokenCount,
     model,

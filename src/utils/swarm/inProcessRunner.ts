@@ -84,6 +84,7 @@ import {
   SUBAGENT_REJECT_MESSAGE_WITH_REASON_PREFIX,
 } from '../messages.js'
 import type { ModelAlias } from '../model/aliases.js'
+import { bytesPerTokenForModel } from '../model/model.js'
 import {
   applyPermissionUpdates,
   persistPermissionUpdates,
@@ -1096,7 +1097,10 @@ export async function runInProcessTeammate(
 
       // Check if compaction is needed before building context
       let contextMessages = allMessages
-      const tokenCount = tokenCountWithEstimation(allMessages)
+      const tokenCount = tokenCountWithEstimation(
+        allMessages,
+        bytesPerTokenForModel(toolUseContext.options.mainLoopModel),
+      )
       if (
         tokenCount >
         getAutoCompactThresholdForModel(

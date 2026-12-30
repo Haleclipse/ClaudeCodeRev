@@ -125,6 +125,7 @@ import {
 } from './utils/messageQueueManager.js'
 import { headlessProfilerCheckpoint } from './utils/headlessProfiler.js'
 import {
+  bytesPerTokenForModel,
   getRuntimeMainLoopModel,
   renderModelName,
 } from './utils/model/model.js'
@@ -751,7 +752,10 @@ async function* queryLoop(
         lastTransitionReason: state.transition?.reason,
         isReactiveFallbackEnabled: isReactiveCompactAllowed(),
         contextTokens:
-          tokenCountWithEstimation(messagesForQuery) - snipTokensFreed,
+          tokenCountWithEstimation(
+            messagesForQuery,
+            bytesPerTokenForModel(toolUseContext.options.mainLoopModel),
+          ) - snipTokensFreed,
         model: toolUseContext.options.mainLoopModel,
         autoCompactWindow: toolUseContext.getAutoCompactWindow(),
       })
@@ -865,7 +869,10 @@ async function* queryLoop(
       !collapseOwnsIt
     ) {
       const pressure = getContextPressureForModel(
-        tokenCountWithEstimation(messagesForQuery) - snipTokensFreed,
+        tokenCountWithEstimation(
+          messagesForQuery,
+          bytesPerTokenForModel(toolUseContext.options.mainLoopModel),
+        ) - snipTokensFreed,
         toolUseContext.options.mainLoopModel,
         toolUseContext.getAutoCompactWindow(),
       )
@@ -888,6 +895,28 @@ async function* queryLoop(
         onStopFailure(toolUseContext, querySource, blockedMessage)
         return { reason: 'blocking_limit' }
       }
+    }
+
+    // A background session's job shows active once a request is about to go out
+    if (
+      getJobClassifier &&
+      isBgSession() &&
+      querySource.startsWith('repl_main_thread') &&
+      !toolUseContext.agentId
+    ) {
+      const prompt = messagesForQuery.findLast(
+        m =>
+          m.type === 'user' &&
+          !m.isMeta &&
+          typeof m.message.content === 'string',
+      )
+      getJobClassifier().markTurnActive(
+        getClassifierJobState()!,
+        getJobShortId(),
+        prompt?.type === 'user' && typeof prompt.message.content === 'string'
+          ? prompt.message.content
+          : undefined,
+      )
     }
 
     let attemptWithFallback = true
@@ -1370,28 +1399,6 @@ async function* queryLoop(
       if (summary) {
         yield summary
       }
-    }
-
-    // A background session's job shows active once a response is in
-    if (
-      getJobClassifier &&
-      isBgSession() &&
-      querySource.startsWith('repl_main_thread') &&
-      !toolUseContext.agentId
-    ) {
-      const prompt = messagesForQuery.findLast(
-        m =>
-          m.type === 'user' &&
-          !m.isMeta &&
-          typeof m.message.content === 'string',
-      )
-      getJobClassifier().markTurnActive(
-        getClassifierJobState()!,
-        getJobShortId(),
-        prompt?.type === 'user' && typeof prompt.message.content === 'string'
-          ? prompt.message.content
-          : undefined,
-      )
     }
 
     if (!needsFollowUp) {
