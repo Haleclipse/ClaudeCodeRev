@@ -375,7 +375,8 @@ export function scan(content: string): SecretMatch[] {
 
 /**
  * Redact any matched secrets with [REDACTED] (all rules), returning the
- * content with spans replaced so the surrounding text can still be used.
+ * content with spans replaced so the surrounding text can still be used. A
+ * captured value wrapped in matching quotes keeps its quotes.
  */
 export function redact(content: string): string {
   compiledRedactRules ??= compileRules(true)
@@ -384,10 +385,14 @@ export function redact(content: string): string {
     // boundary chars (space, quote, ;) outside the group that must survive.
     content = content.replace(rule.re, (match, group) => {
       if (typeof group !== 'string') return '[REDACTED]'
+      const quote =
+        group.length >= 2 &&
+        (group[0] === '"' || group[0] === "'") &&
+        group.at(-1) === group[0]
+          ? group[0]
+          : ''
       const at = match.lastIndexOf(group)
-      return (
-        match.slice(0, at) + '[REDACTED]' + match.slice(at + group.length)
-      )
+      return `${match.slice(0, at)}${quote}[REDACTED]${quote}${match.slice(at + group.length)}`
     })
   }
   return content
@@ -451,4 +456,26 @@ function ruleIdToLabel(ruleId: string): string {
     .split('-')
     .map(part => LABEL_WORDS[part] ?? capitalize(part))
     .join(' ')
+}
+
+/**
+ * The URL without user name, password, query string, fragment and trailing
+ * slash. A value that is not a URL with a host is cut at `?` and `#`, and
+ * keeps only what follows the last `@`.
+ */
+export function stripUrlSecrets<T extends string | undefined>(value: T): T {
+  if (!value) return value
+  try {
+    const url = new URL(value)
+    if (!url.host) throw new TypeError('opaque')
+    url.username = ''
+    url.password = ''
+    url.search = ''
+    url.hash = ''
+    return url.toString().replace(/\/$/, '') as T
+  } catch {
+    const base = value.split('?')[0]!.split('#')[0]!
+    const at = base.lastIndexOf('@')
+    return (at >= 0 ? base.slice(at + 1) : base) as T
+  }
 }
