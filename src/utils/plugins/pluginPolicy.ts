@@ -37,6 +37,14 @@ export function getStrictKnownMarketplaces(): MarketplaceSource[] | null {
 }
 
 /**
+ * Whether organization policy lets skills-dir plugins be enabled: only without
+ * a strict marketplace allowlist.
+ */
+export function isSkillsDirPluginEnableAllowed(): boolean {
+  return getStrictKnownMarketplaces() === null
+}
+
+/**
  * Get the marketplace source blocklist from policy settings.
  * Returns null if no blocklist is in place, or an array of blocked sources.
  */

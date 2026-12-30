@@ -21,7 +21,7 @@ import { logError } from '../log.js'
 import { extractDescriptionFromMarkdown } from '../markdownConfigLoader.js'
 import { getMarketplace } from './marketplaceManager.js'
 import {
-  INLINE_MARKETPLACE_NAME,
+  isDirectoryMarketplaceName,
   parsePluginIdentifier,
 } from './pluginIdentifier.js'
 
@@ -69,9 +69,9 @@ export async function getPluginInventory(
     }
   }
 
-  // --plugin-dir plugins have no marketplace. The others are listed there
-  // under the name in their source id.
-  const isInline = marketplace === INLINE_MARKETPLACE_NAME
+  // --plugin-dir and skills-dir plugins have no marketplace. The others are
+  // listed there under the name in their source id.
+  const isInline = isDirectoryMarketplaceName(marketplace)
   const entryName = parsePluginIdentifier(plugin.source).name || plugin.name
   const entry = isInline
     ? undefined

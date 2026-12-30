@@ -22,19 +22,15 @@ import { logForDebugging } from '../debug.js'
 import type { EditableSettingSource } from '../settings/constants.js'
 import { getSettingsForSource } from '../settings/settings.js'
 import { plural } from '../stringUtils.js'
-import { parsePluginIdentifier } from './pluginIdentifier.js'
+import {
+  isDirectoryMarketplaceName,
+  parsePluginIdentifier,
+} from './pluginIdentifier.js'
 import type {
   PluginId,
   PluginInstallationEntry,
   PluginScope,
 } from './schemas.js'
-
-/**
- * Synthetic marketplace sentinel for `--plugin-dir` plugins (pluginLoader.ts
- * sets `source = "{name}@inline"`). Not a real marketplace — bare deps from
- * these plugins cannot meaningfully inherit it.
- */
-const INLINE_MARKETPLACE = 'inline'
 
 /**
  * Upper bound on the number of conjuncts intersectVersionRanges builds from
@@ -88,9 +84,10 @@ export function parseDependencyConstraints(
  * cross-marketplace deps are blocked anyway, so the @-suffix is boilerplate
  * in the common case.
  *
- * EXCEPTION: if the declaring plugin is @inline (loaded via --plugin-dir),
- * bare deps are returned unchanged. `inline` is a synthetic sentinel, not a
- * real marketplace — fabricating "dep@inline" would never match anything.
+ * EXCEPTION: if the declaring plugin is loaded straight from a directory
+ * (@inline via --plugin-dir, @skills-dir), bare deps are returned unchanged.
+ * These are synthetic sentinels, not real marketplaces — fabricating
+ * "dep@inline" would never match anything.
  * verifyAndDemote handles bare deps via name-only matching.
  */
 export function qualifyDependency(
@@ -99,7 +96,7 @@ export function qualifyDependency(
 ): string {
   if (parsePluginIdentifier(dep).marketplace) return dep
   const mkt = parsePluginIdentifier(declaringPluginId).marketplace
-  if (!mkt || mkt === INLINE_MARKETPLACE) return dep
+  if (!mkt || isDirectoryMarketplaceName(mkt)) return dep
   return `${dep}@${mkt}`
 }
 

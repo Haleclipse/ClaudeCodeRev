@@ -17,9 +17,11 @@ import { getOriginalCwd } from '../../bootstrap/state.js'
 import { isBuiltinPluginId } from '../../plugins/builtinPlugins.js'
 import type { LoadedPlugin, PluginManifest } from '../../types/plugin.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import { errorMessage, isENOENT, toError } from '../../utils/errors.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import { logError } from '../../utils/log.js'
+import { shortenHomePath } from '../../utils/path.js'
 import {
   clearAllCaches,
   markPluginVersionOrphaned,
@@ -52,8 +54,11 @@ import {
 } from '../../utils/plugins/missingDependencies.js'
 import { deletePluginDataDir } from '../../utils/plugins/pluginDirectories.js'
 import {
+  INLINE_MARKETPLACE_NAME,
+  isDirectoryMarketplaceName,
   parsePluginIdentifier,
   scopeToSettingSource,
+  SKILLS_DIR_MARKETPLACE_NAME,
 } from '../../utils/plugins/pluginIdentifier.js'
 import {
   formatResolutionError,
@@ -71,6 +76,7 @@ import {
 import { deletePluginOptions } from '../../utils/plugins/pluginOptionsStorage.js'
 import {
   isPluginBlockedByPolicy,
+  isSkillsDirPluginEnableAllowed,
   isSourceAllowedByPolicy,
 } from '../../utils/plugins/pluginPolicy.js'
 import { getPluginEditableScopes } from '../../utils/plugins/pluginStartupCheck.js'
@@ -91,11 +97,39 @@ import {
 } from '../../utils/settings/settings.js'
 import { plural } from '../../utils/stringUtils.js'
 
+/**
+ * Why a plugin that is loaded straight from a directory refuses an operation.
+ * `marketplace` is its pseudo marketplace name.
+ */
+function formatDirectoryPluginRefusal(
+  marketplace: string,
+  operation: 'install' | 'enable' | 'disable' | 'update' | 'uninstall',
+): string {
+  const participle = {
+    install: 'installed',
+    enable: 'enabled',
+    disable: 'disabled',
+    update: 'updated',
+    uninstall: 'uninstalled',
+  }[operation]
+  if (marketplace === INLINE_MARKETPLACE_NAME) {
+    return `This plugin is loaded via --plugin-dir for this session and is always on while present — it cannot be ${participle} via settings. Drop the --plugin-dir flag to stop loading it.`
+  }
+  return `This plugin is loaded from ${shortenHomePath(join(getClaudeConfigHomeDir(), 'skills'))}/ with no marketplace backing — it cannot be ${participle}. Delete the directory to remove it; \`claude plugin disable\` to turn it off; edits there take effect after /reload-plugins.`
+}
+
 /** Valid installable scopes (excludes 'managed' which can only be installed from managed-settings.json) */
 export const VALID_INSTALLABLE_SCOPES = ['user', 'project', 'local'] as const
 
 /** Installation scope type derived from VALID_INSTALLABLE_SCOPES */
 export type InstallableScope = (typeof VALID_INSTALLABLE_SCOPES)[number]
+
+// Precedence of the installable scopes, lowest first
+const SCOPE_PRECEDENCE: Record<InstallableScope, number> = {
+  user: 0,
+  project: 1,
+  local: 2,
+}
 
 /** Valid scopes for update operations (includes 'managed' since managed plugins can be updated) */
 export const VALID_UPDATE_SCOPES: readonly PluginScope[] = [
@@ -406,6 +440,12 @@ export async function installPluginOp(
 
   const { name: pluginName, marketplace: marketplaceName } =
     parsePluginIdentifier(plugin)
+  if (isDirectoryMarketplaceName(marketplaceName)) {
+    return {
+      success: false,
+      message: formatDirectoryPluginRefusal(marketplaceName, 'install'),
+    }
+  }
 
   // ── Search materialized marketplaces for the plugin ──
   let foundPlugin: PluginMarketplaceEntry | undefined
@@ -602,6 +642,13 @@ export async function uninstallPluginOp(
 ): Promise<PluginOperationResult> {
   // Validate scope at runtime for early error detection
   assertInstallableScope(scope)
+  const { marketplace } = parsePluginIdentifier(plugin)
+  if (isDirectoryMarketplaceName(marketplace)) {
+    return {
+      success: false,
+      message: formatDirectoryPluginRefusal(marketplace, 'uninstall'),
+    }
+  }
 
   const { enabled, disabled } = await loadAllPlugins()
   const allPlugins = [...enabled, ...disabled]
@@ -763,30 +810,94 @@ export async function setPluginEnabledOp(
   scope?: InstallableScope,
 ): Promise<PluginOperationResult> {
   const operation = enabled ? 'enable' : 'disable'
+  const { marketplace } = parsePluginIdentifier(plugin)
 
-  // Built-in plugins: always use user-scope settings, bypass the normal
-  // scope-resolution + installed_plugins lookup (they're not installed).
-  if (isBuiltinPluginId(plugin)) {
-    const { error } = updateSettingsForSource('userSettings', {
+  // --plugin-dir plugins are on while the flag is present
+  if (marketplace === INLINE_MARKETPLACE_NAME) {
+    return {
+      success: false,
+      message: formatDirectoryPluginRefusal(marketplace, operation),
+    }
+  }
+
+  // Built-in and skills-dir plugins are not installed: bypass the normal
+  // scope-resolution + installed_plugins lookup and write settings directly,
+  // at user scope for built-ins.
+  if (isBuiltinPluginId(plugin) || marketplace === SKILLS_DIR_MARKETPLACE_NAME) {
+    let targetScope: InstallableScope = 'user'
+    let targetId = plugin
+    if (marketplace === SKILLS_DIR_MARKETPLACE_NAME) {
+      const plugins = await loadAllPlugins()
+      const loaded = findPluginByIdentifier(
+        plugin,
+        [...plugins.enabled, ...plugins.disabled].filter(
+          p =>
+            parsePluginIdentifier(p.source).marketplace ===
+            SKILLS_DIR_MARKETPLACE_NAME,
+        ),
+      )
+      if (loaded) targetId = loaded.source
+      const mentioned = findPluginInSettings(targetId)
+      if (scope) {
+        if (
+          getSettingsForSource(scopeToSettingSource(scope))?.enabledPlugins?.[
+            targetId
+          ] === undefined &&
+          mentioned &&
+          SCOPE_PRECEDENCE[mentioned.scope] > SCOPE_PRECEDENCE[scope]
+        ) {
+          return {
+            success: false,
+            message: `Plugin "${targetId}" is set at ${mentioned.scope} scope (which overrides ${scope}). Use --scope ${mentioned.scope} or omit --scope to auto-detect.`,
+          }
+        }
+        targetScope = scope
+      } else {
+        targetScope = mentioned?.scope ?? 'user'
+      }
+    }
+    if (enabled && marketplace === SKILLS_DIR_MARKETPLACE_NAME) {
+      if (!isSkillsDirPluginEnableAllowed()) {
+        return {
+          success: false,
+          message: `Plugins from ${shortenHomePath(join(getClaudeConfigHomeDir(), 'skills'))}/ are blocked by your organization's strictKnownMarketplaces policy and cannot be enabled.`,
+        }
+      }
+    }
+    if (enabled && isPluginBlockedByPolicy(targetId)) {
+      return {
+        success: false,
+        message: `Plugin "${targetId}" is blocked by your organization's policy and cannot be enabled`,
+      }
+    }
+    const targetSource = scopeToSettingSource(targetScope)
+    // Enabling a skills-dir plugin in the user settings removes its key
+    const value =
+      enabled &&
+      marketplace === SKILLS_DIR_MARKETPLACE_NAME &&
+      targetSource === 'userSettings'
+        ? undefined
+        : enabled
+    const { error } = updateSettingsForSource(targetSource, {
       enabledPlugins: {
-        ...getSettingsForSource('userSettings')?.enabledPlugins,
-        [plugin]: enabled,
+        ...getSettingsForSource(targetSource)?.enabledPlugins,
+        [targetId]: value,
       },
     })
     if (error) {
       return {
         success: false,
-        message: `Failed to ${operation} built-in plugin: ${error.message}`,
+        message: `Failed to ${operation} plugin: ${error.message}`,
       }
     }
     clearAllCaches()
-    const { name: pluginName } = parsePluginIdentifier(plugin)
+    const { name: pluginName } = parsePluginIdentifier(targetId)
     return {
       success: true,
-      message: `Successfully ${operation}d built-in plugin: ${pluginName}`,
-      pluginId: plugin,
+      message: `Successfully ${operation}d plugin: ${pluginName}`,
+      pluginId: targetId,
       pluginName,
-      scope: 'user',
+      scope: targetScope,
     }
   }
 
@@ -854,11 +965,6 @@ export async function setPluginEnabledOp(
   // writing to a higher-precedence scope to override a lower one
   // (e.g. `disable --scope local` to override a project-enabled plugin
   // without touching the shared .claude/settings.json).
-  const SCOPE_PRECEDENCE: Record<InstallableScope, number> = {
-    user: 0,
-    project: 1,
-    local: 2,
-  }
   const isOverride =
     scope && found && SCOPE_PRECEDENCE[scope] > SCOPE_PRECEDENCE[found.scope]
   if (
@@ -1020,6 +1126,12 @@ export async function updatePluginOp(
   // Parse the plugin identifier to get the full plugin ID
   const { name: pluginName, marketplace: parsedMarketplaceName } =
     parsePluginIdentifier(plugin)
+  if (isDirectoryMarketplaceName(parsedMarketplaceName)) {
+    return {
+      success: false,
+      message: formatDirectoryPluginRefusal(parsedMarketplaceName, 'update'),
+    }
+  }
   let marketplaceName = parsedMarketplaceName
   let pluginId = marketplaceName ? `${pluginName}@${marketplaceName}` : plugin
 

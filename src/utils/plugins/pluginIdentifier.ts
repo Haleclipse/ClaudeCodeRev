@@ -22,6 +22,17 @@ export type PersistablePluginScope = Exclude<ExtendedPluginScope, 'flag'>
 /** Marketplace name of session-only plugins (--plugin-dir, --plugin-url). */
 export const INLINE_MARKETPLACE_NAME = 'inline'
 
+/** Marketplace name of plugins auto-loaded from the skills directories. */
+export const SKILLS_DIR_MARKETPLACE_NAME = 'skills-dir'
+
+/**
+ * Whether a marketplace name stands for plugins that are loaded straight from a
+ * directory, with no marketplace behind them.
+ */
+export function isDirectoryMarketplaceName(name: string | undefined): boolean {
+  return name === INLINE_MARKETPLACE_NAME || name === SKILLS_DIR_MARKETPLACE_NAME
+}
+
 /**
  * Map from SettingSource to plugin scope.
  * Note: flagSettings maps to 'flag' which is session-only and not persisted.
