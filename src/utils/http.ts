@@ -12,7 +12,7 @@ import {
   isUsing3PServices,
   shouldUseWIFAuth,
 } from './auth.js'
-import { logError } from './log.js'
+import { logForDebugging } from './debug.js'
 import { getAPIProvider } from './model/providers.js'
 import { getClaudeCodeUserAgent } from './userAgent.js'
 import { getWorkload } from './workloadContext.js'
@@ -114,7 +114,10 @@ export async function getAuthHeadersAsync(): Promise<AuthHeaders> {
         }
       }
     } catch (error) {
-      logError(error)
+      logForDebugging(
+        `WIF auth header resolution failed: ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'error' },
+      )
       return {
         headers: {},
         error: error instanceof Error ? error.message : String(error),
