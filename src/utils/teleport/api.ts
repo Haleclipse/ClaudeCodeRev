@@ -11,7 +11,7 @@ import {
 } from '../auth.js'
 import { logForDebugging } from '../debug.js'
 import { parseGitHubRepository } from '../detectRepository.js'
-import { errorMessage, toError } from '../errors.js'
+import { errorMessage, isExpectedNetworkError, toError } from '../errors.js'
 import { lazySchema } from '../lazySchema.js'
 import { logError } from '../log.js'
 import { sleep } from '../sleep.js'
@@ -314,7 +314,13 @@ export async function fetchCodeSessionsFromSessionsAPI(): Promise<
       return sessions
     } catch (error) {
       const err = toError(error)
-      logError(err)
+      if (isExpectedNetworkError(error)) {
+        logForDebugging(`Failed to fetch code sessions: ${err.message}`, {
+          level: 'error',
+        })
+      } else {
+        logError(err)
+      }
       throw error
     }
   })

@@ -19,7 +19,6 @@ import type { Message } from '../types/message.js'
 import { logForDebugging } from './debug.js'
 import { getErrnoCode, toError } from './errors.js'
 import { formatFileSize } from './format.js'
-import { logError } from './log.js'
 import { getProjectDir } from './sessionStoragePortable.js'
 import { jsonStringify } from './slowOperations.js'
 
@@ -166,7 +165,10 @@ export async function persistToolResult(
     )
   } catch (error) {
     if (getErrnoCode(error) !== 'EEXIST') {
-      logError(toError(error))
+      logForDebugging(
+        `Failed to persist tool result to ${filepath}: ${getFileSystemErrorMessage(toError(error))}`,
+        { level: 'error' },
+      )
       return { error: getFileSystemErrorMessage(toError(error)) }
     }
     // EEXIST: already persisted on a prior turn, fall through to preview

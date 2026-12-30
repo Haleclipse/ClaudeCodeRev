@@ -48,7 +48,13 @@ import {
   parseGitRemote,
 } from './detectRepository.js'
 import { isEnvTruthy } from './envUtils.js'
-import { errorMessage, TeleportOperationError, toError } from './errors.js'
+import {
+  errorMessage,
+  isAbortError,
+  isExpectedNetworkError,
+  TeleportOperationError,
+  toError,
+} from './errors.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { truncateToWidth } from './format.js'
 import { findGitRoot, getDefaultBranch, getIsClean, gitExe } from './git.js'
@@ -214,7 +220,10 @@ async function generateTitleAndBranch(
 
     return { title: fallbackTitle, branchName: fallbackBranch }
   } catch (error) {
-    logError(new Error(`Error generating title and branch: ${error}`))
+    logForDebugging(
+      `Error generating title and branch: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
     return { title: fallbackTitle, branchName: fallbackBranch }
   }
 }
@@ -260,12 +269,15 @@ async function fetchFromOrigin(branch?: string): Promise<void> {
       const { code: refFetchCode, stderr: refFetchStderr } =
         await execFileNoThrow(gitExe(), ['fetch', 'origin', branch])
       if (refFetchCode !== 0) {
-        logError(
-          new Error(`Failed to fetch from remote origin: ${refFetchStderr}`),
+        logForDebugging(
+          `Failed to fetch from remote origin: ${refFetchStderr}`,
+          { level: 'error' },
         )
       }
     } else {
-      logError(new Error(`Failed to fetch from remote origin: ${fetchStderr}`))
+      logForDebugging(`Failed to fetch from remote origin: ${fetchStderr}`, {
+        level: 'error',
+      })
     }
   }
 }
@@ -670,7 +682,10 @@ export async function teleportResumeCodeSession(
     }
 
     const err = toError(error)
-    logError(err)
+    logForDebugging(
+      `Failed to resume teleport session ${sessionId}: ${err.message}`,
+      { level: 'error' },
+    )
     logEvent('tengu_teleport_resume_error', {
       error_type:
         'resume_session_id_catch' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1309,7 +1324,9 @@ export async function teleportToRemote(options: {
           { signal, baseRef: options.bundleBaseRef },
         )
         if (!bundle.success) {
-          logError(new Error(`Bundle upload failed: ${bundle.error}`))
+          logForDebugging(`Bundle upload failed: ${bundle.error}`, {
+            level: 'error',
+          })
           if (bundle.failReason !== 'too_large') {
             options.onBundleFail?.(bundle.error, 'bundle')
           }
@@ -1367,11 +1384,12 @@ export async function teleportToRemote(options: {
         validateStatus: status => status < 500,
       })
       if (response.status !== 200 && response.status !== 201) {
-        logError(
-          new Error(
-            `CreateSession ${response.status}: ${jsonStringify(response.data)}`,
-          ),
-        )
+        const message = `CreateSession ${response.status}: ${jsonStringify(response.data)}`
+        if ([401, 403, 429].includes(response.status)) {
+          logForDebugging(`[teleportToRemote] ${message}`, { level: 'error' })
+        } else {
+          logError(new Error(message))
+        }
         const errorBody = response.data as { error?: { message?: string } }
         options.onCreateFail?.(
           errorBody?.error?.message ||
@@ -1634,7 +1652,9 @@ export async function teleportToRemote(options: {
         { signal },
       )
       if (!bundle.success) {
-        logError(new Error(`Bundle upload failed: ${bundle.error}`))
+        logForDebugging(`Bundle upload failed: ${bundle.error}`, {
+          level: 'error',
+        })
         // Only steer users to GitHub setup when there's a remote to clone from.
         const setup = repoInfo
           ? '. Please setup GitHub on https://claude.ai/code'
@@ -1742,11 +1762,12 @@ export async function teleportToRemote(options: {
     const isSuccess = response.status === 200 || response.status === 201
 
     if (!isSuccess) {
-      logError(
-        new Error(
-          `API request failed with status ${response.status}: ${response.statusText}\n\nResponse data: ${jsonStringify(response.data, null, 2)}`,
-        ),
-      )
+      const message = `API request failed with status ${response.status}: ${response.statusText}\n\nResponse data: ${jsonStringify(response.data, null, 2)}`
+      if ([401, 403, 429].includes(response.status)) {
+        logForDebugging(message, { level: 'error' })
+      } else {
+        logError(new Error(message))
+      }
       const errorBody = response.data as { error?: { message?: string } }
       options.onCreateFail?.(
         errorBody?.error?.message ||
@@ -1777,7 +1798,17 @@ export async function teleportToRemote(options: {
     }
   } catch (error) {
     const err = toError(error)
-    logError(err)
+    if (isAbortError(error) || axios.isCancel(error)) {
+      logForDebugging(`Remote session create aborted: ${err.message}`)
+      return null
+    }
+    if (isExpectedNetworkError(error)) {
+      logForDebugging(`Remote session create failed (network): ${err.message}`, {
+        level: 'error',
+      })
+    } else {
+      logError(err)
+    }
     options.onCreateFail?.(`Remote session create failed: ${err.message}`)
     return null
   }
@@ -1816,6 +1847,9 @@ export async function archiveRemoteSession(
       )
     }
   } catch (err) {
-    logError(err)
+    logForDebugging(
+      `[archiveRemoteSession] ${sessionId} failed: ${errorMessage(err)}`,
+      { level: 'error' },
+    )
   }
 }

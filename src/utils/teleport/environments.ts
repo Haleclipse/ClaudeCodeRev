@@ -3,7 +3,8 @@ import { getOauthConfig } from 'src/constants/oauth.js'
 import { getOrganizationUUID } from 'src/services/oauth/client.js'
 import { withFeatureHealth } from '../../services/analytics/featureHealth.js'
 import { getClaudeAIOAuthTokens } from '../auth.js'
-import { toError } from '../errors.js'
+import { logForDebugging } from '../debug.js'
+import { isExpectedNetworkError, toError } from '../errors.js'
 import { withOAuth401Retry } from '../http.js'
 import { logError } from '../log.js'
 import { getOAuthHeaders } from './api.js'
@@ -73,7 +74,13 @@ export async function fetchEnvironments(
       return response.data.environments
     } catch (error) {
       const err = toError(error)
-      logError(err)
+      if (isExpectedNetworkError(error)) {
+        logForDebugging(`fetchEnvironments failed: ${err.message}`, {
+          level: 'error',
+        })
+      } else {
+        logError(err)
+      }
       // Rethrow as-is so callers can inspect the HTTP status (e.g. 401)
       throw err
     }
