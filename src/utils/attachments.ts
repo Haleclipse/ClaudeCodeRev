@@ -55,7 +55,7 @@ import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
 import { getViewedTeammateTask } from '../state/selectors.js'
 import { logError } from './log.js'
 import { logAtMentionEvent } from './telemetry/events.js'
-import { logAntError } from './debug.js'
+import { logAntError, logForDebugging } from './debug.js'
 import { isENOENT, toError } from './errors.js'
 import type { DiagnosticFile } from '../services/diagnosticTracking.js'
 import {
@@ -216,7 +216,6 @@ import {
   checkForLSPDiagnostics,
   clearAllLSPDiagnostics,
 } from '../services/lsp/LSPDiagnosticRegistry.js'
-import { logForDebugging } from './debug.js'
 import {
   extractTextContent,
   getUserMessageText,
