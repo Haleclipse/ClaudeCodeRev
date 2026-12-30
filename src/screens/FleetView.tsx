@@ -5,7 +5,13 @@ import { randomUUID } from 'crypto'
 import figures from 'figures'
 import { createReadStream } from 'fs'
 import { stat } from 'fs/promises'
-import { basename, isAbsolute, join } from 'path'
+import {
+  basename,
+  isAbsolute,
+  join,
+  relative,
+  resolve as resolvePath,
+} from 'path'
 import * as React from 'react'
 import {
   useCallback,
@@ -23,6 +29,7 @@ import {
   getLastInteractionTime,
   resetInteractionBaseline,
 } from '../bootstrap/state.js'
+import { AGENT_VIEW_RELAUNCH_ENV_KEY } from '../cli/fleetGate.js'
 import { markAgentsFleetUsed } from '../cli/fleetUsage.js'
 import { EXIT_COMMAND_ALIASES } from '../commands/exit/index.js'
 import { resolveLauncher } from '../commands/update/update.js'
@@ -139,6 +146,7 @@ import {
 import {
   attachToJob,
   deleteJob,
+  isSupervisorUnreachableMessage,
   JOB_IN_OTHER_TERMINAL_MESSAGE,
   JOB_NOT_RUNNING_MESSAGE,
   listLiveJobIds,
@@ -391,6 +399,9 @@ export function jobLabel(state: JobState, isCurrentSession = false): string {
       .filter(Boolean)
   if (words.length === 0) {
     if (isCurrentSession) return 'current session'
+    if (state.template === 'bg' && state.state === 'working') {
+      return 'new session'
+    }
     return state.template
       .replace(CONTROL_CHARS_RE, '')
       .replace(/\s+/g, ' ')
@@ -963,7 +974,9 @@ export function glyphColor(
   ) {
     return { color: outcomeColor(activity), dim: false }
   }
-  if (status === 'busy') return { color: undefined, dim: false }
+  if (status === 'busy' || status === 'shell') {
+    return { color: undefined, dim: false }
+  }
   if (state.tempo === 'blocked' || status === 'waiting') {
     return { color: 'warning', dim: false }
   }
@@ -1138,6 +1151,15 @@ export function spawnOrigin(state: {
   return match ? match[1]! : state.cwd
 }
 
+/** Whether the job was started in `dir` or somewhere below it. */
+export function jobMatchesCwd(
+  state: { originCwd?: string; cwd: string },
+  dir: string,
+): boolean {
+  const rel = relative(dir, spawnOrigin(state))
+  return rel.split(/[/\\]/, 1)[0] !== '..' && !isAbsolute(rel)
+}
+
 /** The directory view's group key: the git root, else the directory. */
 export function repoGroup(state: { originCwd?: string; cwd: string }): string {
   const origin = spawnOrigin(state)
@@ -1303,7 +1325,7 @@ export function pickIcon(
   if (activity && state.tempo !== 'active' && status === undefined) {
     return BULLET_OPERATOR
   }
-  if (status === 'busy') return null
+  if (status === 'busy' || status === 'shell') return null
   if (isLoopJob(state)) return loopGlyph()
   return idleGlyph()
 }
@@ -2177,17 +2199,23 @@ type Row =
 export function FleetView({
   onAction,
   initialJobId,
+  enteredViaLeftArrow,
   initialQuery,
   initialCollapsed,
   initialError,
   initialGroupMode,
+  cwdFilter,
 }: {
   onAction: (action: FleetAction) => void
   initialJobId?: string
+  /** Opened with left arrow from a session. */
+  enteredViaLeftArrow?: boolean
   initialQuery?: string
   initialCollapsed?: string[]
   initialError?: string
   initialGroupMode?: GroupMode
+  /** Only jobs started under this directory are listed. */
+  cwdFilter?: string
 }): React.ReactNode {
   'use no memo'
   const clock = useClock()
@@ -2231,7 +2259,12 @@ export function FleetView({
       cancelled = true
     }
   }, [cwd])
-  const [agentsByDir, setAgentsByDir] = useState(() => new Map(agentCache)),
+  // Where a dispatch starts unless the prompt or the focused row says otherwise
+  const homeDir =
+      cwdFilter && !jobMatchesCwd({ cwd: canonicalCwd }, cwdFilter)
+        ? cwdFilter
+        : canonicalCwd,
+    [agentsByDir, setAgentsByDir] = useState(() => new Map(agentCache)),
     [focusedDir, setFocusedDir] = useState(cwd),
     [repos, setRepos] = useState(() => repoCache.get(cwd) ?? {})
   useEffect(() => {
@@ -2544,12 +2577,17 @@ export function FleetView({
       queryPr || /\s/.test(query.trim())
         ? null
         : parseAntspaceFrameId(query.trim()),
+    inCwdFilter = (job: Job): boolean =>
+      !cwdFilter || jobMatchesCwd(job.state, cwdFilter),
     // The job a lone PR reference or frame link points at
     matchedJobId = queryPr
-      ? (jobs ?? []).find(job => jobMatchesPr(job.state, queryPr, queryPrRe))
-          ?.id
+      ? (jobs ?? []).find(
+          job => inCwdFilter(job) && jobMatchesPr(job.state, queryPr, queryPrRe),
+        )?.id
       : queryFrame
-        ? (jobs ?? []).find(job => jobMatchesFrame(job.state, queryFrame))?.id
+        ? (jobs ?? []).find(
+            job => inCwdFilter(job) && jobMatchesFrame(job.state, queryFrame),
+          )?.id
         : undefined,
     parsed = useMemo(
       () =>
@@ -2589,11 +2627,13 @@ export function FleetView({
           }
           return relaunchSession({
             launcher,
-            args: ['agents'],
-            env:
-              trigger === 'auto'
-                ? { [AUTO_RELAUNCH_ENV_KEY]: String(Date.now()) }
-                : undefined,
+            args: cwdFilter ? ['agents', '--cwd', cwdFilter] : ['agents'],
+            env: {
+              [AGENT_VIEW_RELAUNCH_ENV_KEY]: '1',
+              ...(trigger === 'auto' && {
+                [AUTO_RELAUNCH_ENV_KEY]: String(Date.now()),
+              }),
+            },
             preSpawn: () =>
               process.stdout.write(
                 chalk.dim(`\nSwitching from ${MACRO.VERSION} to latest…\n\n`),
@@ -2608,7 +2648,7 @@ export function FleetView({
             )
           }
         })
-    }, [])
+    }, [cwdFilter])
   // With an update installed and the terminal unfocused, check now and then
   // whether the user has been away long enough to restart into it
   useInterval(
@@ -2982,8 +3022,8 @@ export function FleetView({
     void refresh()
   }, [refresh])
   useEffect(() => {
-    void prewarmSpareSession(cwd, true)
-  }, [cwd])
+    void prewarmSpareSession(homeDir, true)
+  }, [homeDir])
   // Backfill agentLastUsed from existing jobs on the first mount
   useEffect(() => {
     if (hasRemounted) return
@@ -3087,7 +3127,10 @@ export function FleetView({
   const candidateJobs = SHOW_PEER_SESSIONS
     ? [...(jobs ?? []), ...peerJobs]
     : (jobs ?? [])
-  const filteredJobs = candidateJobs.filter(job => {
+  const cwdJobs = cwdFilter
+    ? candidateJobs.filter(job => jobMatchesCwd(job.state, cwdFilter))
+    : candidateJobs
+  const filteredJobs = cwdJobs.filter(job => {
       if (
         templateFilter &&
         !job.state.template.toLowerCase().startsWith(templateFilter)
@@ -3212,7 +3255,7 @@ export function FleetView({
     if (i === 0 || group !== groupOf.get(sortedJobs[i - 1]!.id)) {
       const headerOrigin =
         isStateView || group === 'pinned' || group === cwdGroup
-          ? canonicalCwd
+          ? homeDir
           : origin
       rows.push({ kind: 'header', origin: headerOrigin, group })
     }
@@ -3223,7 +3266,7 @@ export function FleetView({
   if (hiddenCount > 0) {
     rows.push({
       kind: 'fold',
-      origin: canonicalCwd,
+      origin: homeDir,
       group: 'done',
       hidden: hiddenCount,
     })
@@ -3280,7 +3323,7 @@ export function FleetView({
           : [],
       [focusedJob, prStatuses],
     ),
-    focusedOrigin = focusedRow?.origin ?? canonicalCwd,
+    focusedOrigin = focusedRow?.origin ?? homeDir,
     focusedGroup = focusedRow?.group ?? cwdGroup
   useEffect(() => {
     setFocusedDir(prev => (prev === focusedOrigin ? prev : focusedOrigin))
@@ -4154,7 +4197,7 @@ export function FleetView({
                 )
           ).then(
             result => {
-              if (useSpare) void prewarmSpareSession(cwd)
+              if (useSpare) void prewarmSpareSession(homeDir)
               if (!result.ok) return fail(result.error)
               markAgentsFleetUsed()
               if (useSpare) {
@@ -4209,7 +4252,7 @@ export function FleetView({
               }
             },
             (err: unknown) => {
-              if (useSpare) void prewarmSpareSession(cwd)
+              if (useSpare) void prewarmSpareSession(homeDir)
               fail(errorMessage(err))
             },
           )
@@ -4344,13 +4387,17 @@ export function FleetView({
           />
         </Box>
       ) : null,
+    // Whether the session this view was opened from has a row
+    hasCurrentSessionRow = sortedJobs.some(job => job.id === initialJobId),
     emptyState = (
-      <Box flexDirection="column">
+      <Box flexDirection="column" gap={1}>
         <Text dimColor>
-          {'Agents here keep running even if you close this terminal — hand off a task and check back later.'}
+          {hasCurrentSessionRow
+            ? `Press ${figures.arrowRight} to return to your session anytime. Type a task below to dispatch a session alongside it. Sessions keep running even after you close the terminal${enteredViaLeftArrow ? ' — run `claude agents` to manage them' : ''}.`
+            : 'Type a task below to start a background session. It keeps running even after you close this terminal.'}
         </Text>
         <Text dimColor>
-          {'Try: paste a link, or "review PR #123 for bugs" · "fix the failing test" · "babysit my PR until CI passes"'}
+          {'Try: paste a PR or issue URL · "investigate why test/auth.test.ts is flaky" · "address the review comments on #1234"'}
         </Text>
       </Box>
     ),
@@ -4370,7 +4417,7 @@ export function FleetView({
     isFocusedPending =
       !!focusedJob &&
       dispatchingJobs.some(pending => pending.id === focusedJob.id),
-    runningCount = count(jobs ?? [], job => {
+    runningCount = count(candidateJobs, job => {
       const bucket = stateBucket(
         job,
         prStatusesRef.current,
@@ -4432,9 +4479,9 @@ export function FleetView({
             </Text>
             <Text dimColor>
               <Byline>
-                {`${count(jobs ?? [], job => deriveBand(job.state, statusOf(job.state)) === 'blocked')} awaiting input`}
-                {`${count(jobs ?? [], job => deriveBand(job.state, statusOf(job.state)) === 'active')} working`}
-                {`${count(jobs ?? [], job => deriveBand(job.state, statusOf(job.state)) === 'completed')} completed`}
+                {`${count(cwdJobs, job => deriveBand(job.state, statusOf(job.state)) === 'blocked')} awaiting input`}
+                {`${count(cwdJobs, job => deriveBand(job.state, statusOf(job.state)) === 'active')} working`}
+                {`${count(cwdJobs, job => deriveBand(job.state, statusOf(job.state)) === 'completed')} completed`}
               </Byline>
             </Text>
           </Box>
@@ -4586,8 +4633,10 @@ export function FleetView({
             </Box>
           )
         })}
-        {sortedJobs.length === 0 && !query && (
-          <Box paddingLeft={2}>{emptyState}</Box>
+        {sortedJobs.every(job => job.id === initialJobId) && !query && (
+          <Box paddingLeft={2} marginTop={1}>
+            {emptyState}
+          </Box>
         )}
         {sortedJobs.length === 0 && !!query && !parsed && (
           <Box paddingLeft={2}>
@@ -4623,7 +4672,7 @@ export function FleetView({
             query={query}
             cursorOffset={cursorOffset}
             onCursorOffsetChange={setCursorOffset}
-            placeholder="describe a task for a new session"
+            placeholder="start a task in the background"
             prefix={parsed ? figures.pointer : undefined}
             prefixDim={!canDispatch}
             highlights={highlights}
@@ -4653,6 +4702,10 @@ export function FleetView({
             !(focusedJob.state.backend === 'peer' && !focusedJob.state.sock)
           }
           canPin={!!focusedJob && !isFocusedPending}
+          canMention={
+            agents.length + routines.length + Object.keys(mentionRepos).length >
+            0
+          }
           altOpenCount={Math.min(
             9,
             count(rows, r => r.kind === 'job' && r.origin === focusedOrigin),
@@ -4810,6 +4863,7 @@ export function FleetView({
                 })
               })
               let failure: Awaited<ReturnType<typeof replyToJob>>
+              let respawnFailed = false
               try {
                 failure = await replyToJob(
                   focusedJob.id,
@@ -4824,6 +4878,7 @@ export function FleetView({
                     knownState: focusedJob.state,
                     initialPrompt: message,
                   })
+                  respawnFailed = !respawned.ok
                   failure = respawned.ok ? null : respawned.error
                 }
                 if (failure) replyingRef.current.delete(sessionId)
@@ -4837,6 +4892,13 @@ export function FleetView({
                 logFeatureSad('fleet_view_reply', 'not_running_no_respawn')
               } else if (failure === JOB_IN_OTHER_TERMINAL_MESSAGE) {
                 logFeatureOk('fleet_view_reply')
+              } else if (respawnFailed) {
+                logForDebugging(
+                  `[fleetview] peek-reply respawn failed: ${failure}`,
+                )
+                logFeatureBad('fleet_view_reply', 'respawn_failed')
+              } else if (isSupervisorUnreachableMessage(failure)) {
+                logFeatureSad('fleet_view_reply', 'daemon_restarting')
               } else logFeatureBad('fleet_view_reply', 'send_failed')
               void refresh()
               return failure
@@ -4863,12 +4925,15 @@ function ShortcutsPanel({
   canReorder,
   canRename,
   canPin,
+  canMention,
   altOpenCount,
 }: {
   focusedPinned: boolean
   canReorder: boolean
   canRename: boolean
   canPin: boolean
+  /** Whether there is anything to `@`-mention. */
+  canMention: boolean
   /** How many jobs of the focused directory alt+digit can open. */
   altOpenCount: number
 }): React.ReactNode {
@@ -4878,6 +4943,7 @@ function ShortcutsPanel({
   }
   if (canRename) shortcuts.push('ctrl+r to rename')
   shortcuts.push('ctrl+s to switch views')
+  if (canMention) shortcuts.push('@ to mention')
   if (canPin) {
     shortcuts.push(`ctrl+t to ${focusedPinned ? 'unpin' : 'pin to top'}`)
   }
@@ -4995,15 +5061,22 @@ function FullscreenGate({
  * Run the view: render it, attach to the chosen job (respawning it first when
  * needed) and render it again with the previous filter, until it is closed.
  */
-export async function mountFleetView(root: Root): Promise<void> {
+export async function mountFleetView(
+  root: Root,
+  options?: { cwdFilter?: string },
+): Promise<void> {
   logEvent('tengu_bg_agent_action', {
     action:
       'list_open' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
+  const cwdFilter = options?.cwdFilter
+    ? await canonicalizePath(resolvePath(options.cwdFilter))
+    : undefined
   registerCleanup(discardSpareSession)
   registerCleanup(holdDaemonLease('claude agents'))
   let currentRoot = root,
     selectedId = process.env.CLAUDE_AGENTS_SELECT
+  const enteredViaLeftArrow = !!selectedId
   delete process.env.CLAUDE_AGENTS_SELECT
   // The draft left by the last run in this directory
   const draft = await readDraft(await canonicalizePath(getCwd()))
@@ -5034,10 +5107,12 @@ export async function mountFleetView(root: Root): Promise<void> {
                   <FleetView
                     onAction={resolve}
                     initialJobId={selectedId}
+                    enteredViaLeftArrow={enteredViaLeftArrow}
                     initialQuery={query}
                     initialCollapsed={collapsed}
                     initialError={error}
                     initialGroupMode={groupMode}
+                    cwdFilter={cwdFilter}
                   />
                 </KeybindingSetup>
               </NotificationsProvider>

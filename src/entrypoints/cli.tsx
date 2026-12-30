@@ -70,6 +70,26 @@ function isOnlyDebugArgs(args: string[]): boolean {
   return true
 }
 
+/** Take `--cwd <path>` / `--cwd=<path>` out of the `claude agents` arguments. */
+function extractCwdFilter(args: string[]): {
+  cwdFilter: string | undefined
+  rest: string[]
+} {
+  let cwdFilter: string | undefined
+  const rest: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '--cwd' && i + 1 < args.length) {
+      cwdFilter = args[++i]
+    } else if (arg.startsWith('--cwd=')) {
+      cwdFilter = arg.slice(6)
+    } else {
+      rest.push(arg)
+    }
+  }
+  return { cwdFilter, rest }
+}
+
 /**
  * Bootstrap entrypoint - checks for special flags before loading the full CLI.
  * Imports here are dynamic to minimize module evaluation for fast paths.
@@ -400,8 +420,8 @@ async function main(): Promise<void> {
 
   // Fast-path for the agents view instead of the CLI: `claude agents`, or a bare
   // `claude` at a terminal with `defaultToAgentsView` set
-  const isAgentsCommand =
-    args[0] === 'agents' && isOnlyDebugArgs(args.slice(1))
+  const { cwdFilter, rest } = extractCwdFilter(args.slice(1))
+  const isAgentsCommand = args[0] === 'agents' && isOnlyDebugArgs(rest)
   if (
     feature('BG_SESSIONS') &&
     (isAgentsCommand || (isOnlyDebugArgs(args) && process.stdin.isTTY)) &&
@@ -431,9 +451,12 @@ async function main(): Promise<void> {
         const { exitWithError } = await import('../utils/process.js')
         exitWithError(policyError)
       }
-      const { isAgentsFleetEnabled, ensureFleetGateHydrated } = await import(
-        '../cli/fleetGate.js'
-      )
+      const {
+        isAgentsFleetEnabled,
+        ensureFleetGateHydrated,
+        fleetGateRejected,
+        consumeAgentViewRelaunchMarker,
+      } = await import('../cli/fleetGate.js')
       await ensureFleetGateHydrated()
       if (isAgentsFleetEnabled()) {
         const { initializeErrorLogSink } = await import(
@@ -453,7 +476,10 @@ async function main(): Promise<void> {
         initializeAnalyticsSink()
         initialize1PEventLogging()
         const { logEvent } = await import('../services/analytics/index.js')
-        logEvent('tengu_fleetview', { defaultToAgentsView })
+        logEvent('tengu_fleetview', {
+          defaultToAgentsView,
+          relaunch: consumeAgentViewRelaunchMarker(),
+        })
         setIsInteractive(true)
         setupGracefulShutdown()
         const { mountFleetView } = await import('../screens/FleetView.js')
@@ -461,10 +487,11 @@ async function main(): Promise<void> {
         // Drop what was typed while loading
         consumeEarlyInput()
         const root = await createRoot({ exitOnCtrlC: false })
-        await mountFleetView(root)
+        await mountFleetView(root, { cwdFilter })
         await gracefulShutdown(0, 'other', { suppressResumeHint: true })
         return
       }
+      if (isAgentsCommand) return fleetGateRejected('claude agents')
     }
   }
 
