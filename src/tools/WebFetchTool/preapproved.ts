@@ -103,6 +103,7 @@ export const PREAPPROVED_HOSTS = new Set([
   'www.sqlite.org', // SQLite
   'graphql.org', // GraphQL
   'prisma.io', // Prisma
+  'docs.getdbt.com', // dbt
 
   // Cloud & DevOps
   'docs.aws.amazon.com', // AWS
