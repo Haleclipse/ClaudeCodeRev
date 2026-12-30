@@ -81,6 +81,9 @@ type StoredExperimentData = {
 }
 const experimentDataByFeature = new Map<string, StoredExperimentData>()
 
+// Keys whose remote eval result did not come from the feature's default value
+const nonDefaultFeatureKeys = new Set<string>()
+
 // Cache for remote eval feature values - workaround for SDK not respecting remoteEval response
 // The SDK's setForcedFeatures also doesn't work reliably with remoteEval
 const remoteEvalFeatureValues = new Map<string, unknown>()
@@ -248,6 +251,13 @@ export function getAllGrowthBookFeatures(): Record<string, unknown> {
   return getGlobalConfig().cachedGrowthBookFeatures ?? {}
 }
 
+/**
+ * Keys of the features whose remote eval value did not come from the default.
+ */
+export function getNonDefaultFeatureKeys(): ReadonlySet<string> {
+  return nonDefaultFeatureKeys
+}
+
 export function getGrowthBookConfigOverrides(): Record<string, unknown> {
   return getConfigOverrides() ?? {}
 }
@@ -359,6 +369,7 @@ async function processRemoteEvalPayload(
   // Clear before rebuild so features removed between refreshes don't
   // leave stale ghost entries that short-circuit getFeatureValueInternal.
   experimentDataByFeature.clear()
+  nonDefaultFeatureKeys.clear()
 
   const transformedFeatures: Record<string, MalformedFeatureDefinition> = {}
   for (const [key, feature] of Object.entries(payload.features)) {
@@ -384,6 +395,14 @@ async function processRemoteEvalPayload(
           variationId: expResult.variationId,
         })
       }
+    }
+
+    if (
+      f.source !== undefined &&
+      f.source !== 'defaultValue' &&
+      f.source !== 'unknownFeature'
+    ) {
+      nonDefaultFeatureKeys.add(key)
     }
   }
   // Re-set the payload with transformed features
@@ -490,6 +509,10 @@ export function getUserAttributes(): GrowthBookUserAttributes {
   const releaseChannel: string | undefined = undefined
   const apiBaseUrlHost = getApiBaseUrlHost()
   const entrypoint = getKnownEntrypoint()
+  // The environment supplies the IDs when the account info has none
+  const accountUUID = user.accountUuid || process.env.CLAUDE_CODE_ACCOUNT_UUID
+  const organizationUUID =
+    user.organizationUuid || process.env.CLAUDE_CODE_ORGANIZATION_UUID
 
   const attributes = {
     id: user.deviceId,
@@ -497,8 +520,8 @@ export function getUserAttributes(): GrowthBookUserAttributes {
     deviceID: user.deviceId,
     platform: user.platform,
     ...(apiBaseUrlHost && { apiBaseUrlHost }),
-    ...(user.organizationUuid && { organizationUUID: user.organizationUuid }),
-    ...(user.accountUuid && { accountUUID: user.accountUuid }),
+    ...(organizationUUID && { organizationUUID }),
+    ...(accountUUID && { accountUUID }),
     ...(user.userType && { userType: user.userType }),
     ...(user.subscriptionType && { subscriptionType: user.subscriptionType }),
     ...(user.rateLimitTier && { rateLimitTier: user.rateLimitTier }),
@@ -970,6 +993,7 @@ export function resetGrowthBook(): void {
   clientCreatedWithAuth = false
   reinitializingPromise = null
   experimentDataByFeature.clear()
+  nonDefaultFeatureKeys.clear()
   pendingExposures.clear()
   loggedExposures.clear()
   remoteEvalFeatureValues.clear()
