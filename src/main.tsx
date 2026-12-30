@@ -479,6 +479,8 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
 
 // TeleportRepoMismatchDialog, TeleportResumeWrapper dynamically imported at call sites
 import { toCompatSessionId } from './bridge/sessionIdCompat.js'
+// Side-effect import; no visible usage.
+import './migrations/migrateAgentSessionUnused.js'
 import { migrateAutoUpdatesToSettings } from './migrations/migrateAutoUpdatesToSettings.js'
 import { migrateBypassPermissionsAcceptedToSettings } from './migrations/migrateBypassPermissionsAcceptedToSettings.js'
 // Side-effect import; no visible usage.

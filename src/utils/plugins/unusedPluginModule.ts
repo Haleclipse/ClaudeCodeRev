@@ -7,6 +7,8 @@ import '../frontmatterParser.js'
 import '../settings/constants.js'
 import '../settings/pluginOnlyPolicy.js'
 import '../settings/types.js'
+// Side-effect import; no visible usage.
+import './pluginPolicy.js'
 import './schemas.js'
 
 export const PLUGIN_MANIFEST_COMPONENT_KEYS = [
