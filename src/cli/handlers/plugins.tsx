@@ -41,7 +41,8 @@ import {
   type PluginError,
 } from '../../types/plugin.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { errorMessage } from '../../utils/errors.js'
+import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
+import { errorMessage, isFsInaccessible } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { logError } from '../../utils/log.js'
 import { getMainLoopModel } from '../../utils/model/model.js'
@@ -102,7 +103,9 @@ export { VALID_INSTALLABLE_SCOPES, VALID_UPDATE_SCOPES }
  * Helper function to handle marketplace command errors consistently.
  */
 export function handleMarketplaceError(error: unknown, action: string): never {
-  logError(error)
+  logForDebugging(`Failed to ${action}: ${errorMessage(error)}`, {
+    level: 'error',
+  })
   cliError(`${figures.cross} Failed to ${action}: ${errorMessage(error)}`)
 }
 
@@ -155,7 +158,14 @@ export async function pluginValidateHandler(
     }
   } catch (error) {
     logFeatureBad('cli_plugin_validate', 'cli_plugin_validate_exception')
-    logError(error)
+    if (isFsInaccessible(error)) {
+      logForDebugging(
+        `Plugin validation failed for ${manifestPath}: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
+    } else {
+      logError(error)
+    }
     // biome-ignore lint/suspicious/noConsole:: intentional console output
     console.error(
       `${figures.cross} Unexpected error during validation: ${errorMessage(error)}`,
