@@ -1365,6 +1365,22 @@ export async function getAllMcpConfigs(): Promise<{
   return { servers, errors }
 }
 
+/** The schema of a single server entry, by its `type`. */
+const SERVER_CONFIG_SCHEMAS: Record<
+  string,
+  () => z.ZodType<unknown>
+> = {
+  stdio: McpStdioServerConfigSchema,
+  sse: McpSSEServerConfigSchema,
+  'sse-ide': McpSSEIDEServerConfigSchema,
+  'ws-ide': McpWebSocketIDEServerConfigSchema,
+  http: McpHTTPServerConfigSchema,
+  'streamable-http': McpHTTPServerConfigSchema,
+  ws: McpWebSocketServerConfigSchema,
+  sdk: McpSdkServerConfigSchema,
+  'claudeai-proxy': McpClaudeAIProxyServerConfigSchema,
+}
+
 /**
  * Parse and validate an MCP configuration object. Only a `mcpServers` that is
  * not a record fails the whole config; servers are then validated one by one
@@ -1581,22 +1597,6 @@ export function parseMcpConfigFromFilePath(params: {
     scope,
     filePath,
   })
-}
-
-/** The schema of a single server entry, by its `type`. */
-const SERVER_CONFIG_SCHEMAS: Record<
-  string,
-  () => z.ZodType<unknown>
-> = {
-  stdio: McpStdioServerConfigSchema,
-  sse: McpSSEServerConfigSchema,
-  'sse-ide': McpSSEIDEServerConfigSchema,
-  'ws-ide': McpWebSocketIDEServerConfigSchema,
-  http: McpHTTPServerConfigSchema,
-  'streamable-http': McpHTTPServerConfigSchema,
-  ws: McpWebSocketServerConfigSchema,
-  sdk: McpSdkServerConfigSchema,
-  'claudeai-proxy': McpClaudeAIProxyServerConfigSchema,
 }
 
 export const doesEnterpriseMcpConfigExist = memoize((): boolean => {

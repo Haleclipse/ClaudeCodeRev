@@ -150,12 +150,11 @@ export async function submitTranscriptShare(
     }
 
     if (response.status === 200 || response.status === 201) {
-      const result = response.data
       logForDebugging('Transcript shared successfully', { level: 'info' })
       logFeatureOk('feedback_transcript_share')
       return {
         success: true,
-        transcriptId: result?.transcript_id,
+        transcriptId: response.data?.transcript_id,
       }
     }
 

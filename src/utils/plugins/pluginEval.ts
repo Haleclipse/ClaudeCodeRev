@@ -170,9 +170,8 @@ export function formatPluginEvalReport(result: PluginEvalResult): string {
 /** The `description` in the frontmatter of the plugin's SKILL.md, or ''. */
 async function readSkillDescription(pluginPath: string): Promise<string> {
   try {
-    const match = (
-      await readFile(path.join(pluginPath, 'SKILL.md'), 'utf8')
-    ).match(FRONTMATTER_REGEX)
+    const content = await readFile(path.join(pluginPath, 'SKILL.md'), 'utf8')
+    const match = content.match(FRONTMATTER_REGEX)
     if (!match) return ''
     const frontmatter = parseYaml(match[1] ?? '')
     if (

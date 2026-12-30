@@ -461,7 +461,9 @@ export function resolvePluginMcpEnvironment(
   serverName?: string,
 ): McpServerConfig & { configError?: string } {
   const allMissingVars: string[] = []
-  // For remote servers: the url as configured, and the variables it lacks
+  // For remote servers: why the url cannot be used, the url as configured, and
+  // the variables it lacks
+  let configError: string | undefined
   let rawUrl: string | undefined
   let urlMissingVars: string[] = []
 
@@ -575,7 +577,6 @@ export function resolvePluginMcpEnvironment(
   }
 
   // A remote server whose url does not parse after substitution cannot connect
-  let configError: string | undefined
   if (
     (resolved.type === 'sse' ||
       resolved.type === 'http' ||

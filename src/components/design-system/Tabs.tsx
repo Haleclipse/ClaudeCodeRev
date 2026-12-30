@@ -401,8 +401,8 @@ function TabHeader({
   color,
   onClick,
 }: TabHeaderProps): React.ReactNode {
-  const [isHovered, setIsHovered] = useState(false)
-  const isClickable = onClick !== undefined
+  const [hovered, setHovered] = useState(false)
+  const clickable = onClick !== undefined
   const cursorRef = useDeclaredCursor({
     line: 0,
     column: 1,
@@ -413,8 +413,8 @@ function TabHeader({
     <Box
       ref={cursorRef}
       onClick={onClick}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
       {hasColorCursor ? (
         <Badge color={color} bold padded>
@@ -424,7 +424,7 @@ function TabHeader({
         <Text
           inverse={isCurrent}
           bold={isCurrent}
-          underline={isHovered && isClickable}
+          underline={hovered && clickable}
         >
           {' '}
           {title}{' '}

@@ -353,6 +353,7 @@ export function ManagePlugins({
 
   // Search state
   const [isSearchMode, setIsSearchMode] = useState(false)
+  const exitSearchMode = () => setIsSearchMode(false)
   const isTerminalFocused = useTerminalFocus()
   const isInsideModal = useIsInsideModal()
   const terminalSize = useTerminalSize()
@@ -362,7 +363,6 @@ export function ManagePlugins({
   // View state
   const [viewState, setViewState] = useState<ViewState>('plugin-list')
 
-  const exitSearchMode = () => setIsSearchMode(false)
   const {
     query: searchQuery,
     setQuery: setSearchQuery,

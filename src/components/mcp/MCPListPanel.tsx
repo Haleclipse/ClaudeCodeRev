@@ -426,11 +426,10 @@ export function MCPListPanel({
 
   // A list taller than the space left shows a window of rows around the
   // selection, with the counts of rows above and below it
+  const reservedRows = isInsideModal ? MIN_VISIBLE_ROWS : CHROME_ROWS
   const limit = Math.max(
     MIN_LIST_ROWS,
-    rows -
-      (isInsideModal ? MIN_VISIBLE_ROWS : CHROME_ROWS) -
-      (hasFailedClients ? 1 : 0),
+    rows - reservedRows - (hasFailedClients ? 1 : 0),
   )
   const overflow = listRows.length > limit
   const size = overflow ? Math.max(1, limit - 2) : limit
