@@ -1,6 +1,6 @@
 import chalk from 'chalk'
 import { exec } from 'child_process'
-import { mkdir, stat } from 'fs/promises'
+import { mkdir, realpath, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { join } from 'path'
 import { CLAUDE_AI_PROFILE_SCOPE } from 'src/constants/oauth.js'
@@ -1683,6 +1683,39 @@ export function oauthRefreshLockOptions(configDir: string) {
   }
 }
 
+/**
+ * Takes the OAuth refresh lock and then the lock at the legacy location, next
+ * to the config dir, so that processes using either one exclude each other.
+ * A held legacy lock releases the first lock and rethrows. Returns the release.
+ */
+export async function acquireOAuthRefreshLock(
+  configDir: string,
+): Promise<() => Promise<void>> {
+  const release = await lockfile.lock(
+    configDir,
+    oauthRefreshLockOptions(configDir),
+  )
+  const legacyLockPath = `${await realpath(configDir).catch(() => configDir)}.lock`
+  let releaseLegacy: (() => Promise<void>) | null = null
+  try {
+    releaseLegacy = await lockfile.lock(legacyLockPath, {
+      ...oauthRefreshLockOptions(configDir),
+      lockfilePath: legacyLockPath,
+    })
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ELOCKED') {
+      logEvent('tengu_oauth_refresh_legacy_lock_contended', {})
+      await release().catch(e => logError(e))
+      throw error
+    }
+    logError(error)
+  }
+  return async () => {
+    if (releaseLegacy) await releaseLegacy().catch(e => logError(e))
+    await release()
+  }
+}
+
 // In-flight promise for deduplicating concurrent calls
 let pendingRefreshCheck: Promise<boolean> | null = null
 
@@ -1766,7 +1799,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
   let release
   try {
     logEvent('tengu_oauth_token_refresh_lock_acquiring', {})
-    release = await lockfile.lock(claudeDir, oauthRefreshLockOptions(claudeDir))
+    release = await acquireOAuthRefreshLock(claudeDir)
     logEvent('tengu_oauth_token_refresh_lock_acquired', {})
   } catch (err) {
     if ((err as { code?: string }).code === 'ELOCKED') {
@@ -1861,7 +1894,9 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
       await release()
       logEvent('tengu_oauth_token_refresh_lock_released', {})
     } catch (error) {
-      logError(error)
+      logForDebugging(`OAuth refresh lock release failed: ${error}`, {
+        level: 'error',
+      })
       logEvent('tengu_oauth_token_refresh_lock_release_error', {})
     }
   }
