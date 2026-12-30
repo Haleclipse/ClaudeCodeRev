@@ -33,8 +33,6 @@ type Props = {
   highlight: CliHighlight | null
   /** Override terminal width (useful for testing) */
   forceWidth?: number
-  /** Use the vertical layout as soon as the natural widths do not all fit */
-  streaming?: boolean
 }
 
 /**
@@ -78,7 +76,6 @@ export function MarkdownTable({
   token,
   highlight,
   forceWidth,
-  streaming,
 }: Props): React.ReactNode {
   const [theme] = useTheme()
   const { columns: actualTerminalWidth } = useTerminalSize()
@@ -195,12 +192,9 @@ export function MarkdownTable({
     return maxLines
   }
 
-  // Use vertical format if wrapping would make rows too tall, and for a
-  // streaming table as soon as the natural widths do not all fit
+  // Use vertical format if wrapping would make rows too tall
   const maxRowLines = calculateMaxRowLines()
-  const useVerticalFormat =
-    maxRowLines > MAX_ROW_LINES ||
-    (streaming === true && totalIdeal > availableWidth)
+  const useVerticalFormat = maxRowLines > MAX_ROW_LINES
 
   // Render a single row with potential multi-line cells
   // Returns an array of strings, one per line of the row

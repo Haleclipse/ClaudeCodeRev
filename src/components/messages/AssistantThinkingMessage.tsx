@@ -59,7 +59,7 @@ export function AssistantThinkingMessage({
         {label}…
       </Text>
       <Box paddingLeft={2}>
-        <Markdown dimColor streaming={true}>
+        <Markdown dimColor>
           {thinking}
         </Markdown>
       </Box>
