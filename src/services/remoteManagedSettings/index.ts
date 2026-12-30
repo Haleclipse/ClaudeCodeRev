@@ -20,6 +20,7 @@ import {
   checkAndRefreshOAuthTokenIfNeeded,
   getAnthropicApiKeyWithSource,
   getClaudeAIOAuthTokens,
+  handleOAuth401Error,
 } from '../../utils/auth.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -41,6 +42,7 @@ import {
   logFeatureBad,
   logFeatureOk,
 } from '../analytics/featureHealth.js'
+import { logEvent } from '../analytics/index.js'
 import { getRetryDelay } from '../api/withRetry.js'
 import {
   checkManagedSettingsSecurity,
@@ -170,6 +172,7 @@ export async function waitForRemoteManagedSettingsToLoad(): Promise<void> {
 function getRemoteSettingsAuthHeaders(): {
   headers: Record<string, string>
   error?: string
+  accessToken?: string
 } {
   const gatewayAuth = getGatewayAuth()
   if (gatewayAuth) {
@@ -206,6 +209,7 @@ function getRemoteSettingsAuthHeaders(): {
         Authorization: `Bearer ${oauthTokens.accessToken}`,
         'anthropic-beta': OAUTH_BETA_HEADER,
       },
+      accessToken: oauthTokens.accessToken,
     }
   }
 
@@ -264,12 +268,15 @@ async function fetchWithRetry(
 }
 
 /**
- * Fetch the full remote settings (single attempt, no retries)
+ * Fetch the full remote settings (single attempt; a 401 on an OAuth access
+ * token refreshes it and tries once more)
  * Optionally pass a cached checksum for ETag-based caching
  */
 async function fetchRemoteManagedSettings(
   cachedChecksum?: string,
+  hasRetried = false,
 ): Promise<RemoteManagedSettingsFetchResult> {
+  let accessToken: string | undefined
   try {
     // Ensure OAuth token and gateway JWT are fresh before fetching settings
     // This prevents 401 errors from stale cached tokens
@@ -278,6 +285,7 @@ async function fetchRemoteManagedSettings(
 
     // Use local auth header getter to avoid circular dependency with getSettings()
     const authHeaders = getRemoteSettingsAuthHeaders()
+    accessToken = authHeaders.accessToken
     if (authHeaders.error) {
       // Auth errors should not be retried - return a special flag to skip retries
       return {
@@ -372,7 +380,16 @@ async function fetchRemoteManagedSettings(
     }
     switch (kind) {
       case 'auth':
-        // Auth errors (401, 403) should not be retried - the API key doesn't have access
+        // A 401 on an OAuth access token: force a refresh and try once more.
+        // Otherwise auth errors (401, 403) are not retried - the API key doesn't have access
+        if (status === 401 && accessToken && !hasRetried) {
+          await handleOAuth401Error(accessToken)
+          const refreshedToken = getClaudeAIOAuthTokens()?.accessToken
+          if (refreshedToken && refreshedToken !== accessToken) {
+            logEvent('tengu_remote_settings_401_force_refresh_retry', {})
+            return fetchRemoteManagedSettings(cachedChecksum, true)
+          }
+        }
         return {
           success: false,
           error: 'Not authorized for remote settings',
