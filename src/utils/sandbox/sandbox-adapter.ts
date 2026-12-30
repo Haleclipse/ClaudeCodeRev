@@ -706,14 +706,12 @@ function getLinuxGlobPatternWarnings(): string[] {
   }
 
   try {
-    const settings = getSettings_DEPRECATED()
-
-    // Only return warnings when sandboxing is enabled (check settings directly, not cached value)
-    if (!settings?.sandbox?.enabled) {
+    // Only return warnings when sandboxing is enabled
+    if (!getSandboxEnabledSetting()) {
       return []
     }
 
-    const permissions = settings?.permissions || {}
+    const permissions = getSettings_DEPRECATED()?.permissions || {}
     const warnings: string[] = []
 
     // Helper to check if a path has glob characters (excluding trailing /**)
