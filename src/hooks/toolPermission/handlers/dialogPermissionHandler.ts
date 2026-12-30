@@ -410,17 +410,18 @@ function dispatchInteractivePermission(
  */
 function handleDialogPermission<Payload>(
   params: DialogPermissionParams,
-  { resolve, isResolved, claim }: ResolveOnce<PermissionDecision>,
+  resolver: ResolveOnce<PermissionDecision>,
   route: DialogRoute<Payload>,
 ): void {
   const {
-    ctx,
-    description,
-    result,
-    awaitAutomatedChecksBeforeDialog,
-    bridgeCallbacks,
-    channelCallbacks,
-  } = params
+      ctx,
+      description,
+      result,
+      awaitAutomatedChecksBeforeDialog,
+      bridgeCallbacks,
+      channelCallbacks,
+    } = params,
+    { resolve, isResolved, claim } = resolver
   const dialogRequest = ctx.toolUseContext.requestDialog
   if (dialogRequest === undefined) return
   const requestDialog = dialogRequest
