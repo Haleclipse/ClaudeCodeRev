@@ -3,8 +3,6 @@ import type { ParsedBinding, ParsedKeystroke } from './types.js'
 
 /**
  * Modifier keys from Ink's Key type that we care about for matching.
- * Note: `fn` from Key is intentionally excluded as it's rarely used and
- * not commonly configurable in terminal applications.
  */
 type InkModifiers = Pick<Key, 'ctrl' | 'shift' | 'meta' | 'super'>
 

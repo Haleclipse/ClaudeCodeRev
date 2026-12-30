@@ -13,7 +13,6 @@ export type Key = {
   escape: boolean
   ctrl: boolean
   shift: boolean
-  fn: boolean
   tab: boolean
   backspace: boolean
   delete: boolean

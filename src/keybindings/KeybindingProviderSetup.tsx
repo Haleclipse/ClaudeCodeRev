@@ -475,7 +475,6 @@ export function ChordInterceptor({
         ctrl: event.ctrl,
         shift: event.shift,
         meta: event.meta,
-        fn: false,
         super: false,
       }
       dispatchKey('', key, '', () => consume(event))
