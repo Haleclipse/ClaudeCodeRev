@@ -1,8 +1,11 @@
-import { mkdir, readFile, writeFile } from 'fs/promises'
+import { AsyncLocalStorage } from 'async_hooks'
+import { mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
+import { atomicWriteFile } from './atomicWrite.js'
+import { getErrnoCode } from './errors.js'
 
 /**
- * Reads and writes UTF-8 files and creates directories, parents included, with
- * `fs/promises`.
+ * Reads, writes, lists and deletes files and creates directories, parents
+ * included, with `fs/promises`.
  */
 export class ConfigFs {
   read(path: string): Promise<string> {
@@ -14,8 +17,32 @@ export class ConfigFs {
   }
 
   async mkdir(path: string): Promise<void> {
-    await mkdir(path, { recursive: true })
+    try {
+      await mkdir(path, { recursive: true })
+    } catch (error) {
+      if (getErrnoCode(error) !== 'EEXIST') throw error
+    }
+  }
+
+  atomicWrite(path: string, content: string, mode?: number): Promise<void> {
+    return atomicWriteFile(path, content, mode)
+  }
+
+  delete(path: string): Promise<void> {
+    return unlink(path)
+  }
+
+  list(path: string): Promise<string[]> {
+    return readdir(path)
   }
 }
 
-export const configFs = new ConfigFs()
+const configFsStorage = new AsyncLocalStorage<ConfigFs>()
+
+/**
+ * The file system behind the config state files: the one of the current async
+ * context, a new ConfigFs without one.
+ */
+export function getConfigFs(): ConfigFs {
+  return configFsStorage.getStore() ?? new ConfigFs()
+}

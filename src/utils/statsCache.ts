@@ -1,11 +1,10 @@
 import { feature } from 'bun:bundle'
 import { join } from 'path'
 import type { ModelUsage } from '../entrypoints/agentSdkTypes.js'
-import { atomicWriteFile } from './atomicWrite.js'
+import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { errorMessage } from './errors.js'
-import { getFsImplementation } from './fsOperations.js'
 import { logError } from './log.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 import type { DailyActivity, DailyModelTokens, SessionStats } from './stats.js'
@@ -144,11 +143,10 @@ function migrateStatsCache(
  * Returns an empty cache if the file doesn't exist or is invalid.
  */
 export async function loadStatsCache(): Promise<PersistedStatsCache> {
-  const fs = getFsImplementation()
   const cachePath = getStatsCachePath()
 
   try {
-    const content = await fs.readFile(cachePath, { encoding: 'utf-8' })
+    const content = await getConfigFs().read(cachePath)
     const parsed = jsonParse(content) as PersistedStatsCache
 
     // Validate version
@@ -216,13 +214,13 @@ export async function saveStatsCache(
   const cachePath = getStatsCachePath()
 
   try {
-    // Ensure the directory exists (fs.mkdir is recursive and tolerates
+    // Ensure the directory exists (mkdir is recursive and tolerates
     // EEXIST; anything else is a real failure for the write below)
     const configDir = getClaudeConfigHomeDir()
-    await getFsImplementation().mkdir(configDir)
+    await getConfigFs().mkdir(configDir)
 
     const content = jsonStringify(cache, null, 2)
-    await atomicWriteFile(cachePath, content, 0o600)
+    await getConfigFs().atomicWrite(cachePath, content, 0o600)
     logForDebugging(
       `Stats cache saved successfully (lastComputedDate: ${cache.lastComputedDate})`,
     )

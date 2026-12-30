@@ -2,14 +2,13 @@
  * On-disk records of running MCP tasks, one JSON file per task under the
  * session's `mcp-tasks` directory.
  */
-import type { Dirent } from 'fs'
-import { mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import {
   getOriginalCwd,
   getSessionId,
   getSessionProjectDir,
 } from '../bootstrap/state.js'
+import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { isFsInaccessible } from './errors.js'
 import { getProjectDir } from './sessionStoragePortable.js'
@@ -39,14 +38,14 @@ export async function writeMcpTaskMetadata(
   metadata: McpTaskMetadata,
 ): Promise<void> {
   const path = getMcpTaskMetadataPath(taskId)
-  await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, jsonStringify(metadata))
+  await getConfigFs().mkdir(dirname(path))
+  await getConfigFs().write(path, jsonStringify(metadata))
 }
 
 export async function removeMcpTaskMetadata(taskId: string): Promise<void> {
   const path = getMcpTaskMetadataPath(taskId)
   try {
-    await unlink(path)
+    await getConfigFs().delete(path)
   } catch (error) {
     if (isFsInaccessible(error)) return
     throw error
@@ -55,9 +54,9 @@ export async function removeMcpTaskMetadata(taskId: string): Promise<void> {
 
 export async function listMcpTaskMetadata(): Promise<McpTaskMetadata[]> {
   const dir = getMcpTasksDir()
-  let entries: Dirent[]
+  let entries: string[]
   try {
-    entries = await readdir(dir, { withFileTypes: true })
+    entries = await getConfigFs().list(dir)
   } catch (error) {
     if (isFsInaccessible(error)) return []
     throw error
@@ -65,13 +64,13 @@ export async function listMcpTaskMetadata(): Promise<McpTaskMetadata[]> {
 
   const results: McpTaskMetadata[] = []
   for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith('.meta.json')) continue
+    if (!entry.endsWith('.meta.json')) continue
     try {
-      const content = await readFile(join(dir, entry.name), 'utf-8')
+      const content = await getConfigFs().read(join(dir, entry))
       results.push(jsonParse(content) as McpTaskMetadata)
     } catch (error) {
       logForDebugging(
-        `listMcpTaskMetadata: skipping ${entry.name}: ${String(error)}`,
+        `listMcpTaskMetadata: skipping ${entry}: ${String(error)}`,
       )
     }
   }

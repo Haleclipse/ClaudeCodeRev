@@ -1,8 +1,9 @@
-import { mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
+import { readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod/v4'
 import { getIsNonInteractiveSession, getSessionId } from '../bootstrap/state.js'
 import { uniq } from './array.js'
+import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir, getTeamsDir, isEnvTruthy } from './envUtils.js'
 import { errorMessage, getErrnoCode } from './errors.js'
@@ -115,7 +116,7 @@ function getHighWaterMarkPath(taskListId: string): string {
 async function readHighWaterMark(taskListId: string): Promise<number> {
   const path = getHighWaterMarkPath(taskListId)
   try {
-    const content = (await readFile(path, 'utf-8')).trim()
+    const content = (await getConfigFs().read(path)).trim()
     const value = parseInt(content, 10)
     return isNaN(value) ? 0 : value
   } catch {
@@ -128,7 +129,7 @@ async function writeHighWaterMark(
   value: number,
 ): Promise<void> {
   const path = getHighWaterMarkPath(taskListId)
-  await writeFile(path, String(value))
+  await getConfigFs().write(path, String(value))
 }
 
 export function isTodoV2Enabled(): boolean {
@@ -166,7 +167,7 @@ export async function resetTaskList(taskListId: string): Promise<void> {
     // Delete all task files
     let files: string[]
     try {
-      files = await readdir(dir)
+      files = await getConfigFs().list(dir)
     } catch {
       files = []
     }
@@ -174,7 +175,7 @@ export async function resetTaskList(taskListId: string): Promise<void> {
       if (file.endsWith('.json') && !file.startsWith('.')) {
         const filePath = join(dir, file)
         try {
-          await unlink(filePath)
+          await getConfigFs().delete(filePath)
         } catch {
           // Ignore errors, file may already be deleted
         }
@@ -234,7 +235,7 @@ export function getTaskPath(taskListId: string, taskId: string): string {
 export async function ensureTasksDir(taskListId: string): Promise<void> {
   const dir = getTasksDir(taskListId)
   try {
-    await mkdir(dir, { recursive: true })
+    await getConfigFs().mkdir(dir)
   } catch {
     // Directory already exists or creation failed; callers will surface
     // errors from subsequent operations.
@@ -248,7 +249,7 @@ async function findHighestTaskIdFromFiles(taskListId: string): Promise<number> {
   const dir = getTasksDir(taskListId)
   let files: string[]
   try {
-    files = await readdir(dir)
+    files = await getConfigFs().list(dir)
   } catch {
     return 0
   }
@@ -298,7 +299,7 @@ export async function createTask(
     const id = String(highestId + 1)
     const task: Task = { id, ...taskData }
     const path = getTaskPath(taskListId, id)
-    await writeFile(path, jsonStringify(task, null, 2))
+    await getConfigFs().write(path, jsonStringify(task, null, 2))
     notifyTasksUpdated()
     return id
   } finally {
@@ -314,7 +315,7 @@ export async function getTask(
 ): Promise<Task | null> {
   const path = getTaskPath(taskListId, taskId)
   try {
-    const content = await readFile(path, 'utf-8')
+    const content = await getConfigFs().read(path)
     const data = jsonParse(content) as { status?: string }
 
     // TEMPORARY: Migrate old status names for existing sessions (ant-only)
@@ -363,7 +364,7 @@ async function updateTaskUnsafe(
   }
   const updated: Task = { ...existing, ...updates, id: taskId }
   const path = getTaskPath(taskListId, taskId)
-  await writeFile(path, jsonStringify(updated, null, 2))
+  await getConfigFs().write(path, jsonStringify(updated, null, 2))
   notifyTasksUpdated()
   return updated
 }
@@ -409,7 +410,7 @@ export async function deleteTask(
 
     // Delete the task file
     try {
-      await unlink(path)
+      await getConfigFs().delete(path)
     } catch (e) {
       const code = getErrnoCode(e)
       if (code === 'ENOENT') {
@@ -445,7 +446,7 @@ export async function listTasks(taskListId: string): Promise<Task[]> {
   const dir = getTasksDir(taskListId)
   let files: string[]
   try {
-    files = await readdir(dir)
+    files = await getConfigFs().list(dir)
   } catch {
     return []
   }

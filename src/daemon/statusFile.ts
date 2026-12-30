@@ -1,6 +1,5 @@
-import { readFile, unlink } from 'fs/promises'
 import { join } from 'path'
-import { atomicWriteFile } from '../utils/atomicWrite.js'
+import { getConfigFs } from '../utils/configFs.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import {
   getCurrentProcessStartToken,
@@ -33,7 +32,7 @@ export async function writeDaemonStatus(
     workers,
   }
   try {
-    await atomicWriteFile(
+    await getConfigFs().atomicWrite(
       getDaemonStatusPath(),
       jsonStringify(status, null, 2),
     )
@@ -42,7 +41,7 @@ export async function writeDaemonStatus(
 
 export async function removeDaemonStatus(): Promise<void> {
   try {
-    await unlink(getDaemonStatusPath())
+    await getConfigFs().delete(getDaemonStatusPath())
   } catch {}
 }
 
@@ -53,7 +52,7 @@ export async function removeDaemonStatus(): Promise<void> {
 export async function readDaemonStatus(): Promise<DaemonStatusFile | null> {
   let raw: string
   try {
-    raw = await readFile(getDaemonStatusPath(), 'utf8')
+    raw = await getConfigFs().read(getDaemonStatusPath())
   } catch {
     return null
   }

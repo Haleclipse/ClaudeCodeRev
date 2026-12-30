@@ -3,8 +3,8 @@
 
 import type { ChildProcess } from 'child_process'
 import { randomUUID } from 'crypto'
-import { mkdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
+import { getConfigFs } from '../utils/configFs.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { isENOENT } from '../utils/errors.js'
 import { jsonStringify } from '../utils/slowOperations.js'
@@ -257,7 +257,7 @@ export function createAuthManager(
     const cooldownPath = join(configDir, 'daemon-auth-cooldown')
     const statusPath = join(configDir, 'daemon-auth-status.json')
     try {
-      const raw = await readFile(cooldownPath, 'utf8')
+      const raw = await getConfigFs().read(cooldownPath)
       const notifiedAt = parseInt(raw, 10)
       if (
         !Number.isNaN(notifiedAt) &&
@@ -270,8 +270,8 @@ export function createAuthManager(
       if (!isENOENT(error)) log(`auth: cooldown read error: ${error}`)
     }
     try {
-      await mkdir(configDir, { recursive: true })
-      await writeFile(cooldownPath, String(Date.now()), 'utf8')
+      await getConfigFs().mkdir(configDir)
+      await getConfigFs().write(cooldownPath, String(Date.now()))
     } catch (error) {
       log(`auth: cooldown write error: ${error}`)
     }
@@ -283,10 +283,9 @@ export function createAuthManager(
       ])
     } catch {}
     try {
-      await writeFile(
+      await getConfigFs().write(
         statusPath,
         jsonStringify({ status: 'auth_required', since: Date.now() }),
-        'utf8',
       )
     } catch (error) {
       log(`auth: status write error: ${error}`)

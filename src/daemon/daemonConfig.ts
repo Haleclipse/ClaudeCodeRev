@@ -3,7 +3,7 @@ import isEqual from 'lodash-es/isEqual.js'
 import mapValues from 'lodash-es/mapValues.js'
 import { basename, dirname, normalize } from 'path'
 import { z } from 'zod/v4'
-import { configFs } from '../utils/configFs.js'
+import { getConfigFs } from '../utils/configFs.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { safeParseJSON } from '../utils/json.js'
@@ -58,7 +58,7 @@ export async function readDaemonConfig(
 ): Promise<DaemonConfigResult> {
   let raw: string
   try {
-    raw = await configFs.read(configPath)
+    raw = await getConfigFs().read(configPath)
   } catch (error) {
     if (getErrnoCode(error) === 'ENOENT') {
       return { ok: true, config: emptyDaemonConfig(), unknownKeys: [] }
