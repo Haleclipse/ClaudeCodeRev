@@ -37,6 +37,23 @@ export function shouldSkipSessionTitle(): boolean {
 }
 
 /**
+ * The first user message a person sent: not a meta message, and without a
+ * non-human origin (plugin monitor notifications and the like). The session
+ * title and the last-session prompt come from it.
+ */
+export function findFirstHumanUserMessage(
+  messages: Message[],
+): Message | undefined {
+  return messages.find(
+    message =>
+      message.type === 'user' &&
+      !message.isMeta &&
+      (!message.origin ||
+        (message.origin as { kind?: string }).kind === 'human'),
+  )
+}
+
+/**
  * Flatten a message array into a single text string for Haiku title input.
  * Skips meta/non-human messages. Tail-slices to the last 1000 chars so
  * recent context wins when the conversation is long.
