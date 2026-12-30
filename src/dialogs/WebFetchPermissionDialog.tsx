@@ -2,7 +2,8 @@
  * The WebFetch permission dialog of the dialog channel
  * (`permission_webfetch`).
  */
-import React, { useMemo } from 'react'
+import * as React from 'react'
+import { useMemo } from 'react'
 import {
   type OptionWithDescription,
   Select,

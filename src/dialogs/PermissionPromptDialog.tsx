@@ -2,7 +2,8 @@
  * The generic permission dialog of the dialog channel
  * (`permission_prompt`); its content matches FallbackPermissionRequest.
  */
-import React, { useMemo } from 'react'
+import * as React from 'react'
+import { useMemo } from 'react'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import { PermissionDialog } from '../components/permissions/PermissionDialog.js'
 import {

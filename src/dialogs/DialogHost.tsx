@@ -1,7 +1,8 @@
 /**
  * Shows the dialogs requested over a dialog bus, the latest one on top.
  */
-import React, { useEffect } from 'react'
+import * as React from 'react'
+import { useEffect } from 'react'
 import { Box } from '../ink.js'
 import type { DialogBus } from './createDialogBus.js'
 import { openDialogs, useTopDialog } from './openDialogs.js'
