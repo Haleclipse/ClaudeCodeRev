@@ -94,6 +94,7 @@ import {
   getCanonicalName,
   getDefaultOpusModel,
   getDefaultSonnetModel,
+  getMainLoopModel,
   getSmallFastModel,
   isNonCustomOpusModel,
 } from '../../utils/model/model.js'
@@ -365,10 +366,13 @@ export function getPromptCachingEnabled(model: string): boolean {
   // Global disable takes precedence
   if (isEnvTruthy(process.env.DISABLE_PROMPT_CACHING)) return false
 
-  // Check if we should disable for small/fast model
+  // Check if we should disable for small/fast model, unless it is the main
+  // loop model
   if (isEnvTruthy(process.env.DISABLE_PROMPT_CACHING_HAIKU)) {
     const smallFastModel = getSmallFastModel()
-    if (model === smallFastModel) return false
+    if (smallFastModel !== getMainLoopModel() && model === smallFastModel) {
+      return false
+    }
   }
 
   // Check if we should disable for default Sonnet

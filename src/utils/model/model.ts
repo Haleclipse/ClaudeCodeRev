@@ -33,7 +33,11 @@ import {
   getSettings_DEPRECATED,
 } from '../settings/settings.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
-import { getAPIProvider, isFirstPartyLikeProvider } from './providers.js'
+import {
+  getAPIProvider,
+  isFirstPartyAnthropicBaseUrl,
+  isFirstPartyLikeProvider,
+} from './providers.js'
 import { isFastModeSupportedByModel } from '../fastMode.js'
 import { LIGHTNING_BOLT } from '../../constants/figures.js'
 import { isModelAllowed } from './modelAllowlist.js'
@@ -43,8 +47,25 @@ export type ModelShortName = string
 export type ModelName = string
 export type ModelSetting = ModelName | ModelAlias | null
 
+/**
+ * The model for background side requests. ANTHROPIC_SMALL_FAST_MODEL wins;
+ * without it or ANTHROPIC_DEFAULT_HAIKU_MODEL, providers other than the
+ * first-party API (at its own base URL), Claude Platform on AWS and Mantle get
+ * the main loop model, as the default Haiku id may not exist there.
+ */
 export function getSmallFastModel(): ModelName {
-  return process.env.ANTHROPIC_SMALL_FAST_MODEL || getDefaultHaikuModel()
+  if (process.env.ANTHROPIC_SMALL_FAST_MODEL) {
+    return process.env.ANTHROPIC_SMALL_FAST_MODEL
+  }
+  const provider = getAPIProvider()
+  const hasHaiku =
+    (provider === 'firstParty' && isFirstPartyAnthropicBaseUrl()) ||
+    provider === 'anthropicAws' ||
+    provider === 'mantle'
+  if (!process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL && !hasHaiku) {
+    return getMainLoopModel()
+  }
+  return getDefaultHaikuModel()
 }
 
 export function isNonCustomOpusModel(model: ModelName): boolean {

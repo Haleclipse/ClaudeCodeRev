@@ -14,7 +14,11 @@ import {
 } from 'src/utils/auth.js'
 import { isBgSession } from 'src/utils/concurrentSessions.js'
 import { getUserAgent } from 'src/utils/http.js'
-import { getCanonicalName, getSmallFastModel } from 'src/utils/model/model.js'
+import {
+  getCanonicalName,
+  getMainLoopModel,
+  getSmallFastModel,
+} from 'src/utils/model/model.js'
 import {
   type APIProvider,
   getAPIProvider,
@@ -543,16 +547,18 @@ function getProviderBaseUrl(
 }
 
 // AWS region for a request: ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION when the
-// model is the small fast model (compared by canonical name), else the
-// default AWS region.
+// model is the small fast model (compared by canonical name) and that model is
+// not the main loop model, else the default AWS region.
 function getAWSRegionForModel(model: string | undefined): string {
   const smallFastModelRegion = process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
-  if (
-    model &&
-    smallFastModelRegion &&
-    getCanonicalName(model) === getCanonicalName(getSmallFastModel())
-  ) {
-    return smallFastModelRegion
+  if (model && smallFastModelRegion) {
+    const smallFastModel = getSmallFastModel()
+    if (
+      smallFastModel !== getMainLoopModel() &&
+      getCanonicalName(model) === getCanonicalName(smallFastModel)
+    ) {
+      return smallFastModelRegion
+    }
   }
   return getAWSRegion()
 }
