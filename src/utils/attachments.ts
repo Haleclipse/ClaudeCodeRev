@@ -932,11 +932,9 @@ export async function getAttachments(
               : 'attachments_subagent',
             querySource,
           },
-          getFeatureValue_CACHED_MAY_BE_STALE('tengu_ashen_kelp', false)
-            ? toolUseContext.options.mcpClients
-                .filter(c => c.type === 'pending')
-                .map(c => c.name)
-            : undefined,
+          toolUseContext.options.mcpClients
+            .filter(c => c.type === 'pending')
+            .map(c => c.name),
         ),
       ),
     ),
