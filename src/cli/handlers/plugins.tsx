@@ -1435,17 +1435,27 @@ export async function pluginDetailsHandler(
 
   if (options.json) {
     logFeatureOk('cli_plugin_details')
+    // Local paths are not part of the output
+    const withoutPath = <T extends { path?: string }>({
+      path: _path,
+      ...rest
+    }: T) => rest
     root.render(
       <RenderOnceAndExit>
         <Text>
           {jsonStringify(
             {
               plugin: loaded.name,
-              version: loaded.manifest.version ?? null,
+              version: loaded.manifest.version,
               source: loaded.source,
               sha: loaded.sha ?? null,
               tokens,
-              components: inventory,
+              components: {
+                ...inventory,
+                commands: inventory.commands.map(withoutPath),
+                agents: inventory.agents.map(withoutPath),
+                skills: inventory.skills.map(withoutPath),
+              },
             },
             null,
             2,
