@@ -628,15 +628,13 @@ const IDENTITY_UNSAFE_CHARS = /[^a-zA-Z0-9._-]/g
 async function getSessionContextLines(): Promise<string[]> {
   const lines: string[] = []
   const email = await getGitEmail()
+  const rawIdentity =
+    process.env.GITHUB_ACTOR ??
+    process.env.USER ??
+    process.env.USERNAME ??
+    (email ? textBefore(email, '@') : null)
   const identity =
-    (
-      process.env.GITHUB_ACTOR ??
-      process.env.USER ??
-      process.env.USERNAME ??
-      (email ? textBefore(email, '@') : null)
-    )
-      ?.replace(IDENTITY_UNSAFE_CHARS, '')
-      .slice(0, 64) || null
+    rawIdentity?.replace(IDENTITY_UNSAFE_CHARS, '').slice(0, 64) || null
   if (identity) {
     lines.push(
       `**User identity**: \`${identity}\`. The \`$USER/...\` pattern in the rules above resolves to \`${identity}/...\`. Branches whose first path segment is a different person's name (\`<other-user>/...\`) are NOT this user's personal branches.`,

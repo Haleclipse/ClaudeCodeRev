@@ -61,7 +61,8 @@ type Props = {
 }
 
 function KeychainLockedHint(): React.ReactNode {
-  if (!use(isMacOsKeychainLocked())) {
+  const locked = use(isMacOsKeychainLocked())
+  if (!locked) {
     return null
   }
   return (

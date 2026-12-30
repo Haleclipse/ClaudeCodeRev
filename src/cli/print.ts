@@ -561,7 +561,7 @@ function getElicitationPermissionDisplay(
  * counterpart, an elicitation control request; other dialogs get their default.
  */
 function createSdkRequestDialog(structuredIO: StructuredIO): RequestDialog {
-  return async function <Payload, Result>(
+  const requestDialog: RequestDialog = async function <Payload, Result>(
     contract: DialogContract<Payload, Result>,
     payload: Payload,
     options?: { signal?: AbortSignal },
@@ -583,6 +583,7 @@ function createSdkRequestDialog(structuredIO: StructuredIO): RequestDialog {
     }
     return contract.default
   }
+  return requestDialog
 }
 
 type PromptValue = string | ContentBlockParam[]

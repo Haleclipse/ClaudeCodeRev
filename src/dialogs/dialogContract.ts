@@ -31,7 +31,7 @@ export function defineDialogContract<Payload, Result>(
  * request throws or it is cancelled.
  */
 export function createRequestDialog(bus: DialogBus): RequestDialog {
-  return async function <Payload, Result>(
+  const requestDialog: RequestDialog = async function <Payload, Result>(
     contract: DialogContract<Payload, Result>,
     payload: Payload,
     options?: { signal?: AbortSignal },
@@ -51,4 +51,5 @@ export function createRequestDialog(bus: DialogBus): RequestDialog {
     const output = contract.result().safeParse(response.result)
     return output.success ? output.data : contract.default
   }
+  return requestDialog
 }
