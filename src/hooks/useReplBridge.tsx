@@ -19,11 +19,6 @@ import {
 import { extractInboundMessageFields } from '../bridge/inboundMessages.js'
 import type { BridgeState, ReplBridgeHandle } from '../bridge/replBridge.js'
 import { setReplBridgeHandle } from '../bridge/replBridgeHandle.js'
-import {
-  CCR_MIRROR_TAG,
-  REMOTE_CONTROL_AUTO_TAG,
-  REMOTE_CONTROL_REPL_TAG,
-} from '../constants/sessionSources.js'
 import type { Command } from '../commands.js'
 import {
   findCommand,
@@ -35,6 +30,11 @@ import {
 } from '../commands.js'
 import { isCommandImmediate } from '../types/command.js'
 import { getRemoteSessionUrl } from '../constants/product.js'
+import {
+  CCR_MIRROR_TAG,
+  REMOTE_CONTROL_AUTO_TAG,
+  REMOTE_CONTROL_REPL_TAG,
+} from '../constants/sessionSources.js'
 import { useNotifications } from '../context/notifications.js'
 import type {
   PermissionMode,
