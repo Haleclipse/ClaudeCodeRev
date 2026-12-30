@@ -8,6 +8,7 @@ import {
   envDetector,
   hostDetector,
   osDetector,
+  type Resource,
   resourceFromAttributes,
 } from '@opentelemetry/resources'
 import {
@@ -33,10 +34,12 @@ import {
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import omitBy from 'lodash-es/omitBy.js'
 import {
+  getCachedTelemetryResource,
   getGatewayAuth,
   getLoggerProvider,
   getMeterProvider,
   getTracerProvider,
+  setCachedTelemetryResource,
   setEventLogger,
   setLoggerProvider,
   setMeterProvider,
@@ -65,6 +68,10 @@ import { jsonStringify } from '../slowOperations.js'
 import { profileCheckpoint } from '../startupProfiler.js'
 import { isBetaTracingEnabled } from './betaSessionTracing.js'
 import { BigQueryMetricsExporter } from './bigqueryExporter.js'
+import {
+  DeferredLogRecordExporter,
+  DeferredSpanExporter,
+} from './deferredExporter.js'
 import { ClaudeCodeDiagLogger } from './logger.js'
 import { initializePerfettoTracing } from './perfettoTracing.js'
 import {
@@ -120,6 +127,158 @@ export function bootstrapTelemetry() {
   if (!process.env.OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE) {
     process.env.OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE = 'delta'
   }
+
+  // Spans and events are recorded from here on, before the rest of telemetry
+  // is initialized
+  if (isBetaTracingEnabled() && !getTracerProvider()) {
+    initializeBetaTracing()
+  }
+}
+
+/**
+ * The OTel resource of this process. Built on first use and cached in the
+ * bootstrap state.
+ */
+function getTelemetryResource(): Resource {
+  const cached = getCachedTelemetryResource()
+  if (cached) return cached
+
+  // Create base resource with service attributes
+  const platform = getPlatform()
+  const baseAttributes: Record<string, string> = {
+    [ATTR_SERVICE_NAME]: 'claude-code',
+    [ATTR_SERVICE_VERSION]: MACRO.VERSION,
+  }
+
+  // Add WSL-specific attributes if running on WSL
+  if (platform === 'wsl') {
+    const wslVersion = getWslVersion()
+    if (wslVersion) {
+      baseAttributes['wsl.version'] = wslVersion
+    }
+  }
+
+  const baseResource = resourceFromAttributes(baseAttributes)
+
+  // Use OpenTelemetry detectors
+  const osResource = resourceFromAttributes(
+    osDetector.detect().attributes || {},
+  )
+
+  // Extract only host.arch from hostDetector
+  const hostDetected = hostDetector.detect()
+  const hostArchAttributes = hostDetected.attributes?.[SEMRESATTRS_HOST_ARCH]
+    ? {
+        [SEMRESATTRS_HOST_ARCH]: hostDetected.attributes[SEMRESATTRS_HOST_ARCH],
+      }
+    : {}
+  const hostArchResource = resourceFromAttributes(hostArchAttributes)
+
+  // With a gateway identity, user.* and identity.* from the environment are
+  // dropped
+  const gatewayIdentity = getGatewayIdentityAttributes()
+  const hasGatewayIdentity = Object.keys(gatewayIdentity).length > 0
+  const envAttributes = envDetector.detect().attributes || {}
+  const envResource = resourceFromAttributes(
+    hasGatewayIdentity
+      ? omitBy(
+          envAttributes,
+          (_value, key) =>
+            key.startsWith('user.') || key.startsWith('identity.'),
+        )
+      : envAttributes,
+  )
+
+  // Merge resources - later resources take precedence
+  const resource = baseResource
+    .merge(osResource)
+    .merge(hostArchResource)
+    .merge(envResource)
+    .merge(resourceFromAttributes(gatewayIdentity))
+  setCachedTelemetryResource(resource)
+  return resource
+}
+
+/**
+ * Initialize beta tracing - a separate code path for detailed debugging.
+ * Uses BETA_TRACING_ENDPOINT instead of OTEL_EXPORTER_OTLP_ENDPOINT.
+ * The providers are registered at once; the OTLP exporters behind them are
+ * loaded afterwards.
+ */
+function initializeBetaTracing(): void {
+  const resource = getTelemetryResource()
+
+  // Initialize trace exporter
+  const traceExporter = new DeferredSpanExporter()
+  const spanProcessor = new BatchSpanProcessor(traceExporter, {
+    scheduledDelayMillis: DEFAULT_TRACES_EXPORT_INTERVAL_MS,
+  })
+
+  const tracerProvider = new BasicTracerProvider({
+    resource,
+    spanProcessors: [spanProcessor],
+  })
+
+  trace.setGlobalTracerProvider(tracerProvider)
+  setTracerProvider(tracerProvider)
+
+  // Initialize log exporter
+  const logExporter = new DeferredLogRecordExporter()
+  const loggerProvider = new LoggerProvider({
+    resource,
+    processors: [
+      new BatchLogRecordProcessor(logExporter, {
+        scheduledDelayMillis: DEFAULT_LOGS_EXPORT_INTERVAL_MS,
+      }),
+    ],
+  })
+
+  logs.setGlobalLoggerProvider(loggerProvider)
+  setLoggerProvider(loggerProvider)
+
+  // Initialize event logger
+  const eventLogger = logs.getLogger(
+    'com.anthropic.claude_code.events',
+    MACRO.VERSION,
+  )
+  setEventLogger(eventLogger)
+
+  // Setup flush handlers - flush both logs AND traces
+  process.on('beforeExit', async () => {
+    await loggerProvider.forceFlush().catch(() => {})
+    await tracerProvider.forceFlush().catch(() => {})
+  })
+
+  process.on('exit', () => {
+    void loggerProvider.forceFlush().catch(() => {})
+    void tracerProvider.forceFlush().catch(() => {})
+  })
+
+  void wireBetaTracingExporters(traceExporter, logExporter).catch(e =>
+    logForDebugging(`Beta tracing exporter wiring failed: ${e}`, {
+      level: 'error',
+    }),
+  )
+}
+
+async function wireBetaTracingExporters(
+  traceExporter: DeferredSpanExporter,
+  logExporter: DeferredLogRecordExporter,
+): Promise<void> {
+  const endpoint = process.env.BETA_TRACING_ENDPOINT
+  if (!endpoint) {
+    return
+  }
+
+  const [{ OTLPTraceExporter }, { OTLPLogExporter }] = await Promise.all([
+    import('@opentelemetry/exporter-trace-otlp-http'),
+    import('@opentelemetry/exporter-logs-otlp-http'),
+  ])
+
+  traceExporter.setDelegate(
+    new OTLPTraceExporter({ url: `${endpoint}/v1/traces` }),
+  )
+  logExporter.setDelegate(new OTLPLogExporter({ url: `${endpoint}/v1/logs` }))
 }
 
 // Per OTEL spec, "none" means "no automatically configured exporter for this signal".
@@ -357,78 +516,6 @@ export function isBigQueryMetricsEnabled() {
   return is1PApiCustomer() || isC4EOrTeamUser
 }
 
-/**
- * Initialize beta tracing - a separate code path for detailed debugging.
- * Uses BETA_TRACING_ENDPOINT instead of OTEL_EXPORTER_OTLP_ENDPOINT.
- */
-async function initializeBetaTracing(
-  resource: ReturnType<typeof resourceFromAttributes>,
-): Promise<void> {
-  const endpoint = process.env.BETA_TRACING_ENDPOINT
-  if (!endpoint) {
-    return
-  }
-
-  const [{ OTLPTraceExporter }, { OTLPLogExporter }] = await Promise.all([
-    import('@opentelemetry/exporter-trace-otlp-http'),
-    import('@opentelemetry/exporter-logs-otlp-http'),
-  ])
-
-  const httpConfig = {
-    url: `${endpoint}/v1/traces`,
-  }
-
-  const logHttpConfig = {
-    url: `${endpoint}/v1/logs`,
-  }
-
-  // Initialize trace exporter
-  const traceExporter = new OTLPTraceExporter(httpConfig)
-  const spanProcessor = new BatchSpanProcessor(traceExporter, {
-    scheduledDelayMillis: DEFAULT_TRACES_EXPORT_INTERVAL_MS,
-  })
-
-  const tracerProvider = new BasicTracerProvider({
-    resource,
-    spanProcessors: [spanProcessor],
-  })
-
-  trace.setGlobalTracerProvider(tracerProvider)
-  setTracerProvider(tracerProvider)
-
-  // Initialize log exporter
-  const logExporter = new OTLPLogExporter(logHttpConfig)
-  const loggerProvider = new LoggerProvider({
-    resource,
-    processors: [
-      new BatchLogRecordProcessor(logExporter, {
-        scheduledDelayMillis: DEFAULT_LOGS_EXPORT_INTERVAL_MS,
-      }),
-    ],
-  })
-
-  logs.setGlobalLoggerProvider(loggerProvider)
-  setLoggerProvider(loggerProvider)
-
-  // Initialize event logger
-  const eventLogger = logs.getLogger(
-    'com.anthropic.claude_code.events',
-    MACRO.VERSION,
-  )
-  setEventLogger(eventLogger)
-
-  // Setup flush handlers - flush both logs AND traces
-  process.on('beforeExit', async () => {
-    await loggerProvider?.forceFlush()
-    await tracerProvider?.forceFlush()
-  })
-
-  process.on('exit', () => {
-    void loggerProvider?.forceFlush()
-    void tracerProvider?.forceFlush()
-  })
-}
-
 export async function initializeTelemetry() {
   profileCheckpoint('telemetry_init_start')
   bootstrapTelemetry()
@@ -481,65 +568,14 @@ export async function initializeTelemetry() {
     readers.push(getBigQueryExportingReader())
   }
 
-  // Create base resource with service attributes
-  const platform = getPlatform()
-  const baseAttributes: Record<string, string> = {
-    [ATTR_SERVICE_NAME]: 'claude-code',
-    [ATTR_SERVICE_VERSION]: MACRO.VERSION,
-  }
-
-  // Add WSL-specific attributes if running on WSL
-  if (platform === 'wsl') {
-    const wslVersion = getWslVersion()
-    if (wslVersion) {
-      baseAttributes['wsl.version'] = wslVersion
-    }
-  }
-
-  const baseResource = resourceFromAttributes(baseAttributes)
-
-  // Use OpenTelemetry detectors
-  const osResource = resourceFromAttributes(
-    osDetector.detect().attributes || {},
-  )
-
-  // Extract only host.arch from hostDetector
-  const hostDetected = hostDetector.detect()
-  const hostArchAttributes = hostDetected.attributes?.[SEMRESATTRS_HOST_ARCH]
-    ? {
-        [SEMRESATTRS_HOST_ARCH]: hostDetected.attributes[SEMRESATTRS_HOST_ARCH],
-      }
-    : {}
-  const hostArchResource = resourceFromAttributes(hostArchAttributes)
-
-  // With a gateway identity, user.* and identity.* from the environment are
-  // dropped
-  const gatewayIdentity = getGatewayIdentityAttributes()
-  const hasGatewayIdentity = Object.keys(gatewayIdentity).length > 0
-  const envAttributes = envDetector.detect().attributes || {}
-  const envResource = resourceFromAttributes(
-    hasGatewayIdentity
-      ? omitBy(
-          envAttributes,
-          (_value, key) =>
-            key.startsWith('user.') || key.startsWith('identity.'),
-        )
-      : envAttributes,
-  )
-
-  // Merge resources - later resources take precedence
-  const resource = baseResource
-    .merge(osResource)
-    .merge(hostArchResource)
-    .merge(envResource)
-    .merge(resourceFromAttributes(gatewayIdentity))
+  const resource = getTelemetryResource()
 
   // Check if beta tracing is enabled - this is a separate code path
   // Available to all users who set ENABLE_BETA_TRACING_DETAILED=1 and BETA_TRACING_ENDPOINT
   if (isBetaTracingEnabled()) {
-    void initializeBetaTracing(resource).catch(e =>
-      logForDebugging(`Beta tracing init failed: ${e}`, { level: 'error' }),
-    )
+    if (!getTracerProvider()) {
+      initializeBetaTracing()
+    }
     // Still set up meter provider for metrics (but skip regular logs/traces setup)
     const meterProvider = new MeterProvider({
       resource,
