@@ -78,7 +78,7 @@ type SDKCompactMetadata = SDKCompactBoundaryMessage['compact_metadata']
 export function toSDKCompactMetadata(
   meta: CompactMetadata,
 ): SDKCompactMetadata {
-  const seg = meta.preservedSegment
+  const { preservedSegment: seg, preservedMessages } = meta
   return {
     trigger: meta.trigger,
     pre_tokens: meta.preTokens,
@@ -91,6 +91,12 @@ export function toSDKCompactMetadata(
         tail_uuid: seg.tailUuid,
       },
     }),
+    ...(preservedMessages && {
+      preserved_messages: {
+        anchor_uuid: preservedMessages.anchorUuid,
+        uuids: preservedMessages.uuids,
+      },
+    }),
   }
 }
 
@@ -100,7 +106,7 @@ export function toSDKCompactMetadata(
 export function fromSDKCompactMetadata(
   meta: SDKCompactMetadata,
 ): CompactMetadata {
-  const seg = meta.preserved_segment
+  const { preserved_segment: seg, preserved_messages: preserved } = meta
   return {
     trigger: meta.trigger,
     preTokens: meta.pre_tokens,
@@ -111,6 +117,12 @@ export function fromSDKCompactMetadata(
         headUuid: seg.head_uuid,
         anchorUuid: seg.anchor_uuid,
         tailUuid: seg.tail_uuid,
+      },
+    }),
+    ...(preserved && {
+      preservedMessages: {
+        anchorUuid: preserved.anchor_uuid,
+        uuids: [...preserved.uuids],
       },
     }),
   }

@@ -447,6 +447,7 @@ export async function reactiveCompactOnPromptTooLong(params: {
     boundaryMarker,
     compactResult.summaryMessages.at(-1)!.uuid,
     messagesToKeep,
+    preCompactMessages,
   )
   const compactionResult: CompactionResult = {
     boundaryMarker: annotatedBoundary,

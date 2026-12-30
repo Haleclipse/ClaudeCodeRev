@@ -80,6 +80,7 @@ import {
 } from '../../utils/sessionActivity.js'
 import { processSessionStartHooks } from '../../utils/sessionStart.js'
 import {
+  cleanMessagesForLogging,
   getTranscriptPath,
   reAppendSessionMetadata,
 } from '../../utils/sessionStorage.js'
@@ -479,27 +480,36 @@ export function buildPostCompactMessages(result: CompactionResult): Message[] {
 /**
  * Annotate a compact boundary with relink metadata for messagesToKeep.
  * Preserved messages keep their original parentUuids on disk (dedup-skipped);
- * the loader uses this to patch head→anchor and anchor's-other-children→tail.
+ * the loader uses this to chain them after the anchor, in the recorded order,
+ * and to move the anchor's other children to the last one.
  *
  * `anchorUuid` = what sits immediately before keep[0] in the desired chain:
  *   - suffix-preserving (reactive): last summary message
  *   - prefix-preserving (partial compact): the boundary itself
+ *
+ * Only the kept messages that are written to the transcript are recorded
+ * (cleanMessagesForLogging, with `allMessages` for the REPL ids).
  */
 export function annotateBoundaryWithPreservedSegment(
   boundary: SystemCompactBoundaryMessage,
   anchorUuid: UUID,
   messagesToKeep: readonly Message[],
+  allMessages: readonly Message[] = messagesToKeep,
 ): SystemCompactBoundaryMessage {
-  if (messagesToKeep.length === 0) return boundary
+  const uuids = cleanMessagesForLogging([...messagesToKeep], allMessages).map(
+    message => message.uuid,
+  )
+  if (uuids.length === 0) return boundary
   return {
     ...boundary,
     compactMetadata: {
       ...boundary.compactMetadata,
       preservedSegment: {
-        headUuid: messagesToKeep[0]!.uuid,
+        headUuid: uuids[0]!,
         anchorUuid,
-        tailUuid: messagesToKeep.at(-1)!.uuid,
+        tailUuid: uuids.at(-1)!,
       },
+      preservedMessages: { anchorUuid, uuids },
     },
   }
 }
@@ -1314,6 +1324,7 @@ export async function partialCompactConversation(
         boundaryMarker,
         anchorUuid,
         messagesToKeep,
+        allMessages,
       ),
       summaryMessages,
       messagesToKeep,
