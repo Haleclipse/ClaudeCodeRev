@@ -313,8 +313,10 @@ export function getTranscriptPathForSession(sessionId: string): string {
   // track a sessionId→projectDir map. Callers wanting a specific other
   // session's path should pass fullPath explicitly (most save* functions
   // already accept this).
+  // For the current session, prefer the transcript file actually being written:
+  // after EnterWorktree the path derived from the new cwd does not exist.
   if (sessionId === getSessionId()) {
-    return getTranscriptPath()
+    return getMaterializedSessionFile() ?? getTranscriptPath()
   }
   const projectDir = getProjectDir(getOriginalCwd())
   return join(projectDir, `${sessionId}.jsonl`)
@@ -3301,11 +3303,7 @@ export async function linkSessionToPR(
   prRepository: string,
   fullPath?: string,
 ): Promise<void> {
-  // For the current session, prefer the transcript file actually being written
-  const resolvedPath =
-    fullPath ??
-    (sessionId === getSessionId() ? getMaterializedSessionFile() : null) ??
-    getTranscriptPathForSession(sessionId)
+  const resolvedPath = fullPath ?? getTranscriptPathForSession(sessionId)
   appendEntryToFile(resolvedPath, {
     type: 'pr-link',
     sessionId,
