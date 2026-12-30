@@ -34,6 +34,7 @@ import type { Tool, ToolPermissionContext, Tools } from '../Tool.js'
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../tools/ExitPlanModeTool/constants.js'
+import { FILE_READ_TOOL_NAME } from '../tools/FileReadTool/prompt.js'
 import { TASK_OUTPUT_TOOL_NAME } from '../tools/TaskOutputTool/constants.js'
 import type { Message } from '../types/message.js'
 import { isAgentSwarmsEnabled } from './agentSwarmsEnabled.js'
@@ -44,6 +45,7 @@ import {
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
+import { logError } from './log.js'
 import { createUserMessage } from './messages.js'
 import { ALL_MODEL_CONFIGS, type ModelConfig } from './model/configs.js'
 import { isLeanPromptEnabled } from './model/leanPrompt.js'
@@ -643,6 +645,29 @@ export function normalizeToolInput<T extends Tool>(
   agentId?: AgentId,
 ): z.infer<T['inputSchema']> {
   switch (tool.name) {
+    case FILE_READ_TOOL_NAME: {
+      // The schema takes numeric strings too, but what goes into the transcript
+      // and to the hooks is a number
+      try {
+        if (input === null || typeof input !== 'object') return input
+        const fields = input as Record<string, unknown>,
+          offset = fields.offset
+        if (typeof offset === 'string') {
+          const trimmed = offset.trim()
+          if (/^[-+]?\d+(\.\d+)?$/.test(trimmed)) {
+            const value = Number(trimmed)
+            if (Number.isFinite(value)) {
+              return { ...fields, offset: value } as z.infer<T['inputSchema']>
+            }
+          }
+        }
+      } catch (error) {
+        logError(
+          new Error(`normalizeToolInput Read.offset coercion failed: ${error}`),
+        )
+      }
+      return input
+    }
     case EXIT_PLAN_MODE_V2_TOOL_NAME: {
       // Always inject plan content and file path for ExitPlanModeV2 so hooks/SDK get the plan.
       // The V2 tool reads plan from file instead of input, but hooks/SDK
