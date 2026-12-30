@@ -24,6 +24,7 @@ export const ALLOWED_OFFICIAL_MARKETPLACE_NAMES = new Set([
   'anthropic-marketplace',
   'anthropic-plugins',
   'agent-skills',
+  'anthropic-agent-skills',
   'life-sciences',
   'knowledge-work-plugins',
 ])
@@ -37,19 +38,23 @@ const NO_AUTO_UPDATE_OFFICIAL_MARKETPLACES = new Set(['knowledge-work-plugins'])
 
 /**
  * Check if auto-update is enabled for a marketplace.
- * Uses the stored value if set, otherwise defaults based on whether
- * it's an official Anthropic marketplace (true) or not (false).
+ * The value declared in settings wins; otherwise the stored value if set,
+ * otherwise a default based on whether it's an official Anthropic marketplace
+ * (true) or not (false).
  * Official marketplaces in NO_AUTO_UPDATE_OFFICIAL_MARKETPLACES are excluded
  * from the auto-update default.
  *
  * @param marketplaceName - The name of the marketplace
  * @param entry - The marketplace entry (may have autoUpdate set)
+ * @param declaredAutoUpdate - The autoUpdate value declared in settings, if any
  * @returns Whether auto-update is enabled for this marketplace
  */
 export function isMarketplaceAutoUpdate(
   marketplaceName: string,
   entry: { autoUpdate?: boolean },
+  declaredAutoUpdate?: boolean,
 ): boolean {
+  if (declaredAutoUpdate !== undefined) return declaredAutoUpdate
   const normalizedName = marketplaceName.toLowerCase()
   return (
     entry.autoUpdate ??

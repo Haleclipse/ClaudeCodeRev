@@ -194,6 +194,33 @@ export function getDeclaredMarketplaces(): Record<string, DeclaredMarketplace> {
 }
 
 /**
+ * The settings source that pins a marketplace's autoUpdate value, described for
+ * an error message: managed settings, --settings, or an --add-dir directory
+ * when the merged settings do not declare the marketplace. Null otherwise.
+ */
+function getAutoUpdatePinningSource(name: string): string | null {
+  if (
+    getSettingsForSource('policySettings')?.extraKnownMarketplaces?.[name]
+      ?.autoUpdate !== undefined
+  ) {
+    return 'managed settings (managed-settings.json)'
+  }
+  if (
+    getSettingsForSource('flagSettings')?.extraKnownMarketplaces?.[name]
+      ?.autoUpdate !== undefined
+  ) {
+    return 'the --settings flag'
+  }
+  if (
+    getAddDirExtraMarketplaces()[name]?.autoUpdate !== undefined &&
+    getInitialSettings().extraKnownMarketplaces?.[name] === undefined
+  ) {
+    return "an --add-dir directory's settings"
+  }
+  return null
+}
+
+/**
  * Find which editable settings source declared a marketplace.
  * Checks in reverse precedence order (highest priority last) so the
  * result is the source that "wins" in the merged view.
@@ -2733,6 +2760,14 @@ export async function setMarketplaceAutoUpdate(
     )
   }
 
+  const pinningSource = getAutoUpdatePinningSource(name)
+  if (pinningSource !== null) {
+    throw new Error(
+      `Auto-update for '${name}' is set by ${pinningSource} and can't be changed here. ` +
+        `Update that settings source (or ask your admin to) instead.`,
+    )
+  }
+
   // Only update if the value is actually changing
   if (entry.autoUpdate === autoUpdate) {
     return
@@ -2760,6 +2795,48 @@ export async function setMarketplaceAutoUpdate(
   }
 
   logForDebugging(`Set autoUpdate=${autoUpdate} for marketplace: ${name}`)
+}
+
+/**
+ * Write the autoUpdate values declared in settings into
+ * known_marketplaces.json. Entries that are not registered yet and
+ * seed-managed entries are left alone.
+ *
+ * @param knownMarketplaces - The already loaded configuration, if any
+ * @returns Whether the configuration was changed and saved
+ */
+export async function syncDeclaredAutoUpdate(
+  knownMarketplaces?: KnownMarketplacesConfig,
+): Promise<boolean> {
+  const declared = getDeclaredMarketplaces()
+  if (Object.keys(declared).length === 0) return false
+
+  let config: KnownMarketplacesConfig
+  if (knownMarketplaces) {
+    config = knownMarketplaces
+  } else {
+    try {
+      config = await loadKnownMarketplacesConfig()
+    } catch (e) {
+      logError(e)
+      return false
+    }
+  }
+
+  let changed = false
+  for (const [name, intent] of Object.entries(declared)) {
+    if (intent.autoUpdate === undefined) continue
+    const entry = config[name]
+    if (!entry || seedDirFor(entry.installLocation)) continue
+    if (entry.autoUpdate === intent.autoUpdate) continue
+    config[name] = { ...entry, autoUpdate: intent.autoUpdate }
+    changed = true
+    logForDebugging(
+      `Synced autoUpdate=${intent.autoUpdate} from settings for marketplace: ${name}`,
+    )
+  }
+  if (changed) await saveKnownMarketplacesConfig(config)
+  return changed
 }
 
 export const _test = {

@@ -95,14 +95,11 @@ export async function performBackgroundPluginInstallations(
       },
     }))
 
-    if (pendingNames.length === 0) {
-      logFeatureOk('plugin_marketplace_bg_install')
-      return
+    if (pendingNames.length > 0) {
+      logForDebugging(
+        `Installing ${pendingNames.length} marketplace(s) in background`,
+      )
     }
-
-    logForDebugging(
-      `Installing ${pendingNames.length} marketplace(s) in background`,
-    )
 
     const result = await reconcileMarketplaces({
       onProgress: event => {
@@ -125,18 +122,24 @@ export async function performBackgroundPluginInstallations(
       },
     })
 
-    const metrics = {
-      installed_count: result.installed.length,
-      updated_count: result.updated.length,
-      failed_count: result.failed.length,
-      up_to_date_count: result.upToDate.length,
+    if (
+      result.installed.length > 0 ||
+      result.updated.length > 0 ||
+      result.failed.length > 0
+    ) {
+      const metrics = {
+        installed_count: result.installed.length,
+        updated_count: result.updated.length,
+        failed_count: result.failed.length,
+        up_to_date_count: result.upToDate.length,
+      }
+      logEvent('tengu_marketplace_background_install', metrics)
+      logForDiagnosticsNoPII(
+        'info',
+        'tengu_marketplace_background_install',
+        metrics,
+      )
     }
-    logEvent('tengu_marketplace_background_install', metrics)
-    logForDiagnosticsNoPII(
-      'info',
-      'tengu_marketplace_background_install',
-      metrics,
-    )
 
     if (result.installed.length > 0) {
       // New marketplaces were installed — auto-refresh plugins. This fixes

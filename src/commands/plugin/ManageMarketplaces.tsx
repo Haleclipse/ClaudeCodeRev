@@ -29,6 +29,7 @@ import {
   loadMarketplacesWithGracefulDegradation,
 } from '../../utils/plugins/marketplaceHelpers.js'
 import {
+  getDeclaredMarketplaces,
   loadKnownMarketplacesConfig,
   refreshMarketplace,
   removeMarketplaceSource,
@@ -119,6 +120,7 @@ export function ManageMarketplaces({
         // Load marketplaces with graceful degradation
         const { marketplaces, failures } =
           await loadMarketplacesWithGracefulDegradation(config)
+        const declared = getDeclaredMarketplaces()
 
         const states: MarketplaceState[] = []
         for (const { name, config: entry, data: marketplace } of marketplaces) {
@@ -135,7 +137,11 @@ export function ManageMarketplaces({
             installedPlugins: installedFromMarketplace,
             pendingUpdate: false,
             pendingRemove: false,
-            autoUpdate: isMarketplaceAutoUpdate(name, entry),
+            autoUpdate: isMarketplaceAutoUpdate(
+              name,
+              entry,
+              declared[name]?.autoUpdate,
+            ),
           })
         }
 
@@ -317,6 +323,7 @@ export function ManageMarketplaces({
         await loadMarketplacesWithGracefulDegradation(config)
       if (!isMountedRef.current) return
 
+      const declared = getDeclaredMarketplaces()
       const newStates: MarketplaceState[] = []
       for (const { name, config: entry, data: marketplace } of marketplaces) {
         const installedFromMarketplace = allPlugins.filter(plugin =>
@@ -331,7 +338,11 @@ export function ManageMarketplaces({
           installedPlugins: installedFromMarketplace,
           pendingUpdate: false,
           pendingRemove: false,
-          autoUpdate: isMarketplaceAutoUpdate(name, entry),
+          autoUpdate: isMarketplaceAutoUpdate(
+            name,
+            entry,
+            declared[name]?.autoUpdate,
+          ),
         })
       }
 

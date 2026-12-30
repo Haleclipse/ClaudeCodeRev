@@ -114,12 +114,7 @@ async function getAutoUpdateEnabledMarketplaces(): Promise<Set<string>> {
   for (const [name, entry] of Object.entries(config)) {
     if (!isSourceAllowedByPolicy(entry.source)) continue
     // Settings-declared autoUpdate takes precedence over JSON state
-    const declaredAutoUpdate = declared[name]?.autoUpdate
-    const autoUpdate =
-      declaredAutoUpdate !== undefined
-        ? declaredAutoUpdate
-        : isMarketplaceAutoUpdate(name, entry)
-    if (autoUpdate) {
+    if (isMarketplaceAutoUpdate(name, entry, declared[name]?.autoUpdate)) {
       enabled.add(name.toLowerCase())
     }
   }

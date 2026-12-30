@@ -419,26 +419,26 @@ export async function installPluginOp(
     if (!pluginInfo) {
       const knownMarketplaces = await loadKnownMarketplacesConfig()
       const known = knownMarketplaces[marketplaceName]
-      if (known && isSourceAllowedByPolicy(known.source)) {
-        const declared =
-          getDeclaredMarketplaces()[marketplaceName]?.autoUpdate
-        const autoUpdate =
-          declared !== undefined
-            ? declared
-            : isMarketplaceAutoUpdate(marketplaceName, known)
-        if (autoUpdate) {
-          try {
-            await refreshMarketplace(marketplaceName, undefined, {
-              skipIfRecent: true,
-            })
-            refreshed = true
-            pluginInfo = await getPluginById(plugin)
-          } catch (error) {
-            logForDebugging(
-              `Failed to refresh marketplace '${marketplaceName}' before install; using cached data: ${errorMessage(error)}`,
-              { level: 'warn' },
-            )
-          }
+      if (
+        known &&
+        isSourceAllowedByPolicy(known.source) &&
+        isMarketplaceAutoUpdate(
+          marketplaceName,
+          known,
+          getDeclaredMarketplaces()[marketplaceName]?.autoUpdate,
+        )
+      ) {
+        try {
+          await refreshMarketplace(marketplaceName, undefined, {
+            skipIfRecent: true,
+          })
+          refreshed = true
+          pluginInfo = await getPluginById(plugin)
+        } catch (error) {
+          logForDebugging(
+            `Failed to refresh marketplace '${marketplaceName}' before install; using cached data: ${errorMessage(error)}`,
+            { level: 'warn' },
+          )
         }
       }
     }

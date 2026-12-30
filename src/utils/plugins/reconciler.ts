@@ -20,6 +20,7 @@ import {
   type DeclaredMarketplace,
   getDeclaredMarketplaces,
   loadKnownMarketplacesConfig,
+  syncDeclaredAutoUpdate,
 } from './marketplaceManager.js'
 import {
   isLocalMarketplaceSource,
@@ -180,54 +181,56 @@ export async function reconcileMarketplaces(
     toProcess.push(item)
   }
 
-  if (toProcess.length === 0) {
-    return {
-      installed: [],
-      updated: [],
-      failed: [],
-      upToDate: diff.upToDate,
-      skipped,
-    }
-  }
-
-  logForDebugging(
-    `[reconcile] ${toProcess.length} marketplace(s): ${toProcess.map(w => `${w.name}(${w.action})`).join(', ')}`,
-  )
-
   const installed: string[] = []
   const updated: string[] = []
   const failed: ReconcileResult['failed'] = []
 
-  for (let i = 0; i < toProcess.length; i++) {
-    const { name, source, action } = toProcess[i]!
-    opts?.onProgress?.({
-      type: 'installing',
-      name,
-      action,
-      index: i + 1,
-      total: toProcess.length,
-    })
+  if (toProcess.length > 0) {
+    logForDebugging(
+      `[reconcile] ${toProcess.length} marketplace(s): ${toProcess.map(w => `${w.name}(${w.action})`).join(', ')}`,
+    )
 
-    try {
-      // addMarketplaceSource is source-idempotent — same source returns
-      // alreadyMaterialized:true without cloning. For 'update' (source
-      // changed), the new source won't match existing → proceeds with clone
-      // and overwrites the old JSON entry.
-      const result = await addMarketplaceSource(source)
-
-      if (action === 'install') installed.push(name)
-      else updated.push(name)
+    for (let i = 0; i < toProcess.length; i++) {
+      const { name, source, action } = toProcess[i]!
       opts?.onProgress?.({
-        type: 'installed',
+        type: 'installing',
         name,
-        alreadyMaterialized: result.alreadyMaterialized,
+        action,
+        index: i + 1,
+        total: toProcess.length,
       })
-    } catch (e) {
-      const error = errorMessage(e)
-      failed.push({ name, error })
-      opts?.onProgress?.({ type: 'failed', name, error })
-      logError(e)
+
+      try {
+        // addMarketplaceSource is source-idempotent — same source returns
+        // alreadyMaterialized:true without cloning. For 'update' (source
+        // changed), the new source won't match existing → proceeds with clone
+        // and overwrites the old JSON entry.
+        const result = await addMarketplaceSource(source)
+
+        if (action === 'install') installed.push(name)
+        else updated.push(name)
+        opts?.onProgress?.({
+          type: 'installed',
+          name,
+          alreadyMaterialized: result.alreadyMaterialized,
+        })
+      } catch (e) {
+        const error = errorMessage(e)
+        failed.push({ name, error })
+        opts?.onProgress?.({ type: 'failed', name, error })
+        logError(e)
+      }
     }
+  }
+
+  // Settings-declared autoUpdate values reach known_marketplaces.json here.
+  // With nothing to process the file read above is still current.
+  try {
+    await syncDeclaredAutoUpdate(
+      toProcess.length === 0 ? materialized : undefined,
+    )
+  } catch (e) {
+    logError(e)
   }
 
   return { installed, updated, failed, upToDate: diff.upToDate, skipped }
