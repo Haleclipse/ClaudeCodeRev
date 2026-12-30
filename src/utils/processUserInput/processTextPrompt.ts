@@ -1,5 +1,8 @@
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources'
-import { incrementPromptIndex } from 'src/bootstrap/state.js'
+import {
+  getLastCancelledAPIMessageId,
+  incrementPromptIndex,
+} from 'src/bootstrap/state.js'
 import type {
   AttachmentMessage,
   SystemMessage,
@@ -60,6 +63,8 @@ export function processTextPrompt(
   const isNegative = matchesNegativeKeyword(userPromptText)
   const isKeepGoing = matchesKeepGoingKeyword(userPromptText)
   const isWakeup = isWakeupPrompt(userPromptText)
+  // The reply that the user last cancelled, if the turn ended that way
+  const interruptedMessageId = isMeta ? null : getLastCancelledAPIMessageId()
   // 1-based index of user prompts in the session; meta input takes none
   const promptIndex = isMeta ? undefined : incrementPromptIndex()
   logEvent('tengu_input_prompt', {
@@ -71,6 +76,10 @@ export function processTextPrompt(
     ...(effortLevel && {
       effort_level:
         effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+    ...(interruptedMessageId && {
+      interrupted_message_id:
+        interruptedMessageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
   })
 

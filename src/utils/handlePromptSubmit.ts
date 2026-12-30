@@ -35,7 +35,7 @@ import {
 import { createAbortController } from './abortController.js'
 import type { PastedContent } from './config.js'
 import { logForDebugging } from './debug.js'
-import type { EffortValue } from './effort.js'
+import { type EffortValue, getSupportedEffortLevel } from './effort.js'
 import {
   applyFileHistoryOpToState,
   fileHistoryEnabled,
@@ -352,11 +352,19 @@ export async function handlePromptSubmit(
       logForDebugging(
         `[interrupt] Aborting current turn: streamMode=${params.streamMode}`,
       )
+      const effortLevel = getSupportedEffortLevel(
+        mainLoopModel,
+        getAppState().effortValue,
+      )
       logEvent('tengu_cancel', {
         source:
           'interrupt_on_submit' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         streamMode:
           params.streamMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        ...(effortLevel && {
+          effort_level:
+            effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
       })
       params.abortController?.abort('interrupt')
     }
