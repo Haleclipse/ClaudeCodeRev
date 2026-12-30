@@ -93,6 +93,7 @@ import { isMonitorToolEnabled } from '../MonitorTool/prompt.js'
 import { trackGitOperations } from '../shared/gitOperationTracking.js'
 import {
   classifyPowerShellError,
+  classifyUnrecognizedCommand,
   interpretCommandResult,
 } from './commandSemantics.js'
 import { powershellToolHasPermission } from './powershellPermissions.js'
@@ -823,13 +824,17 @@ export const PowerShellTool = buildTool({
           processedStdout.length <= 8192
             ? processedStdout
             : processedStdout.slice(0, 4096) + processedStdout.slice(-4096)
+        const errorClass = classifyPowerShellError(classifierInput)
         logEvent('tengu_powershell_tool_command_failed', {
           command_type: getCommandTypeForLogging(input.command),
           exit_code: result.code,
           stdout_length: processedStdout.length,
-          error_class: classifyPowerShellError(
-            classifierInput,
-          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          error_class:
+            errorClass as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          not_recognized_kind: (errorClass === 'not_recognized' ||
+          errorClass === 'command_not_found'
+            ? (classifyUnrecognizedCommand(classifierInput) ?? 'unextracted')
+            : undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           powershell_edition: ((await getPowerShellEdition()) ??
             'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })

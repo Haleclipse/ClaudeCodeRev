@@ -139,7 +139,6 @@ const POWERSHELL_ERROR_PATTERNS: [string, RegExp][] = [
     /is not recognized as (a name of a cmdlet|the name of a cmdlet|an? internal)/i,
   ],
   ['command_not_found', /CommandNotFoundException/],
-  ['native_command_error', /NativeCommandError|RemoteException/],
   ['path_not_found', /ItemNotFoundException|PathNotFound,Microsoft\.PowerShell/],
   [
     'access_denied',
@@ -154,9 +153,107 @@ const POWERSHELL_ERROR_PATTERNS: [string, RegExp][] = [
     'execution_policy',
     /running scripts is disabled on this system|PSSecurityException/i,
   ],
+  ['method_invocation', /MethodInvocationException|MethodException/],
+  [
+    'cannot_convert',
+    /InvalidCastException|ConvertToFinalInvalidCastException/,
+  ],
+  [
+    'null_expression',
+    /InvokeMethodOnNull|NullArray|PropertyNotFoundStrict|NullReferenceException/,
+  ],
+  ['io_exception', /\bIOException\b|FileNotFoundException/],
+  ['write_error', /WriteErrorException/],
+  [
+    'iwr_basic_parsing',
+    /Internet Explorer engine is not available|WebCmdletIEDomNotSupportedException/i,
+  ],
+  ['runtime_exception', /: RuntimeException\b|ScriptHalted/],
   ['native_npm', /^npm (ERR!|error)/m],
   ['native_dotnet', /: error [A-Z]{2,}\d{4}:|^Build FAILED\./m],
+  ['native_python', /^Traceback \(most recent call last\):/m],
+  ['native_cargo', /^error\[E\d{4}\]|^error: could not compile/m],
+  ['native_go', /^# [\w./-]+\n.*\.go:\d+:\d+: /m],
+  ['native_git', /^(?:\S+ : )?(fatal|error): /m],
+  [
+    'native_node',
+    /^(?:Type|Reference|Syntax|Range)Error[: [\]]|^Error: Cannot find module|^node:internal\//m,
+  ],
+  ['native_command_error', /NativeCommandError|RemoteException/],
 ]
+
+// Names counted as `bash_builtin` when PowerShell does not recognize them: bash
+// builtins and common Unix tools
+const BASH_BUILTIN_NAMES = new Set([
+  'head',
+  'tail',
+  'which',
+  'touch',
+  'grep',
+  'sed',
+  'awk',
+  'wc',
+  'chmod',
+  'chown',
+  'ln',
+  'cut',
+  'tr',
+  'uniq',
+  'xargs',
+  'env',
+  'seq',
+  'realpath',
+  'readlink',
+  'basename',
+  'dirname',
+  'printf',
+  'source',
+  'export',
+  'unset',
+  'true',
+  'false',
+  'yes',
+  'stat',
+  'find',
+  'less',
+  'sudo',
+])
+
+// Developer tools that may not be installed
+const DEV_TOOL_NAMES = new Set([
+  'git',
+  'gh',
+  'node',
+  'npm',
+  'npx',
+  'yarn',
+  'pnpm',
+  'bun',
+  'python',
+  'python3',
+  'pip',
+  'pip3',
+  'cargo',
+  'rustc',
+  'go',
+  'dotnet',
+  'java',
+  'javac',
+  'mvn',
+  'gradle',
+  'make',
+  'cmake',
+  'docker',
+  'kubectl',
+  'terraform',
+  'az',
+  'aws',
+  'gcloud',
+  'curl',
+  'wget',
+  'jq',
+  'code',
+])
 
 /**
  * Classify the output of a failed command for telemetry.
@@ -166,6 +263,23 @@ export function classifyPowerShellError(output: string): string {
   for (const [errorClass, pattern] of POWERSHELL_ERROR_PATTERNS) {
     if (pattern.test(output)) return errorClass
   }
+  return 'other'
+}
+
+/**
+ * Which kind of command PowerShell could not find, for telemetry only. Null
+ * when the output names none.
+ */
+export function classifyUnrecognizedCommand(
+  output: string,
+): 'bash_builtin' | 'dev_tool' | 'other' | null {
+  const match =
+    /'([^']+)' is not recognized/i.exec(output) ??
+    /CommandNotFoundException.*?\[([^\],]+)/.exec(output)
+  if (!match) return null
+  const name = match[1]!.toLowerCase().replace(/\.exe$/, '')
+  if (BASH_BUILTIN_NAMES.has(name)) return 'bash_builtin'
+  if (DEV_TOOL_NAMES.has(name)) return 'dev_tool'
   return 'other'
 }
 
