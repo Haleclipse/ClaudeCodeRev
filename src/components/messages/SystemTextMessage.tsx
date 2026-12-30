@@ -22,7 +22,7 @@ const teamMemSaved = feature('TEAMMEM')
 
 // Memory file paths listed in a memory_saved message outside verbose mode
 const MAX_VISIBLE_MEMORY_PATHS = 3
-import { TURN_COMPLETION_VERBS } from '../../constants/turnCompletionVerbs.js'
+import { getTurnCompletionVerbs } from '../../constants/turnCompletionVerbs.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import type {
   SystemMessage,
@@ -353,7 +353,7 @@ function TurnDurationMessage({
   message: SystemTurnDurationMessage
   addMargin: boolean
 }): React.ReactNode {
-  const [verb] = useState(() => sample(TURN_COMPLETION_VERBS) ?? 'Worked')
+  const [verb] = useState(() => sample(getTurnCompletionVerbs()) ?? 'Worked')
   const store = useAppStateStore()
   const [backgroundTaskSummary] = useState(() => {
     const tasks = store.getState().tasks
