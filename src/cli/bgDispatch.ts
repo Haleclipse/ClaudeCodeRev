@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto'
 import { mkdir, unlink } from 'fs/promises'
 import { join } from 'path'
 import { ensureDaemonOrOfferInstall } from '../daemon/coldStart.js'
-import { sendControlRequest } from '../daemon/link.js'
+import { holdDaemonLease, sendControlRequest } from '../daemon/link.js'
 import { ensureDaemon } from '../daemon/onDemand.js'
 import { getDaemonDispatchDir } from '../daemon/paths.js'
 import { DAEMON_PROTOCOL_VERSION, type Dispatch } from '../daemon/protocol.js'
@@ -24,6 +24,8 @@ export type DispatchFailureReason =
   | 'ack-timeout'
   | 'dispatch-write'
   | 'enoconn'
+  /** The supervisor was still starting. */
+  | 'estarting'
   | 'stale-short'
   /** A session with this id is already running. */
   | 'short-alive'
@@ -67,87 +69,77 @@ export async function dispatchBgSession(
       return { ok: false, reason: 'daemon-unreachable', detail: daemon.reason }
     }
   }
-  const dispatchDir = getDaemonDispatchDir()
-  const dispatchFile = join(dispatchDir, `${dispatch.short}.json`)
-  let reason: DispatchFailureReason = 'ack-timeout'
-  let detail = 'no ack'
-  // One nonce for every attempt, so a retry is answered by the same worker
-  const nonce = randomBytes(4).toString('hex')
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (viaSocket) {
-      const response = await sendControlRequest(
-        {
-          proto: DAEMON_PROTOCOL_VERSION,
-          op: 'dispatch',
-          d: { ...dispatch, nonce },
-          timeoutMs: 5000,
-        },
-        { timeoutMs: 6000 },
-      )
-      if (response.ok && response.op === 'dispatch') {
-        return recordDispatch(
-          dispatch,
-          response.pid,
-          response.messagingSock,
-          startedAt,
-          response.via,
+  // Held for the whole dispatch, so the daemon does not idle-exit under it
+  const releaseLease = holdDaemonLease('cli-bg-dispatch')
+  try {
+    const dispatchDir = getDaemonDispatchDir()
+    const dispatchFile = join(dispatchDir, `${dispatch.short}.json`)
+    let reason: DispatchFailureReason = 'ack-timeout'
+    let detail = 'no ack'
+    // One nonce for every attempt, so a retry is answered by the same worker
+    const nonce = randomBytes(4).toString('hex')
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (viaSocket) {
+        const response = await sendControlRequest(
+          {
+            proto: DAEMON_PROTOCOL_VERSION,
+            op: 'dispatch',
+            d: { ...dispatch, nonce },
+            timeoutMs: 5000,
+          },
+          { timeoutMs: 6000 },
         )
-      }
-      if ('code' in response && response.code === 'EALIVE') {
-        recordDispatchFallback(
-          'short-alive',
-          response.error,
-          dispatch.source,
-          startedAt,
-        )
-        return {
-          ok: false,
-          reason: 'short-alive',
-          detail: response.error,
-          nonce,
-        }
-      }
-      if ('code' in response && response.code === 'ESTALE') {
-        reason = 'stale-short'
-        detail = response.error
-        if (attempt < 2) {
-          logForDebugging(
-            `bg: stale handle for ${dispatch.short}, retrying dispatch (${attempt + 1}/2)`,
+        if (response.ok && response.op === 'dispatch') {
+          return recordDispatch(
+            dispatch,
+            response.pid,
+            response.messagingSock,
+            startedAt,
+            response.via,
           )
-          continue
         }
+        if ('code' in response && response.code === 'EALIVE') {
+          recordDispatchFallback(
+            'short-alive',
+            response.error,
+            dispatch.source,
+            startedAt,
+          )
+          return {
+            ok: false,
+            reason: 'short-alive',
+            detail: response.error,
+            nonce,
+          }
+        }
+        if ('code' in response && response.code === 'ESTALE') {
+          reason = 'stale-short'
+          detail = response.error
+          if (attempt < 2) {
+            logForDebugging(
+              `bg: stale handle for ${dispatch.short}, retrying dispatch (${attempt + 1}/2)`,
+            )
+            continue
+          }
+          break
+        }
+        logForDebugging(
+          `bg: socket dispatch fell through (${'code' in response ? response.code : '?'}), using file path`,
+        )
+      }
+      try {
+        const record = jsonStringify({ ...dispatch, nonce })
+        await atomicWriteFile(dispatchFile, record, 0o600).catch(async error => {
+          if (!isENOENT(error)) throw error
+          await mkdir(dispatchDir, { recursive: true, mode: 0o700 })
+          await atomicWriteFile(dispatchFile, record, 0o600)
+        })
+      } catch (error) {
+        reason = 'dispatch-write'
+        detail = errorMessage(error)
         break
       }
-      logForDebugging(
-        `bg: socket dispatch fell through (${'code' in response ? response.code : '?'}), using file path`,
-      )
-    }
-    try {
-      const record = jsonStringify({ ...dispatch, nonce })
-      await atomicWriteFile(dispatchFile, record, 0o600).catch(async error => {
-        if (!isENOENT(error)) throw error
-        await mkdir(dispatchDir, { recursive: true, mode: 0o700 })
-        await atomicWriteFile(dispatchFile, record, 0o600)
-      })
-    } catch (error) {
-      reason = 'dispatch-write'
-      detail = errorMessage(error)
-      break
-    }
-    let ack = await sendControlRequest(
-      {
-        proto: DAEMON_PROTOCOL_VERSION,
-        op: 'await-ack',
-        short: dispatch.short,
-        nonce,
-        timeoutMs: 5000,
-      },
-      { timeoutMs: 6000 },
-    )
-    // The supervisor may still be adopting its workers
-    for (let i = 0; !ack.ok && ack.code === 'ESTARTING' && i < 40; i++) {
-      await sleep(200)
-      ack = await sendControlRequest(
+      let ack = await sendControlRequest(
         {
           proto: DAEMON_PROTOCOL_VERSION,
           op: 'await-ack',
@@ -157,43 +149,61 @@ export async function dispatchBgSession(
         },
         { timeoutMs: 6000 },
       )
-    }
-    if (ack.ok && ack.op === 'await-ack') {
-      return recordDispatch(
-        dispatch,
-        ack.pid,
-        ack.messagingSock,
-        startedAt,
-        ack.via,
+      // The supervisor may still be adopting its workers
+      for (let i = 0; !ack.ok && ack.code === 'ESTARTING' && i < 40; i++) {
+        await sleep(200)
+        ack = await sendControlRequest(
+          {
+            proto: DAEMON_PROTOCOL_VERSION,
+            op: 'await-ack',
+            short: dispatch.short,
+            nonce,
+            timeoutMs: 5000,
+          },
+          { timeoutMs: 6000 },
+        )
+      }
+      if (ack.ok && ack.op === 'await-ack') {
+        return recordDispatch(
+          dispatch,
+          ack.pid,
+          ack.messagingSock,
+          startedAt,
+          ack.via,
+        )
+      }
+      await unlink(dispatchFile).catch(() => {})
+      const code = 'code' in ack ? ack.code : undefined
+      if (code === 'EALIVE') reason = 'short-alive'
+      else if (code === 'ESTALE') reason = 'stale-short'
+      else if (code === 'ENOCONN') reason = 'enoconn'
+      else if (code === 'ESTARTING') reason = 'estarting'
+      else reason = 'ack-timeout'
+      detail = 'error' in ack ? ack.error : 'no ack'
+      if (
+        attempt === 2 ||
+        (reason !== 'stale-short' && reason !== 'ack-timeout')
+      ) {
+        break
+      }
+      logForDebugging(
+        `bg: ${reason} for ${dispatch.short}, retrying dispatch (${attempt + 1}/2)`,
       )
     }
-    await unlink(dispatchFile).catch(() => {})
-    const code = 'code' in ack ? ack.code : undefined
-    if (code === 'EALIVE') reason = 'short-alive'
-    else if (code === 'ESTALE') reason = 'stale-short'
-    else if (code === 'ENOCONN' || code === 'ESTARTING') reason = 'enoconn'
-    else reason = 'ack-timeout'
-    detail = 'error' in ack ? ack.error : 'no ack'
-    if (
-      attempt === 2 ||
-      (reason !== 'stale-short' && reason !== 'ack-timeout')
-    ) {
-      break
+    // The daemon is gone or still starting: start over once, ensuring it first
+    if (!retried && (reason === 'enoconn' || reason === 'estarting')) {
+      dispatchedBefore = false
+      // Awaited, so the lease is held until the retry is done
+      return await dispatchBgSession(dispatch, true, startedAt)
     }
-    logForDebugging(
-      `bg: ${reason} for ${dispatch.short}, retrying dispatch (${attempt + 1}/2)`,
-    )
+    recordDispatchFallback(reason, detail, dispatch.source, startedAt)
+    logForDebugging(`bg: daemon dispatch fallback (${reason}): ${detail}`, {
+      level: 'warn',
+    })
+    return { ok: false, reason, detail, nonce }
+  } finally {
+    releaseLease()
   }
-  // The daemon is gone: start over once, ensuring it first
-  if (!retried && reason === 'enoconn') {
-    dispatchedBefore = false
-    return dispatchBgSession(dispatch, true, startedAt)
-  }
-  recordDispatchFallback(reason, detail, dispatch.source, startedAt)
-  logForDebugging(`bg: daemon dispatch fallback (${reason}): ${detail}`, {
-    level: 'warn',
-  })
-  return { ok: false, reason, detail, nonce }
 }
 
 function recordDispatch(
@@ -243,6 +253,7 @@ function recordDispatchFallback(
     reason_ack_timeout: reason === 'ack-timeout',
     reason_write: reason === 'dispatch-write',
     reason_enoconn: reason === 'enoconn',
+    reason_estarting: reason === 'estarting',
     reason_stale_short: reason === 'stale-short',
     reason_short_alive: reason === 'short-alive',
     platform_darwin: platform === 'macos',

@@ -129,11 +129,15 @@ export async function startControlServer(
     leases.set(socket, client)
     logEvent('tengu_daemon_lease', {
       op: 'open' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      label: (client?.label ??
+        null) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     socket.once('close', () => {
       leases.delete(socket)
       logEvent('tengu_daemon_lease', {
         op: 'close' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        label: (client?.label ??
+          null) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       onLeaseChange.emit()
     })

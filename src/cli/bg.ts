@@ -348,7 +348,11 @@ async function assembleAndDispatch(
     ])
   if (result.ok) return { ok: true, short, sessionId, idle }
   // The worker may be up even though the ack did not arrive
-  if (result.reason === 'ack-timeout' || result.reason === 'enoconn') {
+  if (
+    result.reason === 'ack-timeout' ||
+    result.reason === 'enoconn' ||
+    result.reason === 'estarting'
+  ) {
     const list = await sendControlRequest({
       proto: DAEMON_PROTOCOL_VERSION,
       op: 'list',
@@ -370,6 +374,7 @@ async function assembleAndDispatch(
       await logEventAsync('tengu_bg_dispatch_rescued', {
         reason_ack_timeout: result.reason === 'ack-timeout',
         reason_enoconn: result.reason === 'enoconn',
+        reason_estarting: result.reason === 'estarting',
       })
       return { ok: true, short, sessionId, idle, rescued: true }
     }
@@ -397,6 +402,7 @@ async function assembleAndDispatch(
         await logEventAsync('tengu_bg_dispatch_rescued', {
           reason_ack_timeout: true,
           reason_enoconn: false,
+          reason_estarting: false,
           via_redispatch: true,
         })
         return { ok: true, short, sessionId, idle, rescued: true }
@@ -548,6 +554,8 @@ function describeDispatchFailure(
       return "couldn't write dispatch file"
     case 'enoconn':
       return 'socket missing'
+    case 'estarting':
+      return 'service still starting'
     case 'stale-short':
       return 'id collision with a prior job'
   }
