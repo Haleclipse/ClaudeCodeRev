@@ -9,6 +9,7 @@ import {
 } from '../bootstrap/state.js'
 import { setBgExitCause } from '../daemon/workerExitCause.js'
 import { runCleanupFunctions } from './cleanupRegistry.js'
+import { execReplaceProcess } from './execReplaceProcess.js'
 import {
   cleanupTerminalModes,
   emitScrollTelemetrySummary,
@@ -39,9 +40,10 @@ export type RelaunchOptions = {
 
 /**
  * Restart Claude Code and resume the current session: reset the terminal, flush
- * and clean up, run the launcher with `--resume <sessionId>` (or
- * `options.args`) while this process blocks, then exit with the child's exit
- * code. A child killed by a signal has that signal raised here as well.
+ * and clean up, then replace this process with the launcher run with
+ * `--resume <sessionId>` (or `options.args`). Where that is not possible, run it
+ * while this process blocks, then exit with the child's exit code. A child
+ * killed by a signal has that signal raised here as well.
  */
 export async function relaunchSession(
   options: RelaunchOptions = {},
@@ -85,6 +87,10 @@ export async function relaunchSession(
   Object.assign(env, options.env)
   for (const key of options.dropEnv ?? []) delete env[key]
 
+  // Replace this process with the new one; spawn only when that returns
+  const cwd = getRelaunchCwd()
+  execReplaceProcess(cmd, [cmd, ...prefixArgs, ...childArgs], env, cwd)
+
   // Signals meant for the child do not end this process
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.removeAllListeners(signal)
@@ -93,7 +99,7 @@ export async function relaunchSession(
   const child = spawnSync(cmd, [...prefixArgs, ...childArgs], {
     stdio: 'inherit',
     env,
-    cwd: getRelaunchCwd(),
+    cwd,
   })
   process.removeAllListeners('beforeExit')
   process.removeAllListeners('exit')
