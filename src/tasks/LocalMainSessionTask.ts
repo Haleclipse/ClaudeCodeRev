@@ -269,12 +269,15 @@ export function startBackgroundSession({
   description,
   taskRegistry,
   agentDefinition,
+  setAppState,
 }: {
   messages: Message[]
   queryParams: Omit<QueryParams, 'messages'>
   description: string
   taskRegistry: TaskRegistry
   agentDefinition?: AgentDefinition
+  /** Writes the /goal state the backgrounded query reports */
+  setAppState?: SetAppState
 }): string {
   const { taskId, abortSignal } = registerMainSessionTask(
     description,
@@ -355,6 +358,15 @@ export function startBackgroundSession({
               },
             }
           })
+          continue
+        }
+
+        if (event.type === 'active_goal') {
+          setAppState?.(state =>
+            state.activeGoal === event.value
+              ? state
+              : { ...state, activeGoal: event.value },
+          )
           continue
         }
 
