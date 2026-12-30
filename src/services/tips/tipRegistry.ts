@@ -7,7 +7,6 @@ import { fileHistoryEnabled } from 'src/utils/fileHistory.js'
 import {
   getInitialSettings,
   getSettings_DEPRECATED,
-  getSettingsForSource,
 } from 'src/utils/settings/settings.js'
 import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
 import { shouldOfferTerminalSetup } from '../../commands/terminalSetup/terminalSetup.js'
@@ -27,10 +26,6 @@ import {
   getRemoteControlAtStartup,
 } from '../../utils/config.js'
 import { isDesktopInstalled } from '../../utils/desktopDeepLink.js'
-import {
-  getEffortEnvOverride,
-  modelSupportsEffort,
-} from '../../utils/effort.js'
 import { env } from '../../utils/env.js'
 import { isEnvTruthy, isRunningOnHomespace } from '../../utils/envUtils.js'
 import { cacheKeys } from '../../utils/fileStateCache.js'
@@ -48,7 +43,6 @@ import {
 } from '../../utils/ide.js'
 import { loadMarkdownFilesForSubdir } from '../../utils/markdownConfigLoader.js'
 import {
-  getMainLoopModel,
   getUserSpecifiedModelSetting,
 } from '../../utils/model/model.js'
 import {
@@ -167,6 +161,7 @@ const isDesktopInstalledMemo = memoize(isDesktopInstalled)
 const externalTips: Tip[] = [
   {
     id: 'team-artifacts',
+    priority: 4,
     content: async () => {
       const unseen = await getUnseenTeamArtifacts()
       logTeamArtifactTipShown(unseen)
@@ -199,6 +194,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'powerup-onboarding',
+    priority: 3,
     providerAgnostic: true,
     content: async ctx => {
       return `New to Claude Code? Run ${color('suggestion', ctx.theme)('/powerup')} for a quick interactive tutorial`
@@ -213,6 +209,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'new-user-warmup',
+    priority: 2,
     providerAgnostic: true,
     content: async () =>
       `Start with small features or bug fixes, tell Claude to propose a plan, and verify its suggested edits`,
@@ -224,6 +221,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'plan-mode-for-complex-tasks',
+    priority: 2,
     providerAgnostic: true,
     content: async () =>
       `Use Plan Mode to prepare for a complex request before making changes. Press ${getShortcutDisplay('chat:cycleMode', 'Chat', 'shift+tab')} twice to enable.`,
@@ -692,6 +690,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'frontend-design-plugin',
+    priority: 1,
     providerAgnostic: true,
     content: async ctx => {
       const blue = color('suggestion', ctx.theme)
@@ -705,6 +704,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'vercel-plugin',
+    priority: 1,
     providerAgnostic: true,
     content: async ctx => {
       const blue = color('suggestion', ctx.theme)
@@ -719,6 +719,7 @@ const externalTips: Tip[] = [
   },
   {
     id: 'stripe-plugin',
+    priority: 1,
     providerAgnostic: true,
     content: async ctx => {
       const blue = color('suggestion', ctx.theme)
@@ -765,92 +766,51 @@ const externalTips: Tip[] = [
       }),
   },
   {
-    id: 'effort-high-nudge',
-    content: async ctx => {
-      const blue = color('suggestion', ctx.theme)
-      const cmd = blue('/effort high')
-      const variant = getFeatureValue_CACHED_MAY_BE_STALE<
-        'off' | 'copy_a' | 'copy_b'
-      >('tengu_tide_elm', 'off')
-      return variant === 'copy_b'
-        ? `Use ${cmd} for better one-shot answers. Claude thinks it through first.`
-        : `Working on something tricky? ${cmd} gives better first answers`
-    },
-    cooldownSessions: 3,
-    isRelevant: async () => {
-      if (!is1PApiCustomer()) return false
-      if (!modelSupportsEffort(getMainLoopModel())) return false
-      if (getSettingsForSource('policySettings')?.effortLevel !== undefined) {
-        return false
-      }
-      if (getEffortEnvOverride() !== undefined) return false
-      const persisted = getInitialSettings().effortLevel
-      if (
-        persisted === 'high' ||
-        persisted === 'xhigh' ||
-        persisted === 'max'
-      )
-        return false
-      return (
-        getFeatureValue_CACHED_MAY_BE_STALE<'off' | 'copy_a' | 'copy_b'>(
-          'tengu_tide_elm',
-          'off',
-        ) !== 'off'
-      )
-    },
-  },
-  {
     id: 'subagent-fanout-nudge',
+    providerAgnostic: true,
     content: async ctx => {
-      const blue = color('suggestion', ctx.theme)
-      const variant = getFeatureValue_CACHED_MAY_BE_STALE<
-        'off' | 'copy_a' | 'copy_b'
-      >('tengu_tern_alloy', 'off')
-      return variant === 'copy_b'
-        ? `For big tasks, tell Claude to ${blue('use subagents')}. They work in parallel and keep your main thread clean.`
-        : `Say ${blue('"fan out subagents"')} and Claude sends a team. Each one digs deep so nothing gets missed.`
+      return `Say ${color('suggestion', ctx.theme)('"fan out subagents"')} and Claude sends a team. Each one digs deep so nothing gets missed.`
     },
     cooldownSessions: 3,
     isRelevant: async () => {
-      if (!is1PApiCustomer()) return false
-      return (
-        getFeatureValue_CACHED_MAY_BE_STALE<'off' | 'copy_a' | 'copy_b'>(
-          'tengu_tern_alloy',
-          'off',
-        ) !== 'off'
-      )
+      if (!isClaudeAISubscriber()) return true
+      return getFeatureValue_CACHED_MAY_BE_STALE('tengu_dune_wren', false)
     },
   },
   {
     id: 'loop-command-nudge',
+    providerAgnostic: true,
     content: async ctx => {
-      const blue = color('suggestion', ctx.theme)
-      const variant = getFeatureValue_CACHED_MAY_BE_STALE<
-        'off' | 'copy_a' | 'copy_b'
-      >('tengu_timber_lark', 'off')
-      return variant === 'copy_b'
-        ? `Use ${blue('/loop 5m check the deploy')} to run any prompt on a schedule. Set it and forget it.`
-        : `${blue('/loop')} runs any prompt on a recurring schedule. Great for monitoring deploys, babysitting PRs, or polling status.`
+      return `${color('suggestion', ctx.theme)('/loop')} runs any prompt on a recurring schedule. Great for monitoring deploys, babysitting PRs, or polling status.`
     },
     cooldownSessions: 3,
     isRelevant: async () => {
-      if (!is1PApiCustomer()) return false
       if (!isKairosCronEnabled()) return false
-      return (
-        getFeatureValue_CACHED_MAY_BE_STALE<'off' | 'copy_a' | 'copy_b'>(
-          'tengu_timber_lark',
-          'off',
-        ) !== 'off'
-      )
+      if (!isClaudeAISubscriber()) return true
+      return getFeatureValue_CACHED_MAY_BE_STALE('tengu_garnet_finch', false)
     },
   },
   {
     id: 'goal-command-nudge',
     content: async ctx => {
-      return `Set an objective with ${color('suggestion', ctx.theme)('/goal')} — Claude keeps working until it's met`
+      const blue = color('suggestion', ctx.theme)
+      const variant = getFeatureValue_CACHED_MAY_BE_STALE<
+        'off' | 'copy_a' | 'copy_b'
+      >('tengu_pewter_lark', 'off')
+      return variant === 'copy_b'
+        ? `Use ${blue('/goal all tests pass')} and Claude keeps going until they do. Step away and come back to a finished task.`
+        : `${blue('/goal')} keeps Claude working until a condition is met. Good for "tests pass", "build succeeds", or long refactors.`
     },
     cooldownSessions: 3,
-    isRelevant: async () => is1PApiCustomer(),
+    isRelevant: async () => {
+      if (!is1PApiCustomer()) return false
+      return (
+        getFeatureValue_CACHED_MAY_BE_STALE<'off' | 'copy_a' | 'copy_b'>(
+          'tengu_pewter_lark',
+          'off',
+        ) !== 'off'
+      )
+    },
   },
   {
     id: 'guest-passes',

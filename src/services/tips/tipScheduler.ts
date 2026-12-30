@@ -20,13 +20,17 @@ export function selectTipWithLongestTimeSinceShown(
   }
 
   // Sort tips by sessions since last shown (descending) and take the first one
-  // This is the tip that hasn't been shown for the longest time
+  // This is the tip that hasn't been shown for the longest time; among equals
+  // the one with the higher priority wins
   const tipsWithSessions = availableTips.map(tip => ({
     tip,
     sessions: getSessionsSinceLastShown(tip.id),
   }))
 
-  tipsWithSessions.sort((a, b) => b.sessions - a.sessions)
+  tipsWithSessions.sort((a, b) => {
+    if (a.sessions !== b.sessions) return b.sessions - a.sessions
+    return (b.tip.priority ?? 0) - (a.tip.priority ?? 0)
+  })
   return tipsWithSessions[0]?.tip
 }
 
