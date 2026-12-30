@@ -47,7 +47,12 @@ import uniqBy from 'lodash-es/uniqBy.js'
 import React from 'react'
 // Side-effect import; the default binding above has no reader.
 import 'react'
-import { isAgentsFleetEnabled } from 'src/cli/fleetGate.js'
+import {
+  consumeAgentViewRelaunchMarker,
+  ensureFleetGateHydrated,
+  fleetGateRejected,
+  isAgentsFleetEnabled,
+} from 'src/cli/fleetGate.js'
 import { createSortedHelpConfig } from 'src/cli/commanderHelp.js'
 import { registerMcpCommands } from 'src/cli/mcpCommand.js'
 import { registerPluginCommands } from 'src/cli/pluginCommand.js'
@@ -488,8 +493,6 @@ import './migrations/migrateConfigUnused.js'
 import { migrateEnableAllProjectMcpServersToSettings } from './migrations/migrateEnableAllProjectMcpServersToSettings.js'
 import { migrateLegacyOpusToCurrent } from './migrations/migrateLegacyOpusToCurrent.js'
 import { migrateLegacySeenNotifications } from './migrations/migrateLegacySeenNotifications.js'
-// Side-effect import; no visible usage.
-import './migrations/migrateModelUnused.js'
 import { migrateOpusToOpus1m } from './migrations/migrateOpusToOpus1m.js'
 import { migrateReplBridgeEnabledToRemoteControlAtStartup } from './migrations/migrateReplBridgeEnabledToRemoteControlAtStartup.js'
 import { migrateSonnet1mToSonnet45 } from './migrations/migrateSonnet1mToSonnet45.js'
@@ -927,7 +930,9 @@ function loadSettingsFromFlag(settingsFile: string): void {
     resetSettingsCache()
   } catch (error) {
     if (error instanceof Error) {
-      logError(error)
+      logForDebugging(`Error processing --settings: ${errorMessage(error)}`, {
+        level: 'error',
+      })
     }
     return cliError(`Error processing settings: ${errorMessage(error)}`)
   }
@@ -957,7 +962,10 @@ function loadSettingSourcesFromFlag(settingSourcesArg: string): void {
     resetSettingsCache()
   } catch (error) {
     if (error instanceof Error) {
-      logError(error)
+      logForDebugging(
+        `Invalid --setting-sources flag: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
     }
     return cliError(`Error processing --setting-sources: ${errorMessage(error)}`)
   }
@@ -1991,8 +1999,9 @@ async function run(): Promise<CommanderCommand> {
           resetGitFileWatcher()
           updateHooksConfigSnapshot()
         } catch (error) {
-          logError(
+          logForDebugging(
             `Ignoring invalid --deep-link-cwd-b64: ${error instanceof Error ? error.message : error}`,
+            { level: 'error' },
           )
         }
       }
@@ -2531,9 +2540,8 @@ async function run(): Promise<CommanderCommand> {
             })
             if (result.config) {
               configs = result.config.mcpServers
-            } else {
-              errors = result.errors
             }
+            errors = result.errors
           } else {
             // Try as file path
             const configPath = resolve(configItem)
@@ -2544,16 +2552,22 @@ async function run(): Promise<CommanderCommand> {
             })
             if (result.config) {
               configs = result.config.mcpServers
-            } else {
-              errors = result.errors
             }
+            errors = result.errors
           }
 
-          if (errors.length > 0) {
-            allErrors.push(...errors)
-          } else if (configs) {
+          if (configs) {
             // Merge configs, later ones override earlier ones
             allConfigs = { ...allConfigs, ...configs }
+            if (errors.length > 0) {
+              // Entries left out of the config
+              logForDebugging(
+                `--mcp-config: ${errors.length} entry warning(s): ${errors.map(err => `${err.path ? err.path + ': ' : ''}${err.message}`).join('; ')}`,
+                { level: 'warn' },
+              )
+            }
+          } else {
+            allErrors.push(...errors)
           }
         }
 
@@ -4859,7 +4873,10 @@ async function run(): Promise<CommanderCommand> {
           try {
             apiCreds = await prepareApiRequest()
           } catch (error) {
-            logError(toError(error))
+            logForDebugging(
+              `--remote auth setup failed: ${errorMessage(error)}`,
+              { level: 'error' },
+            )
             return await exitWithError(
               root,
               `Error: ${errorMessage(error) || 'Failed to authenticate'}`,
@@ -6038,21 +6055,37 @@ async function run(): Promise<CommanderCommand> {
       await setupTokenHandler(root)
     })
 
-  // Agents command - list configured agents
+  // Agents command - the background agents view
   program
     .command('agents')
-    .description('Manage background and configured agents')
+    .description('Manage background agents')
     .option(
       '--setting-sources <sources>',
       'Comma-separated list of setting sources to load (user, project, local).',
     )
+    .option(
+      '--cwd <path>',
+      'Show only background sessions started under <path>',
+    )
     .action(async () => {
-      const [{ agentsHandler }, { createSubcommandRoot }] = await Promise.all([
-        import('./cli/handlers/agents.js'),
-        import('./cli/handlers/util.js'),
-      ])
-      await agentsHandler(await createSubcommandRoot())
-      process.exit(0)
+      if (process.stdout.isTTY) {
+        await ensureFleetGateHydrated()
+        if (isAgentsFleetEnabled()) {
+          logEvent('tengu_fleetview', {
+            viaCommander: true,
+            relaunch: consumeAgentViewRelaunchMarker(),
+          })
+          const [{ mountFleetView }, { createRoot }] = await Promise.all([
+            import('./screens/FleetView.js'),
+            import('./ink.js'),
+          ])
+          const root = await createRoot({ exitOnCtrlC: false })
+          await mountFleetView(root)
+          await gracefulShutdown(0, 'other', { suppressResumeHint: true })
+          return
+        }
+      }
+      fleetGateRejected('claude agents')
     })
 
   program
@@ -6143,7 +6176,7 @@ async function run(): Promise<CommanderCommand> {
       .command('remote-control', { hidden: true })
       .alias('rc')
       .description(
-        'Connect your local environment for remote-control sessions via claude.ai/code',
+        'Control local sessions from claude.ai/code or the Claude mobile app',
       )
       .action(async () => {
         // Unreachable — cli.tsx fast-path handles this command before main.tsx loads.
@@ -6483,6 +6516,7 @@ async function logTenguInit({
     // Declared without a value
     let gatedFields: Record<string, boolean | number | undefined> | undefined
     let gatedValue: unknown
+    const emptyFields = {}
     logEvent('tengu_init', {
       entrypoint:
         'claude' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -6533,6 +6567,7 @@ async function logTenguInit({
       }),
       rendererEntryPath:
         getFullscreenEntryPath() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...emptyFields,
       is_simple: isBareMode() || undefined,
       is_coordinator:
         feature('COORDINATOR_MODE') &&
