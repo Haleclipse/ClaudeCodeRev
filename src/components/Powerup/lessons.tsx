@@ -271,7 +271,7 @@ export const LESSONS: Lesson[] = [
     body: (
       <Box flexDirection="column" gap={1}>
         <Text>
-          Run <Cmd>/remote-control</Cmd> and this terminal becomes visible on your phone and at claude.ai/code. Watch output, send prompts, approve tool calls — all from another device while this session keeps running.
+          Run <Cmd>/remote-control</Cmd> to take this session with you and pick up right where you left off on any device. Open the Code tab in the Claude mobile app, or visit claude.ai/code in a browser. The session keeps running on this machine while your other devices act as a remote control.
         </Text>
         <FrameDemo
           frames={[

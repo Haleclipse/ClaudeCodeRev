@@ -5,7 +5,7 @@ const bridge = {
   type: 'local-jsx',
   name: 'remote-control',
   aliases: ['rc'],
-  description: 'Connect this terminal for remote-control sessions',
+  description: 'Control this session from your phone or claude.ai/code',
   argumentHint: '[name]',
   isEnabled: isBridgeEnabled,
   get isHidden() {

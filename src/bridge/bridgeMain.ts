@@ -21,10 +21,14 @@ import { isInBundledMode } from '../utils/bundledMode.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
 import { isEnvTruthy, isInProtectedNamespace } from '../utils/envUtils.js'
-import { errorMessage } from '../utils/errors.js'
+import { classifyAxiosError, errorMessage } from '../utils/errors.js'
 import { truncateToWidth } from '../utils/format.js'
 import { logError } from '../utils/log.js'
 import { lockCurrentVersion } from '../utils/nativeInstaller/index.js'
+import {
+  getEssentialTrafficOnlyReason,
+  isEssentialTrafficOnly,
+} from '../utils/privacyLevel.js'
 import { safeSetRawMode } from '../utils/setRawMode.js'
 import { sleep } from '../utils/sleep.js'
 import { plural } from '../utils/stringUtils.js'
@@ -49,6 +53,8 @@ import { createCapacityWake } from './capacityWake.js'
 import { describeAxiosError } from './debugUtils.js'
 import { createTokenRefreshScheduler } from './jwtUtils.js'
 import { getPollIntervalConfig } from './pollConfig.js'
+// Side-effect import; no visible usage.
+import './previewTunnel.js'
 import { toCompatSessionId, toInfraSessionId } from './sessionIdCompat.js'
 import { createSessionSpawner, safeFilenameId } from './sessionRunner.js'
 import { getTrustedDeviceToken } from './trustedDevice.js'
@@ -180,6 +186,11 @@ export async function runBridgeLoop(
   // scheduler overwrites that field with the OAuth token (~3h55m in).
   const sessionIngressTokens = new Map<string, string>()
   const completedWorkIds = new Set<string>()
+  // Live preview tunnels by session; nothing opens one in this build
+  const previewTunnels = new Map<
+    string,
+    { stop(): void; updateAccessToken(token: string): void }
+  >()
   const sessionWorktrees = new Map<string, SessionWorktree>()
   // Sessions that ended as failed (not during shutdown or a fatal exit).
   // Their worktrees are kept and they aren't archived.
@@ -456,6 +467,8 @@ export async function runBridgeLoop(
       sessionStartTimes.delete(sessionId)
       sessionWorkIds.delete(sessionId)
       sessionIngressTokens.delete(sessionId)
+      previewTunnels.get(sessionId)?.stop()
+      previewTunnels.delete(sessionId)
       const compatId = sessionCompatIds.get(sessionId) ?? sessionId
       sessionCompatIds.delete(sessionId)
       logger.removeSession(compatId)
@@ -868,6 +881,9 @@ export async function runBridgeLoop(
           if (existingHandle) {
             existingHandle.updateAccessToken(secret.session_ingress_token)
             sessionIngressTokens.set(sessionId, secret.session_ingress_token)
+            previewTunnels
+              .get(sessionId)
+              ?.updateAccessToken(secret.session_ingress_token)
             sessionWorkIds.set(sessionId, work.id)
             // Re-schedule next refresh from the fresh JWT's expiry. onRefresh
             // branches on v2Sessions so both v1 and v2 are safe here.
@@ -922,6 +938,7 @@ export async function runBridgeLoop(
                 logForDebugging(
                   `[bridge:session] CCR v2: registered worker sessionId=${sessionId} epoch=${workerEpoch} attempt=${attempt}`,
                 )
+                logFeatureOk('bridge_register_worker')
                 break
               } catch (err) {
                 const errMsg = errorMessage(err)
@@ -936,7 +953,16 @@ export async function runBridgeLoop(
                 logger.logError(
                   `CCR v2 worker registration failed for session ${sessionId}: ${errMsg}`,
                 )
-                logError(new Error(`registerWorker failed: ${errMsg}`))
+                logFeatureBad('bridge_register_worker', 'request_failed')
+                const { kind, status } = classifyAxiosError(err)
+                // A classified client-side failure only goes to the debug log
+                if (kind !== 'other' && (status ?? 0) < 500) {
+                  logForDebugging(`registerWorker failed: ${errMsg}`, {
+                    level: 'error',
+                  })
+                } else {
+                  logError(new Error(`registerWorker failed: ${errMsg}`))
+                }
                 completedWorkIds.add(work.id)
                 trackCleanup(
                   stopWorkWithRetry(
@@ -994,7 +1020,10 @@ export async function runBridgeLoop(
               logger.logError(
                 `Failed to create worktree for session ${sessionId}: ${errMsg}`,
               )
-              logError(new Error(`Worktree creation failed: ${errMsg}`))
+              logForDebugging(
+                `Worktree creation failed for session ${sessionId}: ${errMsg}`,
+                { level: 'error' },
+              )
               completedWorkIds.add(work.id)
               trackCleanup(
                 stopWorkWithRetry(
@@ -1213,15 +1242,17 @@ export async function runBridgeLoop(
       if (err instanceof BridgeFatalError) {
         fatalExit = true
         // Server-enforced expiry gets a clean status message, not an error
-        if (isExpiredErrorType(err.errorType)) {
-          logger.logStatus(err.message)
+        if (err.status !== 401 && isExpiredErrorType(err.errorType)) {
+          logger.logStatus(withReconnectHint(err.message))
         } else if (isSuppressible403(err)) {
           // Cosmetic 403 errors (e.g., external_poll_sessions scope,
           // environments:manage permission) — don't show to user
           logForDebugging(`[bridge:work] Suppressed 403 error: ${err.message}`)
         } else {
           logger.logError(err.message)
-          logError(err)
+          logForDebugging(`[bridge:work] Fatal bridge error: ${err.message}`, {
+            level: 'error',
+          })
         }
         logEvent('tengu_bridge_fatal_error', {
           status: err.status,
@@ -1709,6 +1740,10 @@ export type ParsedArgs = {
   sessionId?: string
   /** Resume the last session in this directory (reads bridge-pointer.json). */
   continueSession: boolean
+  /** --enable-live-preview; rejected in this build. */
+  enableLivePreview?: boolean
+  /** Ports given with --preview-port; rejected in this build. */
+  previewPorts?: number[]
   help: boolean
   error?: string
 }
@@ -1730,6 +1765,19 @@ function parseCapacityValue(raw: string | undefined): number | string {
   return n
 }
 
+function parsePreviewPortValue(raw: string | undefined): number | string {
+  const port = raw === undefined ? NaN : Number(raw)
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    return `--preview-port requires an integer in [1024, 65535] (got: ${raw ?? '<missing>'})`
+  }
+  return port
+}
+
+/** `message` as a sentence, followed by how to reconnect. */
+function withReconnectHint(message: string): string {
+  return `${message.replace(/[.!?]?\s*$/, '.')} Re-run \`claude remote-control\` to reconnect.`
+}
+
 export function parseArgs(args: string[]): ParsedArgs {
   let verbose = false
   let sandbox = false
@@ -1743,6 +1791,8 @@ export function parseArgs(args: string[]): ParsedArgs {
   let createSessionInDir: boolean | undefined
   let sessionId: string | undefined
   let continueSession = false
+  let enableLivePreview = false
+  const previewPorts: number[] = []
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
@@ -1818,6 +1868,15 @@ export function parseArgs(args: string[]): ParsedArgs {
       createSessionInDir = true
     } else if (arg === '--no-create-session-in-dir') {
       createSessionInDir = false
+    } else if (arg === '--enable-live-preview') {
+      enableLivePreview = true
+    } else if (arg === '--preview-port' || arg.startsWith('--preview-port=')) {
+      const raw = arg.startsWith('--preview-port=')
+        ? arg.slice('--preview-port='.length)
+        : args[++i]
+      const v = parsePreviewPortValue(raw)
+      if (typeof v === 'number') previewPorts.push(v)
+      else return makeError(v)
     } else {
       return makeError(
         `Unknown argument: ${arg}\nRun 'claude remote-control --help' for usage.`,
@@ -1852,6 +1911,30 @@ export function parseArgs(args: string[]): ParsedArgs {
     return makeError(`--session-id and --continue cannot be used together.`)
   }
 
+  if (enableLivePreview || previewPorts.length > 0) {
+    return makeError(
+      '--enable-live-preview and --preview-port are not available in this build.',
+    )
+  }
+  if (
+    isEssentialTrafficOnly() &&
+    (enableLivePreview || previewPorts.length > 0)
+  ) {
+    return makeError(
+      `--enable-live-preview is unavailable while nonessential network traffic is disabled (${getEssentialTrafficOnlyReason() ?? 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'} is set).`,
+    )
+  }
+  if (enableLivePreview && previewPorts.length === 0) {
+    return makeError(
+      '--enable-live-preview requires at least one --preview-port <port>.',
+    )
+  }
+  if (!enableLivePreview && previewPorts.length > 0) {
+    return makeError(
+      '--preview-port requires --enable-live-preview (the tunnel is off by default).',
+    )
+  }
+
   return {
     verbose,
     sandbox,
@@ -1864,6 +1947,8 @@ export function parseArgs(args: string[]): ParsedArgs {
     createSessionInDir,
     sessionId,
     continueSession,
+    enableLivePreview,
+    previewPorts,
     help,
   }
 
@@ -1880,6 +1965,8 @@ export function parseArgs(args: string[]): ParsedArgs {
       createSessionInDir,
       sessionId,
       continueSession,
+      enableLivePreview,
+      previewPorts,
       help,
       error,
     }
@@ -1892,7 +1979,7 @@ async function printHelp(): Promise<void> {
   const { EXTERNAL_PERMISSION_MODES } = await import('../types/permissions.js')
   const modes = EXTERNAL_PERMISSION_MODES.join(', ')
   const help = `
-Remote Control - Connect your local environment to claude.ai/code
+Remote Control - Control local sessions from claude.ai/code or the Claude mobile app
 
 USAGE
   claude remote-control [options]
@@ -1925,8 +2012,9 @@ ${
 
 DESCRIPTION
   Remote Control allows you to control sessions on your local device from
-  claude.ai/code (https://claude.ai/code). Run this command in the
-  directory you want to work in, then connect from the Claude app or web.
+  claude.ai/code (https://claude.ai/code) or the Claude mobile app. Run
+  this command in the directory you want to work in, then connect from
+  your phone or a browser.
 
   Remote Control runs as a persistent server that accepts multiple concurrent
   sessions in the current directory. One session is pre-created on start so
@@ -2001,6 +2089,8 @@ export async function bridgeMain(args: string[]): Promise<void> {
     createSessionInDir: parsedCreateSessionInDir,
     sessionId: parsedSessionId,
     continueSession,
+    enableLivePreview,
+    previewPorts,
   } = parsed
   // Picked up by getBridgeSessionNamePrefix() for auto-generated titles
   if (sessionNamePrefix) {
@@ -2091,7 +2181,7 @@ export async function bridgeMain(args: string[]): Promise<void> {
     })
     // biome-ignore lint/suspicious/noConsole:: intentional console output
     console.log(
-      '\nRemote Control lets you access this CLI session from the web (claude.ai/code)\nor the Claude app, so you can pick up where you left off on any device.\n\nYou can disconnect remote access anytime by running /remote-control again.\n',
+      '\nTake this session with you and pick up right where you left off on any device.\nOpen the Code tab in the Claude mobile app, or visit claude.ai/code in a browser.\n\nThe session keeps running on this machine. Use your other devices as a remote\ncontrol. Press Ctrl+C to stop.\n',
     )
     const answer = await new Promise<string>(resolve => {
       rl.question('Enable Remote Control? (y/n) ', resolve)
@@ -2218,7 +2308,7 @@ export async function bridgeMain(args: string[]): Promise<void> {
     })
     // biome-ignore lint/suspicious/noConsole: intentional dialog output
     console.log(
-      `\nClaude Remote Control is launching in spawn mode which lets you create new sessions in this project from Claude Code on Web or your Mobile app. Learn more here: https://code.claude.com/docs/en/remote-control\n\n` +
+      `\nRemote Control is launching in spawn mode, which lets you start new sessions in this project from claude.ai/code or the Claude mobile app. Learn more: https://code.claude.com/docs/en/remote-control\n\n` +
         `Spawn mode for this project:\n` +
         `  [1] same-dir \u2014 sessions share the current directory (default)\n` +
         `  [2] worktree \u2014 each session gets an isolated git worktree\n\n` +
@@ -2396,6 +2486,7 @@ export async function bridgeMain(args: string[]): Promise<void> {
     apiBaseUrl: baseUrl,
     sessionIngressUrl,
     debugFile,
+    livePreviewPorts: enableLivePreview ? new Set(previewPorts) : undefined,
   }
 
   logForDebugging(
@@ -2424,7 +2515,11 @@ export async function bridgeMain(args: string[]): Promise<void> {
     console.error(
       err instanceof BridgeFatalError && err.status === 404
         ? 'Remote Control environments are not available for your account.'
-        : `Error: ${errorMessage(err)}`,
+        : err instanceof BridgeFatalError &&
+            err.status !== 401 &&
+            isExpiredErrorType(err.errorType)
+          ? `Error: ${withReconnectHint(err.message)}`
+          : `Error: ${errorMessage(err)}`,
     )
     // eslint-disable-next-line custom-rules/no-process-exit
     process.exit(1)

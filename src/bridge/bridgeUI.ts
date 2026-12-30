@@ -12,7 +12,7 @@ import {
   buildActiveFooterText,
   buildBridgeConnectUrl,
   buildIdleFooterText,
-  FAILED_FOOTER_TEXT,
+  CLI_FAILED_FOOTER_TEXT,
   formatDuration,
   type StatusState,
   TOOL_DISPLAY_EXPIRY_MS,
@@ -314,6 +314,16 @@ export function createBridgeLogger(options: {
       if (config.sandbox) {
         write(chalk.dim(`Sandbox: `) + `${chalk.green('Enabled')}\n`)
       }
+      if (config.livePreviewPorts && config.livePreviewPorts.size > 0) {
+        const ports = [...config.livePreviewPorts]
+          .sort((a, b) => a - b)
+          .join(', ')
+        write(
+          chalk.yellow(
+            `\u26a0  Live preview enabled: 127.0.0.1 port${config.livePreviewPorts.size > 1 ? 's' : ''} ${ports} ${config.livePreviewPorts.size > 1 ? 'are' : 'is'} reachable from this session's livepreview URL while Remote Control is running.\n`,
+          ),
+        )
+      }
       write('\n')
 
       // Start connecting spinner — first updateIdleStatus() will stop it
@@ -437,7 +447,7 @@ export function createBridgeLogger(options: {
       writeStatus(
         `${chalk.red(BRIDGE_FAILED_INDICATOR)} ${chalk.red('Remote Control Failed')}${suffix}\n`,
       )
-      writeStatus(`${chalk.dim(FAILED_FOOTER_TEXT)}\n`)
+      writeStatus(`${chalk.dim(CLI_FAILED_FOOTER_TEXT)}\n`)
 
       if (error) {
         writeStatus(`${chalk.red(error)}\n`)

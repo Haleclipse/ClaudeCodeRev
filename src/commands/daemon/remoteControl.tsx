@@ -183,7 +183,7 @@ export function NewRemoteControlForm({
       hint: value => {
         const dir = resolve(expandTilde(value.trim() || defaultDir))
         return isPathTrusted(dir)
-          ? `Exposed to claude.ai/code via the ${bgSupervisorNoun()}.`
+          ? 'Available on claude.ai/code and the Claude mobile app.'
           : `${dir} is not yet trusted — you'll be asked to trust it on submit.`
       },
     },
@@ -257,7 +257,7 @@ export function NewRemoteControlForm({
   return (
     <MultiFieldForm
       title="New Remote Control Server"
-      subtitle="Serve a directory to claude.ai"
+      subtitle="Make a directory available on claude.ai/code and the Claude mobile app"
       fields={fields}
       values={values}
       onChange={setField}

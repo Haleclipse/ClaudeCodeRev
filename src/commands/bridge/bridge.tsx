@@ -282,8 +282,8 @@ function BridgeDisconnectDialog({ onDone }: Props): React.ReactNode {
     <Dialog title="Remote Control" onCancel={handleContinue} hideInputGuide>
       <Box flexDirection="column" gap={1}>
         <Text>
-          This session is available via Remote Control
-          {displayUrl ? ` at ${displayUrl}` : ''}.
+          This session is available in the Claude mobile app
+          {displayUrl ? ` and at ${displayUrl}` : ' and claude.ai/code'}.
         </Text>
         {showQR && qrLines.length > 0 && (
           <Box flexDirection="column">
@@ -297,7 +297,12 @@ function BridgeDisconnectDialog({ onDone }: Props): React.ReactNode {
             <Text>Disconnect this session</Text>
           </ListItem>
           <ListItem isFocused={focusIndex === 1}>
-            <Text>{showQR ? 'Hide QR code' : 'Show QR code'}</Text>
+            <Text>
+              {showQR ? 'Hide QR code' : 'Show QR code'}
+              {!showQR && (
+                <Text dimColor>{'  Scan with your phone to open this session'}</Text>
+              )}
+            </Text>
           </ListItem>
           <ListItem isFocused={focusIndex === 2}>
             <Text>Continue</Text>

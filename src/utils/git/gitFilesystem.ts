@@ -297,9 +297,12 @@ class GitFileWatcher {
   private branchRefPath: string | null = null
   private cache = new Map<string, CacheEntry<unknown>>()
   // Additional repos (addRepo): path → current branch (null when detached),
-  // path → resolved gitDir, and branch-change listeners.
+  // path → resolved gitDir with its watched HEAD, and branch-change listeners.
   private repoBranches = new Map<string, string | null>()
-  private repoGitDirs = new Map<string, string>()
+  private repoWatchers = new Map<
+    string,
+    { gitDir: string; headPath: string; listener: () => void }
+  >()
   private repoBranchListeners: Array<() => void> = []
 
   async ensureStarted(): Promise<void> {
@@ -420,6 +423,9 @@ class GitFileWatcher {
     for (const path of this.watchedPaths) {
       unwatchFile(path)
     }
+    for (const { headPath, listener } of this.repoWatchers.values()) {
+      unwatchFile(headPath, listener)
+    }
     this.watchedPaths = []
     this.branchRefPath = null
   }
@@ -462,20 +468,35 @@ class GitFileWatcher {
    * cached branch and notifies every onRepoBranchChange listener.
    */
   async addRepo(repoPath: string): Promise<void> {
-    if (this.repoGitDirs.has(repoPath)) {
+    if (this.repoWatchers.has(repoPath)) {
       return
     }
     const gitDir = await resolveGitDir(repoPath)
     if (!gitDir) {
       return
     }
-    this.repoGitDirs.set(repoPath, gitDir)
-    this.watchPath(join(gitDir, 'HEAD'), () => {
+    // Added meanwhile
+    if (this.repoWatchers.has(repoPath)) {
+      return
+    }
+    const headPath = join(gitDir, 'HEAD')
+    const listener = () => {
       this.repoBranches.delete(repoPath)
-      for (const listener of this.repoBranchListeners) {
-        listener()
+      for (const onChange of this.repoBranchListeners) {
+        onChange()
       }
-    })
+    }
+    this.repoWatchers.set(repoPath, { gitDir, headPath, listener })
+    watchFile(headPath, { interval: WATCH_INTERVAL_MS }, listener)
+  }
+
+  /** Stop watching a repo added with addRepo and forget its branch. */
+  removeRepo(repoPath: string): void {
+    const watcher = this.repoWatchers.get(repoPath)
+    if (!watcher) return
+    unwatchFile(watcher.headPath, watcher.listener)
+    this.repoWatchers.delete(repoPath)
+    this.repoBranches.delete(repoPath)
   }
 
   onRepoBranchChange(listener: () => void): () => void {
@@ -495,7 +516,7 @@ class GitFileWatcher {
     if (this.repoBranches.has(repoPath)) {
       return this.repoBranches.get(repoPath)
     }
-    const gitDir = this.repoGitDirs.get(repoPath)
+    const gitDir = this.repoWatchers.get(repoPath)?.gitDir
     if (!gitDir) {
       return undefined
     }
@@ -510,7 +531,7 @@ class GitFileWatcher {
     this.stopWatching()
     this.cache.clear()
     this.repoBranches.clear()
-    this.repoGitDirs.clear()
+    this.repoWatchers.clear()
     this.repoBranchListeners = []
     this.initialized = false
     this.initPromise = null
@@ -618,6 +639,10 @@ export function getCachedDefaultBranch(): Promise<string> {
 
 export function addWatchedRepo(repoPath: string): Promise<void> {
   return gitWatcher.addRepo(repoPath)
+}
+
+export function removeWatchedRepo(repoPath: string): void {
+  gitWatcher.removeRepo(repoPath)
 }
 
 export function onRepoBranchChange(listener: () => void): () => void {

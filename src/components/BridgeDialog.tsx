@@ -5,7 +5,7 @@ import { getOriginalCwd } from '../bootstrap/state.js'
 import {
   buildActiveFooterText,
   buildIdleFooterText,
-  FAILED_FOOTER_TEXT,
+  REPL_FAILED_FOOTER_TEXT,
   getBridgeStatus,
 } from '../bridge/bridgeStatusUtil.js'
 import {
@@ -126,7 +126,7 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
 
   // Footer text matches standalone bridge
   const footerText = error
-    ? FAILED_FOOTER_TEXT
+    ? REPL_FAILED_FOOTER_TEXT
     : displayUrl
       ? sessionActive
         ? buildActiveFooterText(displayUrl)

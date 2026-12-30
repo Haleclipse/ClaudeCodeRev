@@ -126,16 +126,20 @@ export function getBridgeStatus({
 
 /** Footer text shown when bridge is idle (Ready state). */
 export function buildIdleFooterText(url: string): string {
-  return `Code everywhere with the Claude app or ${url}`
+  return `Code anywhere with the Claude mobile app or ${url}`
 }
 
 /** Footer text shown when a session is active (Connected state). */
 export function buildActiveFooterText(url: string): string {
-  return `Continue coding in the Claude app or ${url}`
+  return `Continue coding in the Claude mobile app or ${url}`
 }
 
-/** Footer text shown when the bridge has failed. */
-export const FAILED_FOOTER_TEXT = 'Something went wrong, please try again'
+/** Footer of a failed bridge in the `/remote-control` dialog. */
+export const REPL_FAILED_FOOTER_TEXT = 'Run /remote-control to retry'
+
+/** Footer of a failed bridge in `claude remote-control`. */
+export const CLI_FAILED_FOOTER_TEXT =
+  'Re-run `claude remote-control` to try again'
 
 /**
  * Wrap text in an OSC 8 terminal hyperlink. Zero visual width for layout purposes.

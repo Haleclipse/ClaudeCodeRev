@@ -63,6 +63,8 @@ import {
 import { logBridgeSkip } from './debugUtils.js'
 import { FlushGate } from './flushGate.js'
 import { createTokenRefreshScheduler } from './jwtUtils.js'
+// Side-effect import; no visible usage.
+import './previewTunnel.js'
 import {
   getReplBridgeConfig,
   type EnvLessBridgeConfig,
@@ -207,6 +209,8 @@ export type EnvLessBridgeParams = {
   reattachSessionId?: string
   /** SSE sequence number to resume the reattached session from. */
   reattachSequenceNum?: number
+  /** Loopback ports of a live preview tunnel; no caller sets them. */
+  livePreviewPorts?: Set<number>
 }
 
 /**
@@ -254,6 +258,7 @@ export async function initEnvLessBridgeCore(
     onTransportPersistenceTeardown,
     reattachSessionId,
     reattachSequenceNum,
+    livePreviewPorts,
   } = params
   // Becomes false when a reattach falls back to a fresh session
   let isReattach = !!reattachSessionId
@@ -425,6 +430,11 @@ export async function initEnvLessBridgeCore(
 
   // ── 4. State ────────────────────────────────────────────────────────────
 
+  // Live preview tunnel; nothing opens one in this build
+  let previewTunnel = null as {
+    updateAccessToken(token: string): void
+    stop(): void
+  } | null
   // Echo dedup: messages we POST come back on the read stream. Seeded with
   // initial message UUIDs so server echoes of flushed history are recognized.
   // Both sets cover initial UUIDs — recentPostedUUIDs is a 2000-cap ring buffer
@@ -476,21 +486,38 @@ export async function initEnvLessBridgeCore(
       const { parseGitRemote, parseGitHubRepository } = await import(
         '../utils/detectRepository.js'
       )
-      const { addWatchedRepo, getCachedBranchForRepo, onRepoBranchChange } =
-        await import('../utils/git/gitFilesystem.js')
+      const {
+        addWatchedRepo,
+        removeWatchedRepo,
+        getCachedBranchForRepo,
+        onRepoBranchChange,
+      } = await import('../utils/git/gitFilesystem.js')
       const parsed = parseGitRemote(gitRepoUrl)
       const repoName = parsed
         ? `${parsed.owner}/${parsed.name}`
         : parseGitHubRepository(gitRepoUrl)
       if (!repoName) return
-      await addWatchedRepo(getOriginalCwd())
-      if (tornDown) return
+      // The directory whose repository is watched
+      let watchedCwd = getOriginalCwd()
+      await addWatchedRepo(watchedCwd)
+      if (tornDown) {
+        removeWatchedRepo(watchedCwd)
+        return
+      }
       let lastReportedBranch: string | null | undefined
       const reportCurrentBranch = async () => {
         if (tornDown) return
         // The original cwd follows worktree switches
         const cwd = getOriginalCwd()
-        await addWatchedRepo(cwd)
+        if (cwd !== watchedCwd) {
+          removeWatchedRepo(watchedCwd)
+          watchedCwd = cwd
+          await addWatchedRepo(cwd)
+          if (tornDown) {
+            removeWatchedRepo(cwd)
+            return
+          }
+        }
         const currentBranch = await getCachedBranchForRepo(cwd)
         if (currentBranch === undefined || currentBranch === lastReportedBranch)
           return
@@ -503,7 +530,11 @@ export async function initEnvLessBridgeCore(
         lastReportedBranch = undefined
       }
       reportBranch = () => void reportCurrentBranch()
-      unsubscribeBranchChange = onRepoBranchChange(reportBranch)
+      const unsubscribe = onRepoBranchChange(reportBranch)
+      unsubscribeBranchChange = () => {
+        unsubscribe()
+        removeWatchedRepo(watchedCwd)
+      }
       reportCurrentBranch()
     })().catch(err =>
       logForDebugging(
@@ -781,6 +812,7 @@ export async function initEnvLessBridgeCore(
         connectCause,
       )
       refresh.scheduleFromExpiresIn(sessionId, fresh.expires_in)
+      previewTunnel?.updateAccessToken(fresh.worker_jwt)
       // Drain queued writes into the new uploader. Runs before
       // ccr.initialize() resolves (transport.connect() is fire-and-forget),
       // but the uploader serializes behind the initial PUT /worker. If
@@ -966,6 +998,7 @@ export async function initEnvLessBridgeCore(
   async function runTeardown(): Promise<void> {
     unsubscribeBranchChange?.()
     onTransportPersistenceTeardown?.()
+    previewTunnel?.stop()
     refresh.cancelAll()
     clearTimeout(connectDeadline)
     flushGate.drop()
