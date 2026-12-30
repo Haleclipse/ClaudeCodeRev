@@ -468,6 +468,14 @@ function autofixPrCancelled(): AutofixPrResult {
   return { kind: 'cancelled' }
 }
 
+// Whether the PR can be monitored by a background agent in this session
+// instead of a remote one.
+function canMonitorLocally(
+  _eligibility: Awaited<ReturnType<typeof checkRemoteAgentEligibility>>,
+): boolean {
+  return false
+}
+
 /** Starts the prompt of a PR poll cron, which also marks it as registered. */
 const PR_POLL_PROMPT_PREFIX = 'Babysit PR '
 
@@ -515,14 +523,6 @@ async function monitorPrInCurrentSession(
       : 'Registered a 30-minute poll cron as a backstop for merge conflicts (and CI/reviews when webhooks are unavailable).',
   )
   return { kind: 'ok', display: 'system', message: lines.join(' ') }
-}
-
-// Whether the PR can be monitored by a background agent in this session
-// instead of a remote one.
-function canMonitorLocally(
-  _eligibility: Awaited<ReturnType<typeof checkRemoteAgentEligibility>>,
-): boolean {
-  return false
 }
 
 // Background agent in this session that handles PR events delivered to the

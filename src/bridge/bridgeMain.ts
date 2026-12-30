@@ -122,6 +122,11 @@ function pollSleepDetectionThresholdMs(backoff: BackoffConfig): number {
   return backoff.connCapMs * 2
 }
 
+/** `message` as a sentence, followed by how to reconnect. */
+function withReconnectHint(message: string): string {
+  return `${message.replace(/[.!?]?\s*$/, '.')} Re-run \`claude remote-control\` to reconnect.`
+}
+
 /**
  * Returns the args that must precede CLI flags when spawning a child claude
  * process. In compiled binaries, process.execPath is the claude binary itself
@@ -1771,11 +1776,6 @@ function parsePreviewPortValue(raw: string | undefined): number | string {
     return `--preview-port requires an integer in [1024, 65535] (got: ${raw ?? '<missing>'})`
   }
   return port
-}
-
-/** `message` as a sentence, followed by how to reconnect. */
-function withReconnectHint(message: string): string {
-  return `${message.replace(/[.!?]?\s*$/, '.')} Re-run \`claude remote-control\` to reconnect.`
 }
 
 export function parseArgs(args: string[]): ParsedArgs {

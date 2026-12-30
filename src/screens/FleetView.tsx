@@ -679,6 +679,15 @@ export function jobMatchesPr(
   )
 }
 
+/** Whether the job was started in `dir` or somewhere below it. */
+export function jobMatchesCwd(
+  state: { originCwd?: string; cwd: string },
+  dir: string,
+): boolean {
+  const rel = relative(dir, spawnOrigin(state))
+  return rel.split(/[/\\]/, 1)[0] !== '..' && !isAbsolute(rel)
+}
+
 /** Whether a frame link child or a word of the output names the frame. */
 export function jobMatchesFrame(state: JobState, frame: string): boolean {
   return (
@@ -1149,15 +1158,6 @@ export function spawnOrigin(state: {
   if (state.originCwd) return state.originCwd
   const match = state.cwd.match(/^(.+?)[/\\]\.claude[/\\]worktrees[/\\]/)
   return match ? match[1]! : state.cwd
-}
-
-/** Whether the job was started in `dir` or somewhere below it. */
-export function jobMatchesCwd(
-  state: { originCwd?: string; cwd: string },
-  dir: string,
-): boolean {
-  const rel = relative(dir, spawnOrigin(state))
-  return rel.split(/[/\\]/, 1)[0] !== '..' && !isAbsolute(rel)
 }
 
 /** The directory view's group key: the git root, else the directory. */
