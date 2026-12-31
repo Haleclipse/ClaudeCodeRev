@@ -99,10 +99,10 @@ export function PermissionRequest({
     { context: 'Confirmation', isActive: ready },
   )
 
-  useNotifyAfterTimeout(
-    ready ? 'Claude Code needs your approval for the plan' : '',
-    'permission_prompt',
-  )
+  const notificationMessage = ready
+    ? 'Claude Code needs your approval for the plan'
+    : ''
+  useNotifyAfterTimeout(notificationMessage, 'permission_prompt')
 
   // Invalid input or another tool: reject the tool use once and close the
   // dialog instead of rendering it.

@@ -345,19 +345,18 @@ function toResult(
   if (value === 'ultraplan') {
     return { behavior: 'deny', feedback: ULTRAPLAN_REFINE_FEEDBACK }
   }
-  if (
+  const isClearContextOption =
     showClearContext &&
     (value === 'yes-bypass-permissions' ||
       value === 'yes-accept-edits' ||
       value === 'yes-auto-clear-context')
-  ) {
+  if (isClearContextOption) {
     return { behavior: 'deny' }
   }
-  if (
-    feature('TRANSCRIPT_CLASSIFIER') &&
-    value === 'yes-resume-auto-mode' &&
-    isAutoModeGateEnabled()
-  ) {
+  const isResumeAutoChoice = feature('TRANSCRIPT_CLASSIFIER')
+    ? value === 'yes-resume-auto-mode' && isAutoModeGateEnabled()
+    : false
+  if (isResumeAutoChoice) {
     return {
       behavior: 'allow',
       updatedInput,
@@ -580,12 +579,13 @@ export function ConfirmExitPlanModeDialog({
       return
     }
 
+    const isResumeAutoOption = feature('TRANSCRIPT_CLASSIFIER')
+      ? value === 'yes-resume-auto-mode'
+      : false
     const isKeepContextOption =
       value === 'yes-accept-edits-keep-context' ||
       value === 'yes-default-keep-context' ||
-      (feature('TRANSCRIPT_CLASSIFIER')
-        ? value === 'yes-resume-auto-mode'
-        : false)
+      isResumeAutoOption
 
     // If auto was active during plan (from auto mode or opt-in) and NOT going
     // to auto, deactivate auto + restore permissions + fire exit attachment.
@@ -618,12 +618,12 @@ export function ConfirmExitPlanModeDialog({
 
     // Clear context options: set the pending plan implementation and deny the
     // dialog. The REPL handles the context clear and starts a fresh query.
-    if (
+    const isClearContextOption =
       showClearContext &&
       (value === 'yes-bypass-permissions' ||
         value === 'yes-accept-edits' ||
         value === 'yes-auto-clear-context')
-    ) {
+    if (isClearContextOption) {
       let nextMode: PermissionMode = 'default'
       if (value === 'yes-bypass-permissions') {
         nextMode = 'bypassPermissions'
@@ -663,7 +663,8 @@ export function ConfirmExitPlanModeDialog({
           : ''
 
       // Capture the transcript path before context is cleared (session ID will be regenerated)
-      const transcriptHint = `\n\nIf you need specific details from before exiting plan mode (like exact code snippets, error messages, or content you generated), read the full transcript at: ${getTranscriptPath()}`
+      const transcriptPath = getTranscriptPath()
+      const transcriptHint = `\n\nIf you need specific details from before exiting plan mode (like exact code snippets, error messages, or content you generated), read the full transcript at: ${transcriptPath}`
 
       const teamHint = isAgentSwarmsEnabled()
         ? `\n\nIf this plan can be broken down into multiple independent tasks, consider using the ${TEAM_CREATE_TOOL_NAME} tool to create a team and parallelize the work.`
@@ -695,11 +696,10 @@ export function ConfirmExitPlanModeDialog({
 
     // The auto keep context option sets the mode itself: buildPermissionUpdates
     // maps auto to 'default' via toExternalPermissionMode
-    if (
-      feature('TRANSCRIPT_CLASSIFIER') &&
-      value === 'yes-resume-auto-mode' &&
-      isAutoModeGateEnabled()
-    ) {
+    const isResumeAutoChoice = feature('TRANSCRIPT_CLASSIFIER')
+      ? value === 'yes-resume-auto-mode' && isAutoModeGateEnabled()
+      : false
+    if (isResumeAutoChoice) {
       logEvent('tengu_plan_exit', {
         planLengthChars: currentPlan.length,
         outcome:

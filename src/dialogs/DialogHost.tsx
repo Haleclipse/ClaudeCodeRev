@@ -34,7 +34,8 @@ export function DialogHost({
   useDialogChannel(channel)
   const topDialog = useTopDialog()
   if (!topDialog) return null
-  if ((layoutOf[topDialog.kind] ?? 'inline') !== shownVariant) return null
+  const layout = layoutOf[topDialog.kind] ?? 'inline'
+  if (layout !== shownVariant) return null
   const Component = registry[topDialog.kind]
   if (!Component) {
     openDialogs.dismiss(topDialog.id)
