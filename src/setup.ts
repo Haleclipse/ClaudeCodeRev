@@ -32,6 +32,8 @@ import {
   getGlobalConfig,
 } from './utils/config.js'
 import { logForDiagnosticsNoPII } from './utils/diagLogs.js'
+// Side-effect import; no visible usage.
+import './utils/entrypoint.js'
 import { env } from './utils/env.js'
 import { envDynamic } from './utils/envDynamic.js'
 import { isBareMode, isEnvTruthy } from './utils/envUtils.js'

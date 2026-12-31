@@ -1,6 +1,8 @@
 import { readdir, readFile } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { release as osRelease } from 'os'
+// Side-effect import; no visible usage.
+import './debug.js'
 import { getFsImplementation } from './fsOperations.js'
 import { logError } from './log.js'
 

@@ -8,12 +8,12 @@ import {
   findActualString,
   preserveQuoteStyle,
 } from '../tools/FileEditTool/utils.js'
+import { logForDebugging } from '../utils/debug.js'
 import {
   adjustHunkLineNumbers,
   CONTEXT_LINES,
   getPatchForDisplay,
 } from '../utils/diff.js'
-import { logForDebugging } from '../utils/debug.js'
 import { isSystemError } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import {

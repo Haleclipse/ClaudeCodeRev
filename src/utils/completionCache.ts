@@ -10,7 +10,6 @@ import './configFs.js'
 import { logForDebugging } from './debug.js'
 import { isENOENT } from './errors.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
-import { logError } from './log.js'
 import type { ThemeName } from './theme.js'
 
 const EOL = '\n'
@@ -84,7 +83,9 @@ export async function setupShellCompletion(theme: ThemeName): Promise<string> {
   try {
     await mkdir(dirname(shell.cacheFile), { recursive: true })
   } catch (e: unknown) {
-    logError(e)
+    logForDebugging(`Failed to create completion cache directory: ${e}`, {
+      level: 'error',
+    })
     return `${EOL}${color('warning', theme)(`Could not write ${shell.name} completion cache`)}${EOL}${chalk.dim(`Run manually: claude completion ${shell.shellFlag} > ${shell.cacheFile}`)}${EOL}`
   }
 
@@ -114,7 +115,9 @@ export async function setupShellCompletion(theme: ThemeName): Promise<string> {
     }
   } catch (e: unknown) {
     if (!isENOENT(e)) {
-      logError(e)
+      logForDebugging(`Failed to read ${shell.rcFile}: ${e}`, {
+        level: 'error',
+      })
       return `${EOL}${color('warning', theme)(`Could not install ${shell.name} shell completions`)}${EOL}${chalk.dim(`Add this to ${formatPathLink(shell.rcFile)}:`)}${EOL}${chalk.dim(shell.completionLine)}${EOL}`
     }
   }
@@ -130,7 +133,9 @@ export async function setupShellCompletion(theme: ThemeName): Promise<string> {
 
     return `${EOL}${color('success', theme)(`Installed ${shell.name} shell completions`)}${EOL}${chalk.dim(`Added to ${formatPathLink(shell.rcFile)}`)}${EOL}${chalk.dim(`Run: source ${shell.rcFile}`)}${EOL}`
   } catch (error) {
-    logError(error)
+    logForDebugging(`Failed to update ${shell.rcFile}: ${error}`, {
+      level: 'error',
+    })
     return `${EOL}${color('warning', theme)(`Could not install ${shell.name} shell completions`)}${EOL}${chalk.dim(`Add this to ${formatPathLink(shell.rcFile)}:`)}${EOL}${chalk.dim(shell.completionLine)}${EOL}`
   }
 }
