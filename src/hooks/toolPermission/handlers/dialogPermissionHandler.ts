@@ -537,6 +537,7 @@ function startQueuedClassifierCheck(
   isReprompted: () => boolean,
 ): void {
   // Only this classifier path looks at the terminal focus
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { getTerminalFocused } =
     require('../../../ink/terminal-focus-state.js') as typeof import('../../../ink/terminal-focus-state.js')
   const { ctx } = params

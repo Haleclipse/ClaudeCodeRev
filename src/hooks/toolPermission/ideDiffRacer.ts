@@ -193,7 +193,7 @@ export function startIdeDiffRace(params: {
         'single',
       )
       const isNewFile = oldContent === ''
-      const diffEventData = { ...eventData, isNewFile: isNewFile }
+      const diffEventData = { ...eventData, isNewFile }
       // No changes: the edit was rejected in the IDE
       if (newEdits.length === 0) {
         if (!claim()) return
