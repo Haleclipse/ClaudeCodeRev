@@ -422,12 +422,17 @@ async function buildClarificationResult(
   params: AnswerContext & { answers: Record<string, string> },
 ): Promise<PermissionDialogResult> {
   const { questions, answers, questionStates } = params
+  const questionList = formatQuestionsWithAnswers(
+    questions,
+    answers,
+    questionStates,
+  )
   const feedback = `The user wants to clarify these questions.
     This means they may have additional information, context or questions for you.
     Take their response into account and then reformulate the questions if appropriate.
     Start by asking them what they would like to clarify.
 
-    Questions asked:\n${formatQuestionsWithAnswers(questions, answers, questionStates)}`
+    Questions asked:\n${questionList}`
   const contentBlocks = await convertImagesToBlocks(
     params.imageAttachments,
     params.imageLimits,
@@ -444,10 +449,15 @@ async function buildFinishInterviewResult(
   params: AnswerContext & { answers: Record<string, string> },
 ): Promise<PermissionDialogResult> {
   const { questions, answers, questionStates } = params
+  const questionList = formatQuestionsWithAnswers(
+    questions,
+    answers,
+    questionStates,
+  )
   const feedback = `The user has indicated they have provided enough answers for the plan interview.
 Stop asking clarifying questions and proceed to finish the plan with the information you have.
 
-Questions asked and answers provided:\n${formatQuestionsWithAnswers(questions, answers, questionStates)}`
+Questions asked and answers provided:\n${questionList}`
   const contentBlocks = await convertImagesToBlocks(
     params.imageAttachments,
     params.imageLimits,

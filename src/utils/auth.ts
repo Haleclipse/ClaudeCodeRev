@@ -1702,7 +1702,8 @@ export async function acquireOAuthRefreshLock(
     configDir,
     oauthRefreshLockOptions(configDir),
   )
-  const legacyLockPath = `${await realpath(configDir).catch(() => configDir)}.lock`
+  const realDir = await realpath(configDir).catch(() => configDir)
+  const legacyLockPath = `${realDir}.lock`
   let releaseLegacy: (() => Promise<void>) | null = null
   try {
     releaseLegacy = await lockfile.lock(legacyLockPath, {

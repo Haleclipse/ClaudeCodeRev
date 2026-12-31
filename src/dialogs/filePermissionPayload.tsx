@@ -105,7 +105,8 @@ function describeFileToolUse(
   input: Record<string, unknown>,
   theme: ThemeName,
 ): Pick<FilePermissionPayload, 'title' | 'subtitle' | 'question' | 'content'> {
-  if (tool === FileEditTool) {
+  const isEdit = tool === FileEditTool
+  if (isEdit) {
     const parsed = FileEditTool.inputSchema.parse(input)
     return {
       title: 'Edit file',

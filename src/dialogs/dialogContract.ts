@@ -102,7 +102,8 @@ async function requestStreamingDialog<Payload, Result>(
     { signal: controller.signal },
   )
   let iteratorError: unknown
-  void (async () => {
+  // Pushes the later payloads into the open dialog
+  const pump = async (): Promise<void> => {
     try {
       while (!controller.signal.aborted) {
         const next = await iterator.next()
@@ -116,7 +117,8 @@ async function requestStreamingDialog<Payload, Result>(
       iteratorError = error
       controller.abort()
     }
-  })().catch(() => {})
+  }
+  void pump().catch(() => {})
   let response: Awaited<typeof replied>
   try {
     response = await replied

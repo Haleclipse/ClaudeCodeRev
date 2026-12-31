@@ -294,14 +294,11 @@ export function isCseShimEnabled(): boolean {
  * statuses from tengu_bridge_attestation_enforce_config.
  */
 export function getAttestationFilterPolicy(): AttestationFilterPolicy {
-  if (
-    !getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_bridge_attestation_enforce',
-      false,
-    )
-  ) {
-    return DEFAULT_ATTESTATION_FILTER_POLICY
-  }
+  const enforced = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_bridge_attestation_enforce',
+    false,
+  )
+  if (!enforced) return DEFAULT_ATTESTATION_FILTER_POLICY
   const config = getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_bridge_attestation_enforce_config',
     {},

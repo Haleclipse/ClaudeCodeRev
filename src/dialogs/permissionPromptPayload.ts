@@ -204,9 +204,10 @@ export function buildReviewArtifactPermissionPayload(
     typeof params.input.filePath === 'string' ? params.input.filePath : ''
   const artifactTitle =
     typeof params.input.title === 'string' ? params.input.title : ''
-  const artifactOptions = (
-    Array.isArray(params.input.options) ? params.input.options : []
-  )
+  const rawOptions = Array.isArray(params.input.options)
+    ? params.input.options
+    : []
+  const artifactOptions = rawOptions
     .filter(
       (option): option is { label: string; description: string; value: string } =>
         option !== null &&
@@ -255,10 +256,9 @@ export function buildSkillPermissionPayload(
     command !== undefined && typeof command.description === 'string'
       ? command.description
       : undefined
-  const skill =
-    (typeof params.input.skill === 'string' ? params.input.skill : undefined) ??
-    commandName ??
-    ''
+  const inputSkill =
+    typeof params.input.skill === 'string' ? params.input.skill : undefined
+  const skill = inputSkill ?? commandName ?? ''
   return { ...payload, skill, skillDescription }
 }
 

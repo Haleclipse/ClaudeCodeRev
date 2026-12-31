@@ -102,12 +102,9 @@ export function FileAccessPermissionDialog({
   const [noInputMode, setNoInputMode] = useState(false)
   const [yesFeedbackModeEntered, setYesFeedbackModeEntered] = useState(false)
   const [noFeedbackModeEntered, setNoFeedbackModeEntered] = useState(false)
-  const toolName = sanitizeToolNameForAnalytics(payload.toolName)
-  const analyticsProps = {
-    toolName:
-      toolName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    isMcp: payload.isMcp,
-  }
+  const toolName: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS =
+    sanitizeToolNameForAnalytics(payload.toolName)
+  const analyticsProps = { toolName, isMcp: payload.isMcp }
   const options = getFilePermissionOptions({
     filePath: payload.filePath,
     toolPermissionContext,
