@@ -18,8 +18,12 @@ import { GrepTool } from 'src/tools/GrepTool/GrepTool.js'
 import { ListMcpResourcesTool } from 'src/tools/ListMcpResourcesTool/ListMcpResourcesTool.js'
 import { NotebookEditTool } from 'src/tools/NotebookEditTool/NotebookEditTool.js'
 import { ReadMcpResourceTool } from 'src/tools/ReadMcpResourceTool/ReadMcpResourceTool.js'
+import { TASK_CREATE_TOOL_NAME } from 'src/tools/TaskCreateTool/constants.js'
+import { TASK_GET_TOOL_NAME } from 'src/tools/TaskGetTool/constants.js'
+import { TASK_LIST_TOOL_NAME } from 'src/tools/TaskListTool/constants.js'
 import { TaskOutputTool } from 'src/tools/TaskOutputTool/TaskOutputTool.js'
 import { TaskStopTool } from 'src/tools/TaskStopTool/TaskStopTool.js'
+import { TASK_UPDATE_TOOL_NAME } from 'src/tools/TaskUpdateTool/constants.js'
 import { TodoWriteTool } from 'src/tools/TodoWriteTool/TodoWriteTool.js'
 import { TungstenTool } from 'src/tools/TungstenTool/TungstenTool.js'
 import { WebFetchTool } from 'src/tools/WebFetchTool/WebFetchTool.js'
@@ -63,6 +67,10 @@ function getToolBuckets(): ToolBuckets {
         FileReadTool.name,
         WebFetchTool.name,
         TodoWriteTool.name,
+        TASK_CREATE_TOOL_NAME,
+        TASK_GET_TOOL_NAME,
+        TASK_LIST_TOOL_NAME,
+        TASK_UPDATE_TOOL_NAME,
         WebSearchTool.name,
         TaskStopTool.name,
         TaskOutputTool.name,

@@ -1,4 +1,7 @@
 import type { Command } from '../commands.js'
+import { TASK_CREATE_TOOL_NAME } from '../tools/TaskCreateTool/constants.js'
+import { TODO_WRITE_TOOL_NAME } from '../tools/TodoWriteTool/constants.js'
+import { isTodoV2Enabled } from '../utils/tasks.js'
 
 const command = {
   type: 'prompt',
@@ -12,7 +15,7 @@ const command = {
     return [
       {
         type: 'text',
-        text: `Use the TodoWrite tool to track your progress through this multi-step task.
+        text: `Use the ${isTodoV2Enabled() ? TASK_CREATE_TOOL_NAME : TODO_WRITE_TOOL_NAME} tool to track your progress through this multi-step task.
 
 ## Goal
 
