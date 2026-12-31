@@ -3,7 +3,6 @@
  * content matches SkillPermissionRequest.
  */
 import * as React from 'react'
-import { useMemo } from 'react'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import { PermissionDialog } from '../components/permissions/PermissionDialog.js'
 import {
@@ -97,46 +96,41 @@ export function SkillPermissionDialog({
   const originalCwd = getOriginalCwd()
   const showExact = canAlwaysAllowSkill(payload)
   const showPrefix = canAlwaysAllowPrefix(payload)
-  const options = useMemo((): PermissionPromptOption<OptionValue>[] => {
-    const result: PermissionPromptOption<OptionValue>[] = [
-      { label: 'Yes', value: 'yes', feedbackConfig: { type: 'accept' } },
-    ]
-    if (showExact) {
-      result.push({
-        label: (
-          <Text>
-            Yes, and don&apos;t ask again for <Text bold>{payload.skill}</Text>{' '}
-            in <Text bold>{originalCwd}</Text>
-          </Text>
-        ),
-        value: 'yes-exact',
-      })
-    }
-    if (showPrefix) {
-      const spaceIndex = payload.skill.indexOf(' ')
-      const commandPrefix = payload.skill.substring(0, spaceIndex)
-      result.push({
-        label: (
-          <Text>
-            Yes, and don&apos;t ask again for{' '}
-            <Text bold>{commandPrefix + ':*'}</Text> commands in{' '}
-            <Text bold>{originalCwd}</Text>
-          </Text>
-        ),
-        value: 'yes-prefix',
-      })
-    }
-    result.push({
-      label: 'No',
-      value: 'no',
-      feedbackConfig: { type: 'reject' },
+  const options: PermissionPromptOption<OptionValue>[] = [
+    { label: 'Yes', value: 'yes', feedbackConfig: { type: 'accept' } },
+  ]
+  if (showExact) {
+    options.push({
+      label: (
+        <Text>
+          Yes, and don&apos;t ask again for <Text bold>{payload.skill}</Text>{' '}
+          in <Text bold>{originalCwd}</Text>
+        </Text>
+      ),
+      value: 'yes-exact',
     })
-    return result
-  }, [payload.skill, showExact, showPrefix])
+  }
+  if (showPrefix) {
+    const commandPrefix = payload.skill.substring(0, payload.skill.indexOf(' '))
+    options.push({
+      label: (
+        <Text>
+          Yes, and don&apos;t ask again for{' '}
+          <Text bold>{commandPrefix + ':*'}</Text> commands in{' '}
+          <Text bold>{originalCwd}</Text>
+        </Text>
+      ),
+      value: 'yes-prefix',
+    })
+  }
+  options.push({
+    label: 'No',
+    value: 'no',
+    feedbackConfig: { type: 'reject' },
+  })
 
-  const toolName = sanitizeToolNameForAnalytics(payload.toolName)
   const toolAnalyticsContext: ToolAnalyticsContext = {
-    toolName,
+    toolName: sanitizeToolNameForAnalytics(payload.toolName),
     isMcp: payload.isMcp,
   }
   const handleSelect = (value: OptionValue, feedback?: string): void => {

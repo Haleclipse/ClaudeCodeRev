@@ -3,7 +3,7 @@
  * in-place edits.
  */
 import { basename, relative } from 'path'
-import * as React from 'react'
+import React from 'react'
 import { FileEditToolDiff } from '../components/FileEditToolDiff.js'
 import { FileWriteToolDiff } from '../components/permissions/FileWritePermissionRequest/FileWriteToolDiff.js'
 import { NotebookEditToolDiff } from '../components/permissions/NotebookEditPermissionRequest/NotebookEditToolDiff.js'

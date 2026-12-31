@@ -118,7 +118,7 @@ export function PermissionPromptDialog({
   }
 
   return (
-    <PermissionDialog title="Tool use">
+    <PermissionDialog title="Tool use" workerBadge={payload.workerBadge}>
       <Box flexDirection="column" paddingX={2} paddingY={1}>
         <Text>
           {payload.userFacingName}

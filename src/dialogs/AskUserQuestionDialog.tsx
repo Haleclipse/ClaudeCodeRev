@@ -65,16 +65,17 @@ function AskUserQuestionDialogBody({
 
   // Calculate a consistent content width across all questions to prevent
   // layout shifts.
-  let globalContentWidth = MIN_CONTENT_WIDTH
+  let maxWidth = MIN_CONTENT_WIDTH
   for (const q of questions) {
     for (const opt of q.options) {
       if (!opt.preview) continue
       const rendered = applyMarkdown(opt.preview, theme, highlight)
       for (const line of rendered.split('\n')) {
-        globalContentWidth = Math.max(globalContentWidth, stringWidth(line))
+        maxWidth = Math.max(maxWidth, stringWidth(line))
       }
     }
   }
+  const globalContentWidth = maxWidth
 
   const [pastedContentsByQuestion, setPastedContentsByQuestion] = useState<
     Record<string, Record<number, PastedContent>>
@@ -375,17 +376,13 @@ type AnswerContext = {
 }
 
 // Accept: the answers, with the chosen previews and notes as annotations
-async function buildSubmitResult({
-  questions,
-  answersToSubmit,
-  questionStates,
-  input,
-  imageAttachments,
-  imageLimits,
-}: AnswerContext & {
-  answersToSubmit: Record<string, string>
-  input: Record<string, unknown>
-}): Promise<PermissionDialogResult> {
+async function buildSubmitResult(
+  params: AnswerContext & {
+    answersToSubmit: Record<string, string>
+    input: Record<string, unknown>
+  },
+): Promise<PermissionDialogResult> {
+  const { questions, answersToSubmit, questionStates, input } = params
   const annotations: Record<string, { preview?: string; notes?: string }> = {}
   for (const q of questions) {
     const answer = answersToSubmit[q.question]
@@ -410,12 +407,54 @@ async function buildSubmitResult({
     ...(Object.keys(annotations).length > 0 && { annotations }),
   }
   const contentBlocks = await convertImagesToBlocks(
-    imageAttachments,
-    imageLimits,
+    params.imageAttachments,
+    params.imageLimits,
   )
   return {
     behavior: 'allow',
     updatedInput,
+    ...(contentBlocks && contentBlocks.length > 0 && { contentBlocks }),
+  }
+}
+
+// "Chat about this": reject with the questions, asking to clarify them
+async function buildClarificationResult(
+  params: AnswerContext & { answers: Record<string, string> },
+): Promise<PermissionDialogResult> {
+  const { questions, answers, questionStates } = params
+  const feedback = `The user wants to clarify these questions.
+    This means they may have additional information, context or questions for you.
+    Take their response into account and then reformulate the questions if appropriate.
+    Start by asking them what they would like to clarify.
+
+    Questions asked:\n${formatQuestionsWithAnswers(questions, answers, questionStates)}`
+  const contentBlocks = await convertImagesToBlocks(
+    params.imageAttachments,
+    params.imageLimits,
+  )
+  return {
+    behavior: 'deny',
+    feedback,
+    ...(contentBlocks && contentBlocks.length > 0 && { contentBlocks }),
+  }
+}
+
+// "Skip interview": reject, asking to finish the plan with what was answered
+async function buildFinishInterviewResult(
+  params: AnswerContext & { answers: Record<string, string> },
+): Promise<PermissionDialogResult> {
+  const { questions, answers, questionStates } = params
+  const feedback = `The user has indicated they have provided enough answers for the plan interview.
+Stop asking clarifying questions and proceed to finish the plan with the information you have.
+
+Questions asked and answers provided:\n${formatQuestionsWithAnswers(questions, answers, questionStates)}`
+  const contentBlocks = await convertImagesToBlocks(
+    params.imageAttachments,
+    params.imageLimits,
+  )
+  return {
+    behavior: 'deny',
+    feedback,
     ...(contentBlocks && contentBlocks.length > 0 && { contentBlocks }),
   }
 }
@@ -429,66 +468,14 @@ function formatQuestionsWithAnswers(
     .map((q: Question) => {
       const answer = answers[q.question]
       const notes = isPreviewQuestion(q)
-        ? questionStates[q.question]?.textInputValue?.trim()
-        : undefined
-      const lines = [`- "${q.question}"`]
+          ? questionStates[q.question]?.textInputValue?.trim()
+          : undefined,
+        lines = [`- "${q.question}"`]
       lines.push(answer ? `  Answer: ${answer}` : '  (No answer provided)')
       if (notes) lines.push(`  User notes: ${notes}`)
       return lines.join('\n')
     })
     .join('\n')
-}
-
-// "Chat about this": reject with the questions, asking to clarify them
-async function buildClarificationResult({
-  questions,
-  answers,
-  questionStates,
-  imageAttachments,
-  imageLimits,
-}: AnswerContext & {
-  answers: Record<string, string>
-}): Promise<PermissionDialogResult> {
-  const feedback = `The user wants to clarify these questions.
-    This means they may have additional information, context or questions for you.
-    Take their response into account and then reformulate the questions if appropriate.
-    Start by asking them what they would like to clarify.
-
-    Questions asked:\n${formatQuestionsWithAnswers(questions, answers, questionStates)}`
-  const contentBlocks = await convertImagesToBlocks(
-    imageAttachments,
-    imageLimits,
-  )
-  return {
-    behavior: 'deny',
-    feedback,
-    ...(contentBlocks && contentBlocks.length > 0 && { contentBlocks }),
-  }
-}
-
-// "Skip interview": reject, asking to finish the plan with what was answered
-async function buildFinishInterviewResult({
-  questions,
-  answers,
-  questionStates,
-  imageAttachments,
-  imageLimits,
-}: AnswerContext & {
-  answers: Record<string, string>
-}): Promise<PermissionDialogResult> {
-  const feedback = `The user has indicated they have provided enough answers for the plan interview.
-Stop asking clarifying questions and proceed to finish the plan with the information you have.
-
-Questions asked and answers provided:\n${formatQuestionsWithAnswers(questions, answers, questionStates)}`
-  const contentBlocks = await convertImagesToBlocks(
-    imageAttachments,
-    imageLimits,
-  )
-  return {
-    behavior: 'deny',
-    feedback,
-    ...(contentBlocks && contentBlocks.length > 0 && { contentBlocks }),
-  }
 }
 
 // Single-select with at least one preview option: rendered with a notes input
