@@ -12,6 +12,14 @@ export const BRIDGE_ONLY_TOOL_NAMES = new Set([
 const CONFIRM_IN_CHROME_OPTION =
   "Open a confirmation screen in every connected Chrome extension and let me select the right one there.";
 
+/** The instruction to have the user choose among the connected browsers. */
+export function askUserInstruction(askUserToolName?: string): string {
+  return (
+    `Before any browser action, you MUST call ${askUserToolName ? `the ${askUserToolName} tool` : "your ask-user tool (if available)"} with a question listing EVERY connected browser as a separate option (use the display name as the label, and include the deviceId in parentheses), plus one final option labeled exactly: "${CONFIRM_IN_CHROME_OPTION}" Do not skip any connected browser and do not pick one yourself. If the user picks a specific browser, call select_browser with that browser's deviceId. ` +
+    "If the user picks the final option, call switch_browser — this sends a confirmation prompt to every connected Chrome extension and waits for the user to click Connect in the one they want; it also lets them name that browser."
+  );
+}
+
 export const BROWSER_TOOLS = [
   {
     name: JAVASCRIPT_TOOL_NAME,
@@ -645,11 +653,3 @@ export const BROWSER_TOOLS = [
     },
   },
 ];
-
-/** The instruction to have the user choose among the connected browsers. */
-export function askUserInstruction(askUserToolName?: string): string {
-  return (
-    `Before any browser action, you MUST call ${askUserToolName ? `the ${askUserToolName} tool` : "your ask-user tool (if available)"} with a question listing EVERY connected browser as a separate option (use the display name as the label, and include the deviceId in parentheses), plus one final option labeled exactly: "${CONFIRM_IN_CHROME_OPTION}" Do not skip any connected browser and do not pick one yourself. If the user picks a specific browser, call select_browser with that browser's deviceId. ` +
-    "If the user picks the final option, call switch_browser — this sends a confirmation prompt to every connected Chrome extension and waits for the user to click Connect in the one they want; it also lets them name that browser."
-  );
-}
