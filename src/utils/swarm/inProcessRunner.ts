@@ -14,12 +14,12 @@ import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs
 import { getSystemPrompt } from '../../constants/prompts.js'
 import { TEAMMATE_MESSAGE_TAG } from '../../constants/xml.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
+import { permissionModeChangedSignal } from '../../hooks/toolPermission/handlers/permissionModeSignal.js'
 import {
   processMailboxPermissionResponse,
   registerPermissionCallback,
   unregisterPermissionCallback,
 } from '../../hooks/useSwarmPermissionPoller.js'
-import { permissionModeChangedSignal } from '../../hooks/toolPermission/handlers/permissionModeSignal.js'
 import { createMemorySelector } from '../../memdir/memorySelector.js'
 import {
   logFeatureBad,
@@ -63,6 +63,7 @@ import { TASK_LIST_TOOL_NAME } from '../../tools/TaskListTool/constants.js'
 import { TASK_UPDATE_TOOL_NAME } from '../../tools/TaskUpdateTool/constants.js'
 import { TEAM_CREATE_TOOL_NAME } from '../../tools/TeamCreateTool/constants.js'
 import { TEAM_DELETE_TOOL_NAME } from '../../tools/TeamDeleteTool/constants.js'
+import { asAgentId } from '../../types/ids.js'
 import type { Message } from '../../types/message.js'
 import type { PermissionDecision } from '../../types/permissions.js'
 import {
@@ -1090,10 +1091,15 @@ export async function runInProcessTeammate(
         // selector, or trigger the main session's UI callbacks.
         const isolatedContext: ToolUseContext = {
           ...toolUseContext,
+          abortController,
+          agentId: asAgentId(identity.agentId),
           readFileState: cloneFileStateCache(toolUseContext.readFileState),
           memorySelector: createMemorySelector(),
-          onCompactProgress: undefined,
-          setStreamMode: undefined,
+          loadedNestedMemoryPaths: new Set<string>(),
+          onCompactEvent: undefined,
+          addNotification: undefined,
+          addResponseLength: () => {},
+          resetResponseLength: () => {},
         }
         try {
           const compactedSummary = await compactConversation(
@@ -1142,6 +1148,16 @@ export async function runInProcessTeammate(
               `[inProcessRunner] ${identity.agentId} compaction blocked by PreCompact hook; continuing uncompacted`,
             )
             compactBlockedByHook = true
+          } else if (
+            abortController.signal.aborted ||
+            (error instanceof Error &&
+              error.message === ERROR_MESSAGE_USER_ABORT)
+          ) {
+            logForDebugging(
+              `[inProcessRunner] ${identity.agentId} aborted during compaction`,
+            )
+            shouldExit = true
+            break
           } else {
             throw error
           }
