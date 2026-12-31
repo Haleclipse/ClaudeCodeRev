@@ -1,5 +1,6 @@
 import figures from 'figures'
 import {
+  getIsNonInteractiveSession,
   getSessionId,
   isReplBridgeActive,
   setScheduledTasksEnabled,
@@ -255,11 +256,14 @@ async function launchAutofixPr(
         number,
         skillsHint,
       )
-      if (signal.aborted) return autofixPrCancelled()
       const warnings: string[] = []
       if (unpushed)
         warnings.push(
           'WARNING: You have unpushed local commits, run git push so the PR reflects them',
+        )
+      if (getIsNonInteractiveSession())
+        warnings.push(
+          'Note: this is a non-interactive session — the poll cron only fires while this process stays alive. For one-shot `-p` runs, use `remote` instead.',
         )
       logEvent('tengu_autofix_pr_result', {
         result:

@@ -24,8 +24,9 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   )
 }
 
-// Progress and result of launching autofix for the current PR; closing the
-// dialog aborts the launch
+// Progress and result of launching autofix for the current PR. Esc aborts the
+// launch and shows "Cancelling…"; a second Esc closes the dialog at once. The
+// result is reported once
 function AutofixPrDialog({
   onDone,
   context,
@@ -40,7 +41,15 @@ function AutofixPrDialog({
     AutofixPrProgress['prInfo'] | null
   >(null)
   const [error, setError] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
+  const cancelRequestedRef = useRef(false)
+  const finishedRef = useRef(false)
+  const done: LocalJSXCommandOnDone = function (...doneArgs) {
+    if (finishedRef.current) return
+    finishedRef.current = true
+    onDone(...doneArgs)
+  }
 
   useEffect(() => {
     const controller = createAbortController()
@@ -51,24 +60,33 @@ function AutofixPrDialog({
         setPhase(progress.step)
         if (progress.prInfo) setFoundPr(progress.prInfo)
       },
-    }).then(result => {
-      if (controller.signal.aborted) return
-      switch (result.kind) {
-        case 'ok': {
-          const message = result.isRemoteControl
-            ? `${result.message}\npress ↓ to view`
-            : result.message
-          onDone(message, { display: result.display })
-          return
-        }
-        case 'error': {
-          setError(result.message)
-          return
-        }
-        case 'cancelled':
-          return
-      }
     })
+      .then(result => {
+        if (controller.signal.aborted && !cancelRequestedRef.current) return
+        switch (result.kind) {
+          case 'ok': {
+            const message = result.isRemoteControl
+              ? `${result.message}\npress ↓ to view`
+              : result.message
+            done(message, { display: result.display })
+            return
+          }
+          case 'error': {
+            if (cancelRequestedRef.current) done('Autofix PR cancelled')
+            else setError(result.message)
+            return
+          }
+          case 'cancelled': {
+            done('Autofix PR cancelled')
+            return
+          }
+        }
+      })
+      .catch(err => {
+        done(
+          `Autofix PR failed: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      })
     return () => {
       controller.abort()
     }
@@ -76,17 +94,22 @@ function AutofixPrDialog({
 
   function handleCancel() {
     if (error) {
-      onDone(error)
+      done(error)
       return
     }
+    if (cancelRequestedRef.current) {
+      done('Autofix PR cancelled')
+      return
+    }
+    cancelRequestedRef.current = true
+    setCancelling(true)
     controllerRef.current?.abort()
-    onDone('Autofix PR cancelled')
   }
 
   useKeybindings(
     {
       'confirm:yes': () => {
-        if (error) onDone(error)
+        if (error) done(error)
       },
     },
     { context: 'Confirmation', isActive: error !== null },
@@ -100,6 +123,8 @@ function AutofixPrDialog({
       inputGuide={
         error ? (
           <KeyboardShortcutHint chord={['escape', 'enter']} action="close" />
+        ) : cancelling ? (
+          <KeyboardShortcutHint chord="escape" action="dismiss now" />
         ) : (
           <KeyboardShortcutHint chord="escape" action="cancel" />
         )
@@ -110,7 +135,9 @@ function AutofixPrDialog({
           <ErrorText error={error} />
         ) : (
           <>
-            <LoadingState message={PHASE_MESSAGES[phase]} />
+            <LoadingState
+              message={cancelling ? 'Cancelling…' : PHASE_MESSAGES[phase]}
+            />
             {foundPr && (
               <Text dimColor>
                 PR: <Link url={foundPr.url}>{foundPr.ref}</Link>
