@@ -11,7 +11,10 @@ import { logForDebugging } from '../../utils/debug.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { getMainLoopModel } from '../../utils/model/model.js'
 import { sleep } from '../../utils/sleep.js'
-import { modelSupportsToolReference } from '../../utils/toolSearch.js'
+import {
+  isToolSearchEnabledOptimistic,
+  modelSupportsToolReference,
+} from '../../utils/toolSearch.js'
 import { getPrompt, WAIT_FOR_MCP_SERVERS_TOOL_NAME } from './prompt.js'
 
 function userFacingName(): string {
@@ -59,10 +62,12 @@ export function getPendingMcpServerNames(): string[] {
     .map(client => client.name)
 }
 
-// For models without tool_reference support, while some MCP server is still
-// connecting
+// While some MCP server is still connecting, unless tool search is on and the
+// model supports tool_reference
 export function isWaitForMcpServersEnabled(model: string): boolean {
-  if (modelSupportsToolReference(model)) return false
+  if (isToolSearchEnabledOptimistic() && modelSupportsToolReference(model)) {
+    return false
+  }
   return getPendingMcpServerNames().length > 0
 }
 
