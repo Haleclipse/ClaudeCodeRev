@@ -124,9 +124,11 @@ import {
 import {
   claimSpareSession,
   discardSpareSession,
+  type DispatchDefaults,
   dispatchFleetViewJob,
   FLEET_VIEW_DEFAULT_AGENT,
   type FleetViewAgent,
+  getDispatchExtraArgs,
   getSpareSession,
   listFleetViewAgents,
   listSubRepos,
@@ -135,6 +137,7 @@ import {
   replaceImageRefsWithPaths,
   respawnJob,
   type RespawnResult,
+  setDispatchExtraArgs,
 } from '../jobs/fleetViewDefaultAgent.js'
 import {
   deleteDraft,
@@ -262,6 +265,11 @@ import {
   listAllLiveSessions,
   sendControlToUdsSocket,
 } from '../utils/udsClient.js'
+import {
+  type FleetDispatchDefaults,
+  FleetDispatchDefaultsByline,
+  normalizeDispatchDefaults,
+} from './FleetDispatchDefaults.js'
 import {
   FleetQuestionPreview,
   optionLabelForKey,
@@ -589,6 +597,8 @@ const DONE_CAP_MAX = 10
 const DONE_FOLD_MIN_HIDDEN = 3
 /** Rows finished within this long of the last row under the cap stay shown. */
 const DONE_FOLD_GRACE_MS = 60_000
+/** A reply that fails this soon after a failed one counts as a retry of it. */
+const REPLY_RETRY_WINDOW_MS = 30_000
 
 /** The group of a job in the state view. */
 export function stateBucket(
@@ -2206,6 +2216,7 @@ export function FleetView({
   initialError,
   initialGroupMode,
   cwdFilter,
+  dispatchDefaults,
 }: {
   onAction: (action: FleetAction) => void
   initialJobId?: string
@@ -2217,6 +2228,8 @@ export function FleetView({
   initialGroupMode?: GroupMode
   /** Only jobs started under this directory are listed. */
   cwdFilter?: string
+  /** The `claude agents` defaults of the sessions dispatched here. */
+  dispatchDefaults?: FleetDispatchDefaults
 }): React.ReactNode {
   'use no memo'
   const clock = useClock()
@@ -2628,7 +2641,11 @@ export function FleetView({
           }
           return relaunchSession({
             launcher,
-            args: cwdFilter ? ['agents', '--cwd', cwdFilter] : ['agents'],
+            args: [
+              'agents',
+              ...(cwdFilter ? ['--cwd', cwdFilter] : []),
+              ...getDispatchExtraArgs(),
+            ],
             env: {
               [AGENT_VIEW_RELAUNCH_ENV_KEY]: '1',
               ...(trigger === 'auto' && {
@@ -2985,6 +3002,8 @@ export function FleetView({
   // Sessions shown as busy until the registry reports them
   const startingRef = useRef(new Set<string>()),
     replyingRef = useRef(new Set<string>()),
+    // When a peek reply to a session last failed
+    replyFailedAtRef = useRef(new Map<string, number>()),
     statusOf = (state: {
       sessionId: string
       resumeSessionId?: string
@@ -3023,8 +3042,8 @@ export function FleetView({
     void refresh()
   }, [refresh])
   useEffect(() => {
-    void prewarmSpareSession(homeDir, true)
-  }, [homeDir])
+    void prewarmSpareSession(homeDir, true, dispatchDefaults)
+  }, [homeDir, dispatchDefaults])
   // Backfill agentLastUsed from existing jobs on the first mount
   useEffect(() => {
     if (hasRemounted) return
@@ -4141,8 +4160,8 @@ export function FleetView({
             short = sessionId.slice(0, 8)
           followIdRef.current = short
           skipQueryResetRef.current = true
-          const agentName = dispatch.matched ? dispatch.template.name : null,
-            optimistic: Job = {
+          const agentName = dispatch.matched ? dispatch.template.name : null
+          let optimistic: Job = {
               id: short,
               state: createJobRecord({
                 template: (dispatch.routine
@@ -4194,17 +4213,36 @@ export function FleetView({
                     sessionId,
                     dispatchCwd,
                     dispatch.routine,
+                    dispatchDefaults,
                   ),
                 )
           ).then(
             result => {
-              if (useSpare) void prewarmSpareSession(homeDir)
+              if (useSpare) {
+                void prewarmSpareSession(homeDir, false, dispatchDefaults)
+              }
               if (!result.ok) return fail(result.error)
               markAgentsFleetUsed()
+              // A claim that fell back to a new session runs under another id
+              if (useSpare && result.jobId !== short) {
+                followIdRef.current = result.jobId
+                optimistic = {
+                  ...optimistic,
+                  id: result.jobId,
+                  state: {
+                    ...optimistic.state,
+                    sessionId: result.sessionId,
+                  },
+                }
+                setDispatchingJobs(prev =>
+                  prev.map(job => (job.id === short ? optimistic : job)),
+                )
+              }
               if (useSpare) {
-                replyingRef.current.add(sessionId)
+                const claimedSessionId = result.sessionId
+                replyingRef.current.add(claimedSessionId)
                 clock.setTimeout(
-                  () => replyingRef.current.delete(sessionId),
+                  () => replyingRef.current.delete(claimedSessionId),
                   30000,
                 )
               }
@@ -4253,7 +4291,9 @@ export function FleetView({
               }
             },
             (err: unknown) => {
-              if (useSpare) void prewarmSpareSession(homeDir)
+              if (useSpare) {
+                void prewarmSpareSession(homeDir, false, dispatchDefaults)
+              }
               fail(errorMessage(err))
             },
           )
@@ -4436,7 +4476,9 @@ export function FleetView({
         ? sortedJobs.filter(job => groupOf.get(job.id) === focusedRow.group)
         : [],
     { version, cwd: displayCwd } = getLogoDisplayData(),
-    modelName = renderModelSetting(getMainLoopModel())
+    modelName = renderModelSetting(
+      dispatchDefaults?.model ?? getMainLoopModel(),
+    )
   // The header names the directory a dispatch would start in, when it is
   // another one
   const isElsewhere =
@@ -4754,6 +4796,9 @@ export function FleetView({
           ) : !isPeeking && suggestions.length === 0 ? (
             <Text dimColor>
               <Byline>
+                {dispatchDefaults && (
+                  <FleetDispatchDefaultsByline defaults={dispatchDefaults} />
+                )}
                 {((focusedJob && !isFocusedPending) || canDispatch) &&
                   !waitingForPrompt && (
                     <KeyboardShortcutHint
@@ -4889,18 +4934,32 @@ export function FleetView({
               if (failure === null) {
                 logFeatureOk('fleet_view_reply')
                 markAgentsFleetUsed()
-              } else if (failure === JOB_NOT_RUNNING_MESSAGE) {
-                logFeatureSad('fleet_view_reply', 'not_running_no_respawn')
+                replyFailedAtRef.current.delete(sessionId)
               } else if (failure === JOB_IN_OTHER_TERMINAL_MESSAGE) {
                 logFeatureOk('fleet_view_reply')
-              } else if (respawnFailed) {
-                logForDebugging(
-                  `[fleetview] peek-reply respawn failed: ${failure}`,
-                )
-                logFeatureBad('fleet_view_reply', 'respawn_failed')
-              } else if (isSupervisorUnreachableMessage(failure)) {
-                logFeatureSad('fleet_view_reply', 'daemon_restarting')
-              } else logFeatureBad('fleet_view_reply', 'send_failed')
+                replyFailedAtRef.current.delete(sessionId)
+              } else {
+                if (respawnFailed) {
+                  logForDebugging(
+                    `[fleetview] peek-reply respawn failed: ${failure}`,
+                  )
+                }
+                const failedAt = replyFailedAtRef.current.get(sessionId),
+                  now = Date.now()
+                if (
+                  failedAt !== undefined &&
+                  now - failedAt < REPLY_RETRY_WINDOW_MS
+                ) {
+                  logFeatureSad('fleet_view_reply', 'retry_of_recent_failure')
+                } else if (failure === JOB_NOT_RUNNING_MESSAGE) {
+                  logFeatureSad('fleet_view_reply', 'not_running_no_respawn')
+                } else if (respawnFailed) {
+                  logFeatureBad('fleet_view_reply', 'respawn_failed')
+                } else if (isSupervisorUnreachableMessage(failure)) {
+                  logFeatureSad('fleet_view_reply', 'daemon_restarting')
+                } else logFeatureBad('fleet_view_reply', 'send_failed')
+                replyFailedAtRef.current.set(sessionId, now)
+              }
               void refresh()
               return failure
             }}
@@ -5064,15 +5123,39 @@ function FullscreenGate({
  */
 export async function mountFleetView(
   root: Root,
-  options?: { cwdFilter?: string },
+  options?: {
+    cwdFilter?: string
+    dispatchExtraArgs?: string[]
+    dispatchDefaults?: DispatchDefaults
+  },
 ): Promise<void> {
+  setDispatchExtraArgs(options?.dispatchExtraArgs ?? [])
   logEvent('tengu_bg_agent_action', {
     action:
       'list_open' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
+  // What is typed before the first frame is held back for the view. Ctrl+C is
+  // raw input by now, so it is turned into SIGINT here
+  const heldInput: Buffer[] = []
+  function holdInput(): void {
+    let chunk: Buffer | string | null
+    while ((chunk = process.stdin.read()) !== null) {
+      if (
+        (typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk).includes(
+          3,
+        )
+      ) {
+        process.emit('SIGINT')
+        return
+      }
+      heldInput.push(chunk as Buffer)
+    }
+  }
+  process.stdin.on('readable', holdInput)
   const cwdFilter = options?.cwdFilter
-    ? await canonicalizePath(resolvePath(options.cwdFilter))
-    : undefined
+      ? await canonicalizePath(resolvePath(options.cwdFilter))
+      : undefined,
+    dispatchDefaults = normalizeDispatchDefaults(options?.dispatchDefaults)
   registerCleanup(discardSpareSession)
   registerCleanup(holdDaemonLease('claude agents'))
   let currentRoot = root,
@@ -5087,6 +5170,8 @@ export async function mountFleetView(
   let error: string | undefined,
     groupMode: GroupMode | undefined,
     appState: AppState | undefined
+  process.stdin.off('readable', holdInput)
+  while (heldInput.length) process.stdin.unshift(heldInput.pop())
   for (;;) {
     const action = await new Promise<FleetAction>(resolve => {
         currentRoot.render(
@@ -5114,6 +5199,7 @@ export async function mountFleetView(
                     initialError={error}
                     initialGroupMode={groupMode}
                     cwdFilter={cwdFilter}
+                    dispatchDefaults={dispatchDefaults}
                   />
                 </KeybindingSetup>
               </NotificationsProvider>

@@ -1,4 +1,9 @@
 import { feature } from 'bun:bundle'
+import {
+  parseAgentsDispatchArgs,
+  resolveAgentsDispatchPaths,
+  serializeAgentsDispatchArgs,
+} from '../cli/agentsDispatchArgs.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/index.js'
 import { setAiAgentEnv } from '../utils/userAgent.js'
 import { getVersionSuffix } from '../utils/versionSuffix.js'
@@ -70,24 +75,53 @@ function isOnlyDebugArgs(args: string[]): boolean {
   return true
 }
 
-/** Take `--cwd <path>` / `--cwd=<path>` out of the `claude agents` arguments. */
-function extractCwdFilter(args: string[]): {
-  cwdFilter: string | undefined
+/**
+ * Take the dispatch defaults out of the `claude agents` arguments: the flags
+ * that skip permissions (both mean bypassPermissions), `--permission-mode`,
+ * `--model` and `--effort`, with `=value` or the next argument.
+ */
+function extractDispatchDefaults(args: string[]): {
+  dispatchDefaults:
+    | {
+        permissionMode: string | undefined
+        model: string | undefined
+        effort: string | undefined
+      }
+    | undefined
   rest: string[]
 } {
-  let cwdFilter: string | undefined
+  let permissionMode: string | undefined
+  let model: string | undefined
+  let effort: string | undefined
   const rest: string[] = []
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
-    if (arg === '--cwd' && i + 1 < args.length) {
-      cwdFilter = args[++i]
-    } else if (arg.startsWith('--cwd=')) {
-      cwdFilter = arg.slice(6)
+    const eq = arg.indexOf('=')
+    const [name, value] =
+      eq > 0 ? [arg.slice(0, eq), arg.slice(eq + 1)] : [arg, undefined]
+    const hasValue = value !== undefined || i + 1 < args.length
+    if (
+      name === '--dangerously-skip-permissions' ||
+      name === '--allow-dangerously-skip-permissions'
+    ) {
+      permissionMode = 'bypassPermissions'
+    } else if (name === '--permission-mode' && hasValue) {
+      permissionMode = value ?? args[++i]
+    } else if (name === '--model' && hasValue) {
+      model = value ?? args[++i]
+    } else if (name === '--effort' && hasValue) {
+      effort = value ?? args[++i]
     } else {
       rest.push(arg)
     }
   }
-  return { cwdFilter, rest }
+  return {
+    dispatchDefaults:
+      permissionMode || model || effort
+        ? { permissionMode, model, effort }
+        : undefined,
+    rest,
+  }
 }
 
 /**
@@ -420,8 +454,10 @@ async function main(): Promise<void> {
 
   // Fast-path for the agents view instead of the CLI: `claude agents`, or a bare
   // `claude` at a terminal with `defaultToAgentsView` set
-  const { cwdFilter, rest } = extractCwdFilter(args.slice(1))
-  const isAgentsCommand = args[0] === 'agents' && isOnlyDebugArgs(rest)
+  const agentsArgs = parseAgentsDispatchArgs(args)
+  const { dispatchDefaults, rest } = extractDispatchDefaults(agentsArgs.rest)
+  const isAgentsCommand =
+    agentsArgs.hasAgentsPositional && isOnlyDebugArgs(rest)
   if (
     feature('BG_SESSIONS') &&
     (isAgentsCommand || (isOnlyDebugArgs(args) && process.stdin.isTTY)) &&
@@ -443,6 +479,23 @@ async function main(): Promise<void> {
       openAgentsView = isAgentsCommand || defaultToAgentsView
     } catch {}
     if (openAgentsView) {
+      // `--settings` and `--plugin-dir` also apply to the view itself
+      if (agentsArgs.config.settings) {
+        const { loadSettingsFromFlag } = await import(
+          '../utils/settings/loadFlagSettings.js'
+        )
+        loadSettingsFromFlag(agentsArgs.config.settings)
+      }
+      if (agentsArgs.config.pluginDir.length > 0) {
+        const [{ setInlinePlugins }, { clearPluginCache }] = await Promise.all(
+          [
+            import('../bootstrap/state.js'),
+            import('../utils/plugins/pluginLoader.js'),
+          ],
+        )
+        setInlinePlugins(agentsArgs.config.pluginDir)
+        clearPluginCache('claude agents --plugin-dir')
+      }
       const { loadFastPathPolicy } = await import(
         '../utils/settings/fastPathPolicy.js'
       )
@@ -486,8 +539,15 @@ async function main(): Promise<void> {
         const { createRoot } = await import('../ink.js')
         // Drop what was typed while loading
         consumeEarlyInput()
+        const { resolve } = await import('path')
         const root = await createRoot({ exitOnCtrlC: false })
-        await mountFleetView(root, { cwdFilter })
+        await mountFleetView(root, {
+          cwdFilter: agentsArgs.cwdFilter,
+          dispatchExtraArgs: serializeAgentsDispatchArgs(
+            resolveAgentsDispatchPaths(agentsArgs.config, resolve),
+          ),
+          dispatchDefaults,
+        })
         await gracefulShutdown(0, 'other', { suppressResumeHint: true })
         return
       }

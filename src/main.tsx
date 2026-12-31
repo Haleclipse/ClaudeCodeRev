@@ -56,6 +56,10 @@ import {
 import { createSortedHelpConfig } from 'src/cli/commanderHelp.js'
 import { registerMcpCommands } from 'src/cli/mcpCommand.js'
 import { registerPluginCommands } from 'src/cli/pluginCommand.js'
+import {
+  resolveAgentsDispatchPaths,
+  serializeAgentsDispatchArgs,
+} from './cli/agentsDispatchArgs.js'
 import { cliError, cliWarn } from './cli/exit.js'
 import { validateSdkUrlHost } from './cli/sdkUrlGuard.js'
 import { resolveFallbackModelOption } from './cli/startupOptions.js'
@@ -160,7 +164,7 @@ import { settingsChangeDetector } from './utils/settings/changeDetector.js'
 import { getConfigSetting } from './utils/settings/configSettings.js'
 import { skillChangeDetector } from './utils/skills/skillChangeDetector.js'
 import { sleep, withTimeout } from './utils/sleep.js'
-import { jsonParse, writeFileSync_DEPRECATED } from './utils/slowOperations.js'
+import { jsonParse } from './utils/slowOperations.js'
 import { computeInitialTeamContext } from './utils/swarm/reconnection.js'
 import { initializeWarningHandler } from './utils/warningHandler.js'
 import { isWorktreeModeEnabled } from './utils/worktreeModeEnabled.js'
@@ -346,6 +350,7 @@ import {
   searchSessionsByCustomTitle,
   sessionIdExists,
 } from './utils/sessionStorage.js'
+import { eagerLoadSettings } from './utils/settings/loadFlagSettings.js'
 import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js'
 import {
   getPolicyHelperAppendSystemPrompt,
@@ -376,7 +381,6 @@ import {
   registerOfficialPluginsForAttribution,
 } from './utils/telemetry/pluginTelemetry.js'
 import { logSkillsLoaded } from './utils/telemetry/skillLoadedEvent.js'
-import { generateTempFilePath } from './utils/tempfile.js'
 import { setAiAgentEnv } from './utils/userAgent.js'
 import { validateUuid } from './utils/uuid.js'
 import { getVersionSuffix } from './utils/versionSuffix.js'
@@ -400,7 +404,6 @@ import {
   isClaudeInChromeMCPServer,
 } from 'src/utils/claudeInChrome/common.js'
 import { registerCleanup } from 'src/utils/cleanupRegistry.js'
-import { eagerParseCliFlag } from 'src/utils/cliArgs.js'
 import { createEmptyAttributionState } from 'src/utils/commitAttribution.js'
 import {
   COMPUTER_USE_MCP_SERVER_NAME,
@@ -425,7 +428,6 @@ import {
   TeleportOperationError,
   toError,
 } from 'src/utils/errors.js'
-import { getFsImplementation, safeResolvePath } from 'src/utils/fsOperations.js'
 import {
   gracefulShutdown,
   gracefulShutdownSync,
@@ -439,7 +441,6 @@ import {
   type ProcessedResume,
   processResumedConversation,
 } from 'src/utils/sessionRestore.js'
-import { parseSettingSourcesFlag } from 'src/utils/settings/constants.js'
 import { plural } from 'src/utils/stringUtils.js'
 import { isMcpLadderNonblockingEnabled } from 'src/utils/toolSearch.js'
 import { createHeadlessMcpConnector } from 'src/utils/startup/headlessMcpConnect.js'
@@ -452,19 +453,16 @@ import {
   getSessionId,
   getUserMsgOptIn,
   setAllowedChannels,
-  setAllowedSettingSources,
   setChromeFlagOverride,
   setClientType,
   setCwdState,
   setDirectConnectServerUrl,
-  setFlagSettingsPath,
   setInlinePlugins,
   setInlinePluginUrls,
   setIsInteractive,
   setKairosActive,
   setMainThreadAgentType,
   setOriginalCwd,
-  setParentManagedSettings,
   setProjectRoot,
   setQuestionPreviewFormat,
   setSdkBetas,
@@ -879,121 +877,6 @@ export function startDeferredPrefetches(): void {
 
   // SDK and -p sessions report their memory use on exit
   if (isSdkEntrypoint()) registerMemorySummaryOnExit(getMemoryPeaks)
-}
-
-function loadSettingsFromFlag(settingsFile: string): void {
-  try {
-    const trimmedSettings = settingsFile.trim()
-    const looksLikeJson =
-      trimmedSettings.startsWith('{') && trimmedSettings.endsWith('}')
-
-    let settingsPath: string
-
-    if (looksLikeJson) {
-      // It's a JSON string - validate and create temp file
-      const parsedJson = safeParseJSON(trimmedSettings)
-      if (!parsedJson) {
-        return cliError('Error: Invalid JSON provided to --settings')
-      }
-
-      // Create a temporary file and write the JSON to it.
-      // Use a content-hash-based path instead of random UUID to avoid
-      // busting the Anthropic API prompt cache. The settings path ends up
-      // in the Bash tool's sandbox denyWithinAllow list, which is part of
-      // the tool description sent to the API. A random UUID per subprocess
-      // changes the tool description on every query() call, invalidating
-      // the cache prefix and causing a 12x input token cost penalty.
-      // The content hash ensures identical settings produce the same path
-      // across process boundaries (each SDK query() spawns a new process).
-      settingsPath = generateTempFilePath('claude-settings', '.json', {
-        contentHash: trimmedSettings,
-      })
-      writeFileSync_DEPRECATED(settingsPath, trimmedSettings, 'utf8')
-    } else {
-      // It's a file path - resolve and validate by attempting to read
-      const { resolvedPath: resolvedSettingsPath } = safeResolvePath(
-        getFsImplementation(),
-        settingsFile,
-      )
-      try {
-        readFileSync(resolvedSettingsPath, 'utf8')
-      } catch (e) {
-        if (isENOENT(e)) {
-          return cliError(`Error: Settings file not found: ${resolvedSettingsPath}`)
-        }
-        throw e
-      }
-      settingsPath = resolvedSettingsPath
-    }
-
-    setFlagSettingsPath(settingsPath)
-    resetSettingsCache()
-  } catch (error) {
-    if (error instanceof Error) {
-      logForDebugging(`Error processing --settings: ${errorMessage(error)}`, {
-        level: 'error',
-      })
-    }
-    return cliError(`Error processing settings: ${errorMessage(error)}`)
-  }
-}
-
-// Policy-tier settings handed down by the parent process
-function loadManagedSettingsFromFlag(managedSettingsArg: string): void {
-  const parsedJson = safeParseJSON(managedSettingsArg.trim())
-  if (
-    !parsedJson ||
-    typeof parsedJson !== 'object' ||
-    Array.isArray(parsedJson)
-  ) {
-    logForDebugging('--managed-settings ignored: invalid JSON object', {
-      level: 'warn',
-    })
-    return
-  }
-  setParentManagedSettings(parsedJson as Record<string, unknown>)
-  resetSettingsCache()
-}
-
-function loadSettingSourcesFromFlag(settingSourcesArg: string): void {
-  try {
-    const sources = parseSettingSourcesFlag(settingSourcesArg)
-    setAllowedSettingSources(sources)
-    resetSettingsCache()
-  } catch (error) {
-    if (error instanceof Error) {
-      logForDebugging(
-        `Invalid --setting-sources flag: ${errorMessage(error)}`,
-        { level: 'error' },
-      )
-    }
-    return cliError(`Error processing --setting-sources: ${errorMessage(error)}`)
-  }
-}
-
-/**
- * Parse and load settings flags early, before init()
- * This ensures settings are filtered from the start of initialization
- */
-function eagerLoadSettings(): void {
-  profileCheckpoint('eagerLoadSettings_start')
-  // Parse --settings flag early to ensure settings are loaded before init()
-  const settingsFile = eagerParseCliFlag('--settings')
-  if (settingsFile) {
-    loadSettingsFromFlag(settingsFile)
-  }
-
-  const managedSettingsArg = eagerParseCliFlag('--managed-settings')
-  if (managedSettingsArg) {
-    loadManagedSettingsFromFlag(managedSettingsArg)
-  }
-
-  // Parse --setting-sources flag early to control which sources are loaded
-  const settingSourcesArg = eagerParseCliFlag('--setting-sources')
-  if (settingSourcesArg !== undefined) {
-    loadSettingSourcesFromFlag(settingSourcesArg)
-  }
-  profileCheckpoint('eagerLoadSettings_end')
 }
 
 // Set by early argv processing when `claude open <url>` is detected (interactive mode only)
@@ -6067,7 +5950,23 @@ async function run(): Promise<CommanderCommand> {
       '--cwd <path>',
       'Show only background sessions started under <path>',
     )
-    .action(async () => {
+    .option(
+      '--permission-mode <mode>',
+      'Default permission mode for sessions dispatched from agent view',
+    )
+    .option(
+      '--dangerously-skip-permissions',
+      'Alias for --permission-mode bypassPermissions',
+    )
+    .option(
+      '--model <model>',
+      'Default model for sessions dispatched from agent view',
+    )
+    .option(
+      '--effort <level>',
+      'Default effort level for sessions dispatched from agent view',
+    )
+    .action(async options => {
       if (process.stdout.isTTY) {
         await ensureFleetGateHydrated()
         if (isAgentsFleetEnabled()) {
@@ -6079,8 +5978,40 @@ async function run(): Promise<CommanderCommand> {
             import('./screens/FleetView.js'),
             import('./ink.js'),
           ])
+          // The dispatch options are declared on the root command
+          const rootOption = (name: string): unknown =>
+            program.getOptionValue(name)
+          const rootList = (name: string): string[] => {
+            const value = rootOption(name)
+            return Array.isArray(value)
+              ? value.filter((item): item is string => typeof item === 'string')
+              : []
+          }
+          const settings = rootOption('settings')
           const root = await createRoot({ exitOnCtrlC: false })
-          await mountFleetView(root)
+          await mountFleetView(root, {
+            cwdFilter: options.cwd,
+            dispatchExtraArgs: serializeAgentsDispatchArgs(
+              resolveAgentsDispatchPaths(
+                {
+                  settings:
+                    typeof settings === 'string' ? settings : undefined,
+                  pluginDir: rootList('pluginDir'),
+                  addDir: rootList('addDir'),
+                  mcpConfig: rootList('mcpConfig'),
+                  strictMcpConfig: rootOption('strictMcpConfig') === true,
+                },
+                resolve,
+              ),
+            ),
+            dispatchDefaults: {
+              permissionMode: options.dangerouslySkipPermissions
+                ? 'bypassPermissions'
+                : options.permissionMode,
+              model: options.model,
+              effort: options.effort,
+            },
+          })
           await gracefulShutdown(0, 'other', { suppressResumeHint: true })
           return
         }

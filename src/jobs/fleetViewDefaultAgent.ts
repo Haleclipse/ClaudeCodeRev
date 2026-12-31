@@ -145,9 +145,41 @@ export async function replaceImageRefsWithPaths(
   return result
 }
 
+// The `claude agents` options every session dispatched from the view gets
+let dispatchExtraArgs: string[] = []
+
+export function setDispatchExtraArgs(args: string[]): void {
+  dispatchExtraArgs = args
+}
+
+export function getDispatchExtraArgs(): string[] {
+  return dispatchExtraArgs
+}
+
+/** The `claude agents` defaults of the sessions dispatched from the view. */
+export type DispatchDefaults = {
+  permissionMode?: string
+  model?: string
+  effort?: string
+}
+
+// The defaults as CLI arguments
+function dispatchDefaultArgs(defaults: DispatchDefaults | undefined): string[] {
+  if (!defaults) return []
+  return [
+    ...(defaults.model ? ['--model', defaults.model] : []),
+    ...(defaults.effort ? ['--effort', defaults.effort] : []),
+    ...(defaults.permissionMode && defaults.permissionMode !== 'default'
+      ? ['--permission-mode', defaults.permissionMode]
+      : []),
+  ]
+}
+
 export type DispatchResult = {
   ok: boolean
   jobId?: string
+  /** The session the job runs, which names the job when it was dispatched. */
+  sessionId?: string
   error?: string
   /** A short code for why the session did not start. */
   reason?: string
@@ -156,7 +188,8 @@ export type DispatchResult = {
 /**
  * Create a job record and start its session. With a routine and no prompt the
  * job waits for the routine's trigger. A routine job is refused when the
- * organization's policy disables routines.
+ * organization's policy disables routines. The record keeps the arguments the
+ * session is started with, so that a restart uses them too.
  */
 export async function dispatchFleetViewJob(
   agent: FleetViewAgent,
@@ -164,6 +197,7 @@ export async function dispatchFleetViewJob(
   sessionId?: string,
   cwd?: string,
   routine?: string,
+  defaults?: DispatchDefaults,
 ): Promise<DispatchResult> {
   if (routine) {
     await waitForPolicyLimitsToLoad()
@@ -175,6 +209,12 @@ export async function dispatchFleetViewJob(
   const newSessionId = sessionId ?? randomUUID(),
     short = newSessionId.slice(0, 8),
     jobCwd = cwd ?? getCwd(),
+    agentArgs = routine ? ['--routine', routine] : ['--agent', agent.name],
+    respawnFlags = [
+      ...dispatchExtraArgs,
+      ...agentArgs,
+      ...dispatchDefaultArgs(defaults),
+    ],
     jobDir = getJobDir(short)
   try {
     await mkdir(jobDir, { recursive: true })
@@ -185,6 +225,7 @@ export async function dispatchFleetViewJob(
           ? { name: routine, description: '' }
           : agent) as FleetViewAgent,
         routine,
+        respawnFlags,
         intent: prompt,
         ...(routine &&
           !prompt && {
@@ -205,8 +246,7 @@ export async function dispatchFleetViewJob(
       error: `Couldn't create the job — ${errorMessage(error)}`,
     }
   }
-  const agentArgs = routine ? ['--routine', routine] : ['--agent', agent.name],
-    argv = prompt ? [...agentArgs, '--', prompt] : agentArgs,
+  const argv = [...respawnFlags, ...(prompt ? ['--', prompt] : [])],
     startedAt = Date.now()
   let spawned = await spawnBgSession(argv, newSessionId, 'fleet', jobCwd)
   if (
@@ -238,7 +278,7 @@ export async function dispatchFleetViewJob(
   logForDebugging('[PERF:bg-dispatch-end]')
   if (spawned.rescued) logFeatureSad('fleet_view_dispatch', 'rescued')
   else logFeatureOk('fleet_view_dispatch')
-  return { ok: true, jobId: spawned.short }
+  return { ok: true, jobId: spawned.short, sessionId: newSessionId }
 }
 
 export const FLEET_VIEW_DEFAULT_AGENT = toFleetViewAgentEntry(CLAUDE_AGENT)
@@ -249,6 +289,8 @@ type SpareSession = {
   sessionId: string
   cwd: string
   ready: boolean
+  /** The dispatch defaults it was started with. */
+  defaults?: DispatchDefaults
 }
 
 let spareSession: SpareSession | null = null
@@ -272,6 +314,7 @@ export function markSpareSessionReady(sessionId: string): void {
 export async function prewarmSpareSession(
   cwd: string,
   reset = false,
+  defaults?: DispatchDefaults,
 ): Promise<void> {
   if (reset) spareDisabled = false
   if (spareSession || sparePrewarm || spareDisabled) return
@@ -286,7 +329,12 @@ export async function prewarmSpareSession(
     try {
       const spareCwd = await canonicalizePath(cwd)
       const spawned = await spawnBgSession(
-        ['--agent', FLEET_VIEW_DEFAULT_AGENT.name],
+        [
+          ...dispatchExtraArgs,
+          '--agent',
+          FLEET_VIEW_DEFAULT_AGENT.name,
+          ...dispatchDefaultArgs(defaults),
+        ],
         sessionId,
         'spare',
         spareCwd,
@@ -301,7 +349,13 @@ export async function prewarmSpareSession(
         logFeatureSad('job_spare_ensure', 'discarded_after_spawn')
         return
       }
-      spareSession = { jobId: short, sessionId, cwd: spareCwd, ready: false }
+      spareSession = {
+        jobId: short,
+        sessionId,
+        cwd: spareCwd,
+        ready: false,
+        defaults,
+      }
       logForDebugging(`[PERF:bg-spare-spawned] ${short}`)
       logFeatureOk('job_spare_ensure')
     } catch {
@@ -319,7 +373,9 @@ export async function prewarmSpareSession(
 /**
  * Turn the spare into the job for `prompt` by replying to it, then write the
  * job record over the one on disk. Without a spare, or when the reply fails,
- * the spare's job is deleted and the prompt is dispatched to a new session.
+ * the spare's job is deleted and the prompt is dispatched to a new session;
+ * when the delete cannot be confirmed, the new session gets another id and the
+ * spare's job directory is kept.
  */
 export async function claimSpareSession(
   prompt: string,
@@ -344,11 +400,18 @@ export async function claimSpareSession(
       })
       if (!removed) {
         logFeatureBad('job_claim_spare', 'job_claim_spare_delete_failed')
-        logFeatureBad('fleet_view_dispatch', 'spare_delete_failed')
-        return {
-          ok: false,
-          error: error ?? detail ?? 'Background service unreachable',
-        }
+        logForDebugging(
+          `[bg-spare] deleteJob unconfirmed (${error ?? 'unknown'}) — cold-dispatching with fresh sessionId; spare ${spare.jobId} dir preserved`,
+          { level: 'warn' },
+        )
+        return dispatchFleetViewJob(
+          FLEET_VIEW_DEFAULT_AGENT,
+          prompt,
+          undefined,
+          spare.cwd,
+          undefined,
+          spare.defaults,
+        )
       }
     }
     logFeatureSad('job_claim_spare', reason)
@@ -357,12 +420,20 @@ export async function claimSpareSession(
       prompt,
       spare?.sessionId,
       spare?.cwd,
+      undefined,
+      spare?.defaults,
     )
   }
   if (!spare) return dispatchCold('no-spare')
   const state = withPendingReply(
     createJobRecord({
       template: FLEET_VIEW_DEFAULT_AGENT,
+      respawnFlags: [
+        ...dispatchExtraArgs,
+        '--agent',
+        FLEET_VIEW_DEFAULT_AGENT.name,
+        ...dispatchDefaultArgs(spare.defaults),
+      ],
       intent: prompt,
       sessionId: spare.sessionId,
       cwd: spare.cwd,
@@ -385,7 +456,7 @@ export async function claimSpareSession(
   logForDebugging('[PERF:bg-claim-end]')
   logFeatureOk('job_claim_spare')
   logFeatureOk('fleet_view_dispatch')
-  return { ok: true, jobId: spare.jobId }
+  return { ok: true, jobId: spare.jobId, sessionId: spare.sessionId }
 }
 
 /** Stop pre-warming and delete the spare. */
