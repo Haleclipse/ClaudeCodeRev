@@ -2145,18 +2145,6 @@ function sanitizeErrorToolResultContent(
 }
 
 /**
- * The block types to strip for an API error message that keeps the raw API
- * error; a JSON error body is left to the text lookup
- */
-function getStripTargetsFromErrorDetails(
-  msg: AssistantMessage,
-): Set<string> | undefined {
-  if (!msg.errorDetails) return
-  if (msg.errorDetails.startsWith('{')) return
-  return getRejectedMediaTypes(msg.errorDetails)
-}
-
-/**
  * Map from synthetic API error text → block types to strip from the meta user
  * message or tool result message that preceded the error.
  */
@@ -2170,6 +2158,18 @@ function getErrorToBlockTypes(): Record<string, Set<string>> {
     [getMediaRemovedErrorMessage('image')]: new Set(['image']),
     [getMediaRemovedErrorMessage('document')]: new Set(['document']),
   }
+}
+
+/**
+ * The block types to strip for an API error message that keeps the raw API
+ * error; a JSON error body is left to the text lookup
+ */
+function getStripTargetsFromErrorDetails(
+  msg: AssistantMessage,
+): Set<string> | undefined {
+  if (!msg.errorDetails) return
+  if (msg.errorDetails.startsWith('{')) return
+  return getRejectedMediaTypes(msg.errorDetails)
 }
 
 // Whether a user message holds a tool_result whose content includes a block of

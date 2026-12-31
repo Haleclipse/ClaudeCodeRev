@@ -280,6 +280,39 @@ function getPrecompute(
   return precomputes.get(precomputeKey(agentId))
 }
 
+// Like consumePrecompute (below), for another agent's entry, which stays in place
+async function borrowPrecompute(
+  key: string,
+  signal: AbortSignal,
+): Promise<{
+  ready: ReadyEntry
+  statusAtPTL: PrecomputeEntry['status']
+} | null> {
+  const entry = precomputes.get(key)
+  if (entry === undefined || signal.aborted) return null
+  const statusAtPTL = entry.status
+  if (entry.status === 'pending') {
+    logForDebugging(`precomputed compact: awaiting borrowed in-flight (${key})`)
+    const turnAborted = await Promise.race([
+      entry.settled.then(() => false),
+      new Promise<boolean>(resolve => {
+        signal.addEventListener('abort', () => resolve(true), { once: true })
+      }),
+    ])
+    if (turnAborted) {
+      logForDebugging(
+        `precomputed compact: turn aborted while borrowing (${key}) — leaving entry`,
+      )
+      return null
+    }
+  }
+  const current = precomputes.get(key)
+  logForDebugging(
+    `precomputed compact: borrowed (${key}, ${current?.status ?? 'gone'})`,
+  )
+  return current?.status === 'ready' ? { ready: current, statusAtPTL } : null
+}
+
 // Takes the entry out, first waiting for a running summary. An abort of the
 // turn while waiting leaves the entry in place.
 async function consumePrecompute(
@@ -312,39 +345,6 @@ async function consumePrecompute(
   precomputes.delete(key)
   logForDebugging(
     `precomputed compact: consumed (${key}, ${current?.status ?? 'gone'})`,
-  )
-  return current?.status === 'ready' ? { ready: current, statusAtPTL } : null
-}
-
-// Like consumePrecompute, for another agent's entry, which stays in place
-async function borrowPrecompute(
-  key: string,
-  signal: AbortSignal,
-): Promise<{
-  ready: ReadyEntry
-  statusAtPTL: PrecomputeEntry['status']
-} | null> {
-  const entry = precomputes.get(key)
-  if (entry === undefined || signal.aborted) return null
-  const statusAtPTL = entry.status
-  if (entry.status === 'pending') {
-    logForDebugging(`precomputed compact: awaiting borrowed in-flight (${key})`)
-    const turnAborted = await Promise.race([
-      entry.settled.then(() => false),
-      new Promise<boolean>(resolve => {
-        signal.addEventListener('abort', () => resolve(true), { once: true })
-      }),
-    ])
-    if (turnAborted) {
-      logForDebugging(
-        `precomputed compact: turn aborted while borrowing (${key}) — leaving entry`,
-      )
-      return null
-    }
-  }
-  const current = precomputes.get(key)
-  logForDebugging(
-    `precomputed compact: borrowed (${key}, ${current?.status ?? 'gone'})`,
   )
   return current?.status === 'ready' ? { ready: current, statusAtPTL } : null
 }
