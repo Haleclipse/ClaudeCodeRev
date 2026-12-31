@@ -805,12 +805,14 @@ export async function uninstallPluginOp(
  * @param enabled true to enable, false to disable
  * @param scope Optional scope. If not provided, auto-detects the most specific
  *   scope where the plugin is mentioned in settings.
+ * @param _options `bypassDependentsBlock` is not read
  * @returns Result indicating success/failure
  */
 export async function setPluginEnabledOp(
   plugin: string,
   enabled: boolean,
   scope?: InstallableScope,
+  _options?: { bypassDependentsBlock?: boolean },
 ): Promise<PluginOperationResult> {
   const operation = enabled ? 'enable' : 'disable'
   const { marketplace } = parsePluginIdentifier(plugin)
@@ -1017,12 +1019,14 @@ export async function setPluginEnabledOp(
   }
 
   // ── ACTION: write settings ──
-  const { error } = updateSettingsForSource(settingSource, {
-    enabledPlugins: {
-      ...getSettingsForSource(settingSource)?.enabledPlugins,
-      [pluginId]: enabled,
-    },
-  })
+  // Dependencies to enable along with the plugin; nothing fills the list
+  const alsoEnabled: string[] = []
+  const enabledPlugins = {
+    ...getSettingsForSource(settingSource)?.enabledPlugins,
+    [pluginId]: enabled,
+    ...Object.fromEntries(alsoEnabled.map(id => [id, true])),
+  }
+  const { error } = updateSettingsForSource(settingSource, { enabledPlugins })
   if (error) {
     return {
       success: false,
@@ -1034,9 +1038,13 @@ export async function setPluginEnabledOp(
 
   const { name: pluginName } = parsePluginIdentifier(pluginId)
   const depWarn = formatReverseDependentsSuffix(reverseDependents)
+  const alsoEnabledNote =
+    alsoEnabled.length > 0
+      ? ` (also enabled ${alsoEnabled.length} ${plural(alsoEnabled.length, 'dependency', 'dependencies')}: ${alsoEnabled.map(id => parsePluginIdentifier(id).name).join(', ')})`
+      : ''
   return {
     success: true,
-    message: `Successfully ${operation}d plugin: ${pluginName} (scope: ${resolvedScope})${depWarn}`,
+    message: `Successfully ${operation}d plugin: ${pluginName} (scope: ${resolvedScope})${depWarn}${alsoEnabledNote}`,
     pluginId,
     pluginName,
     scope: resolvedScope,
@@ -1088,7 +1096,9 @@ export async function disableAllPluginsOp(): Promise<PluginOperationResult> {
   const errors: string[] = []
 
   for (const [pluginId] of enabledPlugins) {
-    const result = await setPluginEnabledOp(pluginId, false)
+    const result = await setPluginEnabledOp(pluginId, false, undefined, {
+      bypassDependentsBlock: true,
+    })
     if (result.success) {
       disabled.push(pluginId)
     } else {

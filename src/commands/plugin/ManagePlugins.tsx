@@ -1324,12 +1324,20 @@ export function ManagePlugins({
           })()
         } else {
           newPending.set(pluginId, isEnabled ? 'will-disable' : 'will-enable')
+          setProcessError(null)
           void (async () => {
             try {
-              if (isEnabled) {
-                await disablePluginOp(pluginId)
-              } else {
-                await enablePluginOp(pluginId)
+              const result = isEnabled
+                ? await disablePluginOp(pluginId)
+                : await enablePluginOp(pluginId)
+              if (!result.success) {
+                setPendingToggles(prev => {
+                  const next = new Map(prev)
+                  next.delete(pluginId)
+                  return next
+                })
+                setProcessError(result.message)
+                return
               }
               clearAllCaches()
             } catch (err) {
@@ -2799,6 +2807,13 @@ export function ManagePlugins({
           </Byline>
         </Text>
       </Box>
+
+      {/* Why a toggle was undone */}
+      {processError && (
+        <Box marginTop={1} marginLeft={1}>
+          <ErrorText error={processError} />
+        </Box>
+      )}
 
       {/* Reload disclaimer for plugin changes */}
       {pendingToggles.size > 0 && (
