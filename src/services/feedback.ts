@@ -13,6 +13,7 @@ import { join } from 'path'
 import {
   getLastAPIRequest,
   getLastCancelledAPIMessageId,
+  getOriginalCwd,
 } from '../bootstrap/state.js'
 import { getOauthConfig } from '../constants/oauth.js'
 import { SYNTHETIC_MODEL } from '../constants/messages.js'
@@ -217,6 +218,61 @@ async function loadDebugLogTail(): Promise<string | null> {
   }
 }
 
+// Everything a report gathers from disk and the environment: the transcripts,
+// git state, terminal details and the ids of the latest reply
+async function collectFeedbackContext({
+  messages,
+  backgroundTasks = {},
+  diskSubagentTranscripts,
+  scope = 'session',
+  maxRawTranscriptBytes,
+}: {
+  messages: Message[]
+  backgroundTasks?: BackgroundTasks
+  diskSubagentTranscripts: ReturnType<
+    typeof loadAllSubagentTranscriptsFromDisk
+  >
+  scope?: FeedbackScope
+  maxRawTranscriptBytes?: number
+}) {
+  const transcriptPath = getTranscriptPath()
+  const [diskTranscripts, sessionTranscripts, isGit, head] = await Promise.all([
+    diskSubagentTranscripts,
+    collectSessionTranscripts({
+      transcriptPath,
+      scope,
+      maxRawTranscriptBytes,
+    }),
+    getIsGit(),
+    getHead(),
+  ])
+  const teammateTranscripts =
+    extractTeammateTranscriptsFromTasks(backgroundTasks)
+  const subagentTranscripts = { ...diskTranscripts, ...teammateTranscripts }
+  const teammateIds = new Set(Object.keys(teammateTranscripts))
+  // The IDs of the latest reply that came from the model
+  const lastAssistantMessage = messages.findLast(
+    (message): message is AssistantMessage =>
+      message.type === 'assistant' && message.message.model !== SYNTHETIC_MODEL,
+  )
+
+  return {
+    transcriptPath,
+    rawTranscriptJsonl: sessionTranscripts.rawTranscriptJsonl,
+    recentSessionTranscripts: sessionTranscripts.recentSessionTranscripts,
+    subagentTranscripts,
+    teammateIds,
+    isGit,
+    commitSha: head || null,
+    workingDirectory: getOriginalCwd(),
+    platform: env.platform,
+    terminal: env.terminal,
+    version: MACRO.VERSION,
+    latestAssistantMessageId: lastAssistantMessage?.requestId ?? null,
+    latestAssistantAPIMessageId: lastAssistantMessage?.message.id ?? null,
+  }
+}
+
 async function buildFeedbackData({
   messages,
   description,
@@ -230,55 +286,42 @@ async function buildFeedbackData({
   scope?: FeedbackScope
   backgroundTasks?: BackgroundTasks
 }) {
-  // The IDs of the latest reply that came from the model
-  const lastAssistantMessage = messages.findLast(
-    (message): message is AssistantMessage =>
-      message.type === 'assistant' && message.message.model !== SYNTHETIC_MODEL,
-  )
-  const lastAssistantMessageId = lastAssistantMessage?.requestId ?? null
-  const lastAssistantAPIMessageId = lastAssistantMessage?.message.id ?? null
-
-  const [diskTranscripts, sessionTranscripts, debugLog, isGit, head] =
-    await Promise.all([
-      loadAllSubagentTranscriptsFromDisk(),
-      collectSessionTranscripts({
-        transcriptPath: getTranscriptPath(),
-        scope,
-        maxRawTranscriptBytes: RAW_TRANSCRIPT_TAIL_BYTES,
-      }),
-      loadDebugLogTail(),
-      getIsGit(),
-      getHead(),
-    ])
-  const teammateTranscripts =
-    extractTeammateTranscriptsFromTasks(backgroundTasks)
-  const subagentTranscripts = { ...diskTranscripts, ...teammateTranscripts }
+  const [context, debugLog] = await Promise.all([
+    collectFeedbackContext({
+      messages,
+      backgroundTasks,
+      diskSubagentTranscripts: loadAllSubagentTranscriptsFromDisk(),
+      scope,
+      maxRawTranscriptBytes: RAW_TRANSCRIPT_TAIL_BYTES,
+    }),
+    loadDebugLogTail(),
+  ])
 
   return {
-    latestAssistantMessageId: lastAssistantMessageId,
-    latestAssistantAPIMessageId: lastAssistantAPIMessageId,
+    latestAssistantMessageId: context.latestAssistantMessageId,
+    latestAssistantAPIMessageId: context.latestAssistantAPIMessageId,
     lastInterruptedAssistantAPIMessageId: getLastCancelledAPIMessageId(),
     message_count: messages.length,
     datetime: new Date().toISOString(),
     description,
     surface,
     scope,
-    platform: env.platform,
-    gitRepo: isGit,
-    commitSha: head || null,
-    terminal: env.terminal,
-    version: MACRO.VERSION,
+    platform: context.platform,
+    gitRepo: context.isGit,
+    commitSha: context.commitSha,
+    terminal: context.terminal,
+    version: context.version,
     transcript: normalizeMessagesForAPI(messages),
     errors: getSanitizedErrorLogs(),
     lastApiRequest: getLastAPIRequest(),
-    ...(Object.keys(subagentTranscripts).length > 0 && {
-      subagentTranscripts,
+    ...(Object.keys(context.subagentTranscripts).length > 0 && {
+      subagentTranscripts: context.subagentTranscripts,
     }),
-    ...(sessionTranscripts.rawTranscriptJsonl && {
-      rawTranscriptJsonl: sessionTranscripts.rawTranscriptJsonl,
+    ...(context.rawTranscriptJsonl && {
+      rawTranscriptJsonl: context.rawTranscriptJsonl,
     }),
-    ...(sessionTranscripts.recentSessionTranscripts && {
-      recentSessionTranscripts: sessionTranscripts.recentSessionTranscripts,
+    ...(context.recentSessionTranscripts && {
+      recentSessionTranscripts: context.recentSessionTranscripts,
     }),
     ...(debugLog && { debugLog }),
   }
