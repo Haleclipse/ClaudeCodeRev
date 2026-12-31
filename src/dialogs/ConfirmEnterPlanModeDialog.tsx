@@ -1,7 +1,6 @@
 /**
  * The enter plan mode dialog of the dialog channel
- * (`permission_enter_plan_mode`); its content matches
- * EnterPlanModePermissionRequest.
+ * (`permission_enter_plan_mode`).
  */
 import * as React from 'react'
 import { handlePlanModeTransition } from '../bootstrap/state.js'

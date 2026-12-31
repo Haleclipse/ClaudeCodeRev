@@ -1,7 +1,5 @@
 /**
- * The Bash permission dialog of the dialog channel (`permission_bash`); its
- * content matches BashPermissionRequest, without the debug panel and the
- * permission explainer.
+ * The Bash permission dialog of the dialog channel (`permission_bash`).
  */
 import { feature } from 'bun:bundle'
 import * as React from 'react'

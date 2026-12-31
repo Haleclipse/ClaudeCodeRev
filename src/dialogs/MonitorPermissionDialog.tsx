@@ -1,6 +1,6 @@
 /**
  * The Monitor permission dialog of the dialog channel
- * (`permission_monitor`); its content matches MonitorPermissionRequest.
+ * (`permission_monitor`).
  */
 import * as React from 'react'
 import { PermissionDialog } from '../components/permissions/PermissionDialog.js'

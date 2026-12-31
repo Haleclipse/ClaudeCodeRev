@@ -1,6 +1,6 @@
 /**
  * The generic permission dialog of the dialog channel
- * (`permission_prompt`); its content matches FallbackPermissionRequest.
+ * (`permission_prompt`).
  */
 import * as React from 'react'
 import { useMemo } from 'react'

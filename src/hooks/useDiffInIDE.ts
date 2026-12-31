@@ -1,14 +1,11 @@
-import { randomUUID } from 'crypto'
-import { basename } from 'path'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from 'src/services/analytics/index.js'
-import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
+// Side-effect import; no visible usage.
+import 'react'
+// Side-effect import; no visible usage.
+import 'src/services/analytics/index.js'
+// Side-effect import; no visible usage.
+import 'src/services/analytics/metadata.js'
 import { readFileSync } from 'src/utils/fileRead.js'
 import { expandPath } from 'src/utils/path.js'
-import type { PermissionOption } from '../components/permissions/FilePermissionDialog/permissionOptions.js'
 import {
   logFeatureOk,
   logFeatureSad,
@@ -37,161 +34,6 @@ import {
 import { WindowsToWSLConverter } from '../utils/idePathConversion.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
-
-type Props = {
-  onChange(
-    option: PermissionOption,
-    input: {
-      file_path: string
-      edits: FileEdit[]
-    },
-  ): void
-  toolUseContext: ToolUseContext
-  filePath: string
-  edits: FileEdit[]
-  editMode: 'single' | 'multiple'
-  toolName: string
-}
-
-export function useDiffInIDE({
-  onChange,
-  toolUseContext,
-  filePath,
-  edits,
-  editMode,
-  toolName,
-}: Props): {
-  closeTabInIDE: () => void
-  showingDiffInIDE: boolean
-  ideName: string
-  hasError: boolean
-} {
-  const isUnmounted = useRef(false)
-  const [hasError, setHasError] = useState(false)
-
-  const sha = useMemo(() => randomUUID().slice(0, 6), [])
-  const tabName = useMemo(
-    () => `✻ [Claude Code] ${basename(filePath)} (${sha}) ⧉`,
-    [filePath, sha],
-  )
-
-  const shouldShowDiffInIDE =
-    hasAccessToIDEExtensionDiffFeature(toolUseContext.options.mcpClients) &&
-    getGlobalConfig().diffTool === 'auto' &&
-    // Diffs should only be for file edits.
-    // File writes may come through here but are not supported for diffs.
-    !filePath.endsWith('.ipynb')
-
-  const ideName =
-    getConnectedIdeName(toolUseContext.options.mcpClients) ?? 'IDE'
-
-  async function showDiff(): Promise<void> {
-    if (!shouldShowDiffInIDE) {
-      return
-    }
-
-    try {
-      logEvent('tengu_ext_will_show_diff', {})
-
-      const { oldContent, newContent } = await showDiffInIDE(
-        filePath,
-        edits,
-        toolUseContext,
-        tabName,
-      )
-      // Skip if component has been unmounted
-      if (isUnmounted.current) {
-        return
-      }
-
-      const newEdits = computeEditsFromContents(
-        filePath,
-        oldContent,
-        newContent,
-        editMode,
-      )
-      const eventData = {
-        ideName:
-          ideName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        toolName: sanitizeToolNameForAnalytics(toolName),
-        editCount: edits.length,
-        isNewFile: oldContent === '',
-      }
-
-      if (newEdits.length === 0) {
-        // No changes -- edit was rejected (eg. reverted)
-        logEvent('tengu_ext_diff_rejected', eventData)
-        logFeatureOk('ide_diff_view')
-        // We close the tab here because 'no' no longer auto-closes
-        const ideClient = getConnectedIdeClient(
-          toolUseContext.options.mcpClients,
-        )
-        if (ideClient) {
-          // Close the tab in the IDE
-          await closeTabInIDE(tabName, ideClient)
-        }
-        onChange(
-          { type: 'reject' },
-          {
-            file_path: filePath,
-            edits: edits,
-          },
-        )
-        return
-      }
-
-      // File was modified - edit was accepted
-      logEvent('tengu_ext_diff_accepted', eventData)
-      logFeatureOk('ide_diff_view')
-      onChange(
-        { type: 'accept-once' },
-        {
-          file_path: filePath,
-          edits: newEdits,
-        },
-      )
-    } catch (error) {
-      // An abandoned diff is not a failure
-      if (
-        isUnmounted.current ||
-        toolUseContext.abortController.signal.aborted
-      ) {
-        return
-      }
-      logForDebugging(
-        `IDE diff view failed: ${error instanceof Error ? error.message : String(error)}`,
-        { level: 'error' },
-      )
-      logFeatureSad('ide_diff_view', 'ide_diff_view_failed')
-      setHasError(true)
-    }
-  }
-
-  useEffect(() => {
-    void showDiff()
-
-    // Set flag on unmount
-    return () => {
-      isUnmounted.current = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  return {
-    closeTabInIDE() {
-      const ideClient = getConnectedIdeClient(toolUseContext.options.mcpClients)
-
-      if (!ideClient) {
-        return Promise.resolve()
-      }
-
-      return closeTabInIDE(tabName, ideClient)
-    },
-    showingDiffInIDE: shouldShowDiffInIDE && !hasError,
-    ideName: ideName,
-    hasError,
-  }
-}
 
 /**
  * Re-computes the edits from the old and new contents. This is necessary

@@ -1,7 +1,6 @@
 /**
  * The PowerShell permission dialog of the dialog channel
- * (`permission_powershell`); its content matches PowerShellPermissionRequest,
- * without the debug panel and the permission explainer.
+ * (`permission_powershell`).
  */
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

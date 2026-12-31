@@ -1,7 +1,6 @@
 /**
  * The file permission dialog of the dialog channel (`permission_file`), for
- * the file tools and sed in-place edits; its content matches
- * FilePermissionDialog.
+ * the file tools and sed in-place edits.
  */
 import { relative } from 'path'
 import * as React from 'react'

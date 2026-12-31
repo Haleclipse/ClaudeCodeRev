@@ -1,6 +1,5 @@
 /**
- * The Skill permission dialog of the dialog channel (`permission_skill`); its
- * content matches SkillPermissionRequest.
+ * The Skill permission dialog of the dialog channel (`permission_skill`).
  */
 import * as React from 'react'
 import { getOriginalCwd } from '../bootstrap/state.js'

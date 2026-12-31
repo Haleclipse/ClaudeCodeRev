@@ -1,7 +1,6 @@
 /**
  * The AskUserQuestion dialog of the dialog channel
- * (`permission_ask_user_question`); its content matches
- * AskUserQuestionPermissionRequest.
+ * (`permission_ask_user_question`).
  */
 import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import * as React from 'react'
