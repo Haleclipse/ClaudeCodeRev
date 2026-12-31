@@ -80,6 +80,12 @@ export const SDKControlInitializeRequestSchema = lazySchema(() =>
         .describe(
           '@internal Additional system prompt appended to every Task-tool subagent (and propagated to nested subagents). Gated by CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT.',
         ),
+      toolAliases: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe(
+          'Map of tool-name aliases applied before name resolution. When the model emits a tool_use whose name is a key in this map, the tool execution path resolves the mapped name instead. Single-hop (no chains). See Options.toolAliases.',
+        ),
       excludeDynamicSections: z
         .boolean()
         .optional()
@@ -827,10 +833,10 @@ export const SDKControlSubmitFeedbackRequestSchema = lazySchema(() =>
       subtype: z.literal('submit_feedback'),
       description: z.string(),
       surface: z
-        .enum(['cli', 'ccd', 'ccr', 'sdk'])
+        .enum(['cli', 'ccd', 'ccr', 'sdk', 'cowork'])
         .optional()
         .describe(
-          "Where the feedback flow was initiated. Stamped into the POST body and tengu_bug_report_* analytics so the triage pipeline can distinguish CCD/CCR reports from terminal reports landing in the same claude_cli_feedback table. Defaults to 'sdk'.",
+          "Where the feedback flow was initiated. Stamped into the POST body and tengu_bug_report_* analytics so the triage pipeline can distinguish CCD/CCR/Cowork reports from terminal reports landing in the same claude_cli_feedback table. Defaults to 'sdk'.",
         ),
     })
     .describe(

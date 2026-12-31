@@ -28,6 +28,7 @@ export type QueryInitConfig = {
   appendSystemPrompt?: string
   planModeInstructions?: string
   appendSubagentSystemPrompt?: string
+  toolAliases?: Record<string, string>
   excludeDynamicSections?: boolean
   agents?: Record<string, AgentDefinition>
   title?: string
@@ -503,6 +504,7 @@ export class Query implements AsyncIterator<any, void> {
       appendSystemPrompt: this.initConfig?.appendSystemPrompt,
       planModeInstructions: this.initConfig?.planModeInstructions,
       appendSubagentSystemPrompt: this.initConfig?.appendSubagentSystemPrompt,
+      toolAliases: this.initConfig?.toolAliases,
       excludeDynamicSections: this.initConfig?.excludeDynamicSections,
       agents: this.initConfig?.agents,
       title: this.initConfig?.title,

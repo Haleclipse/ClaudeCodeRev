@@ -34,27 +34,29 @@ export const RESERVED_WORKSPACE_MCP_SERVER_NAME = 'workspace'
 export const WORKSPACE_BASH_TOOL_NAME = `mcp__${RESERVED_WORKSPACE_MCP_SERVER_NAME}__bash`
 export const WORKSPACE_WEB_FETCH_TOOL_NAME = `mcp__${RESERVED_WORKSPACE_MCP_SERVER_NAME}__web_fetch`
 
-// MCP tools that stand in for a built-in tool: tool-wide deny/ask rules (other
-// than those passed on the command line) and hook matchers for the built-in
-// name also cover them
-const PROXY_TOOL_ALIASES: Record<string, string[]> = {
-  Bash: [WORKSPACE_BASH_TOOL_NAME],
-  WebFetch: [WORKSPACE_WEB_FETCH_TOOL_NAME],
+/** A tool name followed by the tool the SDK `toolAliases` map points it at */
+export function expandToolAliases(
+  toolName: string,
+  toolAliases?: Record<string, string>,
+): string[] {
+  const target =
+    toolAliases && Object.hasOwn(toolAliases, toolName)
+      ? toolAliases[toolName]
+      : undefined
+  return target !== undefined && target !== toolName
+    ? [toolName, target]
+    : [toolName]
 }
 
-/** A tool name followed by the MCP tools that stand in for it */
-export function expandProxyToolNames(toolName: string): string[] {
-  const proxies = Object.hasOwn(PROXY_TOOL_ALIASES, toolName)
-    ? PROXY_TOOL_ALIASES[toolName]
-    : undefined
-  return proxies ? [toolName, ...proxies] : [toolName]
-}
-
-/** Built-in tool names that the given MCP tool stands in for */
-export function getProxiedToolNames(proxyToolName: string): string[] {
+/** Alias names that the SDK `toolAliases` map points at the given tool */
+export function getProxiedToolNames(
+  toolName: string,
+  toolAliases?: Record<string, string>,
+): string[] {
+  if (!toolAliases) return []
   const result: string[] = []
-  for (const [toolName, proxies] of Object.entries(PROXY_TOOL_ALIASES)) {
-    if (proxies.includes(proxyToolName)) result.push(toolName)
+  for (const [alias, target] of Object.entries(toolAliases)) {
+    if (target === toolName) result.push(alias)
   }
   return result
 }

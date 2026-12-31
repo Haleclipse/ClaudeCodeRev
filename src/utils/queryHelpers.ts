@@ -353,7 +353,11 @@ export async function* handleOrphanedPermission(
   const toolName = toolUseBlock.name
   const toolInput = toolUseBlock.input
 
-  const toolDefinition = findToolByName(tools, toolName)
+  const toolDefinition = findToolByName(
+    tools,
+    toolName,
+    processUserInputContext.options.toolAliases,
+  )
   if (!toolDefinition) {
     logForDebugging(
       `handleOrphanedPermission: dropping orphaned permission for toolUseID=${toolUseID} — tool "${toolName}" not found in active tools (${tools.length} available)`,

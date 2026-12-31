@@ -76,6 +76,7 @@ export type {
 }
 
 import type { SpinnerMode } from './components/Spinner.js'
+import type { CompactEvent } from './services/api/loopEvents.js'
 import type { QuerySource } from './constants/querySource.js'
 import type { SDKStatus } from './entrypoints/agentSdkTypes.js'
 import type { ReplContext, AppState } from './state/AppStateStore.js'
@@ -139,6 +140,8 @@ export type ToolPermissionContext = DeepImmutable<{
   alwaysAskRules: ToolPermissionRulesBySource
   isBypassPermissionsModeAvailable: boolean
   isAutoModeAvailable?: boolean
+  /** Tool-name aliases from the SDK `initialize` request */
+  toolAliases?: Record<string, string>
   strippedDangerousRules?: ToolPermissionRulesBySource
   /** When true, permission prompts are auto-denied (e.g., background agents that can't show UI) */
   shouldAvoidPermissionPrompts?: boolean
@@ -223,6 +226,8 @@ export type ToolUseContext = {
     refreshMcpClients?: () => MCPServerConnection[]
     /** Set from the SDK `initialize` request: synchronous subagents also report their text and thinking blocks as progress */
     forwardSubagentText?: boolean
+    /** Tool-name aliases from the SDK `initialize` request, applied before name resolution */
+    toolAliases?: Record<string, string>
     /** Skill invoked in this turn (Skill tool or slash command) */
     activeSkill?: string
     /** Skill that was active when this subagent was spawned */
@@ -326,6 +331,10 @@ export type ToolUseContext = {
    *  starts and an 'end' entry with its output token count; `id` pairs them. */
   pushApiMetricsEntry?: (entry: ApiMetricsEvent & { id: string }) => void
   setStreamMode?: (mode: SpinnerMode) => void
+  /** Compaction progress, SDK status, stream mode and response length events */
+  onCompactEvent?: (event: CompactEvent) => void
+  /** A fork's key for borrowing the parent's precomputed compaction */
+  precomputeSourceKey?: string
   onCompactProgress?: (event: CompactProgressEvent) => void
   setSDKStatus?: (
     status: SDKStatus,
@@ -503,9 +512,21 @@ function buildToolLookup(tools: Tools): Map<string, Tool> {
 }
 
 /**
- * Finds a tool by name or alias from a list of tools.
+ * Finds a tool by name or alias from a list of tools. A name that is a key of
+ * `toolAliases` (the SDK alias map) is looked up as its target instead.
  */
-export function findToolByName(tools: Tools, name: string): Tool | undefined {
+export function findToolByName(
+  tools: Tools,
+  name: string,
+  toolAliases?: Record<string, string>,
+): Tool | undefined {
+  const target =
+    toolAliases && Object.hasOwn(toolAliases, name)
+      ? toolAliases[name]
+      : undefined
+  if (target !== undefined && target !== name) {
+    return findToolByName(tools, target)
+  }
   const lookup = toolLookupsByList.get(tools)
   if (lookup) return lookup.get(name)
   if (searchedToolLists.has(tools)) {

@@ -517,6 +517,7 @@ function buildQuery(
     appendSystemPrompt,
     planModeInstructions: rest.planModeInstructions,
     appendSubagentSystemPrompt: rest.appendSubagentSystemPrompt,
+    toolAliases: rest.toolAliases,
     excludeDynamicSections,
     agents,
     title: rest.title,

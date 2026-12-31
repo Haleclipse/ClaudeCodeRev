@@ -197,6 +197,8 @@ export type QueryEngineConfig = {
   appendSystemPrompt?: string
   planModeInstructions?: string
   appendSubagentSystemPrompt?: string
+  /** Tool-name aliases from the SDK `initialize` request */
+  toolAliases?: Record<string, string>
   excludeDynamicSections?: boolean
   userSpecifiedModel?: string
   fallbackModel?: string
@@ -310,6 +312,7 @@ export class QueryEngine {
       appendSystemPrompt,
       planModeInstructions,
       appendSubagentSystemPrompt,
+      toolAliases,
       excludeDynamicSections,
       userSpecifiedModel,
       fallbackModel,
@@ -489,6 +492,7 @@ export class QueryEngine {
         appendSystemPrompt,
         planModeInstructions,
         appendSubagentSystemPrompt,
+        toolAliases,
         agentDefinitions: {
           activeAgents: agents,
           allAgents: [],
@@ -556,7 +560,11 @@ export class QueryEngine {
           return { ...prev, attribution: updated }
         })
       },
-      setSDKStatus,
+      onCompactEvent: event => {
+        if (event.type === 'sdk_status') {
+          setSDKStatus?.(event.status, event.metadata)
+        }
+      },
     }
 
     // Handle orphaned permission (only once per engine lifetime)
@@ -577,7 +585,7 @@ export class QueryEngine {
     // again, the turn ends right here with stop_reason "tool_deferred".
     if (deferredToolUse && !this.hasHandledDeferredToolResume) {
       this.hasHandledDeferredToolResume = true
-      if (!findToolByName(tools, deferredToolUse.toolName)) {
+      if (!findToolByName(tools, deferredToolUse.toolName, toolAliases)) {
         logForDebugging(
           `Deferred tool resume: tool '${deferredToolUse.toolName}' is no longer available (MCP server disconnected or tool removed)`,
           { level: 'warn' },
@@ -817,6 +825,7 @@ export class QueryEngine {
         appendSystemPrompt,
         planModeInstructions,
         appendSubagentSystemPrompt,
+        toolAliases,
         theme: resolveThemeSetting(getConfigSetting('theme', 'dark').value),
         agentDefinitions: {
           activeAgents: agents,
@@ -873,7 +882,11 @@ export class QueryEngine {
       getFileHistoryState: processUserInputContext.getFileHistoryState,
       applyFileHistoryOp: processUserInputContext.applyFileHistoryOp,
       applyAttributionOp: processUserInputContext.applyAttributionOp,
-      setSDKStatus,
+      onCompactEvent: event => {
+        if (event.type === 'sdk_status') {
+          setSDKStatus?.(event.status, event.metadata)
+        }
+      },
     }
 
     headlessProfilerCheckpoint('before_skills_plugins')
@@ -1731,6 +1744,10 @@ export class QueryEngine {
       api_error_status: apiErrorStatus,
       duration_ms: Date.now() - startTime,
       duration_api_ms: getTotalAPIDuration(),
+      ttft_ms:
+        !isApiError && firstAssistantMessageAt
+          ? firstAssistantMessageAt - startTime
+          : undefined,
       num_turns: turnCount,
       result: textResult,
       stop_reason: lastStopReason,
@@ -1836,6 +1853,7 @@ export async function* ask({
   appendSystemPrompt,
   planModeInstructions,
   appendSubagentSystemPrompt,
+  toolAliases,
   excludeDynamicSections,
   userSpecifiedModel,
   fallbackModel,
@@ -1880,6 +1898,7 @@ export async function* ask({
   appendSystemPrompt?: string
   planModeInstructions?: string
   appendSubagentSystemPrompt?: string
+  toolAliases?: Record<string, string>
   excludeDynamicSections?: boolean
   userSpecifiedModel?: string
   fallbackModel?: string
@@ -1923,6 +1942,7 @@ export async function* ask({
     appendSystemPrompt,
     planModeInstructions,
     appendSubagentSystemPrompt,
+    toolAliases,
     excludeDynamicSections,
     userSpecifiedModel,
     fallbackModel,

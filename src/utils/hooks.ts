@@ -121,7 +121,7 @@ import {
   normalizeLegacyToolName,
   getLegacyToolNames,
   permissionRuleValueFromString,
-  expandProxyToolNames,
+  expandToolAliases,
   getProxiedToolNames,
 } from './permissions/permissionRuleParser.js'
 import { logError } from './log.js'
@@ -1528,9 +1528,15 @@ async function execCommandHook(
  *   - Simple string for exact match (e.g., 'Write')
  *   - Pipe-separated list for multiple exact matches (e.g., 'Write|Edit')
  *   - Regex pattern (e.g., '^Write.*', '.*', '^(Write|Edit)$')
+ * @param toolAliases The SDK `toolAliases` map, so that a matcher naming an
+ *   alias also covers the tool it points at
  * @returns true if the query matches the pattern
  */
-function matchesPattern(matchQuery: string, matcher: string): boolean {
+function matchesPattern(
+  matchQuery: string,
+  matcher: string,
+  toolAliases?: Record<string, string>,
+): boolean {
   if (!matcher || matcher === '*') {
     return true
   }
@@ -1540,13 +1546,16 @@ function matchesPattern(matchQuery: string, matcher: string): boolean {
     if (matcher.includes('|')) {
       const patterns = matcher
         .split('|')
-        .flatMap(p => expandProxyToolNames(normalizeLegacyToolName(p.trim())))
+        .flatMap(p =>
+          expandToolAliases(normalizeLegacyToolName(p.trim()), toolAliases),
+        )
       return patterns.includes(matchQuery)
     }
     // Simple exact match
-    return expandProxyToolNames(normalizeLegacyToolName(matcher)).includes(
-      matchQuery,
-    )
+    return expandToolAliases(
+      normalizeLegacyToolName(matcher),
+      toolAliases,
+    ).includes(matchQuery)
   }
 
   // Otherwise treat as regex
@@ -1561,8 +1570,8 @@ function matchesPattern(matchQuery: string, matcher: string): boolean {
         return true
       }
     }
-    // And against the built-in names a proxy tool stands in for
-    for (const toolName of getProxiedToolNames(matchQuery)) {
+    // And against the alias names that point at this tool
+    for (const toolName of getProxiedToolNames(matchQuery, toolAliases)) {
       if (regex.test(toolName)) {
         return true
       }
@@ -1907,10 +1916,12 @@ export async function getMatchingHooks(
     })
 
     // Extract hooks with their plugin context (if any)
+    const toolAliases = appState?.toolPermissionContext.toolAliases
     const filteredMatchers = matchQuery
       ? hookMatchers.filter(
           matcher =>
-            !matcher.matcher || matchesPattern(matchQuery, matcher.matcher),
+            !matcher.matcher ||
+            matchesPattern(matchQuery, matcher.matcher, toolAliases),
         )
       : hookMatchers
 

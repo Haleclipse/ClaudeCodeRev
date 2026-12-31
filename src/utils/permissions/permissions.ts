@@ -46,7 +46,7 @@ import type {
   PermissionUpdateDestination,
 } from './PermissionUpdateSchema.js'
 import {
-  expandProxyToolNames,
+  expandToolAliases,
   permissionRuleValueFromString,
   permissionRuleValueToString,
 } from './permissionRuleParser.js'
@@ -240,13 +240,19 @@ export function getAskRules(context: ToolPermissionContext): PermissionRule[] {
  * Check if the entire tool matches a rule
  * For example, this matches "Bash" but not "Bash(prefix:*)" for BashTool
  * This also matches MCP tools with a server name, e.g. the rule "mcp__server1"
- * With proxyExpansion, a rule for a built-in tool also matches the MCP tools
- * that stand in for it
+ * With proxyExpansion, a rule also matches the tool that the SDK `toolAliases`
+ * map points its tool name at
  */
 function toolMatchesRule(
   tool: Pick<Tool, 'name' | 'mcpInfo'>,
   rule: PermissionRule,
-  { proxyExpansion = false }: { proxyExpansion?: boolean } = {},
+  {
+    proxyExpansion = false,
+    toolAliases,
+  }: {
+    proxyExpansion?: boolean
+    toolAliases?: Record<string, string>
+  } = {},
 ): boolean {
   // Rule must not have content to match the entire tool
   if (rule.ruleValue.ruleContent !== undefined) {
@@ -266,7 +272,9 @@ function toolMatchesRule(
 
   if (
     proxyExpansion &&
-    expandProxyToolNames(rule.ruleValue.toolName).includes(nameForRuleMatch)
+    expandToolAliases(rule.ruleValue.toolName, toolAliases).includes(
+      nameForRuleMatch,
+    )
   ) {
     return true
   }
@@ -298,9 +306,9 @@ export function toolAlwaysAllowedRule(
 }
 
 /**
- * Whether a tool-wide deny or ask rule also covers the MCP tools that stand in
- * for the built-in: rules passed on the command line, and those made by
- * --tools, cover only the named tool
+ * Whether a tool-wide deny or ask rule also covers the tool that the SDK
+ * `toolAliases` map points its tool name at: rules passed on the command line,
+ * and those made by --tools, cover only the named tool
  */
 function appliesToProxyTools(rule: PermissionRule): boolean {
   return rule.source !== 'cliArg' && rule.source !== 'toolsNarrowing'
@@ -317,6 +325,7 @@ export function getDenyRuleForTool(
     getDenyRules(context).find(rule =>
       toolMatchesRule(tool, rule, {
         proxyExpansion: appliesToProxyTools(rule),
+        toolAliases: context.toolAliases,
       }),
     ) || null
   )
@@ -333,6 +342,7 @@ export function getAskRuleForTool(
     getAskRules(context).find(rule =>
       toolMatchesRule(tool, rule, {
         proxyExpansion: appliesToProxyTools(rule),
+        toolAliases: context.toolAliases,
       }),
     ) || null
   )
