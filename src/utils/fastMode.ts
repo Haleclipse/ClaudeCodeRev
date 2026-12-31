@@ -130,17 +130,10 @@ export function getFastModeUnavailableReason(): string | null {
 }
 
 // @[MODEL LAUNCH]: Update supported Fast Mode models.
-// Fast mode runs on Opus 4.6. CLAUDE_CODE_ENABLE_OPUS_4_7_FAST_MODE adds Opus
-// 4.7 to fast mode and makes it the model fast mode switches to, unless
+// Fast mode runs on Opus 4.7, and Opus 4.6 is also supported.
 // CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE keeps it on 4.6
 export function isFastModeOnOpus46(): boolean {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE)) {
-    return true
-  }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_OPUS_4_7_FAST_MODE)) {
-    return false
-  }
-  return true
+  return isEnvTruthy(process.env.CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE)
 }
 
 export function getFastModeModelDisplay(): string {

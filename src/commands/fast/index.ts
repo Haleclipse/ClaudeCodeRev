@@ -9,7 +9,7 @@ const fast = {
   type: 'local-jsx',
   name: 'fast',
   get description() {
-    return `Toggle fast mode (${getFastModeModelDisplay()} only)`
+    return `Toggle fast mode (${getFastModeModelDisplay()})`
   },
   get isHidden() {
     return !isFastModeEnabled()
@@ -29,7 +29,7 @@ export const fastNonInteractive = {
   name: 'fast',
   supportsNonInteractive: true,
   get description() {
-    return `Toggle fast mode (${getFastModeModelDisplay()} only)`
+    return `Toggle fast mode (${getFastModeModelDisplay()})`
   },
   argumentHint: '[on|off]',
   load: () => import('./fast-noninteractive.js'),

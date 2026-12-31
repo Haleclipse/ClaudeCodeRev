@@ -523,7 +523,7 @@ export function Config({
       ? [
           {
             id: 'fastMode',
-            label: `Fast mode (${getFastModeModelDisplay()} only)`,
+            label: `Fast mode (${getFastModeModelDisplay()})`,
             value: !!isFastMode,
             type: 'boolean' as const,
             onChange(enabled: boolean) {

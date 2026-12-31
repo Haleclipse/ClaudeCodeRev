@@ -328,15 +328,15 @@ export function ModelPicker({
             <Box marginBottom={1}>
               <Text dimColor>
                 Fast mode is <Text bold>ON</Text> and available with{' '}
-                {getFastModeModelDisplay()} only (/fast). Switching to other
-                models turn off fast mode.
+                {getFastModeModelDisplay()} (/fast). Switching to other
+                models turns off fast mode.
               </Text>
             </Box>
           ) : isFastModeAvailable() && !isFastModeCooldown() ? (
             <Box marginBottom={1}>
               <Text dimColor>
                 Use <Text bold>/fast</Text> to turn on Fast mode (
-                {getFastModeModelDisplay()} only).
+                {getFastModeModelDisplay()}).
               </Text>
             </Box>
           ) : null

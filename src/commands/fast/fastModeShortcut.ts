@@ -17,6 +17,10 @@ import {
   isFastModeSupportedByModel,
 } from '../../utils/fastMode.js'
 import { logError } from '../../utils/log.js'
+import {
+  getDefaultMainLoopModelSetting,
+  parseUserSpecifiedModel,
+} from '../../utils/model/model.js'
 import { formatModelPricing, getOpus46CostTier } from '../../utils/modelCost.js'
 import { updateSettingsForSource } from '../../utils/settings/settings.js'
 
@@ -44,9 +48,14 @@ export function applyFastMode(
     // Only switch model if current model doesn't support fast mode
     setAppState(prev => {
       if (isFastModeSupportedByModel(prev.mainLoopModel)) return prev
+      const fastModel = getFastModeModel()
+      // When the fast mode model is the default model, follow the default
+      const isDefaultModel =
+        parseUserSpecifiedModel(fastModel) ===
+        parseUserSpecifiedModel(getDefaultMainLoopModelSetting())
       return {
         ...prev,
-        mainLoopModel: getFastModeModel(),
+        mainLoopModel: isDefaultModel ? null : fastModel,
         mainLoopModelForSession: null,
       }
     })
