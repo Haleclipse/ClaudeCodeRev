@@ -26,78 +26,77 @@ type PresenceTarget = {
   getAuthHeaders: () => Record<string, string>
 }
 
-// Start (or restart) presence pulses for a bridge session.
-export function startClientPresence(
-  sessionId: string,
-  baseUrl: string,
-  getAuthHeaders: () => Record<string, string>,
-): void {
-  stopClientPresence()
-  if (isEssentialTrafficOnly()) return
-  target = { sessionId, baseUrl, getAuthHeaders }
-  lastPulseAt = 0
-  unsubscribe = onInteraction(sendPresencePulse)
-  unsubscribeFocus = onTerminalFocusChange(() => {
-    const focused = getTerminalFocus()
-    logForDebugging(
-      `[presence] terminal focus → ${focused === undefined ? 'unknown' : focused ? 'focused' : 'blurred'}`,
-    )
-    if (focused === true) sendPresencePulse()
-  })
-  logForDebugging(`[presence] wired for session ${sessionId}`)
-}
-
-export function stopClientPresence(): void {
-  unsubscribe?.()
-  unsubscribe = null
-  unsubscribeFocus?.()
-  unsubscribeFocus = null
-  target = null
-  connectedAt = null
-}
-
-function sendPresencePulse(): void {
-  if (!target) return
-  if (getTerminalFocus() === false) {
-    logForDebugging('[presence] pulse skipped (terminal blurred)')
-    return
-  }
-  const now = Date.now()
-  if (now - lastPulseAt < PRESENCE_PULSE_MS) return
-  lastPulseAt = now
-  connectedAt ??= new Date(now).toISOString()
-  const url = `${target.baseUrl}/v1/code/sessions/${target.sessionId}/client/presence`
-  logForDebugging(`[presence] pulse → ${url}`)
-  void axios
-    .post(
-      url,
-      { client_id: CLIENT_ID, connected_at: connectedAt },
-      {
-        headers: {
-          ...target.getAuthHeaders(),
-          'anthropic-version': '2023-06-01',
-          'anthropic-client-platform': getClientPlatform(),
-        },
-        timeout: PRESENCE_PULSE_MS,
-        validateStatus: () => true,
-      },
-    )
-    .then(
-      response => {
-        if (response.status >= 400) {
-          logForDebugging(`[presence] pulse got ${response.status}`)
-        }
-      },
-      () => {},
-    )
-}
+/** The pulses of one bridge session; `teardown` stops them. */
+export type PresencePulse = { teardown: () => void }
 
 // Pulse throttle, and the request timeout
 const PRESENCE_PULSE_MS = 5000
 // Stable for the process: identifies this terminal across sessions
 const CLIENT_ID = randomUUID()
-let target: PresenceTarget | null = null
-let unsubscribe: (() => void) | null = null
-let unsubscribeFocus: (() => void) | null = null
-let connectedAt: string | null = null
-let lastPulseAt = 0
+// The handle handed out when nothing is sent
+const NO_PRESENCE: PresencePulse = { teardown: () => {} }
+
+// Send presence pulses for a bridge session until the handle is torn down.
+export function sendPresencePulse(
+  sessionId: string,
+  baseUrl: string,
+  getAuthHeaders: () => Record<string, string>,
+): PresencePulse {
+  if (isEssentialTrafficOnly()) return NO_PRESENCE
+  const target: PresenceTarget = { sessionId, baseUrl, getAuthHeaders }
+  let connectedAt: string | null = null
+  let lastPulseAt = 0
+
+  const pulse = (): void => {
+    if (getTerminalFocus() === false) {
+      logForDebugging('[presence] pulse skipped (terminal blurred)')
+      return
+    }
+    const now = Date.now()
+    if (now - lastPulseAt < PRESENCE_PULSE_MS) return
+    lastPulseAt = now
+    connectedAt ??= new Date(now).toISOString()
+    const url = `${target.baseUrl}/v1/code/sessions/${target.sessionId}/client/presence`
+    logForDebugging(`[presence] pulse → ${url}`)
+    void axios
+      .post(
+        url,
+        { client_id: CLIENT_ID, connected_at: connectedAt },
+        {
+          headers: {
+            ...target.getAuthHeaders(),
+            'anthropic-version': '2023-06-01',
+            'anthropic-client-platform': getClientPlatform(),
+          },
+          timeout: PRESENCE_PULSE_MS,
+          validateStatus: () => true,
+        },
+      )
+      .then(
+        response => {
+          if (response.status >= 400) {
+            logForDebugging(`[presence] pulse got ${response.status}`)
+          }
+        },
+        () => {},
+      )
+  }
+  let unsubscribe: (() => void) | null = onInteraction(pulse)
+  let unsubscribeFocus: (() => void) | null = onTerminalFocusChange(() => {
+    const focused = getTerminalFocus()
+    logForDebugging(
+      `[presence] terminal focus → ${focused === undefined ? 'unknown' : focused ? 'focused' : 'blurred'}`,
+    )
+    if (focused === true) pulse()
+  })
+  logForDebugging(`[presence] wired for session ${sessionId}`)
+  return {
+    teardown() {
+      unsubscribe?.()
+      unsubscribe = null
+      unsubscribeFocus?.()
+      unsubscribeFocus = null
+      connectedAt = null
+    },
+  }
+}

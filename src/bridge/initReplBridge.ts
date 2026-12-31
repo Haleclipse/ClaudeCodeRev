@@ -20,8 +20,8 @@ import {
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
 import type { SDKControlResponse } from '../entrypoints/sdk/controlTypes.js'
 import {
-  startClientPresence,
-  stopClientPresence,
+  type PresencePulse,
+  sendPresencePulse,
 } from '../services/clientPresence.js'
 import { hydratePreferencesFromServer } from '../services/notificationPreferences.js'
 import { getOrganizationUUID } from '../services/oauth/client.js'
@@ -60,6 +60,7 @@ import {
   clearInternalEventWriter,
   getCurrentSessionAgentColor,
   getCurrentSessionAiTitle,
+  getCurrentSessionBridge,
   getCurrentSessionTitle,
   saveCustomTitle,
   setInternalEventReader,
@@ -106,7 +107,8 @@ export type InitBridgeOptions = {
    */
   getToolPermissionContext?: () => ToolPermissionContext
   onInboundMessage?: (msg: SDKMessage) => void | Promise<void>
-  onPermissionResponse?: (response: SDKControlResponse) => void
+  // Returns whether the response was handled (see EnvLessBridgeParams)
+  onPermissionResponse?: (response: SDKControlResponse) => boolean | void
   onInterrupt?: () => void
   onSetModel?: (model: string | undefined) => void
   onSetMaxThinkingTokens?: (maxTokens: number | null) => void
@@ -216,16 +218,27 @@ export async function initReplBridge(
   }
 
   // Set by /update so that the relaunched process reattaches to the same
-  // remote session. Consumed here.
-  const reattachSessionId = process.env.CLAUDE_BRIDGE_REATTACH_SESSION
+  // remote session. Consumed here. Without it, the remote session recorded for
+  // this session in the transcript is reattached.
+  let reattachSessionId = process.env.CLAUDE_BRIDGE_REATTACH_SESSION
   const reattachSeq = process.env.CLAUDE_BRIDGE_REATTACH_SEQ
   if (reattachSessionId) {
     delete process.env.CLAUDE_BRIDGE_REATTACH_SESSION
     delete process.env.CLAUDE_BRIDGE_REATTACH_SEQ
   }
-  const reattachSequenceNum = reattachSeq
+  let reattachSequenceNum = reattachSeq
     ? Number.parseInt(reattachSeq, 10) || undefined
     : undefined
+  if (!reattachSessionId) {
+    const recorded = getCurrentSessionBridge()
+    if (recorded) {
+      reattachSessionId = recorded.id
+      reattachSequenceNum = recorded.seq
+      logForDebugging(
+        `[bridge:repl] Reattaching to persisted bridge session ${recorded.id} at seq ${recorded.seq}`,
+      )
+    }
+  }
 
   // 1. Runtime gate
   if (!(await isBridgeEnabledBlocking())) {
@@ -569,6 +582,8 @@ export async function initReplBridge(
   const branch = await getBranch()
   const gitRepoUrl = await getRemoteUrl()
 
+  // The presence pulses of the session currently established
+  let presence: PresencePulse | undefined
   const handle = await initEnvLessBridgeCore({
     reattachSessionId,
     reattachSequenceNum,
@@ -589,11 +604,16 @@ export async function initReplBridge(
     onUserMessage,
     // v2 sessions authenticate with the bridge OAuth token
     onSessionEstablished: sessionId => {
-      startClientPresence(toInfraSessionId(sessionId), baseUrl, () => {
-        const token = getBridgeAccessToken()
-        if (!token) return {}
-        return { Authorization: `Bearer ${token}` }
-      })
+      presence?.teardown()
+      presence = sendPresencePulse(
+        toInfraSessionId(sessionId),
+        baseUrl,
+        () => {
+          const token = getBridgeAccessToken()
+          if (!token) return {}
+          return { Authorization: `Bearer ${token}` }
+        },
+      )
       if (isPushNotificationEnabled() && !isEssentialTrafficOnly()) {
         hydratePreferencesFromServer()
       }
@@ -637,7 +657,7 @@ export async function initReplBridge(
     tags,
     ...(enableSessionPersistence ? persistenceCallbacks : {}),
   })
-  return wrapBridgeHandleTeardown(handle)
+  return wrapBridgeHandleTeardown(handle, () => presence)
 }
 
 /**
@@ -647,14 +667,15 @@ export async function initReplBridge(
  */
 function wrapBridgeHandleTeardown(
   handle: ReplBridgeHandle | null,
+  getPresence: () => PresencePulse | undefined,
 ): ReplBridgeHandle | null {
   if (!handle) {
-    stopClientPresence()
+    getPresence()?.teardown()
     return null
   }
   const teardown = handle.teardown.bind(handle)
   handle.teardown = async opts => {
-    stopClientPresence()
+    getPresence()?.teardown()
     await teardown(opts)
   }
   return handle

@@ -376,8 +376,27 @@ export function ResumeConversation({
       void updateSessionName(standaloneAgentContext?.name)
 
       restoreSessionMetadata(
-        forkSession ? { ...result, worktreeSession: undefined } : result,
+        forkSession
+          ? {
+              ...result,
+              worktreeSession: undefined,
+              bridgeSessionId: undefined,
+              bridgeLastSeq: undefined,
+            }
+          : result,
       )
+      // Reconnect the Remote Control session the resumed session was on
+      if (!forkSession && result.bridgeSessionId) {
+        setAppState(prev =>
+          prev.replBridgeEnabled && !prev.replBridgeOutboundOnly
+            ? prev
+            : {
+                ...prev,
+                replBridgeEnabled: true,
+                replBridgeOutboundOnly: false,
+              },
+        )
+      }
 
       if (!forkSession) {
         restoreWorktreeForResume(result.worktreeSession)

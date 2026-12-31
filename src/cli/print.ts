@@ -6323,7 +6323,12 @@ export async function loadInitialMessages(
         // Restore session metadata so it's re-appended on exit via reAppendSessionMetadata
         restoreSessionMetadata(
           options.forkSession
-            ? { ...result, worktreeSession: undefined }
+            ? {
+                ...result,
+                worktreeSession: undefined,
+                bridgeSessionId: undefined,
+                bridgeLastSeq: undefined,
+              }
             : result,
         )
         // Keep writing to the resumed transcript (resetSessionFilePointer
@@ -6664,7 +6669,12 @@ export async function loadInitialMessages(
       // Restore session metadata so it's re-appended on exit via reAppendSessionMetadata
       restoreSessionMetadata(
         options.forkSession
-          ? { ...result, worktreeSession: undefined }
+          ? {
+              ...result,
+              worktreeSession: undefined,
+              bridgeSessionId: undefined,
+              bridgeLastSeq: undefined,
+            }
           : result,
       )
       // Same as --continue above: keep writing to the resumed transcript

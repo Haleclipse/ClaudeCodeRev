@@ -53,6 +53,8 @@ import { errorMessage } from '../utils/errors.js'
 import '../utils/privacyLevel.js'
 import { sleep } from '../utils/sleep.js'
 import { truncate } from '../utils/truncate.js'
+// Side-effect import; no visible usage.
+import './bridgeEnabled.js'
 import {
   handleIngressMessage,
   handleServerControlRequest,
@@ -154,7 +156,8 @@ export type EnvLessBridgeParams = {
   onUserMessage?: (text: string, sessionId: string) => boolean
   /** Called once credentials for the new session are in hand. */
   onSessionEstablished?: (sessionId: string) => void
-  onPermissionResponse?: (response: SDKControlResponse) => void
+  // Returns whether the response was handled; only then is running reported
+  onPermissionResponse?: (response: SDKControlResponse) => boolean | void
   onInterrupt?: () => void
   onSetModel?: (model: string | undefined) => void
   onSetMaxThinkingTokens?: (maxTokens: number | null) => void
@@ -305,6 +308,13 @@ export async function initEnvLessBridgeCore(
     sessionId = reattachSessionId
     logForDebugging(`[remote-bridge] Reattaching to session ${sessionId}`)
     logForDiagnosticsNoPII('info', 'bridge_repl_v2_session_reattached')
+    await unarchiveBridgeSession(
+      sessionId,
+      baseUrl,
+      oauthToken,
+      orgUUID,
+      cfg.http_timeout_ms,
+    )
   } else {
     const createdSessionId = await createSession()
     if (!createdSessionId) {
@@ -466,7 +476,8 @@ export async function initEnvLessBridgeCore(
   // 401 / 4091 recoveries since the transport last connected
   let transportRecoveryAttempts = 0
   const MAX_TRANSPORT_RECOVERY_ATTEMPTS = 3
-  let hasPendingAction = false
+  // A reattached session may still carry a pending action on the server
+  let hasPendingAction = isReattach
   const reportState = (
     state: SessionStateValue,
     details?: RequiresActionDetails,
@@ -707,8 +718,7 @@ export async function initEnvLessBridgeCore(
         // user message or turn-end result.
         onPermissionResponse
           ? res => {
-              reportState('running')
-              onPermissionResponse(res)
+              if (onPermissionResponse(res)) reportState('running')
             }
           : undefined,
         req =>
@@ -1493,6 +1503,45 @@ type ArchiveTelemetryStatus =
   | 'network_error'
   | 'server_4xx'
   | 'server_5xx'
+
+/** Bring an archived session back before reconnecting to it. */
+async function unarchiveBridgeSession(
+  sessionId: string,
+  baseUrl: string,
+  accessToken: string | undefined,
+  orgUUID: string,
+  timeoutMs: number,
+): Promise<void> {
+  if (!accessToken) return
+  const compatId = toCompatSessionId(sessionId)
+  try {
+    const response = await axios.post(
+      `${baseUrl}/v1/sessions/${compatId}/unarchive`,
+      {},
+      {
+        headers: {
+          ...oauthHeaders(accessToken),
+          'anthropic-beta': 'ccr-byoc-2025-07-29',
+          'x-organization-uuid': orgUUID,
+        },
+        timeout: timeoutMs,
+        validateStatus: () => true,
+      },
+    )
+    logForDebugging(
+      `[remote-bridge] Unarchive ${compatId} status=${response.status}`,
+    )
+    logForDiagnosticsNoPII(
+      'info',
+      response.status < 300 || response.status === 409
+        ? 'bridge_repl_v2_unarchive_ok'
+        : 'bridge_repl_v2_unarchive_failed',
+    )
+  } catch (err) {
+    logForDebugging(`[remote-bridge] Unarchive failed: ${errorMessage(err)}`)
+    logForDiagnosticsNoPII('info', 'bridge_repl_v2_unarchive_failed')
+  }
+}
 
 async function archiveSession(
   sessionId: string,

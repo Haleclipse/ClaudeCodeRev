@@ -557,6 +557,9 @@ export async function loadConversationForResume(
   prNumber?: number
   prUrl?: string
   prRepository?: string
+  // Remote Control session recorded for the session, to reconnect to
+  bridgeSessionId?: string
+  bridgeLastSeq?: number
   // Full path to the session file (for cross-directory resume)
   fullPath?: string
 } | null> {
@@ -685,6 +688,8 @@ export async function loadConversationForResume(
       prNumber: log?.prNumber,
       prUrl: log?.prUrl,
       prRepository: log?.prRepository,
+      bridgeSessionId: log?.bridgeSessionId,
+      bridgeLastSeq: log?.bridgeLastSeq,
       // Include full path for cross-directory resume
       fullPath: log?.fullPath,
     }

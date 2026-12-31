@@ -98,7 +98,12 @@ import {
 } from '../utils/permissions/permissionSetup.js'
 import type { PermissionMode as InternalPermissionMode } from '../utils/permissions/PermissionMode.js'
 import { getTranscriptPath } from '../utils/sessionPaths.js'
-import { saveAgentColor } from '../utils/sessionStorage.js'
+import {
+  clearBridgeSession,
+  clearBridgeSessionCache,
+  saveAgentColor,
+  saveBridgeSession,
+} from '../utils/sessionStorage.js'
 import { parseSlashCommand } from '../utils/slashCommandParsing.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
 import { permissionModeChangedSignal } from './toolPermission/handlers/permissionModeSignal.js'
@@ -362,6 +367,11 @@ export function useReplBridge(
     // Capture messages.length now so we don't re-send initial messages
     // through writeMessages after the bridge connects.
     const initialMessageCount = messages.length
+    // The session and transcript the connection is recorded against
+    const sessionId = getSessionId() as UUID
+    const transcriptPath = getTranscriptPath()
+    // Set when the failure timeout turned Remote Control off
+    let autoDisabled = false
 
     // Auto-disable after timeout so the hook stops retrying.
     function scheduleFailureDismiss(): void {
@@ -371,6 +381,7 @@ export function useReplBridge(
         lastFailureDetailRef.current = undefined
         setAppState(prev => {
           if (!prev.replBridgeError) return prev
+          autoDisabled = true
           return {
             ...prev,
             replBridgeEnabled: false,
@@ -388,16 +399,16 @@ export function useReplBridge(
     >()
 
     // Dispatch incoming control_response messages to registered handlers
-    function handlePermissionResponse(msg: SDKControlResponse): void {
+    function handlePermissionResponse(msg: SDKControlResponse): boolean {
       const requestId = msg.response?.request_id
-      if (!requestId) return
+      if (!requestId) return false
       const handler = pendingPermissionHandlers.get(requestId)
       if (!handler) {
         logForDebugging(
-          `[bridge:repl] No handler for control_response request_id=${requestId} (late response after local resolve, or unknown id)`,
+          `[bridge:repl] No handler for control_response request_id=${requestId} (late response after local resolve, stale reattach dialog, or unknown id)`,
           { level: 'verbose' },
         )
-        return
+        return false
       }
       pendingPermissionHandlers.delete(requestId)
       // Extract the permission decision from the control_response payload
@@ -409,6 +420,7 @@ export function useReplBridge(
       ) {
         handler(inner.response)
       }
+      return true
     }
 
     // State change callback — maps bridge lifecycle events to AppState.
@@ -801,7 +813,16 @@ export function useReplBridge(
         // Skip initial messages in the forwarding effect — they were
         // already loaded as session events during creation.
         lastWrittenIndexRef.current = initialMessageCount
-        if (isBgSession()) void saveBridgeSessionId(handle.bridgeSessionId)
+        if (isBgSession()) {
+          void saveBridgeSessionId(handle.bridgeSessionId)
+        } else if (!outboundOnly) {
+          saveBridgeSession(
+            sessionId,
+            handle.bridgeSessionId,
+            handle.getLastSequenceNum(),
+            transcriptPath,
+          )
+        }
 
         if (outboundOnly) {
           setAppState(prev => {
@@ -907,12 +928,32 @@ export function useReplBridge(
       failureTimeoutRef.current = undefined
       if (handleRef.current) {
         // Set by /update: tear down without archiving the remote session
-        const skipArchive = store.getState().replBridgeSkipNextArchive
-        if (skipArchive) {
+        const skipNextArchive = store.getState().replBridgeSkipNextArchive
+        if (skipNextArchive) {
           setAppState(prev => {
             if (!prev.replBridgeSkipNextArchive) return prev
             return { ...prev, replBridgeSkipNextArchive: false }
           })
+        }
+        const turnedOff =
+          !store.getState().replBridgeEnabled && !autoDisabled
+        const persistentSession =
+          !outboundOnly && isPersistentRemoteSessionEnabled()
+        const skipArchive =
+          skipNextArchive || (persistentSession && !turnedOff)
+        if (!outboundOnly) {
+          if (turnedOff && !skipNextArchive) {
+            clearBridgeSession(sessionId, transcriptPath)
+          } else if (skipNextArchive) {
+            clearBridgeSessionCache()
+          } else {
+            saveBridgeSession(
+              sessionId,
+              handleRef.current.bridgeSessionId,
+              handleRef.current.getLastSequenceNum(),
+              transcriptPath,
+            )
+          }
         }
         logForDebugging(
           `[bridge:repl] Hook cleanup: starting teardown for session=${handleRef.current.bridgeSessionId}${skipArchive ? ' (skipArchive)' : ''}`,

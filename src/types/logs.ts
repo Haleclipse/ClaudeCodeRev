@@ -57,6 +57,8 @@ export type LogOption = {
   permissionMode?: PermissionMode // Last permission mode, restored on resume
   isolationLatch?: IsolationLatchKind // Web / connector isolation latch, restored on resume
   worktreeSession?: PersistedWorktreeSession | null // Worktree state at session end (null = exited, undefined = never entered)
+  bridgeSessionId?: string // Remote Control session the session was connected to
+  bridgeLastSeq?: number // Last event sequence number seen on it
   contentReplacements?: ContentReplacementRecord[] // Replacement decisions for resume reconstruction
 }
 
@@ -128,6 +130,18 @@ export type PRLinkMessage = {
   prUrl: string
   prRepository: string // e.g., "owner/repo"
   timestamp: string // ISO timestamp when linked
+}
+
+/**
+ * The Remote Control session a session is connected to and the last event
+ * sequence number seen there; an empty `bridgeSessionId` records that the user
+ * turned Remote Control off.
+ */
+export type BridgeSessionEntry = {
+  type: 'bridge-session'
+  sessionId: UUID
+  bridgeSessionId: string
+  lastSequenceNum: number
 }
 
 export type ModeEntry = {
@@ -330,6 +344,7 @@ export type Entry =
   | AgentColorMessage
   | AgentSettingMessage
   | PRLinkMessage
+  | BridgeSessionEntry
   | FileHistorySnapshotMessage
   | AttributionSnapshotMessage
   | QueueOperationMessage

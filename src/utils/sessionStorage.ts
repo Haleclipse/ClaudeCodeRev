@@ -224,6 +224,7 @@ export const ENTRY_APPEND_POLICY: Record<string, AppendEntryPolicy> = {
   'agent-setting': 'always',
   'pr-link': 'always',
   'frame-link': 'always',
+  'bridge-session': 'always',
   'file-history-snapshot': 'always',
   'attribution-snapshot': 'always',
   'speculation-accept': 'always',
@@ -756,6 +757,8 @@ class Project {
   currentSessionPrNumber: number | undefined
   currentSessionPrUrl: string | undefined
   currentSessionPrRepository: string | undefined
+  currentSessionBridgeId: string | undefined
+  currentSessionBridgeSeq: number | undefined
 
   sessionFile: string | null = null
   // Entries buffered while sessionFile is null. Flushed by materializeSessionFile
@@ -1186,6 +1189,14 @@ class Project {
         prUrl: this.currentSessionPrUrl,
         prRepository: this.currentSessionPrRepository,
         timestamp: new Date().toISOString(),
+      })
+    }
+    if (this.currentSessionBridgeId) {
+      entries.push({
+        type: 'bridge-session',
+        sessionId,
+        bridgeSessionId: this.currentSessionBridgeId,
+        lastSequenceNum: this.currentSessionBridgeSeq ?? 0,
       })
     }
     return { sessionFile, entries }
@@ -2876,6 +2887,8 @@ export async function loadTranscriptFromFile(
       contentReplacements,
       worktreeStates,
       isolationLatches,
+      bridgeSessionIds,
+      bridgeLastSeqs,
     } = await loadTranscriptFile(filePath)
 
     if (messages.size === 0) {
@@ -2923,6 +2936,8 @@ export async function loadTranscriptFromFile(
         ? worktreeStates.get(sessionId)
         : undefined,
       isolationLatch: isolationLatches.get(sessionId),
+      bridgeSessionId: bridgeSessionIds.get(sessionId),
+      bridgeLastSeq: bridgeLastSeqs.get(sessionId),
     }
   }
 
@@ -3343,6 +3358,75 @@ export async function linkSessionToPR(
   logEvent('tengu_session_linked_to_pr', { prNumber })
 }
 
+/**
+ * Record the Remote Control session a session is connected to, so that a later
+ * resume reconnects to it.
+ */
+export function saveBridgeSession(
+  sessionId: UUID,
+  bridgeSessionId: string,
+  lastSequenceNum: number,
+  fullPath?: string,
+): void {
+  const project = getProject()
+  if (project.sessionFile) {
+    appendEntryToFile(fullPath ?? getTranscriptPathForSession(sessionId), {
+      type: 'bridge-session',
+      sessionId,
+      bridgeSessionId,
+      lastSequenceNum,
+    })
+  }
+  if (sessionId === getSessionId()) {
+    project.currentSessionBridgeId = bridgeSessionId
+    project.currentSessionBridgeSeq = lastSequenceNum
+  }
+}
+
+/** Forget the cached Remote Control session without writing a record. */
+export function clearBridgeSessionCache(): void {
+  const project = getProject()
+  project.currentSessionBridgeId = undefined
+  project.currentSessionBridgeSeq = undefined
+}
+
+/**
+ * Record that the session is no longer connected to a Remote Control session,
+ * and forget the cached one.
+ */
+export function clearBridgeSession(
+  sessionId?: UUID,
+  fullPath?: string,
+): void {
+  const id = sessionId ?? (getSessionId() as UUID)
+  const project = getProject()
+  if (project.sessionFile) {
+    appendEntryToFile(fullPath ?? getTranscriptPathForSession(id), {
+      type: 'bridge-session',
+      sessionId: id,
+      bridgeSessionId: '',
+      lastSequenceNum: 0,
+    })
+  }
+  if (id === getSessionId()) {
+    project.currentSessionBridgeId = undefined
+    project.currentSessionBridgeSeq = undefined
+  }
+}
+
+/** The Remote Control session recorded for the current session, if any. */
+export function getCurrentSessionBridge():
+  | { id: string; seq: number }
+  | undefined {
+  const project = getProject()
+  return project.currentSessionBridgeId
+    ? {
+        id: project.currentSessionBridgeId,
+        seq: project.currentSessionBridgeSeq ?? 0,
+      }
+    : undefined
+}
+
 export function getCurrentSessionTitle(
   sessionId: SessionId,
 ): string | undefined {
@@ -3390,6 +3474,8 @@ export function restoreSessionMetadata(meta: {
   prNumber?: number
   prUrl?: string
   prRepository?: string
+  bridgeSessionId?: string
+  bridgeLastSeq?: number
 }): void {
   const project = getProject()
   // ??= so --name (cacheSessionTitle, cacheAgentName) wins over the resumed
@@ -3412,6 +3498,10 @@ export function restoreSessionMetadata(meta: {
     project.currentSessionPrNumber = meta.prNumber
   if (meta.prUrl) project.currentSessionPrUrl = meta.prUrl
   if (meta.prRepository) project.currentSessionPrRepository = meta.prRepository
+  if (meta.bridgeSessionId) {
+    project.currentSessionBridgeId = meta.bridgeSessionId
+    project.currentSessionBridgeSeq = meta.bridgeLastSeq
+  }
 }
 
 /**
@@ -3437,6 +3527,8 @@ export function clearSessionMetadata(): void {
   project.currentSessionPrNumber = undefined
   project.currentSessionPrUrl = undefined
   project.currentSessionPrRepository = undefined
+  project.currentSessionBridgeId = undefined
+  project.currentSessionBridgeSeq = undefined
 }
 
 /**
@@ -3683,6 +3775,8 @@ export async function loadFullLog(log: LogOption): Promise<LogOption> {
       prNumbers,
       prUrls,
       prRepositories,
+      bridgeSessionIds,
+      bridgeLastSeqs,
       modes,
       permissionModes,
       isolationLatches,
@@ -3745,6 +3839,12 @@ export async function loadFullLog(log: LogOption): Promise<LogOption> {
       prRepository: sessionId
         ? prRepositories.get(sessionId)
         : log.prRepository,
+      bridgeSessionId: sessionId
+        ? bridgeSessionIds.get(sessionId)
+        : log.bridgeSessionId,
+      bridgeLastSeq: sessionId
+        ? bridgeLastSeqs.get(sessionId)
+        : log.bridgeLastSeq,
       gitBranch: mostRecentLeaf?.gitBranch ?? log.gitBranch,
       isSidechain: transcript[0]?.isSidechain ?? log.isSidechain,
       teamName: transcript[0]?.teamName ?? log.teamName,
@@ -4490,6 +4590,8 @@ export async function loadTranscriptFile(
   prNumbers: Map<UUID, number>
   prUrls: Map<UUID, string>
   prRepositories: Map<UUID, string>
+  bridgeSessionIds: Map<UUID, string>
+  bridgeLastSeqs: Map<UUID, number>
   modes: Map<UUID, string>
   permissionModes: Map<UUID, PermissionMode>
   isolationLatches: Map<UUID, IsolationLatchKind>
@@ -4514,6 +4616,8 @@ export async function loadTranscriptFile(
   const prNumbers = new Map<UUID, number>()
   const prUrls = new Map<UUID, string>()
   const prRepositories = new Map<UUID, string>()
+  const bridgeSessionIds = new Map<UUID, string>()
+  const bridgeLastSeqs = new Map<UUID, number>()
   const modes = new Map<UUID, string>()
   const permissionModes = new Map<UUID, PermissionMode>()
   const isolationLatches = new Map<UUID, IsolationLatchKind>()
@@ -4621,6 +4725,9 @@ export async function loadTranscriptFile(
       prNumbers.set(entry.sessionId, entry.prNumber)
       prUrls.set(entry.sessionId, entry.prUrl)
       prRepositories.set(entry.sessionId, entry.prRepository)
+    } else if (entry.type === 'bridge-session' && entry.sessionId) {
+      bridgeSessionIds.set(entry.sessionId, entry.bridgeSessionId)
+      bridgeLastSeqs.set(entry.sessionId, entry.lastSequenceNum)
     } else if (entry.type === 'file-history-snapshot') {
       fileHistorySnapshots.set(entry.messageId, entry)
     } else if (entry.type === 'attribution-snapshot') {
@@ -4863,6 +4970,8 @@ export async function loadTranscriptFile(
       prNumbers,
       prUrls,
       prRepositories,
+      bridgeSessionIds,
+      bridgeLastSeqs,
       modes,
       permissionModes,
       isolationLatches,
@@ -4893,6 +5002,8 @@ async function loadSessionFile(sessionId: UUID): Promise<{
   prNumbers: Map<UUID, number>
   prUrls: Map<UUID, string>
   prRepositories: Map<UUID, string>
+  bridgeSessionIds: Map<UUID, string>
+  bridgeLastSeqs: Map<UUID, number>
   modes: Map<UUID, string>
   permissionModes: Map<UUID, PermissionMode>
   isolationLatches: Map<UUID, IsolationLatchKind>
@@ -4986,6 +5097,8 @@ export async function getLastSessionLog(
     prNumbers,
     prUrls,
     prRepositories,
+    bridgeSessionIds,
+    bridgeLastSeqs,
     modes,
     permissionModes,
     isolationLatches,
@@ -5051,6 +5164,8 @@ export async function getLastSessionLog(
     prNumber: prNumbers.get(sessionId),
     prUrl: prUrls.get(sessionId),
     prRepository: prRepositories.get(sessionId),
+    bridgeSessionId: bridgeSessionIds.get(sessionId),
+    bridgeLastSeq: bridgeLastSeqs.get(sessionId),
     worktreeSession: worktreeStates.get(sessionId),
     contextCollapseCommits: contextCollapseCommits.filter(
       e => e.sessionId === sessionId,
