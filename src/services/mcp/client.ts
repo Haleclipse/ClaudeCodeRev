@@ -345,13 +345,18 @@ const DEFAULT_MCP_TOOL_TIMEOUT_MS = 100_000_000
  */
 const MAX_MCP_DESCRIPTION_LENGTH = 2048
 
+/** The largest delay a timer can take; a longer one would fire at once */
+const MAX_TIMER_DELAY_MS = 2147483647
+
 /**
  * Gets the timeout for MCP tool calls in milliseconds.
  * Uses MCP_TOOL_TIMEOUT environment variable if set, otherwise defaults to ~27.8 hours.
  */
 function getMcpToolTimeoutMs(): number {
   const parsed = parseInt(process.env.MCP_TOOL_TIMEOUT || '', 10)
-  return parsed > 0 ? parsed : DEFAULT_MCP_TOOL_TIMEOUT_MS
+  return parsed > 0
+    ? Math.min(parsed, MAX_TIMER_DELAY_MS)
+    : DEFAULT_MCP_TOOL_TIMEOUT_MS
 }
 
 import { isClaudeInChromeMCPServer } from '../../utils/claudeInChrome/common.js'
@@ -689,10 +694,22 @@ const MCP_REQUEST_TIMEOUT_MS = 60000
 const MCP_STREAMABLE_HTTP_ACCEPT = 'application/json, text/event-stream'
 
 /**
+ * The timeout for one request of a remote MCP transport: MCP_TOOL_TIMEOUT
+ * raises it above the default (it never lowers it)
+ */
+function getMcpRequestTimeoutMs(): number {
+  const parsed = parseInt(process.env.MCP_TOOL_TIMEOUT || '', 10)
+  return parsed > 0
+    ? Math.min(Math.max(parsed, MCP_REQUEST_TIMEOUT_MS), MAX_TIMER_DELAY_MS)
+    : MCP_REQUEST_TIMEOUT_MS
+}
+
+/**
  * Wraps a fetch function to apply a fresh timeout signal to each request.
  * This avoids the bug where a single AbortSignal.timeout() created at connection
  * time becomes stale after 60 seconds, causing all subsequent requests to fail
- * immediately with "The operation timed out." Uses a 60-second timeout.
+ * immediately with "The operation timed out." Uses a 60-second timeout, which
+ * MCP_TOOL_TIMEOUT can raise.
  *
  * Also ensures the Accept header required by the MCP Streamable HTTP spec is
  * present on POSTs. The MCP SDK sets this inside StreamableHTTPClientTransport.send(),
@@ -735,7 +752,7 @@ export function wrapFetchWithTimeout(baseFetch: FetchLike): FetchLike {
     const timer = setTimeout(
       c =>
         c.abort(new DOMException('The operation timed out.', 'TimeoutError')),
-      MCP_REQUEST_TIMEOUT_MS,
+      getMcpRequestTimeoutMs(),
       controller,
     )
     timer.unref?.()
@@ -1078,7 +1095,7 @@ export const connectToServer = memoize(
             url: serverRef.url,
             headers: headersForLogging,
             hasAuthProvider: !!authProvider,
-            timeoutMs: MCP_REQUEST_TIMEOUT_MS,
+            timeoutMs: getMcpRequestTimeoutMs(),
           })}`,
         )
 
