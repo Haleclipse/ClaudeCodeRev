@@ -492,6 +492,16 @@ Remote review did not produce output (${reason}). Tell the user to retry /ultrar
 }
 
 /**
+ * The session's todo list: the last TodoWrite, or else the tasks rebuilt from
+ * the TaskCreate / TaskUpdate calls
+ */
+function extractRemoteTaskTodos(log: SDKMessage[]): TodoList {
+  const todos = extractTodoListFromLog(log)
+  if (todos.length > 0) return todos
+  return extractTasksFromLog(log)
+}
+
+/**
  * Extract todo list from SDK messages (finds last TodoWrite tool use).
  */
 function extractTodoListFromLog(log: SDKMessage[]): TodoList {
@@ -543,16 +553,6 @@ const taskUpdateInputSchema = lazySchema(() =>
     })
     .passthrough(),
 )
-
-/**
- * The session's todo list: the last TodoWrite, or else the tasks rebuilt from
- * the TaskCreate / TaskUpdate calls
- */
-function extractRemoteTaskTodos(log: SDKMessage[]): TodoList {
-  const todos = extractTodoListFromLog(log)
-  if (todos.length > 0) return todos
-  return extractTasksFromLog(log)
-}
 
 /**
  * Rebuild the task list from the log. A TaskCreate call is listed as pending

@@ -338,15 +338,15 @@ function isTerminalConnectionError(error: Error): boolean {
  */
 const DEFAULT_MCP_TOOL_TIMEOUT_MS = 100_000_000
 
+/** The largest delay a timer can take; a longer one would fire at once */
+const MAX_TIMER_DELAY_MS = 2147483647
+
 /**
  * Cap on MCP tool descriptions and server instructions sent to the model.
  * OpenAPI-generated MCP servers have been observed dumping 15-60KB of endpoint
  * docs into tool.description; this caps the p95 tail without losing the intent.
  */
 const MAX_MCP_DESCRIPTION_LENGTH = 2048
-
-/** The largest delay a timer can take; a longer one would fire at once */
-const MAX_TIMER_DELAY_MS = 2147483647
 
 /**
  * Gets the timeout for MCP tool calls in milliseconds.
