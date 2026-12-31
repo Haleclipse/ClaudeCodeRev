@@ -178,8 +178,9 @@ function consumeBgAuthSnapshot(): void {
   if (!path) return
   delete process.env.CLAUDE_BG_AUTH_SNAPSHOT_PATH
   try {
+    const fsOps = getFsImplementation()
     // eslint-disable-next-line custom-rules/no-sync-fs -- one-shot read before the token is needed, caller is sync
-    const content = getFsImplementation().readFileSync(path, {
+    const content = fsOps.readFileSync(path, {
       encoding: 'utf8',
     })
     void unlink(path).catch(() => {})

@@ -45,7 +45,7 @@ function AutofixPrDialog({
   const controllerRef = useRef<AbortController | null>(null)
   const cancelRequestedRef = useRef(false)
   const finishedRef = useRef(false)
-  const done: LocalJSXCommandOnDone = function (...doneArgs) {
+  function done(...doneArgs: Parameters<LocalJSXCommandOnDone>): void {
     if (finishedRef.current) return
     finishedRef.current = true
     onDone(...doneArgs)
