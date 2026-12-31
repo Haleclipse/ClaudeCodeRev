@@ -9,7 +9,6 @@
  * The base directory can be overridden via CLAUDE_CODE_PLUGIN_CACHE_DIR.
  */
 
-import { mkdirSync } from 'fs'
 import { readdir, rm, stat } from 'fs/promises'
 import { delimiter, join } from 'path'
 import { getUseCoworkPlugins } from '../../bootstrap/state.js'
@@ -17,6 +16,7 @@ import { logForDebugging } from '../debug.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from '../envUtils.js'
 import { errorMessage, isFsInaccessible } from '../errors.js'
 import { formatFileSize } from '../format.js'
+import { getFsImplementation } from '../fsOperations.js'
 import { expandTilde } from '../permissions/pathValidation.js'
 
 const PLUGINS_DIR = 'plugins'
@@ -118,7 +118,7 @@ export function pluginDataDirPath(pluginId: string): string {
  */
 export function getPluginDataDir(pluginId: string): string {
   const dir = pluginDataDirPath(pluginId)
-  mkdirSync(dir, { recursive: true })
+  getFsImplementation().mkdirSync(dir)
   return dir
 }
 
