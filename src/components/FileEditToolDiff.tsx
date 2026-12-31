@@ -13,6 +13,8 @@ import {
   CONTEXT_LINES,
   getPatchForDisplay,
 } from '../utils/diff.js'
+import { logForDebugging } from '../utils/debug.js'
+import { isSystemError } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import {
   CHUNK_SIZE,
@@ -85,7 +87,7 @@ async function loadDiffData(
   const valid = edits.filter(e => e.old_string != null && e.new_string != null)
   const single = valid.length === 1 ? valid[0]! : undefined
 
-  // SedEditPermissionRequest passes the entire file as old_string. Scanning for
+  // The sed edit dialog passes the entire file as old_string. Scanning for
   // a needle ≥ CHUNK_SIZE allocates O(needle) for the overlap buffer — skip the
   // file read entirely and diff the inputs we already have.
   if (single && single.old_string.length >= CHUNK_SIZE) {
@@ -134,7 +136,14 @@ async function loadDiffData(
       await handle.close()
     }
   } catch (e) {
-    logError(e as Error)
+    if (isSystemError(e)) {
+      logForDebugging(
+        `FileEditToolDiff: fs error computing diff for ${file_path}: ${e.message}`,
+        { level: 'error' },
+      )
+    } else {
+      logError(e as Error)
+    }
     return diffToolInputsOnly(file_path, valid)
   }
 }
