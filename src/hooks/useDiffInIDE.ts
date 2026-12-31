@@ -25,6 +25,7 @@ import {
   getPatchForEdits,
 } from '../tools/FileEditTool/utils.js'
 import { getGlobalConfig } from '../utils/config.js'
+import { logForDebugging } from '../utils/debug.js'
 import { getPatchFromContents } from '../utils/diff.js'
 import { isENOENT } from '../utils/errors.js'
 import {
@@ -157,7 +158,10 @@ export function useDiffInIDE({
       ) {
         return
       }
-      logError(error as Error)
+      logForDebugging(
+        `IDE diff view failed: ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'error' },
+      )
       logFeatureSad('ide_diff_view', 'ide_diff_view_failed')
       setHasError(true)
     }
@@ -239,7 +243,7 @@ export function computeEditsFromContents(
  * TODO: Update auto-approval UI when IDE exits
  * TODO: Close the IDE tab when the approval prompt is unmounted
  */
-async function showDiffInIDE(
+export async function showDiffInIDE(
   file_path: string,
   edits: FileEdit[],
   toolUseContext: ToolUseContext,
@@ -269,7 +273,10 @@ async function showDiffInIDE(
     try {
       await closeTabInIDE(tabName, ideClient)
     } catch (e) {
-      logError(e as Error)
+      logForDebugging(
+        `Failed to close diff tab in IDE: ${e instanceof Error ? e.message : String(e)}`,
+        { level: 'error' },
+      )
     }
 
     process.off('beforeExit', cleanup)
@@ -346,13 +353,16 @@ async function showDiffInIDE(
     // results. Did the user close the IDE?
     throw new Error('Not accepted')
   } catch (error) {
-    logError(error as Error)
+    logForDebugging(
+      `Failed to show diff in IDE: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     void cleanup()
     throw error
   }
 }
 
-async function closeTabInIDE(
+export async function closeTabInIDE(
   tabName: string,
   ideClient?: MCPServerConnection | undefined,
 ): Promise<void> {
@@ -365,7 +375,10 @@ async function closeTabInIDE(
     await callIdeRpc('close_tab', { tab_name: tabName }, ideClient)
     logFeatureOk('ide_close_diff_tab')
   } catch (error) {
-    logError(error as Error)
+    logForDebugging(
+      `Failed to close diff tab in IDE: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'error' },
+    )
     logFeatureSad('ide_close_diff_tab', 'ide_close_diff_tab_failed')
     // Don't throw - this is a cleanup operation
   }
