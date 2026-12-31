@@ -172,12 +172,13 @@ export function resolvePermissionModeOption(input: {
     // auto from settings requires the same gate check as from CLI, and a
     // source outside the repository that grants it
     else if (feature('TRANSCRIPT_CLASSIFIER') && settingsMode === 'auto') {
-      if (
-        !(['policySettings', 'userSettings', 'flagSettings'] as const).some(
-          source =>
-            getSettingsForSource(source)?.permissions?.defaultMode === 'auto',
-        )
-      ) {
+      const grantedByTrustedSource = (
+        ['policySettings', 'userSettings', 'flagSettings'] as const
+      ).some(
+        source =>
+          getSettingsForSource(source)?.permissions?.defaultMode === 'auto',
+      )
+      if (!grantedByTrustedSource) {
         logForDebugging(
           'settings defaultMode "auto" ignored — only policy/user/flag settings may grant auto mode (projectSettings and localSettings are repo-controllable)',
           { level: 'warn' },
