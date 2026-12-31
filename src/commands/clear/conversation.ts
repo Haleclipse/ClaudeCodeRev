@@ -26,6 +26,7 @@ import {
   type LocalAgentTaskState,
 } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import { isLocalShellTask } from '../../tasks/LocalShellTask/guards.js'
+import type { ConversationResetEvent } from '../../Tool.js'
 import { asAgentId } from '../../types/ids.js'
 import type { Message } from '../../types/message.js'
 import { createEmptyAttributionState } from '../../utils/commitAttribution.js'
@@ -39,11 +40,13 @@ import { clearAllPlanSlugs } from '../../utils/plans.js'
 import { setCwd } from '../../utils/Shell.js'
 import { processSessionStartHooks } from '../../utils/sessionStart.js'
 import {
-  clearSessionMetadata,
   getAgentTranscriptPath,
+  getTranscriptPath,
+} from '../../utils/sessionPaths.js'
+import {
+  clearSessionMetadata,
   getCurrentSessionTitle,
   getMaterializedSessionFile,
-  getTranscriptPath,
   resetSessionFilePointer,
   saveCustomTitle,
   saveIsolationLatch,
@@ -56,7 +59,7 @@ import {
 import { getCurrentWorktreeSession } from '../../utils/worktree.js'
 import { clearSessionCaches } from './caches.js'
 
-export async function clearConversation({
+export async function* clearConversation({
   setMessages,
   readFileState,
   discoveredSkillNames,
@@ -66,9 +69,7 @@ export async function clearConversation({
   memorySelector,
   getAppState,
   setAppState,
-  setConversationId,
   isolationLatch,
-  resetTerminalTitle,
   clearedSessionTitle,
 }: {
   setMessages: (updater: (prev: Message[]) => Message[]) => void
@@ -80,11 +81,9 @@ export async function clearConversation({
   memorySelector?: MemorySelector
   getAppState?: () => AppState
   setAppState?: (f: (prev: AppState) => AppState) => void
-  setConversationId?: (id: UUID) => void
   isolationLatch?: IsolationLatch
-  resetTerminalTitle?: () => void
   clearedSessionTitle?: string
-}): Promise<void> {
+}): AsyncGenerator<ConversationResetEvent, void> {
   // Execute SessionEnd hooks before clearing (bounded by
   // getSessionEndHookTimeoutMs())
   const sessionEndTimeoutMs = getSessionEndHookTimeoutMs()
@@ -128,11 +127,6 @@ export async function clearConversation({
   }
 
   setMessages(() => [])
-
-  // Force logo re-render by updating conversationId
-  if (setConversationId) {
-    setConversationId(randomUUID())
-  }
 
   // Clear all session-related caches. Per-agent state for preserved background
   // tasks (invoked skills, pending permission callbacks, dump state, cache-break
@@ -220,7 +214,10 @@ export async function clearConversation({
   // Clear cached session metadata (title, tag, agent name/color)
   // so the new session doesn't inherit the previous session's identity
   clearSessionMetadata()
-  resetTerminalTitle?.()
+
+  // The consumer switches its conversation ID, which re-renders the logo, and
+  // resets the terminal title
+  yield { type: 'conversation_reset', newConversationId: randomUUID() }
 
   // Generate new session ID to provide fresh state
   // Set the old session as parent for analytics lineage tracking

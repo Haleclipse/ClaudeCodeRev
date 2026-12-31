@@ -348,7 +348,8 @@ export type ToolUseContext = {
     clearedIds: Set<string>,
     clearedContent: Map<string, string>,
   ) => void
-  setConversationId?: (id: UUID) => void
+  /** Consumer of the events that /clear yields */
+  onQueryEvent?: (event: ConversationResetEvent) => void
   agentId?: AgentId // Only set for subagents; use getSessionId() for session ID. Hooks use this to distinguish subagent calls.
   agentType?: string // Subagent type name. For the main thread's --agent type, hooks fall back to getMainThreadAgentType().
   /** When true, canUseTool must always be called even when hooks auto-approve.
@@ -369,8 +370,6 @@ export type ToolUseContext = {
   }
   /** Which side of web search / connector isolation this session is on */
   isolationLatch?: IsolationLatch
-  // Set by the REPL: clears the generated terminal title on /clear
-  resetTerminalTitle?: () => void
   toolDecisions?: Map<
     string,
     {
@@ -435,6 +434,12 @@ export type ToolStateEvent =
 
 /** The events, other than progress, of tools and the query loop. */
 export type ToolEvent = ToolNotification | ToolStateEvent
+
+/** /clear yields this before it moves to a new session ID */
+export type ConversationResetEvent = {
+  type: 'conversation_reset'
+  newConversationId: UUID
+}
 
 /**
  * What a tool reports while it runs: progress to show with its tool use, or an
