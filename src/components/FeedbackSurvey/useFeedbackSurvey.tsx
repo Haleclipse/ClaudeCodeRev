@@ -24,6 +24,7 @@ import {
 } from './submitTranscriptShare.js'
 import type { TranscriptShareResponse } from './TranscriptSharePrompt.js'
 import { useSurveyState } from './useSurveyState.js'
+import { isTranscriptAskForced } from './useTranscriptAskOverride.js'
 import type { FeedbackSurveyResponse, FeedbackSurveyType } from './utils.js'
 
 type FeedbackSurveyConfig = {
@@ -198,17 +199,21 @@ export function useFeedbackSurvey(
         return false
       }
 
-      // Don't show if user previously chose "Don't ask again"
-      if (getGlobalConfig().transcriptShareDismissed) {
-        return false
-      }
-
       if (isEssentialTrafficOnly()) {
         return false
       }
 
       // Don't show if product feedback is blocked by org policy (ZDR)
       if (!isPolicyAllowed('allow_product_feedback')) {
+        return false
+      }
+
+      if (isTranscriptAskForced()) {
+        return true
+      }
+
+      // Don't show if user previously chose "Don't ask again"
+      if (getGlobalConfig().transcriptShareDismissed) {
         return false
       }
 

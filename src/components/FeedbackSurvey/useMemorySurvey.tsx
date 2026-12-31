@@ -23,6 +23,8 @@ import { logOTelEvent } from '../../utils/telemetry/events.js'
 import { submitTranscriptShare } from './submitTranscriptShare.js'
 import type { TranscriptShareResponse } from './TranscriptSharePrompt.js'
 import { useSurveyState } from './useSurveyState.js'
+// Side-effect import; no visible usage.
+import './useTranscriptAskOverride.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
 const HIDE_THANKS_AFTER_MS = 3000
