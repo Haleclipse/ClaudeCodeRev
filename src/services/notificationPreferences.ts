@@ -17,7 +17,6 @@ import { logEvent } from './analytics/index.js'
 import { firstPartyApi } from './http/firstParty.js'
 
 const REQUEST_TIMEOUT_MS = 10_000
-const PREFERENCES_PATH = '/api/claude_code/notification/preferences'
 
 type FeaturePreference = {
   bogosort?: { enable_push: boolean }
@@ -42,6 +41,8 @@ const preferencesHydrated = createSignal()
 export const getPushReachability = pushReachabilityStore.getState
 export const subscribeToPushReachability = pushReachabilityStore.subscribe
 export const subscribeToPreferencesHydrated = preferencesHydrated.subscribe
+
+const PREFERENCES_PATH = '/api/claude_code/notification/preferences'
 
 /** The push preferences: the settings values, else the global config ones. */
 function getNotifPreferences(): Pick<

@@ -15,8 +15,8 @@ import {
   logFeatureBad,
   logFeatureOk,
 } from '../services/analytics/featureHealth.js'
-import { resolveNativeBinary } from '../transport/nativeBinary.js'
 import { ProcessTransport } from '../transport/ProcessTransport.js'
+import { resolveNativeBinary } from '../transport/nativeBinary.js'
 import { createAbortController } from '../utils/abortController.js'
 import { isRunningWithBun } from '../utils/bundledMode.js'
 import { Stream } from '../utils/stream.js'

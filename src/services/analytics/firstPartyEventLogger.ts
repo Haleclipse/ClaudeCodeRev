@@ -117,8 +117,8 @@ type PreInitEvent = {
 // Events logged before the logger exists wait here (the newest are dropped once
 // it is full) and are replayed by initialize1PEventLogging. null: nothing is
 // buffered any more.
-const MAX_PRE_INIT_EVENTS = 1024
 let preInitQueue: PreInitEvent[] | null = []
+const MAX_PRE_INIT_EVENTS = 1024
 /** For testing: the events waiting for the logger. */
 export function _getPreInitQueueForTesting(): PreInitEvent[] | null {
   return preInitQueue
