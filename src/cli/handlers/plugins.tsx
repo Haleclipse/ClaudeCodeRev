@@ -77,7 +77,7 @@ import {
   SKILLS_DIR_MARKETPLACE_NAME,
 } from '../../utils/plugins/pluginIdentifier.js'
 import {
-  getPluginDisplayPath,
+  displaySkillsDirPath,
   loadAllPlugins,
 } from '../../utils/plugins/pluginLoader.js'
 import {
@@ -806,7 +806,7 @@ export async function pluginListHandler(
       lines.push(`  ${figures.pointer} ${p.source}`)
       lines.push(`    Version: ${p.manifest.version ?? 'unknown'}`)
       lines.push(`    Scope: ${p.scope ?? 'user'}`)
-      lines.push(`    Path: ${getPluginDisplayPath(p)}`)
+      lines.push(`    Path: ${displaySkillsDirPath(p)}`)
       lines.push(`    Status: ${status}`)
       for (const e of pErrors) {
         lines.push(`    Error: ${getPluginErrorMessage(e)}`)

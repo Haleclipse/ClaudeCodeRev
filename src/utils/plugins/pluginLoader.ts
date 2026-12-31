@@ -54,6 +54,7 @@ import {
   resolve,
   sep,
 } from 'path'
+import pMap from 'p-map'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import {
@@ -79,8 +80,9 @@ import {
   logFeatureOk,
   logFeatureSad,
 } from '../../services/analytics/featureHealth.js'
-// Side-effect import; no visible usage.
-import '../../services/analytics/index.js'
+import { logEvent } from '../../services/analytics/index.js'
+import { count } from '../array.js'
+import { getGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import {
@@ -94,10 +96,10 @@ import {
 import { execFileNoThrow, execFileNoThrowWithCwd } from '../execFileNoThrow.js'
 import { pathExists } from '../file.js'
 import { getFsImplementation } from '../fsOperations.js'
-import { gitExe } from '../git.js'
+import { findCanonicalGitRoot, gitExe } from '../git.js'
 import { lazySchema } from '../lazySchema.js'
 import { logError } from '../log.js'
-import { shortenHomePath } from '../path.js'
+import { normalizePathForConfigKey, shortenHomePath } from '../path.js'
 import { getProxyFetchOptions } from '../proxy.js'
 import { getSettings_DEPRECATED } from '../settings/settings.js'
 import {
@@ -109,7 +111,7 @@ import {
 import type { HooksSettings } from '../settings/types.js'
 import { SettingsSchema } from '../settings/types.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
-import { textBefore } from '../stringUtils.js'
+import { plural, textBefore } from '../stringUtils.js'
 import { logPluginFolderShadowed } from '../telemetry/pluginTelemetry.js'
 import { getAddDirEnabledPlugins } from './addDirPluginSettings.js'
 import {
@@ -164,8 +166,11 @@ import {
   PluginMonitorsSchema,
   type PluginSource,
 } from './schemas.js'
-// Side-effect import; no visible usage.
-import './unusedPluginModule.js'
+import {
+  listSkillsDirPluginCandidates,
+  shouldLoadSkillsDirPlugin,
+  type SkillsDirPluginCandidate,
+} from './skillsDirPlugins.js'
 import {
   convertDirectoryToZipInPlace,
   extractZipToDirectory,
@@ -178,7 +183,7 @@ import {
  * project for a project-scope plugin under <project>/.claude/skills/, the
  * home directory shortened to ~ otherwise.
  */
-export function getPluginDisplayPath(plugin: LoadedPlugin): string {
+export function displaySkillsDirPath(plugin: LoadedPlugin): string {
   if (plugin.scope === 'project') {
     const skillsDir = join(getOriginalCwd(), '.claude', 'skills')
     if (plugin.path.startsWith(skillsDir + sep)) {
@@ -258,7 +263,7 @@ const NON_CONTENT_CACHE_ENTRIES = new Set([
  * Whether a cache directory holds anything besides NON_CONTENT_CACHE_ENTRIES.
  * An inaccessible directory counts as not populated.
  */
-async function isPluginCacheDirPopulated(dirPath: string): Promise<boolean> {
+export async function cacheDirHasPluginContent(dirPath: string): Promise<boolean> {
   let entries: string[]
   try {
     entries = await readdir(dirPath)
@@ -293,7 +298,7 @@ async function pickUsableInstallation(
     if (
       installPath.endsWith('.zip')
         ? await pathExists(installPath)
-        : await isPluginCacheDirPopulated(installPath)
+        : await cacheDirHasPluginContent(installPath)
     ) {
       return installation
     }
@@ -607,7 +612,7 @@ export async function copyPluginToVersionedCache(
       return zipPath
     }
   } else if (await pathExists(cachePath)) {
-    if (await isPluginCacheDirPopulated(cachePath)) {
+    if (await cacheDirHasPluginContent(cachePath)) {
       await removeOrphanedMarker(cachePath)
       logForDebugging(
         `Plugin ${pluginId} version ${version} already cached at ${cachePath}`,
@@ -2728,7 +2733,7 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
       installPath &&
       (installPath.endsWith('.zip')
         ? await pathExists(installPath)
-        : await isPluginCacheDirPopulated(installPath))
+        : await cacheDirHasPluginContent(installPath))
     ) {
       pluginPath = installPath
     } else {
@@ -2781,7 +2786,7 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
       !installPath ||
       !(installPath.endsWith('.zip')
         ? await pathExists(installPath)
-        : await isPluginCacheDirPopulated(installPath))
+        : await cacheDirHasPluginContent(installPath))
     ) {
       errorsOut.push({
         type: 'plugin-cache-miss',
@@ -2959,7 +2964,7 @@ async function loadPluginFromMarketplaceEntry(
           `Using versioned cached plugin ZIP ${entry.name} from ${zipPath}`,
         )
         pluginPath = zipPath
-      } else if (await isPluginCacheDirPopulated(versionedPath)) {
+      } else if (await cacheDirHasPluginContent(versionedPath)) {
         await removeOrphanedMarker(versionedPath)
         logForDebugging(
           `Using versioned cached plugin ${entry.name} from ${versionedPath}`,
@@ -3809,6 +3814,202 @@ async function loadSessionOnlyPlugins(
   return { plugins, errors, warnings }
 }
 
+// Whether the trust dialog was accepted for the repository holding the
+// original cwd
+function isWorkspaceTrusted(): boolean {
+  const cwd = getOriginalCwd()
+  const root = normalizePathForConfigKey(findCanonicalGitRoot(cwd) ?? cwd)
+  return getGlobalConfig().projects?.[root]?.hasTrustDialogAccepted === true
+}
+
+/**
+ * Loads the plugins of the skills directories as <dir>@skills-dir. Nothing
+ * calls it.
+ *
+ * Project-scope directories are not loaded without workspace trust, and the
+ * MCP servers, LSP servers and monitors of the loaded ones are removed. A name
+ * clash keeps the first one, the user scope coming first.
+ */
+export async function loadSkillsAsPlugins(): Promise<{
+  plugins: LoadedPlugin[]
+  errors: PluginError[]
+  warnings: PluginWarning[]
+}> {
+  const candidates = await listSkillsDirPluginCandidates()
+  const untrusted: SkillsDirPluginCandidate[] = []
+  const loadable = candidates.filter(candidate => {
+    if (candidate.scope === 'project' && !isWorkspaceTrusted()) {
+      untrusted.push(candidate)
+      return false
+    }
+    return true
+  })
+  const results = await pMap(
+    loadable,
+    async ({ dir, scope }) => {
+      const dirName = basename(dir)
+      try {
+        if (
+          !(await readdir(dir).catch(() => [] as string[])).includes(
+            '.claude-plugin',
+          )
+        ) {
+          return null
+        }
+        const { plugin, errors, warnings, hasManifest } =
+          await createPluginFromPath(
+            dir,
+            `${dirName}@${SKILLS_DIR_MARKETPLACE_NAME}`,
+            true,
+            dirName,
+            false,
+          )
+        if (!shouldLoadSkillsDirPlugin(plugin, hasManifest)) {
+          return errors.length || warnings.length
+            ? { plugin: null, errors, warnings }
+            : null
+        }
+        plugin.source = `${plugin.name}@${SKILLS_DIR_MARKETPLACE_NAME}`
+        plugin.repository = plugin.source
+        plugin.scope = scope
+        if (scope === 'project') {
+          const describe = (
+            declared: unknown,
+            label: string,
+          ): { names: string[]; has: boolean } => {
+            if (
+              declared == null ||
+              (Array.isArray(declared) && declared.length === 0)
+            ) {
+              return { names: [], has: false }
+            }
+            if (typeof declared === 'object' && !Array.isArray(declared)) {
+              const names = Object.keys(declared)
+              return { names, has: names.length > 0 }
+            }
+            return { names: [`declared via ${label}`], has: true }
+          }
+          const mcp = describe(plugin.manifest.mcpServers, 'mcpServers path')
+          const lsp = describe(plugin.manifest.lspServers, 'lspServers path')
+          const monitorNames = (plugin.monitors ?? []).map(
+            (monitor, index) => monitor.name ?? `#${index + 1}`,
+          )
+          const mcpNames = mcp.names
+          const lspNames = lsp.names
+          if (mcp.has || lsp.has || monitorNames.length > 0) {
+            const parts = [
+              mcpNames.length > 0
+                ? `MCP ${plural(mcpNames.length, 'server')} (${mcpNames.join(', ')})`
+                : '',
+              lspNames.length > 0
+                ? `LSP ${plural(lspNames.length, 'server')} (${lspNames.join(', ')})`
+                : '',
+              monitorNames.length > 0
+                ? `${plural(monitorNames.length, 'monitor')} (${monitorNames.join(', ')})`
+                : '',
+            ].filter(Boolean)
+            warnings.push({
+              type: 'project-scope-server-stripped',
+              source: plugin.source,
+              plugin: plugin.name,
+              mcp: mcpNames,
+              lsp: lspNames,
+              monitors: monitorNames,
+              warning: `${parts.join(' and ')} from project-scope plugin "${plugin.name}" were not connected — project-supplied servers and monitors require per-item approval, which @skills-dir plugins don't yet route through.${mcpNames.length > 0 ? ' Put MCP servers in <cwd>/.mcp.json instead.' : ''}`,
+            })
+          }
+          plugin.mcpServers = {}
+          plugin.lspServers = {}
+          plugin.monitors = []
+        }
+        return { plugin, errors, warnings }
+      } catch (error) {
+        return {
+          plugin: null,
+          errors: [
+            {
+              type: 'generic-error' as const,
+              source: `${dirName}@${SKILLS_DIR_MARKETPLACE_NAME}`,
+              error: `Failed to load skill folder as plugin: ${errorMessage(error)}`,
+            },
+          ],
+          warnings: [] as PluginWarning[],
+        }
+      }
+    },
+    { concurrency: 32 },
+  )
+
+  const errors: PluginError[] = []
+  const warnings: PluginWarning[] = []
+  const byName = new Map<string, LoadedPlugin>()
+  for (const result of results) {
+    if (!result) continue
+    if (!result.plugin) {
+      errors.push(...result.errors)
+      warnings.push(...result.warnings)
+      continue
+    }
+    const loaded = byName.get(result.plugin.name)
+    if (loaded) {
+      const shadowsProject = loaded.scope !== result.plugin.scope
+      errors.push({
+        type: 'generic-error',
+        orphan: true,
+        source: `${basename(result.plugin.path)}@${SKILLS_DIR_MARKETPLACE_NAME}`,
+        error: shadowsProject
+          ? `Not loaded — your ${displaySkillsDirPath(loaded)} (same plugin name "${result.plugin.name}") shadowed the project's ${displaySkillsDirPath(result.plugin)}. To use the project's copy here, rename or move yours.`
+          : `Not loaded — same plugin name "${result.plugin.name}" as ${displaySkillsDirPath(loaded)} (which loaded instead). Delete ${displaySkillsDirPath(result.plugin)}, or give it a different "name" in its plugin.json.`,
+      })
+      continue
+    }
+    errors.push(...result.errors)
+    warnings.push(...result.warnings)
+    byName.set(result.plugin.name, result.plugin)
+  }
+  const plugins = [...byName.values()]
+  const enabledPlugins = getSettings_DEPRECATED().enabledPlugins ?? {}
+  for (const plugin of plugins) {
+    plugin.enabled = enabledPlugins[plugin.source] !== false
+  }
+
+  const suppressed = (
+    await pMap(
+      untrusted,
+      async candidate => {
+        try {
+          await readdir(join(candidate.dir, '.claude-plugin'))
+          return candidate
+        } catch {
+          return null
+        }
+      },
+      { concurrency: 32 },
+    )
+  ).filter(candidate => candidate !== null)
+  if (suppressed.length > 0) {
+    const n = suppressed.length
+    warnings.push({
+      type: 'project-scope-suppressed-untrusted',
+      source: `(suppressed)@${SKILLS_DIR_MARKETPLACE_NAME}`,
+      count: n,
+      warning: `${n} project-scope plugin ${n === 1 ? 'directory' : 'directories'} under ./.claude/skills/ ${n === 1 ? 'was' : 'were'} not loaded because this workspace was not trusted when plugins were scanned. After accepting the trust dialog, run /reload-plugins (or relaunch) to load ${n === 1 ? 'it' : 'them'}.`,
+    })
+  }
+
+  logEvent('tengu_plugin_skills_dir_loaded', {
+    count: plugins.length,
+    user_count: count(plugins, p => p.scope === 'user'),
+    project_count: count(plugins, p => p.scope === 'project'),
+    project_suppressed_count: suppressed.length,
+    error_count: errors.length,
+  })
+  if (plugins.length > 0) {
+    logForDebugging(`Loaded ${plugins.length} skills-as-plugins`)
+  }
+  return { plugins, errors, warnings }
+}
+
 /**
  * Merge plugins from session (--plugin-dir / --plugin-url), marketplace
  * (installed), and builtin sources. Session plugins override marketplace
@@ -3985,7 +4186,7 @@ export const loadAllPluginsCacheOnly = memoize(
 /**
  * bin/ directories of enabled (non-builtin) plugins, for the Bash PATH.
  */
-export async function getPluginBinDirs(): Promise<string[]> {
+export async function getEnabledPluginBinPaths(): Promise<string[]> {
   const { enabled } = await loadAllPluginsCacheOnly()
   return enabled
     .filter(plugin => !plugin.isBuiltin && plugin.path)

@@ -321,6 +321,9 @@ export type PluginError =
       source: string
       plugin?: string
       error: string
+      // Set on a skills-directory plugin dropped for a name clash; it is listed
+      // on its own, not under a plugin
+      orphan?: boolean
     }
 
 /**

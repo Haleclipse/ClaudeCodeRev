@@ -11,7 +11,7 @@ import { getClaudeConfigHomeDir } from '../envUtils.js'
 import { pathExists } from '../file.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { getPlatform } from '../platform.js'
-import { getPluginBinDirs } from '../plugins/pluginLoader.js'
+import { getEnabledPluginBinPaths } from '../plugins/pluginLoader.js'
 import { ripgrepCommand } from '../ripgrep.js'
 import { execaSafe } from '../safeExeca.js'
 import { subprocessEnv } from '../subprocessEnv.js'
@@ -325,7 +325,7 @@ async function getClaudeCodeSnapshotContent(
   // Append enabled plugins' bin/ dirs so their executables run as bare
   // commands. Appended, not prepended: existing PATH entries win, so a plugin
   // can't shadow a system command of the same name.
-  const pluginBinDirs = await getPluginBinDirs()
+  const pluginBinDirs = await getEnabledPluginBinPaths()
   if (pluginBinDirs.length > 0) {
     const binDirs =
       getPlatform() === 'windows'
