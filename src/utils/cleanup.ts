@@ -29,6 +29,7 @@ import {
 } from './settings/settings.js'
 import { jsonParse } from './slowOperations.js'
 import { textBefore } from './stringUtils.js'
+import { getUserTempDir } from './tempfile.js'
 import { TOOL_RESULTS_SUBDIR } from './toolResultStorage.js'
 import { cleanupStaleAgentWorktrees } from './worktree.js'
 
@@ -343,6 +344,30 @@ export async function cleanupOldSessionFiles(): Promise<CleanupResult> {
           }
         }
         await tryRmdir(frameDir, fsImpl)
+
+        // MCP task metadata
+        const mcpTasksDir = join(sessionDir, 'mcp-tasks')
+        for (const taskEntry of await fsImpl
+          .readdir(mcpTasksDir)
+          .catch(() => [])) {
+          if (!taskEntry.isFile() || !taskEntry.name.endsWith('.json')) {
+            continue
+          }
+          try {
+            if (
+              await unlinkIfOld(
+                join(mcpTasksDir, taskEntry.name),
+                cutoffDate,
+                fsImpl,
+              )
+            ) {
+              result.messages++
+            }
+          } catch {
+            result.errors++
+          }
+        }
+        await tryRmdir(mcpTasksDir, fsImpl)
         await tryRmdir(sessionDir, fsImpl)
       }
     }
@@ -423,6 +448,25 @@ async function cleanupOldHfiAuthFile(): Promise<CleanupResult> {
   return result
 }
 
+// <config home>/mcp-needs-auth-cache.json, removed once it is past the cutoff
+async function cleanupOldMcpNeedsAuthCache(): Promise<CleanupResult> {
+  const result: CleanupResult = { messages: 0, errors: 0 }
+  const cutoffDate = getCutoffDate()
+  if (cutoffDate === null) return result
+  const filePath = join(getClaudeConfigHomeDir(), 'mcp-needs-auth-cache.json')
+  try {
+    if (await unlinkIfOld(filePath, cutoffDate, getFsImplementation())) {
+      result.messages++
+    }
+  } catch (error) {
+    if (!isENOENT(error)) {
+      logError(error)
+      result.errors++
+    }
+  }
+  return result
+}
+
 export function cleanupOldPlanFiles(): Promise<CleanupResult> {
   const plansDir = join(getClaudeConfigHomeDir(), 'plans')
   return cleanupSingleDirectory(plansDir, '.md')
@@ -482,6 +526,61 @@ export function cleanupOldSessionEnvDirs(): Promise<CleanupResult> {
 
 function cleanupOldTaskDirs(): Promise<CleanupResult> {
   return cleanupOldSubdirectories('tasks')
+}
+
+// The /insights data under <config home>/usage-data
+async function cleanupOldUsageData(): Promise<CleanupResult> {
+  const usageDir = join(getClaudeConfigHomeDir(), 'usage-data')
+  let result = await cleanupSingleDirectory(join(usageDir, 'facets'), '.json')
+  result = addCleanupResults(
+    result,
+    await cleanupSingleDirectory(join(usageDir, 'session-meta'), '.json'),
+  )
+  result = addCleanupResults(
+    result,
+    await cleanupSingleDirectory(usageDir, '.html', false),
+  )
+  await tryRmdir(usageDir, getFsImplementation())
+  return result
+}
+
+// Transcript copies written to the temp directory to open in an editor
+async function cleanupOldTranscriptTempFiles(): Promise<CleanupResult> {
+  const cutoffDate = getCutoffDate()
+  const result: CleanupResult = { messages: 0, errors: 0 }
+  if (cutoffDate === null) return result
+  const fsImpl = getFsImplementation()
+  let tempDir: string
+  try {
+    tempDir = getUserTempDir()
+  } catch {
+    return result
+  }
+  let dirents
+  try {
+    dirents = await fsImpl.readdir(tempDir)
+  } catch {
+    return result
+  }
+  for (const dirent of dirents) {
+    if (
+      !dirent.isFile() ||
+      !dirent.name.startsWith('cc-transcript-') ||
+      !dirent.name.endsWith('.txt')
+    ) {
+      continue
+    }
+    try {
+      if (
+        await unlinkIfOld(join(tempDir, dirent.name), cutoffDate, fsImpl)
+      ) {
+        result.messages++
+      }
+    } catch {
+      result.errors++
+    }
+  }
+  return result
 }
 
 function cleanupOldDumpPrompts(): Promise<CleanupResult> {
@@ -860,6 +959,8 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldFileHistoryBackups()
   await cleanupOldSessionEnvDirs()
   await cleanupOldTaskDirs()
+  await cleanupOldUsageData()
+  await cleanupOldTranscriptTempFiles()
   await cleanupOldDebugLogs()
   await cleanupOldFeedbackBundles()
   await cleanupOldDumpPrompts()
@@ -867,6 +968,7 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldDaemonJobFiles()
   await cleanupOldBackups()
   await cleanupOldHfiAuthFile()
+  await cleanupOldMcpNeedsAuthCache()
   const cutoffDate = getCutoffDate()
   if (cutoffDate !== null) {
     await cleanupOldPastes(cutoffDate)
