@@ -338,7 +338,7 @@ type Props = {
    * Reports whether vim is editing (any mode but NORMAL); reported false on
    * unmount.
    */
-  onVimEditingChange?: (active: boolean) => void
+  onVimEditingChange: (active: boolean) => void
   /** Vim mode to start in (kept by the caller across remounts). */
   initialVimMode?: VimMode
   onVimModeChange?: (mode: VimMode) => void
@@ -429,8 +429,8 @@ function PromptInput({
   }, [isInputOverlayActive, onInputOverlayActiveChange])
   const isVimEditing = isVimModeEnabled() && vimMode !== 'NORMAL'
   useEffect(() => {
-    onVimEditingChange?.(isVimEditing)
-    return () => onVimEditingChange?.(false)
+    onVimEditingChange(isVimEditing)
+    return () => onVimEditingChange(false)
   }, [isVimEditing, onVimEditingChange])
   const [isAutoUpdating, setIsAutoUpdating] = useState(false)
   const [exitMessage, setExitMessage] = useState<{
