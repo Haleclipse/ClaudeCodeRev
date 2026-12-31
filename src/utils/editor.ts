@@ -6,6 +6,7 @@ import {
 } from 'child_process'
 import memoize from 'lodash-es/memoize.js'
 import { basename } from 'path'
+import { getAttacherCaps } from '../bootstrap/state.js'
 import instances from '../ink/instances.js'
 import { logForDebugging } from './debug.js'
 import { textBefore } from './stringUtils.js'
@@ -162,7 +163,7 @@ export function openFileInExternalEditor(
   }
 }
 
-export const getExternalEditor = memoize((): string | undefined => {
+const detectExternalEditor = memoize((): string | undefined => {
   // Prioritize environment variables
   if (process.env.VISUAL?.trim()) {
     return process.env.VISUAL.trim()
@@ -184,12 +185,20 @@ export const getExternalEditor = memoize((): string | undefined => {
 })
 
 /**
+ * The attached client's editor when it reported one, otherwise the one found in
+ * this process's environment
+ */
+export function getExternalEditor(): string | undefined {
+  return getAttacherCaps()?.editor ?? detectExternalEditor()
+}
+
+/**
  * Short display name of the external editor (basename of its command), or
  * undefined when none is configured or the name is longer than 8 characters.
  */
-export const getExternalEditorShortName = memoize((): string | undefined => {
+export function getExternalEditorShortName(): string | undefined {
   const editor = getExternalEditor()
   if (!editor) return undefined
   const name = basename(textBefore(editor, ' '))
   return name && name.length <= 8 ? name : undefined
-})
+}

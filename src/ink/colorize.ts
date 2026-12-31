@@ -139,6 +139,8 @@ export const CHALK_ZEROED_FOR_NO_COLOR = zeroChalkLevelForNoColor()
 export const CHALK_BOOSTED_FOR_XTERMJS = boostChalkLevelForXtermJs()
 export const CHALK_BOOSTED_FOR_TRUECOLOR_TERM = boostChalkLevelForTruecolorTerm()
 export const CHALK_CLAMPED_FOR_TMUX = clampChalkLevelForTmux()
+/** The level this process settled on; an attacher's level cannot exceed it */
+const STARTUP_CHALK_LEVEL = chalk.level
 
 export type ColorType = 'foreground' | 'background'
 
@@ -245,6 +247,19 @@ export const colorize = (
   }
 
   return str
+}
+
+/**
+ * Lower chalk to the color level an attaching terminal reported, or restore the
+ * level this process started with when the attacher's is not lower.
+ */
+export function setChalkLevelForAttacher(
+  attacherLevel: 0 | 1 | 2 | 3 | undefined,
+): void {
+  chalk.level =
+    attacherLevel !== undefined && attacherLevel < STARTUP_CHALK_LEVEL
+      ? attacherLevel
+      : STARTUP_CHALK_LEVEL
 }
 
 /**

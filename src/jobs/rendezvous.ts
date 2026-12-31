@@ -10,6 +10,7 @@ import {
   getModeFromInput,
   getValueFromInput,
 } from '../components/PromptInput/inputModes.js'
+import { setChalkLevelForAttacher } from '../ink/colorize.js'
 import instances from '../ink/instances.js'
 import { CURSOR_HOME, ERASE_SCREEN } from '../ink/termio/csi.js'
 import { runCleanupFunctions } from '../utils/cleanupRegistry.js'
@@ -154,7 +155,9 @@ function handleLine(line: string): void {
   }
   // The terminal of the client now attached to this session, or null
   if (message.type === 'attacher-caps') {
-    setAttacherCaps(message.caps as AttacherCaps | null)
+    const caps = message.caps as AttacherCaps | null
+    setAttacherCaps(caps)
+    setChalkLevelForAttacher(caps?.colorLevel)
     return
   }
   if (message.type === 'reply' && typeof message.text === 'string') {

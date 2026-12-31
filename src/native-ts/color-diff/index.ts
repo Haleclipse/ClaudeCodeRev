@@ -17,6 +17,7 @@
  *   getSyntaxTheme always returns the default for the given Claude theme.
  */
 
+import chalk from 'chalk'
 import { diffArrays } from 'diff'
 import type * as hljsNamespace from 'highlight.js'
 import { basename, extname } from 'path'
@@ -80,8 +81,7 @@ const DEFAULT_BG: Color = { r: 0, g: 0, b: 0, a: 1 }
 
 function detectColorMode(theme: string): ColorMode {
   if (theme.includes('ansi')) return 'ansi'
-  const ct = process.env.COLORTERM ?? ''
-  return ct === 'truecolor' || ct === '24bit' ? 'truecolor' : 'color256'
+  return chalk.level >= 3 ? 'truecolor' : 'color256'
 }
 
 // Port of ansi_colours::ansi256_from_rgb — approximates RGB to the xterm-256

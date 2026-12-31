@@ -226,6 +226,11 @@ export const controlRequestSchema = lazySchema(() => {
           progressReporting: z.boolean().optional(),
           wtSession: z.boolean().optional(),
           isVscodeTerm: z.boolean().optional(),
+          browser: z.string().nullable().optional(),
+          colorLevel: z
+            .union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)])
+            .optional(),
+          editor: z.string().nullable().optional(),
         })
         .optional(),
       // The client keeps the last frame on screen while it reconnects

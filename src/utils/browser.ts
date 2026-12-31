@@ -1,3 +1,4 @@
+import { getAttacherCaps } from '../bootstrap/state.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 
 function validateUrl(url: string): void {
@@ -41,7 +42,13 @@ export async function openBrowser(url: string): Promise<boolean> {
     // Parse and validate the URL
     validateUrl(url)
 
-    const browserEnv = process.env.BROWSER
+    // An attached client's BROWSER takes over from this process's (the client
+    // having none means the system opener); without one, this process's applies
+    const attacherBrowser = getAttacherCaps()?.browser
+    const browserEnv =
+      attacherBrowser !== undefined
+        ? (attacherBrowser ?? undefined)
+        : process.env.BROWSER
     const platform = process.platform
 
     if (platform === 'win32') {

@@ -1,3 +1,4 @@
+import chalk from 'chalk'
 import type { StructuredPatchHunk } from 'diff'
 import * as React from 'react'
 import { memo } from 'react'
@@ -77,7 +78,7 @@ function renderColorDiff(
   const gutterWidth =
     rawGutterWidth > 0 && rawGutterWidth < width ? rawGutterWidth : 0
 
-  const key = `${theme}|${width}|${dim ? 1 : 0}|${gutterWidth}|${firstLine ?? ''}|${filePath}`
+  const key = `${theme}|${width}|${dim ? 1 : 0}|${gutterWidth}|${chalk.level}|${firstLine ?? ''}|${filePath}`
 
   let perHunk = RENDER_CACHE.get(patch)
   const hit = perHunk?.get(key)

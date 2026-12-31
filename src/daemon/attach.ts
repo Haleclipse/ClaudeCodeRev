@@ -1,5 +1,6 @@
 // The attach client of `claude attach` and the agents view: relays the
 // terminal to a background session over the daemon's control socket.
+import chalk from 'chalk'
 import { randomUUID } from 'crypto'
 import { connect, type Socket } from 'net'
 import type { AttacherCaps } from '../bootstrap/state.js'
@@ -480,5 +481,9 @@ function localTerminalCaps(): AttacherCaps {
     progressReporting: isProgressReportingAvailable(),
     wtSession: !!process.env.WT_SESSION,
     isVscodeTerm: process.env.TERM_PROGRAM === 'vscode',
+    browser: process.env.BROWSER ?? null,
+    colorLevel: chalk.level,
+    editor:
+      process.env.VISUAL?.trim() || process.env.EDITOR?.trim() || null,
   }
 }
