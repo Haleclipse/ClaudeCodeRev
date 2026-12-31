@@ -275,6 +275,7 @@ export const OSC = {
   RESET_CURSOR_COLOR: 112,
   SEMANTIC_PROMPT: 133,
   GHOSTTY: 777, // Ghostty notification protocol
+  ITERM2_PROPRIETARY: 1337,
   TAB_STATUS: 21337, // Tab status extension
 } as const
 
@@ -521,3 +522,15 @@ export function tabStatus(fields: TabStatusAction): string {
     )
   return osc(OSC.TAB_STATUS, parts.join(';'))
 }
+
+// iTerm2 SetProfileProperty for "Initial Text", the value base64-encoded JSON
+function setIterm2InitialText(text: string): string {
+  const encoded = Buffer.from(JSON.stringify(text)).toString('base64')
+  return osc(
+    OSC.ITERM2_PROPRIETARY,
+    `SetProfileProperty=Initial Text=${encoded}`,
+  )
+}
+
+// Clears the Initial Text; no visible reader.
+const CLEAR_ITERM2_INITIAL_TEXT = setIterm2InitialText('')
