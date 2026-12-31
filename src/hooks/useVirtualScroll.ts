@@ -21,14 +21,6 @@ import { recordStickyState } from '../utils/scrollStats.js'
  */
 const DEFAULT_ESTIMATE = 3
 /**
- * Most extra rows rendered above and below the viewport. Generous because real
- * heights can be 10x the estimate for long tool results. Short viewports take
- * fewer (getOverscanRows).
- */
-const OVERSCAN_ROWS = 80
-/** Items rendered before the ScrollBox has laid out (viewportHeight=0). */
-const COLD_START_COUNT = 30
-/**
  * scrollTop quantization for the useSyncExternalStore snapshot. Without
  * this, every wheel tick (3-5 per notch) triggers a full React commit +
  * Yoga calculateLayout() + Ink diff cycle — the CPU spike. Visual scroll
@@ -39,8 +31,16 @@ const COLD_START_COUNT = 30
  * rows of overscan remain before the new range is needed).
  */
 const SCROLL_QUANTUM = 40
+/**
+ * Most extra rows rendered above and below the viewport. Generous because real
+ * heights can be 10x the estimate for long tool results. Short viewports take
+ * fewer (getOverscanRows).
+ */
+const OVERSCAN_ROWS = 80
 /** Fewest extra rows: one and a half scroll quanta */
 const MIN_OVERSCAN_ROWS = Math.round(SCROLL_QUANTUM * 1.5)
+/** Items rendered before the ScrollBox has laid out (viewportHeight=0). */
+const COLD_START_COUNT = 30
 /**
  * Worst-case height assumed for unmeasured items when computing coverage.
  * A MessageRow can be as small as 1 row (single-line tool call). Using 1
