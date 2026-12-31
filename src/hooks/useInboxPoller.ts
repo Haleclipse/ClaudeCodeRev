@@ -920,6 +920,7 @@ export function useInboxPoller({
     terminal,
     store,
     taskRegistry,
+    requestDialog,
   ])
 
   // When session becomes idle, deliver any pending messages and clean up processed ones

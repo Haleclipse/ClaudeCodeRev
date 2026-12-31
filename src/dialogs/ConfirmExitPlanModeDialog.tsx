@@ -822,6 +822,7 @@ export function ConfirmExitPlanModeDialog({
           showClearContext,
         })!,
       )
+      return
     }
   }
 

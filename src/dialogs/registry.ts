@@ -137,6 +137,20 @@ export const DIALOG_LAYOUTS: Record<string, DialogLayout> = {
   [exitPlanModePermissionDialog.kind]: 'modal',
 }
 
+export function useTopDialogLayout(): DialogLayout | undefined {
+  return useSyncExternalStore(
+    openDialogs.subscribe,
+    getTopDialogLayout,
+    getTopDialogLayout,
+  )
+}
+
+/** The layout of the dialog on top, undefined when none is open. */
+export function getTopDialogLayout(): DialogLayout | undefined {
+  const topDialog = openDialogs.getState().open.at(-1)
+  return topDialog ? (DIALOG_LAYOUTS[topDialog.kind] ?? 'inline') : undefined
+}
+
 export const DIALOG_COMPONENTS: Record<string, DialogComponent> = {
   [it2SetupDialog.kind]: It2Setup,
   [computerUseApprovalDialog.kind]: ComputerUse,
@@ -159,18 +173,4 @@ export const DIALOG_COMPONENTS: Record<string, DialogComponent> = {
     workflowPermissionContract && {
       [workflowPermissionContract.kind]: WorkflowPermission,
     }),
-}
-
-/** The layout of the dialog on top, undefined when none is open. */
-export function getTopDialogLayout(): DialogLayout | undefined {
-  const topDialog = openDialogs.getState().open.at(-1)
-  return topDialog ? (DIALOG_LAYOUTS[topDialog.kind] ?? 'inline') : undefined
-}
-
-export function useTopDialogLayout(): DialogLayout | undefined {
-  return useSyncExternalStore(
-    openDialogs.subscribe,
-    getTopDialogLayout,
-    getTopDialogLayout,
-  )
 }

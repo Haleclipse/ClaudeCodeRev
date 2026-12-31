@@ -3900,8 +3900,8 @@ export function REPL({
       appendSystemPrompt,
       setConversationId,
       resetTerminalTitle,
-      onCompactEvent,
       taskRegistry,
+      onCompactEvent,
     ],
   )
 

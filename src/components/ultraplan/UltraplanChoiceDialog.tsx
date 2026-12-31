@@ -81,7 +81,7 @@ export function UltraplanChoiceDialog({
 
   async function handleChoice(choice: Choice): Promise<void> {
     switch (choice) {
-      case 'here': {
+      case 'here':
         enqueuePendingNotification({
           value: [
             'Ultraplan approved in browser. Here is the plan:',
@@ -95,7 +95,6 @@ export function UltraplanChoiceDialog({
           mode: 'task-notification',
         })
         break
-      }
       case 'fresh': {
         const previousSessionId = getSessionId()
         // Suggest --resume only if the old session has a transcript on disk
@@ -142,6 +141,7 @@ export function UltraplanChoiceDialog({
             'suggestion',
           ),
         ])
+        break
       }
     }
     taskRegistry.update<RemoteAgentTaskState>(taskId, t =>
