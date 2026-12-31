@@ -697,7 +697,8 @@ export async function runForkedAgent({
         message.type === 'set_expanded_view' ||
         message.type === 'post_turn_summary' ||
         message.type === 'active_goal' ||
-        message.type === 'set_in_progress_tool_use_ids'
+        message.type === 'set_in_progress_tool_use_ids' ||
+        message.type === 'conversation_reset'
       ) {
         continue
       }

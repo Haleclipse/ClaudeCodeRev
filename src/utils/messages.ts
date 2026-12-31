@@ -48,6 +48,7 @@ import { isNonMessageEvent } from '../services/api/nonMessageEvents.js'
 import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
 import type {
   AnyObject,
+  ConversationResetEvent,
   Progress,
   ToolInputJSONSchema,
   ToolNotification,
@@ -3535,7 +3536,8 @@ export function handleMessageFromStream(
     | ToolUseSummaryMessage
     | CompactEvent
     | ToolNotification
-    | ToolStateEvent,
+    | ToolStateEvent
+    | ConversationResetEvent,
   handlers: {
     onMessage: (message: Message) => void
     onUpdateLength: (length: number) => void
@@ -3571,6 +3573,10 @@ export function handleMessageFromStream(
         ToolStateEvent,
         { type: 'set_in_progress_tool_use_ids' }
       >['op'],
+    ) => void
+    /** /clear moves the conversation to a new session ID */
+    onConversationReset?: (
+      newConversationId: ConversationResetEvent['newConversationId'],
     ) => void
   },
 ): void {
@@ -3613,6 +3619,10 @@ export function handleMessageFromStream(
     }
     if (message.type === 'set_in_progress_tool_use_ids') {
       handlers.onInProgressToolUseIDs?.(message.op)
+      return
+    }
+    if (message.type === 'conversation_reset') {
+      handlers.onConversationReset?.(message.newConversationId)
       return
     }
     // Capture complete thinking blocks for real-time display in transcript mode

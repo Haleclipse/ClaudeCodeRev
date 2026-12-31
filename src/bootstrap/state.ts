@@ -73,6 +73,10 @@ export type AttacherCaps = {
   // Whether it is Windows Terminal or a VS Code-style integrated terminal
   wtSession?: boolean
   isVscodeTerm?: boolean
+  // The client's BROWSER and editor environment values, and its chalk level
+  browser?: string | null
+  colorLevel?: 0 | 1 | 2 | 3
+  editor?: string | null
 }
 
 export type SessionCaps = {
