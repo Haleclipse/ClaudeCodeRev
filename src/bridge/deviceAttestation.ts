@@ -25,6 +25,20 @@ const DEVICE_ATTESTATION_STATUSES = [
   'UNCHECKED',
 ]
 
+// The server sends the enum as a number or as the prefixed name
+function normalizeAttestationStatus(status: unknown): string {
+  if (status === undefined || status === null) return 'UNSPECIFIED'
+  if (typeof status === 'number') {
+    return DEVICE_ATTESTATION_STATUSES[status] ?? 'UNSPECIFIED'
+  }
+  if (typeof status !== 'string') return 'UNSPECIFIED'
+  const name = status.startsWith(DEVICE_ATTESTATION_STATUS_PREFIX)
+    ? status.slice(DEVICE_ATTESTATION_STATUS_PREFIX.length)
+    : status
+  if (DEVICE_ATTESTATION_STATUSES.includes(name)) return name
+  return 'UNSPECIFIED'
+}
+
 export type AttestationFilterPolicy = {
   enforce: boolean
   /** Statuses accepted although unverified, when enforcing */
@@ -52,20 +66,6 @@ const policyConfigSchema = lazySchema(() =>
 )
 
 let policyProvider: (() => AttestationFilterPolicy) | undefined
-
-// The server sends the enum as a number or as the prefixed name
-function normalizeAttestationStatus(status: unknown): string {
-  if (status === undefined || status === null) return 'UNSPECIFIED'
-  if (typeof status === 'number') {
-    return DEVICE_ATTESTATION_STATUSES[status] ?? 'UNSPECIFIED'
-  }
-  if (typeof status !== 'string') return 'UNSPECIFIED'
-  const name = status.startsWith(DEVICE_ATTESTATION_STATUS_PREFIX)
-    ? status.slice(DEVICE_ATTESTATION_STATUS_PREFIX.length)
-    : status
-  if (DEVICE_ATTESTATION_STATUSES.includes(name)) return name
-  return 'UNSPECIFIED'
-}
 
 function isVerifiedStatus(status: string): boolean {
   return status === 'VERIFIED' || status === 'VERIFIED_BY_GATE'
