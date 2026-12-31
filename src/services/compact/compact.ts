@@ -80,9 +80,9 @@ import {
   sendSessionActivitySignal,
 } from '../../utils/sessionActivity.js'
 import { processSessionStartHooks } from '../../utils/sessionStart.js'
+import { getTranscriptPath } from '../../utils/sessionPaths.js'
 import {
   cleanMessagesForLogging,
-  getTranscriptPath,
   reAppendSessionMetadata,
 } from '../../utils/sessionStorage.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
