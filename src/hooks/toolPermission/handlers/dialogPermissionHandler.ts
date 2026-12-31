@@ -526,8 +526,8 @@ function dispatchInteractivePermission(
 }
 
 // The bash classifier races the queued prompt until the user interacts with it
-// or a hook reprompts with a rewritten input. Its indicator, the grace period
-// and the checkmark are kept here
+// or a hook reprompts with a rewritten input. Its indicator and the grace period
+// are kept here
 function startQueuedClassifierCheck(
   params: DialogPermissionParams,
   result: PermissionAskDecision,
@@ -545,8 +545,8 @@ function startQueuedClassifierCheck(
   const { setClassifierApprovals } = ctx.toolUseContext
   let userInteracted = false
   let checkmarkTransitionTimer: ReturnType<typeof setTimeout> | undefined
-  // Hoisted so onDismissCheckmark (Esc during checkmark window) can also
-  // remove the abort listener — not just the timer callback.
+  // Hoisted so onDismissCheckmark can also remove the abort listener — not
+  // just the timer callback.
   let checkmarkAbortHandler: (() => void) | undefined
 
   function clearClassifierIndicator(): void {
@@ -613,7 +613,7 @@ function startQueuedClassifierCheck(
               )?.[1] ?? decisionReason.reason)
             : undefined
 
-        // Show auto-approved transition with dimmed options
+        // Mark the queue item as auto-approved
         if (feature('TRANSCRIPT_CLASSIFIER')) {
           ctx.updateQueueItem({
             classifierCheckInProgress: false,
@@ -647,9 +647,7 @@ function startQueuedClassifierCheck(
         )
         resolveOnce(ctx.buildAllow(ctx.input, { decisionReason }))
 
-        // Keep checkmark visible, then remove dialog.
-        // 3s if terminal is focused (user can see it), 1s if not.
-        // User can dismiss early with Esc via onDismissCheckmark.
+        // Remove the queue item after 3s if the terminal is focused, 1s if not
         const signal = ctx.toolUseContext.abortController.signal
         checkmarkAbortHandler = () => {
           if (checkmarkTransitionTimer) {
@@ -657,7 +655,7 @@ function startQueuedClassifierCheck(
             checkmarkTransitionTimer = undefined
             // Sibling Bash error can fire this (StreamingToolExecutor
             // cascades via siblingAbortController) — must drop the
-            // cosmetic ✓ dialog or it blocks the next queued item.
+            // queue item or it blocks the next one.
             ctx.removeFromQueue()
           }
         }

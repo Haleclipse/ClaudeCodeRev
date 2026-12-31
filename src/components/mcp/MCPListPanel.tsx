@@ -51,10 +51,10 @@ type ListRow = {
   selectableIndex?: number
 }
 
-// Terminal rows not available to the list (fewer inside a modal), and the
-// smallest list height
+// Terminal rows not available to the list, outside and inside a modal
 const CHROME_ROWS = 12
-const MIN_VISIBLE_ROWS = 5
+const MODAL_CHROME_ROWS = 5
+// The smallest list height
 const MIN_LIST_ROWS = 3
 
 // Define scope order for display (constant, outside component)
@@ -426,7 +426,7 @@ export function MCPListPanel({
 
   // A list taller than the space left shows a window of rows around the
   // selection, with the counts of rows above and below it
-  const reservedRows = isInsideModal ? MIN_VISIBLE_ROWS : CHROME_ROWS
+  const reservedRows = isInsideModal ? MODAL_CHROME_ROWS : CHROME_ROWS
   const limit = Math.max(
     MIN_LIST_ROWS,
     rows - reservedRows - (hasFailedClients ? 1 : 0),

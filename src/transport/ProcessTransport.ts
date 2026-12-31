@@ -61,7 +61,7 @@ function isNativeBinary(executablePath: string): boolean {
  * Why spawning `executable` failed with a filesystem error (ENOENT and the like):
  * the file is there but could not be launched, or it is missing.
  */
-function describeSpawnENOENT(executable: string, native: boolean): string {
+function describeSpawnFailure(executable: string, native: boolean): string {
   if (existsSync(executable)) {
     return native
       ? `Claude Code native binary at ${executable} exists but failed to launch.`
@@ -413,7 +413,7 @@ export class ProcessTransport implements Transport {
         if (this.abortController.signal.aborted) {
           this.exitError = new AbortError('Claude Code process aborted by user')
         } else if (isFsInaccessible(error)) {
-          const message = describeSpawnENOENT(
+          const message = describeSpawnFailure(
             pathToClaudeCodeExecutable,
             native,
           )

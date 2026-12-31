@@ -60,8 +60,9 @@ function withoutHostManagedProviderVars(
 }
 
 /**
- * Snapshot of env keys present before any settings.env is applied — for CCD,
- * these are the keys the desktop host set to orchestrate the subprocess.
+ * Snapshot of env keys present before any settings.env is applied — for
+ * host-managed entrypoints (Claude Desktop, local agent), these are the keys
+ * the host set to orchestrate the subprocess.
  * Settings must not override them (OTEL_LOGS_EXPORTER=console would corrupt
  * the stdio JSON-RPC transport). Keys added LATER by user/project settings
  * are not in this set, so mid-session settings.json changes still apply.
@@ -123,16 +124,16 @@ const TRUSTED_SETTING_SOURCES = [
  * fully established via applyConfigEnvironmentVariables().
  */
 export function applySafeConfigEnvironmentVariables(): void {
-  // Capture CCD spawn-env keys before any settings.env is applied (once).
+  // Capture the host's spawn-env keys before any settings.env is applied (once).
   if (ccdSpawnEnvKeys === undefined) {
     ccdSpawnEnvKeys = isHostManagedEntrypoint()
       ? new Set(Object.keys(process.env))
       : null
   }
 
-  // Global config (~/.claude.json) is user-controlled. In CCD mode,
-  // filterSettingsEnv strips keys that were in the spawn env snapshot so
-  // the desktop host's operational vars (OTEL, etc.) are not overridden.
+  // Global config (~/.claude.json) is user-controlled. Under a host-managed
+  // entrypoint, filterSettingsEnv strips keys that were in the spawn env
+  // snapshot so the host's operational vars (OTEL, etc.) are not overridden.
   Object.assign(process.env, filterSettingsEnv(getGlobalConfig().env))
 
   // Apply ALL env vars from trusted setting sources, policySettings last.
