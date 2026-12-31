@@ -93,6 +93,7 @@ import type { PastedContent } from './config.js'
 import { getGlobalConfig } from './config.js'
 import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js'
 import {
+  filterShadowedFallbackSkills,
   filterSkillsByAllowlist,
   getSkillToolCommands,
   getMcpSkillCommands,
@@ -2874,7 +2875,9 @@ export async function getSkillListingAttachments(
   )
   let allCommands =
     mcpSkills.length > 0
-      ? uniqBy([...localCommands, ...mcpSkills], 'name')
+      ? filterShadowedFallbackSkills(
+          uniqBy([...localCommands, ...mcpSkills], 'name'),
+        )
       : localCommands
 
   // When skill search is active, filter to bundled + MCP instead of full

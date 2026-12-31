@@ -5,6 +5,7 @@ import { dirname } from 'path'
 import { getProjectRoot } from 'src/bootstrap/state.js'
 import {
   builtInCommandNames,
+  filterShadowedFallbackSkills,
   filterSkillsByAllowlist,
   findCommand,
   getCommandName,
@@ -117,7 +118,9 @@ async function getAllCommands(context: ToolUseContext): Promise<Command[]> {
     )
   if (mcpSkills.length === 0) return getCommands(getProjectRoot())
   const localCommands = await getCommands(getProjectRoot())
-  return uniqBy([...localCommands, ...mcpSkills], 'name')
+  return filterShadowedFallbackSkills(
+    uniqBy([...localCommands, ...mcpSkills], 'name'),
+  )
 }
 
 // Re-export Progress from centralized types to break import cycles
@@ -1014,6 +1017,7 @@ const SAFE_SKILL_PROPERTIES = new Set([
   'getPromptForCommand',
   'frontmatterKeys',
   'createdBy',
+  'fallback',
   'urlTemplate',
   // CommandBase properties
   'name',

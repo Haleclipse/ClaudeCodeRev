@@ -52,6 +52,7 @@ import {
   type FrontmatterShell,
   parseBooleanFrontmatter,
   parseFrontmatter,
+  parseOptionalBooleanFrontmatter,
   parseShellFrontmatter,
   splitPathInFrontmatter,
 } from '../utils/frontmatterParser.js'
@@ -251,6 +252,7 @@ export function parseSkillFrontmatterFields(
   shell: FrontmatterShell | undefined
   createdBy: 'dream-proposal' | undefined
   declaredFields: string[]
+  fallback: boolean | undefined
 } {
   const validatedDescription = coerceDescriptionToString(
     frontmatter.description,
@@ -318,6 +320,7 @@ export function parseSkillFrontmatterFields(
         ? 'dream-proposal'
         : undefined,
     declaredFields: collectDeclaredFrontmatterFields(frontmatter),
+    fallback: parseOptionalBooleanFrontmatter(frontmatter.fallback),
   }
 }
 
@@ -349,6 +352,7 @@ export function createSkillCommand({
   shell,
   createdBy,
   declaredFields,
+  fallback,
 }: {
   skillName: string
   displayName: string | undefined
@@ -374,6 +378,7 @@ export function createSkillCommand({
   shell: FrontmatterShell | undefined
   createdBy: 'dream-proposal' | undefined
   declaredFields: string[]
+  fallback: boolean | undefined
 }): Command {
   // allowed-tools rules may reference the skill's own directory, the same way
   // the body does.
@@ -410,6 +415,7 @@ export function createSkillCommand({
     source,
     loadedFrom,
     createdBy,
+    fallback,
     hooks,
     skillRoot: baseDir,
     async getPromptForCommand(args, toolUseContext) {

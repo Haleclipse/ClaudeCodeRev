@@ -193,6 +193,7 @@ import {
   clearSkillCaches,
   getDynamicSkills,
 } from './skills/loadSkillsDir.js'
+import { recordRemoteStartupPhase } from './utils/startup/remoteStartupTiming.js'
 import { getBundledSkills } from './skills/bundledSkills.js'
 import { getBuiltinPluginSkillCommands } from './plugins/builtinPlugins.js'
 import {
@@ -522,12 +523,19 @@ export function meetsAvailabilityRequirement(cmd: Command): boolean {
  * because loading is expensive (disk I/O, dynamic imports).
  */
 const loadAllCommands = memoize(async (cwd: string): Promise<Command[]> => {
+  const skillsStart = performance.now()
   const [
     { skillDirCommands, pluginSkills, bundledSkills, builtinPluginSkills },
     pluginCommands,
     workflowCommands,
   ] = await Promise.all([
-    getSkills(cwd),
+    getSkills(cwd).then(skills => {
+      recordRemoteStartupPhase(
+        'skills_load_ms',
+        performance.now() - skillsStart,
+      )
+      return skills
+    }),
     getPluginCommands(),
     getWorkflowCommands ? getWorkflowCommands(cwd) : Promise.resolve([]),
   ])
@@ -535,7 +543,7 @@ const loadAllCommands = memoize(async (cwd: string): Promise<Command[]> => {
   // findCommand takes the first match, so earlier sources win a name clash:
   // the user's and project's skills and plugin commands come before bundled
   // skills.
-  const allCommands = [
+  const allCommands = filterShadowedFallbackSkills([
     ...skillDirCommands,
     ...workflowCommands,
     ...pluginCommands,
@@ -543,7 +551,7 @@ const loadAllCommands = memoize(async (cwd: string): Promise<Command[]> => {
     ...bundledSkills,
     ...builtinPluginSkills,
     ...COMMANDS(),
-  ]
+  ])
   // Reversed so that the command in effect is reported as the winner
   logPluginNameCollisions(
     'command',
@@ -596,14 +604,17 @@ export async function getCommands(cwd: string): Promise<Command[]> {
   const insertIndex = baseCommands.findIndex(c => builtInNames.has(c.name))
 
   if (insertIndex === -1) {
-    return [...baseCommands, ...uniqueDynamicSkills]
+    return filterShadowedFallbackSkills([
+      ...baseCommands,
+      ...uniqueDynamicSkills,
+    ])
   }
 
-  return [
+  return filterShadowedFallbackSkills([
     ...baseCommands.slice(0, insertIndex),
     ...uniqueDynamicSkills,
     ...baseCommands.slice(insertIndex),
-  ]
+  ])
 }
 
 /**
@@ -627,6 +638,37 @@ export function clearCommandsCache(): void {
   clearPluginCommandCache()
   clearPluginSkillsCache()
   clearSkillCaches()
+}
+
+/**
+ * Drops `fallback` skills whose name is the `:` suffix of a loaded plugin,
+ * bundled or MCP skill that the model can invoke.
+ */
+export function filterShadowedFallbackSkills(commands: Command[]): Command[] {
+  const suffixes = new Set<string>()
+  for (const cmd of commands) {
+    if (
+      cmd.type !== 'prompt' ||
+      (cmd.loadedFrom !== 'plugin' &&
+        cmd.loadedFrom !== 'bundled' &&
+        cmd.loadedFrom !== 'mcp')
+    ) {
+      continue
+    }
+    if (cmd.disableModelInvocation || isSkillHiddenFromModel(cmd)) continue
+    const colon = cmd.name.lastIndexOf(':')
+    if (colon > 0) suffixes.add(cmd.name.slice(colon + 1))
+  }
+  if (suffixes.size === 0) return commands
+  return commands.filter(cmd => {
+    if (cmd.type !== 'prompt' || !cmd.fallback || !suffixes.has(cmd.name)) {
+      return true
+    }
+    logForDebugging(
+      `Dropping fallback skill '${cmd.name}' — a plugin/MCP skill with the same suffix is loaded`,
+    )
+    return false
+  })
 }
 
 /**

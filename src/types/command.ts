@@ -51,6 +51,9 @@ export type PromptCommand = {
   agent?: string
   effort?: EffortValue
   createdBy?: 'dream-proposal'
+  // A skill that gives way to a loaded plugin, bundled or MCP skill whose `:`
+  // suffix is its name
+  fallback?: boolean
   // Glob patterns for file paths this skill applies to
   // When set, the skill is only visible after the model touches matching files
   paths?: string[]

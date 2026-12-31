@@ -95,6 +95,11 @@ export const SkillFrontmatterSchema = lazySchema(() =>
     agent: text()
       .optional()
       .describe('Agent type to spawn when `context: fork`.'),
+    fallback: flag()
+      .optional()
+      .describe(
+        '@internal — interim defense-in-depth for thin-pointer skill stubs. If true, this skill yields to a same-suffix plugin or MCP skill (`<plugin>:<name>` / `<server>:<name>`) when one is loaded. Stubs carrying this should be deleted once their canonical plugin/MCP skill ships, not maintained.',
+      ),
     created_by: text()
       .optional()
       .describe('@internal — provenance marker (e.g. dream-proposal)'),
@@ -111,6 +116,8 @@ export const SkillFrontmatterSchema = lazySchema(() =>
     monitors: z.unknown().optional().describe('@internal'),
     settings: z.unknown().optional().describe('@internal'),
     experimental: z.unknown().optional().describe('@internal'),
+    dependencies: z.unknown().optional().describe('@internal'),
+    metadata: z.unknown().optional().describe('@internal'),
   }),
 )
 

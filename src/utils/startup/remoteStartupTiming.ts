@@ -9,6 +9,7 @@ type StartupPhase =
   | 'mcp_connect_ms'
   | 'plugin_install_ms'
   | 'plugin_mcp_reconcile_ms'
+  | 'skills_load_ms'
 
 const phases: Partial<Record<StartupPhase, number>> = {}
 let sent = false
