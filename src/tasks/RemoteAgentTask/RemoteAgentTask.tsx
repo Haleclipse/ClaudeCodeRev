@@ -1,4 +1,5 @@
 import type { ToolUseBlock } from '@anthropic-ai/sdk/resources'
+import { z } from 'zod/v4'
 import { getRemoteSessionUrl } from '../../constants/product.js'
 import {
   OUTPUT_FILE_TAG,
@@ -24,12 +25,15 @@ import {
 import { logEvent } from '../../services/analytics/index.js'
 import type { Task, TaskContext, TaskStateBase } from '../../Task.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
+import { TASK_CREATE_TOOL_NAME } from '../../tools/TaskCreateTool/constants.js'
+import { TASK_UPDATE_TOOL_NAME } from '../../tools/TaskUpdateTool/constants.js'
 import { TodoWriteTool } from '../../tools/TodoWriteTool/TodoWriteTool.js'
 import {
   type BackgroundRemoteSessionPrecondition,
   checkBackgroundRemoteSessionEligibility,
 } from '../../utils/background/remote/remoteSession.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { lazySchema } from '../../utils/lazySchema.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
 import { extractTag, extractTextContent } from '../../utils/messages.js'
 import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
@@ -518,6 +522,101 @@ function extractTodoListFromLog(log: SDKMessage[]): TodoList {
   return parsedInput.data.todos
 }
 
+const TASK_CREATED_RESULT_RE = /^Task #(\S+) created successfully/
+const taskCreateInputSchema = lazySchema(() =>
+  z
+    .object({
+      subject: z.string(),
+      activeForm: z.string().optional(),
+    })
+    .passthrough(),
+)
+const taskUpdateInputSchema = lazySchema(() =>
+  z
+    .object({
+      taskId: z.string(),
+      status: z
+        .enum(['pending', 'in_progress', 'completed', 'deleted'])
+        .optional(),
+      subject: z.string().optional(),
+      activeForm: z.string().optional(),
+    })
+    .passthrough(),
+)
+
+/**
+ * The session's todo list: the last TodoWrite, or else the tasks rebuilt from
+ * the TaskCreate / TaskUpdate calls
+ */
+function extractRemoteTaskTodos(log: SDKMessage[]): TodoList {
+  const todos = extractTodoListFromLog(log)
+  if (todos.length > 0) return todos
+  return extractTasksFromLog(log)
+}
+
+/**
+ * Rebuild the task list from the log. A TaskCreate call is listed as pending
+ * until its result gives the task number; TaskUpdate calls then change the task
+ * by number (a deleted one is dropped).
+ */
+function extractTasksFromLog(log: SDKMessage[]): TodoList {
+  const awaitingResult = new Map<string, TodoList[number]>()
+  const tasks = new Map<string, TodoList[number]>()
+  for (const msg of log) {
+    if (msg.type === 'assistant') {
+      for (const block of msg.message.content) {
+        if (block.type !== 'tool_use') continue
+        if (block.name === TASK_CREATE_TOOL_NAME) {
+          const input = taskCreateInputSchema().safeParse(block.input)
+          if (!input.success) continue
+          awaitingResult.set(block.id, {
+            content: input.data.subject,
+            activeForm: input.data.activeForm ?? input.data.subject,
+            status: 'pending',
+          })
+        } else if (block.name === TASK_UPDATE_TOOL_NAME) {
+          const input = taskUpdateInputSchema().safeParse(block.input)
+          if (!input.success) continue
+          const { taskId, status, subject, activeForm } = input.data
+          if (status === 'deleted') {
+            tasks.delete(taskId)
+            continue
+          }
+          const task = tasks.get(taskId)
+          tasks.set(taskId, {
+            content: subject ?? task?.content ?? taskId,
+            activeForm: activeForm ?? task?.activeForm ?? subject ?? taskId,
+            status: status ?? task?.status ?? 'pending',
+          })
+        }
+      }
+    } else if (msg.type === 'user') {
+      const content = msg.message.content
+      if (typeof content === 'string') continue
+      for (const block of content) {
+        if (block.type !== 'tool_result') continue
+        const created = awaitingResult.get(block.tool_use_id)
+        if (!created) continue
+        if (block.is_error) {
+          awaitingResult.delete(block.tool_use_id)
+          continue
+        }
+        let text = ''
+        if (typeof block.content === 'string') {
+          text = block.content
+        } else if (Array.isArray(block.content)) {
+          text = extractTextContent(block.content)
+        }
+        const taskId = text.match(TASK_CREATED_RESULT_RE)?.[1]
+        if (!taskId) continue
+        awaitingResult.delete(block.tool_use_id)
+        if (!tasks.has(taskId)) tasks.set(taskId, created)
+      }
+    }
+  }
+  return [...tasks.values(), ...awaitingResult.values()]
+}
+
 /**
  * Register a remote agent task in the unified task framework.
  * Bundles task ID generation, output init, state creation, registration, and polling.
@@ -942,11 +1041,11 @@ function startRemoteSessionPolling(
             ...prevTask,
             status: newStatus === 'starting' ? 'running' : newStatus,
             log: accumulatedLog,
-            // Only re-scan for TodoWrite when log grew — log is append-only,
-            // so no growth means no new tool_use blocks. Avoids findLast +
-            // some + find + safeParse every second when idle.
+            // Only re-scan for todos when log grew — log is append-only,
+            // so no growth means no new tool_use blocks. Avoids re-reading
+            // the whole log every second when idle.
             todoList: logGrew
-              ? extractTodoListFromLog(accumulatedLog)
+              ? extractRemoteTaskTodos(accumulatedLog)
               : prevTask.todoList,
             reviewProgress: newProgress ?? prevTask.reviewProgress,
             endTime:
