@@ -242,6 +242,9 @@ export type AttributionOp =
       permissionPromptCountAtLastCommit: number
       escapeCountAtLastCommit: number
     }
+  | {
+      kind: 'incrementPermissionPrompt'
+    }
 
 /**
  * Summary of Claude's contribution for a commit.
@@ -619,6 +622,11 @@ export function applyAttributionOpToState(
         promptCountAtLastCommit: op.promptCountAtLastCommit,
         permissionPromptCountAtLastCommit: op.permissionPromptCountAtLastCommit,
         escapeCountAtLastCommit: op.escapeCountAtLastCommit,
+      }
+    case 'incrementPermissionPrompt':
+      return {
+        ...state,
+        permissionPromptCount: state.permissionPromptCount + 1,
       }
   }
 }

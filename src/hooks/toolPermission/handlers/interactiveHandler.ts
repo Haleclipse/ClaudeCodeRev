@@ -93,12 +93,6 @@ function handleInteractivePermission(
   // tryConsumeReply (entry gone) and gets enqueued as normal chat.
   let channelUnsubscribe: (() => void) | undefined
 
-  function clearClassifierIndicator(): void {
-    if (feature('BASH_CLASSIFIER')) {
-      ctx.updateQueueItem({ classifierCheckInProgress: false })
-    }
-  }
-
   function notifyBridgeAndTeardown(response?: BridgePermissionResponse): void {
     if (bridgeCallbacks && bridgeRequestId) {
       if (response) {
@@ -141,7 +135,9 @@ function handleInteractivePermission(
           signal.removeEventListener('abort', bridgeUnsubscribe)
         }
         clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-        clearClassifierIndicator()
+        if (feature('BASH_CLASSIFIER')) {
+          ctx.updateQueueItem({ classifierCheckInProgress: false })
+        }
         channelUnsubscribe?.()
 
         if (response.behavior === 'allow') {
@@ -252,7 +248,9 @@ function handleInteractivePermission(
           logFeatureOk('permission_channel_relay')
           channelUnsubscribe?.() // both: map delete + listener remove
           clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-          clearClassifierIndicator()
+          if (feature('BASH_CLASSIFIER')) {
+            ctx.updateQueueItem({ classifierCheckInProgress: false })
+          }
           // Bridge is the other remote — tell it we're done.
           if (bridgeCallbacks && bridgeRequestId) {
             bridgeCallbacks.cancelRequest(bridgeRequestId)
@@ -309,7 +307,9 @@ function handleInteractivePermission(
       if (hookDecision && 'reprompted' in hookDecision) {
         if (isResolved()) return
         clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-        clearClassifierIndicator()
+        if (feature('BASH_CLASSIFIER')) {
+          ctx.updateQueueItem({ classifierCheckInProgress: false })
+        }
         if (bridgeCallbacks && bridgeRequestId) {
           bridgeCallbacks.cancelRequest(bridgeRequestId)
           bridgeRequestId = undefined

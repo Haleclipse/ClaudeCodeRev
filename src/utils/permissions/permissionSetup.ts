@@ -9,6 +9,7 @@ import {
   setNeedsAutoModeExitAttachment,
 } from '../../bootstrap/state.js'
 import { resolvePermissionModeOption } from '../../cli/startupOptions.js'
+import { permissionModeChangedSignal } from '../../hooks/toolPermission/handlers/permissionModeSignal.js'
 import type {
   ToolPermissionContext,
   ToolPermissionRulesBySource,
@@ -767,6 +768,7 @@ export function setPermissionModeWithGuards(
       })
       return currentQueue
     })
+    permissionModeChangedSignal.emit()
   })
   return { ok: true, mode }
 }

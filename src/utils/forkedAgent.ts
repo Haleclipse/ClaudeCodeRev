@@ -541,6 +541,9 @@ export function createSubagentContext(
     // share even when setAppState is isolated.
     applyAttributionOp: parentContext.applyAttributionOp,
 
+    // Dialogs are shown by the parent's channel
+    requestDialog: parentContext.requestDialog,
+
     // UI callbacks - undefined for subagents (can't control parent UI)
     addNotification: undefined,
     setToolJSX: undefined,

@@ -103,6 +103,7 @@ import {
 } from '../utils/sessionStorage.js'
 import { parseSlashCommand } from '../utils/slashCommandParsing.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
+import { permissionModeChangedSignal } from './toolPermission/handlers/permissionModeSignal.js'
 
 /** How long after a failure before replBridgeEnabled is auto-cleared (stops retries). */
 export const BRIDGE_FAILURE_DISMISS_MS = 10_000
@@ -1153,6 +1154,7 @@ function handleSetPermissionMode(
       })
       return currentQueue
     })
+    permissionModeChangedSignal.emit()
   })
   return { ok: true }
 }
