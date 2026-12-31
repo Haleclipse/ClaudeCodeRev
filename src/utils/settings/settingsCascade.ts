@@ -1,19 +1,12 @@
 /**
  * Reading settings: files, managed tiers and the merged result. Functions that
- * depend on where the managed sources come from take them as `deps`;
- * settings.ts passes the defaults.
+ * depend on where the managed sources come from, or on session state, take
+ * them as `deps`; settings.ts builds them on each call.
  */
 
 import mergeWith from 'lodash-es/mergeWith.js'
 import pick from 'lodash-es/pick.js'
 import { dirname, join, resolve } from 'path'
-import {
-  getFlagSettingsInline,
-  getParentManagedSettings,
-  getFlagSettingsPath,
-  getOriginalCwd,
-  getUseCoworkPlugins,
-} from '../../bootstrap/state.js'
 import { getRemoteManagedSettingsSyncFromCache } from '../../services/remoteManagedSettings/syncCacheState.js'
 import { uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
@@ -25,7 +18,7 @@ import { getFsImplementation, safeResolvePath } from '../fsOperations.js'
 import { safeParseJSON } from '../json.js'
 import { getPlatform } from '../platform.js'
 import { clone } from '../slowOperations.js'
-import { getEnabledSettingSources, type SettingSource } from './constants.js'
+import { SETTING_SOURCES, type SettingSource } from './constants.js'
 import { getManagedFilePath } from './managedPath.js'
 import { WSL_MANAGED_SETTINGS_DIR } from './mdm/constants.js'
 import {
@@ -54,8 +47,18 @@ type ManagedSourceResult = {
   errors: ValidationError[]
 }
 
-/** Where the managed sources come from, and what to do with read errors. */
+/** The session state the loader reads and where the managed sources come from. */
 export type SettingsDeps = {
+  /** Root of the project and local settings, and of relative flag settings */
+  cwd: string
+  allowedSources: SettingSource[]
+  /** --managed-settings handed down by an SDK parent process */
+  parentManaged: Record<string, unknown> | null
+  /** Inline settings set via the SDK */
+  flagInline: Record<string, unknown> | null
+  /** --settings file */
+  flagPath: string | undefined
+  coworkPlugins?: boolean
   mdm?: () => ManagedSourceResult
   hkcu?: () => ManagedSourceResult
   /** managedSettings output of the policyHelper */
@@ -68,7 +71,6 @@ export type SettingsDeps = {
     errors: ValidationError[]
   }
   remote?: () => SettingsJson | null
-  onFsError?: (error: unknown) => void
 }
 
 export type PolicySettingsOrigin =
@@ -79,6 +81,19 @@ export type PolicySettingsOrigin =
   | 'file'
   | 'parent'
   | 'hkcu'
+
+/**
+ * The deps' allowed sources plus flag and policy settings, in SETTING_SOURCES
+ * order.
+ */
+export function getEnabledSettingSourcesWith(
+  deps: SettingsDeps,
+): SettingSource[] {
+  const enabled = new Set<SettingSource>(deps.allowedSources)
+  enabled.add('flagSettings')
+  enabled.add('policySettings')
+  return SETTING_SOURCES.filter(source => enabled.has(source))
+}
 
 /**
  * Get the path to the managed settings file based on the current platform
@@ -106,25 +121,19 @@ export function loadManagedFileSettings(deps: SettingsDeps): {
   errors: ValidationError[]
 } {
   if (getPlatform() === 'wsl' && deps.wslInherits?.()) {
-    const windows = loadManagedFileSettingsFromDir(
-      WSL_MANAGED_SETTINGS_DIR,
-      deps,
-    )
+    const windows = loadManagedFileSettingsFromDir(WSL_MANAGED_SETTINGS_DIR)
     if (windows.settings) return windows
-    const local = loadManagedFileSettingsFromDir(getManagedFilePath(), deps)
+    const local = loadManagedFileSettingsFromDir(getManagedFilePath())
     return {
       settings: local.settings,
       errors: [...windows.errors, ...local.errors],
     }
   }
-  return loadManagedFileSettingsFromDir(getManagedFilePath(), deps)
+  return loadManagedFileSettingsFromDir(getManagedFilePath())
 }
 
 // managed-settings.json merged with managed-settings.d/*.json in one directory
-export function loadManagedFileSettingsFromDir(
-  dir: string,
-  deps: SettingsDeps,
-): {
+export function loadManagedFileSettingsFromDir(dir: string): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
@@ -134,7 +143,6 @@ export function loadManagedFileSettingsFromDir(
 
   const { settings, errors: baseErrors } = parseSettingsFile(
     join(dir, 'managed-settings.json'),
-    deps,
   )
   errors.push(...baseErrors)
   if (settings && Object.keys(settings).length > 0) {
@@ -157,7 +165,6 @@ export function loadManagedFileSettingsFromDir(
     for (const name of entries) {
       const { settings, errors: fileErrors } = parseSettingsFile(
         join(dropInDir, name),
-        deps,
       )
       errors.push(...fileErrors)
       if (settings && Object.keys(settings).length > 0) {
@@ -168,12 +175,9 @@ export function loadManagedFileSettingsFromDir(
   } catch (e) {
     const code = getErrnoCode(e)
     if (code !== 'ENOENT' && code !== 'ENOTDIR') {
-      if (deps?.onFsError) deps.onFsError(e)
-      else {
-        logForDebugging(`managed-settings.d read failed: ${e}`, {
-          level: 'error',
-        })
-      }
+      logForDebugging(`managed-settings.d read failed: ${e}`, {
+        level: 'error',
+      })
     }
   }
 
@@ -190,17 +194,11 @@ export function loadManagedFileSettingsFromDir(
  * @param error The error to handle
  * @param path The file path that caused the error
  */
-export function handleFileSystemError(
-  error: unknown,
-  path: string,
-  deps: SettingsDeps,
-): void {
+export function handleFileSystemError(error: unknown, path: string): void {
   if (isENOENT(error)) {
     logForDebugging(
       `Broken symlink or missing file encountered for settings.json at path: ${path}`,
     )
-  } else if (deps?.onFsError) {
-    deps.onFsError(error)
   } else {
     logForDebugging(`settings file read failed at ${path}: ${error}`, {
       level: 'error',
@@ -214,10 +212,7 @@ export function handleFileSystemError(
  * @param source The source of the settings (optional, for error reporting)
  * @returns Parsed settings data and validation errors
  */
-export function parseSettingsFile(
-  path: string,
-  deps: SettingsDeps,
-): {
+export function parseSettingsFile(path: string): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
@@ -230,7 +225,7 @@ export function parseSettingsFile(
       errors: cached.errors,
     }
   }
-  const result = parseSettingsFileUncached(path, deps)
+  const result = parseSettingsFileUncached(path)
   setCachedParsedFile(path, result)
   // Clone the first return too — the caller may mutate before
   // another caller reads the same cache entry.
@@ -292,11 +287,11 @@ export function getValidatedRemoteManagedSettings(deps?: SettingsDeps): {
  * Managed settings handed down by an SDK parent process (--managed-settings),
  * filtered and validated against the schema.
  */
-export function parseParentManagedSettings(): {
+export function parseParentManagedSettings(deps: SettingsDeps): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
-  const parentSettings = getParentManagedSettings()
+  const parentSettings = deps.parentManaged
   if (!parentSettings || Object.keys(parentSettings).length === 0) {
     return { settings: null, errors: [] }
   }
@@ -318,14 +313,14 @@ export function parseParentManagedSettings(): {
 }
 
 /**
- * Parses inline settings set via the SDK (getFlagSettingsInline), filtering
- * invalid permission rules and unknown hook events before schema validation.
+ * Parses inline settings set via the SDK (deps.flagInline), filtering invalid
+ * permission rules and unknown hook events before schema validation.
  */
-export function parseInlineFlagSettings(): {
+export function parseInlineFlagSettings(deps: SettingsDeps): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
-  const inlineSettings = getFlagSettingsInline()
+  const inlineSettings = deps.flagInline
   if (!inlineSettings) return { settings: null, errors: [] }
   const data = clone(inlineSettings)
   const warnings = filterInvalidSettingsEntries(data, 'SDK inline settings')
@@ -342,10 +337,7 @@ export function parseInlineFlagSettings(): {
   return { settings: result.data, errors: warnings }
 }
 
-export function parseSettingsFileUncached(
-  path: string,
-  deps: SettingsDeps,
-): {
+export function parseSettingsFileUncached(path: string): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
@@ -373,7 +365,7 @@ export function parseSettingsFileUncached(
 
     return { settings: result.data, errors: ruleWarnings }
   } catch (error) {
-    handleFileSystemError(error, path, deps)
+    handleFileSystemError(error, path)
     return { settings: null, errors: [] }
   }
 }
@@ -384,19 +376,22 @@ export function parseSettingsFileUncached(
  * @param source The source of the settings
  * @returns The root path of the settings file
  */
-export function getSettingsRootPathForSource(source: SettingSource): string {
+export function getSettingsRootPathForSource(
+  source: SettingSource,
+  deps: SettingsDeps,
+): string {
   switch (source) {
     case 'userSettings':
       return resolve(getClaudeConfigHomeDir())
     case 'policySettings':
     case 'projectSettings':
     case 'localSettings': {
-      return resolve(getOriginalCwd())
+      return resolve(deps.cwd)
     }
-    case 'flagSettings': {
-      const path = getFlagSettingsPath()
-      return path ? dirname(resolve(path)) : resolve(getOriginalCwd())
-    }
+    case 'flagSettings':
+      return deps.flagPath
+        ? dirname(resolve(deps.flagPath))
+        : resolve(deps.cwd)
   }
 }
 
@@ -405,13 +400,13 @@ export function getSettingsRootPathForSource(source: SettingSource): string {
  * Returns 'cowork_settings.json' when in cowork mode, 'settings.json' otherwise.
  *
  * Priority:
- * 1. Session state (set by CLI flag --cowork)
+ * 1. deps.coworkPlugins (session state set by CLI flag --cowork)
  * 2. Environment variable CLAUDE_CODE_USE_COWORK_PLUGINS
  * 3. Default: 'settings.json'
  */
-function getUserSettingsFilePath(): string {
+function getUserSettingsFilePath(deps: SettingsDeps): string {
   if (
-    getUseCoworkPlugins() ||
+    deps.coworkPlugins ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_COWORK_PLUGINS)
   ) {
     return 'cowork_settings.json'
@@ -421,24 +416,25 @@ function getUserSettingsFilePath(): string {
 
 export function getSettingsFilePathForSource(
   source: SettingSource,
+  deps: SettingsDeps,
 ): string | undefined {
   switch (source) {
     case 'userSettings':
       return join(
-        getSettingsRootPathForSource(source),
-        getUserSettingsFilePath(),
+        getSettingsRootPathForSource(source, deps),
+        getUserSettingsFilePath(deps),
       )
     case 'projectSettings':
     case 'localSettings': {
       return join(
-        getSettingsRootPathForSource(source),
+        getSettingsRootPathForSource(source, deps),
         getRelativeSettingsFilePathForSource(source),
       )
     }
     case 'policySettings':
       return getManagedSettingsFilePath()
     case 'flagSettings': {
-      return getFlagSettingsPath()
+      return deps.flagPath
     }
   }
 }
@@ -624,7 +620,7 @@ export function getPolicySettingsOrigin(
   }
 
   // 4. SDK parent process (--managed-settings)
-  if (parseParentManagedSettings().settings) {
+  if (parseParentManagedSettings(deps).settings) {
     return 'parent'
   }
 
@@ -650,7 +646,7 @@ function loadPolicyTiers(deps: SettingsDeps): {
     deps.file?.() ?? loadManagedFileSettings(deps)
   errors.push(...fileErrors)
   const { settings: parentSettings, errors: parentErrors } =
-    parseParentManagedSettings()
+    parseParentManagedSettings(deps)
   errors.push(...parentErrors)
 
   const tiers = [remoteSettings, mdmSettings, fileSettings].filter(
@@ -731,14 +727,14 @@ export function getSettingsForSourceUncached(
 ): SettingsJson | null {
   if (source === 'policySettings') return loadPolicySettings(deps).settings
 
-  const settingsFilePath = getSettingsFilePathForSource(source)
+  const settingsFilePath = getSettingsFilePathForSource(source, deps)
   const { settings: fileSettings } = settingsFilePath
-    ? parseSettingsFile(settingsFilePath, deps)
+    ? parseSettingsFile(settingsFilePath)
     : { settings: null }
 
   // For flagSettings, merge in any inline settings set via the SDK
   if (source === 'flagSettings') {
-    const { settings: inlineSettings } = parseInlineFlagSettings()
+    const { settings: inlineSettings } = parseInlineFlagSettings(deps)
     if (inlineSettings) {
       return mergeWith(
         fileSettings || {},
@@ -809,7 +805,7 @@ export function loadSettingsFromDisk(deps: SettingsDeps): SettingsWithErrors {
     const seenFiles = new Set<string>()
 
     // Merge settings from each source in priority order with deep merging
-    for (const source of getEnabledSettingSources()) {
+    for (const source of getEnabledSettingSourcesWith(deps)) {
       // policySettings: a policyHelper's managedSettings, else the
       // highest-priority managed tier merged over the parent tier's
       // restrictions, or HKCU when there is neither
@@ -836,7 +832,7 @@ export function loadSettingsFromDisk(deps: SettingsDeps): SettingsWithErrors {
         continue
       }
 
-      const filePath = getSettingsFilePathForSource(source)
+      const filePath = getSettingsFilePathForSource(source, deps)
       if (filePath) {
         const resolvedPath = resolve(filePath)
 
@@ -844,7 +840,7 @@ export function loadSettingsFromDisk(deps: SettingsDeps): SettingsWithErrors {
         if (!seenFiles.has(resolvedPath)) {
           seenFiles.add(resolvedPath)
 
-          const { settings, errors } = parseSettingsFile(filePath, deps)
+          const { settings, errors } = parseSettingsFile(filePath)
 
           // Add unique errors (deduplication)
           for (const error of errors) {
@@ -867,7 +863,8 @@ export function loadSettingsFromDisk(deps: SettingsDeps): SettingsWithErrors {
 
       // For flagSettings, also merge any inline settings set via the SDK
       if (source === 'flagSettings') {
-        const { settings: inlineSettings, errors } = parseInlineFlagSettings()
+        const { settings: inlineSettings, errors } =
+          parseInlineFlagSettings(deps)
         for (const error of errors) {
           const errorKey = `${error.file}:${error.path}:${error.message}`
           if (!seenErrors.has(errorKey)) {
@@ -925,7 +922,7 @@ export function getSettingsWithSources(
 ): SettingsWithSources {
   resetSettingsCache()
   const sources: SettingsWithSources['sources'] = []
-  for (const source of getEnabledSettingSources()) {
+  for (const source of getEnabledSettingSourcesWith(deps)) {
     const settings = getSettingsForSource(source, deps)
     if (settings && Object.keys(settings).length > 0) {
       sources.push({ source, settings })
@@ -942,7 +939,7 @@ export function getEffectiveSettingSource<K extends keyof SettingsJson>(
   key: K,
   deps: SettingsDeps,
 ): SettingSource | null {
-  const sources = getEnabledSettingSources()
+  const sources = getEnabledSettingSourcesWith(deps)
   for (let i = sources.length - 1; i >= 0; i--) {
     const source = sources[i]!
     if (getSettingsForSource(source, deps)?.[key] !== undefined) return source

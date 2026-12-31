@@ -2,7 +2,14 @@ import { feature } from 'bun:bundle'
 import mergeWith from 'lodash-es/mergeWith.js'
 import { dirname, join } from 'path'
 import { z } from 'zod/v4'
-import { getOriginalCwd } from '../../bootstrap/state.js'
+import {
+  getAllowedSettingSources,
+  getFlagSettingsInline,
+  getFlagSettingsPath,
+  getOriginalCwd,
+  getParentManagedSettings,
+  getUseCoworkPlugins,
+} from '../../bootstrap/state.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -45,23 +52,21 @@ import {
 } from './settingsCache.js'
 import {
   getAllPolicyTierSettings as getAllPolicyTierSettingsWith,
+  getEnabledSettingSourcesWith,
   getPolicySettingsOrigin as getPolicySettingsOriginWith,
-  getSettingsFilePathForSource,
+  getSettingsFilePathForSource as getSettingsFilePathForSourceWith,
   getSettingsForSource as getSettingsForSourceWith,
   getSettingsForSourceUncached,
-  getSettingsRootPathForSource,
+  getSettingsRootPathForSource as getSettingsRootPathForSourceWith,
   getValidatedRemoteManagedSettings,
   getRelativeSettingsFilePathForSource,
-  handleFileSystemError as handleFileSystemErrorWith,
+  handleFileSystemError,
   loadManagedFileSettings as loadManagedFileSettingsWith,
-  loadManagedFileSettingsFromDir as loadManagedFileSettingsFromDirWith,
   loadSettingsFromDisk,
   parseParentManagedSettings,
-  parseSettingsFile as parseSettingsFileWith,
-  parseSettingsFileUncached as parseSettingsFileUncachedWith,
+  parseSettingsFile,
   type PolicySettingsOrigin,
   type SettingsDeps,
-  settingsMergeCustomizer,
 } from './settingsCascade.js'
 import { settingsChanged } from './settingsChanged.js'
 import { type SettingsJson, SettingsSchema } from './types.js'
@@ -69,57 +74,50 @@ import type { SettingsWithErrors, ValidationError } from './validation.js'
 
 export {
   getRelativeSettingsFilePathForSource,
-  getSettingsFilePathForSource,
-  getSettingsRootPathForSource,
+  handleFileSystemError,
   keepRestrictiveFromParent,
-  parseInlineFlagSettings,
-  parseParentManagedSettings,
+  loadManagedFileSettingsFromDir,
+  parseSettingsFile,
+  parseSettingsFileUncached,
   settingsMergeCustomizer,
   shouldIncludeParentTier,
 } from './settingsCascade.js'
 
-// This machine's managed sources, as the settings loader reads them
-const defaultDeps: SettingsDeps = {
-  mdm: () => getMdmSettings(),
-  hkcu: () => getHkcuSettings(),
-  helper: () => getPolicyHelperManagedSettings(),
-  helperWarnings: () => getPolicyHelperWarnings(),
-  wslInherits: () => getWslInheritsWindowsSettings(),
-  file: () => loadManagedFileSettingsWith(defaultDeps),
-  onFsError: error =>
-    logForDebugging(`settings file read failed: ${error}`, { level: 'error' }),
+// The session state and this machine's managed sources as the settings loader
+// reads them, taken on each call
+function createSettingsDeps(): SettingsDeps {
+  const deps: SettingsDeps = {
+    cwd: getOriginalCwd(),
+    allowedSources: getAllowedSettingSources(),
+    parentManaged: getParentManagedSettings(),
+    flagInline: getFlagSettingsInline(),
+    flagPath: getFlagSettingsPath(),
+    coworkPlugins: getUseCoworkPlugins(),
+    mdm: () => getMdmSettings(),
+    hkcu: () => getHkcuSettings(),
+    helper: () => getPolicyHelperManagedSettings(),
+    helperWarnings: () => getPolicyHelperWarnings(),
+    wslInherits: () => getWslInheritsWindowsSettings(),
+  }
+  deps.file = () => loadManagedFileSettingsWith(deps)
+  return deps
 }
 
-export function parseSettingsFile(path: string): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  return parseSettingsFileWith(path, defaultDeps)
+export function getSettingsRootPathForSource(source: SettingSource): string {
+  return getSettingsRootPathForSourceWith(source, createSettingsDeps())
 }
 
-export function parseSettingsFileUncached(path: string): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  return parseSettingsFileUncachedWith(path, defaultDeps)
-}
-
-export function handleFileSystemError(error: unknown, path: string): void {
-  handleFileSystemErrorWith(error, path, defaultDeps)
-}
-
-export function loadManagedFileSettingsFromDir(dir: string): {
-  settings: SettingsJson | null
-  errors: ValidationError[]
-} {
-  return loadManagedFileSettingsFromDirWith(dir, defaultDeps)
+export function getSettingsFilePathForSource(
+  source: SettingSource,
+): string | undefined {
+  return getSettingsFilePathForSourceWith(source, createSettingsDeps())
 }
 
 export function parseRemoteManagedSettings(): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
-  return getValidatedRemoteManagedSettings(defaultDeps)
+  return getValidatedRemoteManagedSettings(createSettingsDeps())
 }
 
 /** Exported for testing. */
@@ -127,17 +125,17 @@ export function loadManagedFileSettings(): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
-  return loadManagedFileSettingsWith(defaultDeps)
+  return loadManagedFileSettingsWith(createSettingsDeps())
 }
 
 export function getSettingsForSource(
   source: SettingSource,
 ): SettingsJson | null {
-  return getSettingsForSourceWith(source, defaultDeps)
+  return getSettingsForSourceWith(source, createSettingsDeps())
 }
 
 export function getAllPolicyTierSettings(): SettingsJson[] {
-  return getAllPolicyTierSettingsWith(defaultDeps)
+  return getAllPolicyTierSettingsWith(createSettingsDeps())
 }
 
 /**
@@ -221,7 +219,7 @@ export function getSettingsWithErrors(): SettingsWithErrors {
 
   // Load from disk and cache the result
   profileCheckpoint('loadSettingsFromDisk_start')
-  const result = loadSettingsFromDisk(defaultDeps)
+  const result = loadSettingsFromDisk(createSettingsDeps())
   profileCheckpoint('loadSettingsFromDisk_end')
   setSessionSettingsCache(result)
   return result
@@ -242,9 +240,8 @@ export function getManagedFileSettingsPresence(): {
     dirs.unshift(WSL_MANAGED_SETTINGS_DIR)
   }
   for (const dir of dirs) {
-    const { settings: base } = parseSettingsFileWith(
+    const { settings: base } = parseSettingsFile(
       join(dir, 'managed-settings.json'),
-      defaultDeps,
     )
     const { wslInheritsWindowsSettings: _, ...baseRest } = base ?? {}
     const hasBase = Object.keys(baseRest).length > 0
@@ -262,10 +259,7 @@ export function getManagedFileSettingsPresence(): {
           ) {
             return false
           }
-          const { settings } = parseSettingsFileWith(
-            join(dropInDir, d.name),
-            defaultDeps,
-          )
+          const { settings } = parseSettingsFile(join(dropInDir, d.name))
           const { wslInheritsWindowsSettings: _, ...rest } = settings ?? {}
           return Object.keys(rest).length > 0
         })
@@ -297,13 +291,14 @@ function getMdmPolicyTier(): {
  * is read from here.
  */
 export function getBasePolicySettings(): SettingsJson | null {
-  const { settings: remote } = getValidatedRemoteManagedSettings()
+  const deps = createSettingsDeps()
+  const { settings: remote } = getValidatedRemoteManagedSettings(deps)
   if (remote) return remote
   const { settings: mdm } = getMdmPolicyTier()
   if (mdm) return mdm
   const { settings: file } = loadManagedFileSettings()
   if (file) return file
-  const { settings: parent } = parseParentManagedSettings()
+  const { settings: parent } = parseParentManagedSettings(deps)
   if (parent) return parent
   const hkcu = getHkcuSettings()
   return Object.keys(hkcu.settings).length > 0 ? hkcu.settings : null
@@ -315,7 +310,7 @@ export function getBasePolicySettingsOrigin(): Exclude<
   'helper'
 > | null {
   const origin = getPolicySettingsOriginWith({
-    ...defaultDeps,
+    ...createSettingsDeps(),
     helper: undefined,
   })
   return origin === 'helper' ? null : origin
@@ -341,7 +336,7 @@ export function getPolicySettingsLoadErrors(): ValidationError[] {
   const errors: ValidationError[] = []
   errors.push(...getMdmSettings().errors)
   errors.push(...loadManagedFileSettings().errors)
-  errors.push(...parseParentManagedSettings().errors)
+  errors.push(...parseParentManagedSettings(createSettingsDeps()).errors)
   errors.push(...getHkcuSettings().errors)
   return errors
 }
@@ -377,7 +372,10 @@ export function updateSettingsForSource(
     // cache — mergeWith below mutates its target (including nested refs),
     // and mutating the cached object would leak unpersisted state if the
     // write fails before resetSettingsCache().
-    let existingSettings = getSettingsForSourceUncached(source, defaultDeps)
+    let existingSettings = getSettingsForSourceUncached(
+      source,
+      createSettingsDeps(),
+    )
 
     // If validation failed, check if file exists with a JSON syntax error
     if (!existingSettings) {
@@ -745,13 +743,14 @@ export function getAutoModeConfig():
 }
 
 export function rawSettingsContainsKey(key: string): boolean {
-  for (const source of getEnabledSettingSources()) {
+  const deps = createSettingsDeps()
+  for (const source of getEnabledSettingSourcesWith(deps)) {
     // Skip policySettings - we only care about user-configured settings
     if (source === 'policySettings') {
       continue
     }
 
-    const filePath = getSettingsFilePathForSource(source)
+    const filePath = getSettingsFilePathForSourceWith(source, deps)
     if (!filePath) {
       continue
     }
@@ -770,7 +769,7 @@ export function rawSettingsContainsKey(key: string): boolean {
     } catch (error) {
       // File not found is expected - not all settings files exist
       // Other errors (permissions, I/O) should be tracked
-      handleFileSystemErrorWith(error, filePath, defaultDeps)
+      handleFileSystemError(error, filePath)
     }
   }
 
