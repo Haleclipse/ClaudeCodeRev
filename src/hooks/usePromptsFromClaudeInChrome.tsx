@@ -121,21 +121,15 @@ export function usePromptsFromClaudeInChrome(
         : 'ask'
 
     callIdeRpc('set_permission_mode', { mode: chromeMode }, chromeClient)
-      .then(onPermissionModeSynced)
-      .catch(onPermissionModeSyncFailed)
+      .then(() => logFeatureOk('chrome_permission_sync'))
+      .catch((error: unknown) => {
+        logFeatureSad('chrome_permission_sync', 'set_mode_failed')
+        logForDebugging(
+          `claude-in-chrome set_permission_mode failed: ${toError(error).message}`,
+          { level: 'error' },
+        )
+      })
   }, [mcpClients, toolPermissionMode])
-}
-
-function onPermissionModeSyncFailed(error: unknown): void {
-  logFeatureSad('chrome_permission_sync', 'set_mode_failed')
-  logForDebugging(
-    `claude-in-chrome set_permission_mode failed: ${toError(error).message}`,
-    { level: 'error' },
-  )
-}
-
-function onPermissionModeSynced(): void {
-  return logFeatureOk('chrome_permission_sync')
 }
 
 function findChromeClient(
