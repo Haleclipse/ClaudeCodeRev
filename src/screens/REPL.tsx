@@ -3375,8 +3375,7 @@ export function REPL({
     setToolUseConfirmQueue,
     onCancel,
     getConnectionSummary: () => apiConnectionStatusRef.current?.summary(),
-    getInFlightMessageId: () =>
-      inFlightMessageIdRef.current ?? undefined,
+    getInFlightMessageId: () => inFlightMessageIdRef.current as string,
     onAgentsKilled: () =>
       setMessages(prev => [...prev, createAgentsKilledMessage()]),
     isMessageSelectorVisible: isMessageSelectorVisible || !!showBashesDialog,
@@ -4133,10 +4132,9 @@ export function REPL({
         !haikuTitleAttemptedRef.current
       ) {
         const firstUserMessage = findFirstHumanUserMessage(newMessages)
-        const text =
-          firstUserMessage?.type === 'user'
-            ? getContentText(firstUserMessage.message.content)
-            : null
+        const text = firstUserMessage
+          ? getContentText((firstUserMessage as UserMessage).message.content)
+          : null
         // Skip synthetic breadcrumbs — slash-command output, prompt-skill
         // expansions (/commit → <command-message>), local-command headers
         // (/help → <command-name>), and bash-mode (!cmd → <bash-input>).

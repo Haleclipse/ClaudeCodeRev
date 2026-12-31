@@ -111,7 +111,8 @@ export function SkillPermissionDialog({
     })
   }
   if (showPrefix) {
-    const commandPrefix = payload.skill.substring(0, payload.skill.indexOf(' '))
+    const spaceIndex = payload.skill.indexOf(' ')
+    const commandPrefix = payload.skill.substring(0, spaceIndex)
     options.push({
       label: (
         <Text>
@@ -128,6 +129,8 @@ export function SkillPermissionDialog({
     value: 'no',
     feedbackConfig: { type: 'reject' },
   })
+
+  const promptOptions: PermissionPromptOption<OptionValue>[] = options
 
   const toolAnalyticsContext: ToolAnalyticsContext = {
     toolName: sanitizeToolNameForAnalytics(payload.toolName),
@@ -154,7 +157,7 @@ export function SkillPermissionDialog({
           toolType="tool"
         />
         <PermissionPrompt
-          options={options}
+          options={promptOptions}
           onSelect={handleSelect}
           onCancel={handleCancel}
           toolAnalyticsContext={toolAnalyticsContext}

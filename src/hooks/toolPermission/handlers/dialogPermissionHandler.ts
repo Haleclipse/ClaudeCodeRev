@@ -398,10 +398,6 @@ function dispatchInteractivePermission(
   let decisionReason = result.decisionReason
   let currentInput = displayInput
 
-  // The classifier check runs while the prompt is queued; its indicator, the
-  // grace period and the checkmark are kept with it
-  let onUserInteracted: (() => void) | undefined
-
   const { notifyBridgeAndTeardown } = handleInteractivePermission({
     ctx,
     description,
@@ -418,7 +414,6 @@ function dispatchInteractivePermission(
       resolveOnce(decision)
     },
     onReprompt(input, reason) {
-      if (feature('BASH_CLASSIFIER')) onUserInteracted?.()
       decisionReason = reason
       currentInput = input
     },
@@ -520,25 +515,28 @@ function dispatchInteractivePermission(
     ctx.tool.name === BASH_TOOL_NAME &&
     !awaitAutomatedChecksBeforeDialog
   ) {
-    onUserInteracted = startQueuedClassifierCheck(
+    startQueuedClassifierCheck(
       params,
       result,
       { isResolved, claim, resolve: resolveOnce },
       notifyBridgeAndTeardown,
       permissionPromptStartTimeMs,
+      () => currentInput !== displayInput,
     )
   }
 }
 
-// The bash classifier races the queued prompt until the user interacts with it.
-// Returns how to record that interaction.
+// The bash classifier races the queued prompt until the user interacts with it
+// or a hook reprompts with a rewritten input. Its indicator, the grace period
+// and the checkmark are kept here
 function startQueuedClassifierCheck(
   params: DialogPermissionParams,
   result: PermissionAskDecision,
   resolver: ResolveOnce<PermissionDecision>,
   notifyBridgeAndTeardown: () => void,
   permissionPromptStartTimeMs: number,
-): () => void {
+  isReprompted: () => boolean,
+): void {
   const { ctx } = params
   const { resolve: resolveOnce, isResolved, claim } = resolver
   const { setClassifierApprovals } = ctx.toolUseContext
@@ -594,7 +592,8 @@ function startQueuedClassifierCheck(
     ctx.toolUseContext.abortController.signal,
     ctx.toolUseContext.options.isNonInteractiveSession,
     {
-      shouldContinue: () => !isResolved() && !userInteracted,
+      shouldContinue: () =>
+        !isResolved() && !userInteracted && !isReprompted(),
       onComplete: () => {
         clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
         clearClassifierIndicator()
@@ -680,9 +679,6 @@ function startQueuedClassifierCheck(
       level: 'error',
     })
   })
-  return () => {
-    userInteracted = true
-  }
 }
 
 /**

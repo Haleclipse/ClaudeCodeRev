@@ -109,6 +109,7 @@ export function MonitorPermissionDialog({
     value: 'no',
     feedbackConfig: { type: 'reject' },
   })
+  const promptOptions: PermissionPromptOption<OptionValue>[] = options
 
   return (
     <PermissionDialog title={MONITOR_TOOL_NAME}>
@@ -132,7 +133,7 @@ export function MonitorPermissionDialog({
           toolType={payload.mcp ? 'tool' : 'command'}
         />
         <PermissionPrompt
-          options={options}
+          options={promptOptions}
           onSelect={handleSelect}
           onCancel={handleCancel}
         />

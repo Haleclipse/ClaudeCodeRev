@@ -12,6 +12,7 @@ import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortc
 import {
   getFilePermissionOptions,
   type PermissionOption,
+  type PermissionOptionWithLabel,
 } from '../components/permissions/FilePermissionDialog/permissionOptions.js'
 import { PermissionDialog } from '../components/permissions/PermissionDialog.js'
 import { Box, Text } from '../ink.js'
@@ -117,7 +118,7 @@ export function FileAccessPermissionDialog({
     noInputMode,
   })
 
-  const handleOption = (option: PermissionOption, feedback?: string): void => {
+  const submitOption = (option: PermissionOption, feedback?: string): void => {
     if (option.type === 'reject') {
       logEvent('tengu_reject_submitted', {
         ...analyticsProps,
@@ -140,7 +141,7 @@ export function FileAccessPermissionDialog({
     const sessionOption = options.find(
       option => option.option.type === 'accept-session',
     )
-    if (sessionOption) handleOption(sessionOption.option)
+    if (sessionOption) submitOption(sessionOption.option)
   }
   useKeybindings(
     { 'confirm:cycleMode': handleCycleMode },
@@ -189,32 +190,31 @@ export function FileAccessPermissionDialog({
     </Box>
   ) : null
 
-  const handleChange = (value: string): void => {
+  const handleSelection = (value: string): void => {
     const selected = options.find(option => option.value === value)
     if (!selected) return
     if (selected.option.type === 'reject') {
       const trimmedFeedback = rejectFeedback.trim()
-      handleOption(selected.option, trimmedFeedback || undefined)
+      submitOption(selected.option, trimmedFeedback || undefined)
       return
     }
     if (selected.option.type === 'accept-once') {
       const trimmedFeedback = acceptFeedback.trim()
-      handleOption(selected.option, trimmedFeedback || undefined)
+      submitOption(selected.option, trimmedFeedback || undefined)
       return
     }
-    handleOption(selected.option)
+    submitOption(selected.option)
   }
   const handleCancel = (): void => {
-    handleOption({ type: 'reject' })
+    submitOption({ type: 'reject' })
   }
 
   // The diff is open in the IDE: saving it there answers, as do these options
   if (payload.showingDiffInIDE) {
-    const title = `Opened changes in ${payload.ideName ?? 'IDE'} ⧉`
     return (
       <>
         <PermissionDialog
-          title={title}
+          title={`Opened changes in ${payload.ideName ?? 'IDE'} ⧉`}
           subtitle={payload.subtitle}
           innerPaddingX={0}
         >
@@ -231,9 +231,9 @@ export function FileAccessPermissionDialog({
               payload.question
             )}
             <Select
-              options={options}
+              options={options as PermissionOptionWithLabel[]}
               inlineDescriptions
-              onChange={handleChange}
+              onChange={handleSelection}
               onCancel={handleCancel}
               onFocus={handleFocus}
               onInputModeToggle={handleInputModeToggle}
@@ -271,9 +271,9 @@ export function FileAccessPermissionDialog({
             payload.question
           )}
           <Select
-            options={options}
+            options={options as PermissionOptionWithLabel[]}
             inlineDescriptions
-            onChange={handleChange}
+            onChange={handleSelection}
             onCancel={handleCancel}
             onFocus={handleFocus}
             onInputModeToggle={handleInputModeToggle}
