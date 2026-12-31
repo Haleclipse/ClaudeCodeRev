@@ -569,6 +569,8 @@ import {
 } from 'src/components/FeedbackSurvey/ActiveFeedbackSurvey.js'
 import { useStartupNotifications } from 'src/hooks/notifs/useStartupNotifications.js'
 import { useAwaySummary } from 'src/hooks/useAwaySummary.js'
+// Side-effect import; no visible usage.
+import 'src/hooks/useAwayTerminalStatus.js'
 import { useBgSessionStateFile } from 'src/hooks/useBgSessionStateFile.js'
 import { usePromptsFromClaudeInChrome } from 'src/hooks/usePromptsFromClaudeInChrome.js'
 import {
