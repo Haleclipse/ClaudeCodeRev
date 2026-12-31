@@ -28,7 +28,8 @@ const DEFAULT_ESTIMATE = 3
  * and Ink reads the REAL scrollTop from the DOM node, independent of what
  * React thinks. React only needs to re-render when the mounted range must
  * shift; half of OVERSCAN_ROWS is the tightest safe bin (guarantees ≥40
- * rows of overscan remain before the new range is needed).
+ * rows of overscan remain before the new range is needed, or ≥20 on the
+ * shortest viewports, which take MIN_OVERSCAN_ROWS).
  */
 const SCROLL_QUANTUM = 40
 /**

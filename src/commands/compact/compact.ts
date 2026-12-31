@@ -192,8 +192,8 @@ async function compactViaReactive(
       postTokens = boundary.compactMetadata.postTokens
     }
 
-    // Mirrors the post-success cleanup in tryReactiveCompact, minus
-    // resetMicrocompactState — processSlashCommand calls that for all
+    // Mirrors the post-success cleanup in tryReactiveCompact;
+    // processSlashCommand also calls resetMicrocompactState for all
     // type:'compact' results.
     runPostCompactCleanup(undefined, context.setAppState)
     suppressCompactWarning()
