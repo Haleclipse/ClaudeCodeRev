@@ -277,7 +277,7 @@ import {
 } from '../utils/permissions/PermissionUpdate.js'
 import { getSandboxNetworkDecisionForMode } from '../utils/permissions/PermissionMode.js'
 import { classifySandboxNetworkAccess } from '../utils/permissions/yoloClassifier.js'
-import { buildPermissionUpdates } from '../components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.js'
+import { buildPermissionUpdates } from '../dialogs/ConfirmExitPlanModeDialog.js'
 import { stripDangerousPermissionsForAutoMode } from '../utils/permissions/permissionSetup.js'
 import {
   getScratchpadDir,

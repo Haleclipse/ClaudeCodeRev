@@ -1,5 +1,4 @@
 import { feature } from 'bun:bundle'
-import type { UUID } from 'crypto'
 import React, {
   useCallback,
   useLayoutEffect,
@@ -20,19 +19,21 @@ import {
 import { logPermissionModeChanged } from 'src/utils/telemetry/events.js'
 import {
   getSdkBetas,
-  getSessionId,
-  isSessionPersistenceDisabled,
   setHasExitedPlanMode,
   setNeedsAutoModeExitAttachment,
   setNeedsPlanModeExitAttachment,
 } from '../../../bootstrap/state.js'
-import { generateSessionName } from '../../../commands/rename/generateSessionName.js'
+import {
+  autoNameSessionFromPlan,
+  buildPermissionUpdates,
+  buildPlanApprovalOptions,
+  type ResponseValue,
+} from '../../../dialogs/ConfirmExitPlanModeDialog.js'
 import { launchUltraplan } from '../../../commands/ultraplan.js'
 import { useMainLoopModel } from '../../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
 import { Box, Text, useTimeout } from '../../../ink.js'
 import { isPolicyAllowed } from '../../../services/policyLimits/index.js'
-import type { AppState } from '../../../state/AppStateStore.js'
 import { AGENT_TOOL_NAME } from '../../../tools/AgentTool/constants.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../../../tools/ExitPlanModeTool/constants.js'
 import type { AllowedPrompt } from '../../../tools/ExitPlanModeTool/ExitPlanModeV2Tool.js'
@@ -54,16 +55,11 @@ import {
   getRuntimeMainLoopModel,
 } from '../../../utils/model/model.js'
 import {
-  createPromptRuleContent,
   isClassifierPermissionsEnabled,
   PROMPT_PREFIX,
 } from '../../../utils/permissions/bashClassifier.js'
 import { isAutoModeOptInDismissed } from '../../../utils/permissions/getNextPermissionMode.js'
-import {
-  type PermissionMode,
-  toExternalPermissionMode,
-} from '../../../utils/permissions/PermissionMode.js'
-import type { PermissionUpdate } from '../../../utils/permissions/PermissionUpdateSchema.js'
+import type { PermissionMode } from '../../../utils/permissions/PermissionMode.js'
 import {
   isAutoModeGateEnabled,
   restoreDangerousPermissions,
@@ -75,14 +71,9 @@ import {
   editFileInEditor,
   editPromptInEditor,
 } from '../../../utils/promptEditor.js'
-import {
-  getCurrentSessionTitle,
-  getTranscriptPath,
-  saveAgentName,
-  saveAiGeneratedTitle,
-} from '../../../utils/sessionStorage.js'
+import { getTranscriptPath } from '../../../utils/sessionStorage.js'
 import { isUltraplanEnabled } from '../../../utils/ultraplan/config.js'
-import { type OptionWithDescription, Select } from '../../CustomSelect/index.js'
+import { Select } from '../../CustomSelect/index.js'
 import { DashedBox } from '../../design-system/DashedBox.js'
 import { StatusIcon } from '../../design-system/StatusIcon.js'
 import { Markdown } from '../../Markdown.js'
@@ -104,95 +95,6 @@ import {
   cacheImagePath,
   storeImageAndRecord,
 } from '../../../utils/imageStore.js'
-
-type ResponseValue =
-  | 'yes-bypass-permissions'
-  | 'yes-accept-edits'
-  | 'yes-accept-edits-keep-context'
-  | 'yes-default-keep-context'
-  | 'yes-resume-auto-mode'
-  | 'yes-auto-clear-context'
-  | 'ultraplan'
-  | 'no'
-
-/**
- * Build permission updates for plan approval, including prompt-based rules if provided.
- * Prompt-based rules are only added when classifier permissions are enabled (Ant-only).
- */
-export function buildPermissionUpdates(
-  mode: PermissionMode,
-  allowedPrompts?: AllowedPrompt[],
-): PermissionUpdate[] {
-  const updates: PermissionUpdate[] = [
-    {
-      type: 'setMode',
-      mode: toExternalPermissionMode(mode),
-      destination: 'session',
-    },
-  ]
-
-  // Add prompt-based permission rules if provided (Ant-only feature)
-  if (
-    isClassifierPermissionsEnabled() &&
-    allowedPrompts &&
-    allowedPrompts.length > 0
-  ) {
-    updates.push({
-      type: 'addRules',
-      rules: allowedPrompts.map(p => ({
-        toolName: p.tool,
-        ruleContent: createPromptRuleContent(p.prompt),
-      })),
-      behavior: 'allow',
-      destination: 'session',
-    })
-  }
-
-  return updates
-}
-
-/**
- * Auto-name the session from the plan content when the user accepts a plan,
- * if they haven't already named it via /rename or --name. Fire-and-forget.
- * Mirrors /rename: kebab-case name, updates the prompt-border badge.
- */
-export function autoNameSessionFromPlan(
-  plan: string,
-  setAppState: (updater: (prev: AppState) => AppState) => void,
-  isClearContext: boolean,
-): void {
-  if (isSessionPersistenceDisabled()) {
-    return
-  }
-  // On clear-context, the current session is about to be abandoned — its
-  // title is irrelevant.
-  if (!isClearContext && getCurrentSessionTitle(getSessionId())) return
-  void generateSessionName(
-    // generateSessionName tail-slices to the last 1000 chars (correct for
-    // conversations, where recency matters). Plans front-load the goal and
-    // end with testing steps — head-slice so Haiku sees the summary.
-    [createUserMessage({ content: plan.slice(0, 1000) })],
-    new AbortController().signal,
-  )
-    .then(async name => {
-      // On clear-context acceptance, regenerateSessionId() has run by now —
-      // this intentionally names the NEW execution session. Do not "fix" by
-      // capturing sessionId once; that would name the abandoned planning session.
-      if (!name || getCurrentSessionTitle(getSessionId())) return
-      const sessionId = getSessionId() as UUID
-      const fullPath = getTranscriptPath()
-      saveAiGeneratedTitle(sessionId, name)
-      await saveAgentName(sessionId, name, fullPath, 'auto')
-      setAppState(prev => {
-        if (prev.standaloneAgentContext?.name === name) return prev
-        return {
-          ...prev,
-          standaloneAgentContext: { ...prev.standaloneAgentContext, name },
-        }
-      })
-    })
-    .catch(logError)
-}
 
 export function ExitPlanModePermissionRequest({
   toolUseConfirm,
@@ -926,86 +828,6 @@ export function ExitPlanModePermissionRequest({
       )}
     </Box>
   )
-}
-
-/** @internal Exported for testing. */
-export function buildPlanApprovalOptions({
-  showClearContext,
-  showUltraplan,
-  usedPercent,
-  isAutoModeAvailable,
-  isBypassPermissionsModeAvailable,
-  onFeedbackChange,
-}: {
-  showClearContext: boolean
-  showUltraplan: boolean
-  usedPercent: number | null
-  isAutoModeAvailable: boolean | undefined
-  isBypassPermissionsModeAvailable: boolean | undefined
-  onFeedbackChange: (v: string) => void
-}): OptionWithDescription<ResponseValue>[] {
-  const options: OptionWithDescription<ResponseValue>[] = []
-  const usedLabel = usedPercent !== null ? ` (${usedPercent}% used)` : ''
-
-  if (showClearContext) {
-    if (isBypassPermissionsModeAvailable) {
-      options.push({
-        label: `Yes, clear context${usedLabel} and bypass permissions`,
-        value: 'yes-bypass-permissions',
-      })
-    } else if (feature('TRANSCRIPT_CLASSIFIER') && isAutoModeAvailable) {
-      options.push({
-        label: `Yes, clear context${usedLabel} and use auto mode`,
-        value: 'yes-auto-clear-context',
-      })
-    } else {
-      options.push({
-        label: `Yes, clear context${usedLabel} and auto-accept edits`,
-        value: 'yes-accept-edits',
-      })
-    }
-  }
-
-  // Slot 2: keep-context with elevated mode (same priority: bypass > auto > edits).
-  if (isBypassPermissionsModeAvailable) {
-    options.push({
-      label: 'Yes, and bypass permissions',
-      value: 'yes-accept-edits-keep-context',
-    })
-  } else if (feature('TRANSCRIPT_CLASSIFIER') && isAutoModeAvailable) {
-    options.push({
-      label: 'Yes, and use auto mode',
-      value: 'yes-resume-auto-mode',
-    })
-  } else {
-    options.push({
-      label: 'Yes, auto-accept edits',
-      value: 'yes-accept-edits-keep-context',
-    })
-  }
-
-  options.push({
-    label: 'Yes, manually approve edits',
-    value: 'yes-default-keep-context',
-  })
-
-  if (showUltraplan) {
-    options.push({
-      label: 'No, refine with Ultraplan on Claude Code on the web',
-      value: 'ultraplan',
-    })
-  }
-
-  options.push({
-    type: 'input',
-    label: 'No, keep planning',
-    value: 'no',
-    placeholder: 'Tell Claude what to change',
-    description: 'shift+tab to approve with this feedback',
-    onChange: onFeedbackChange,
-  })
-
-  return options
 }
 
 function getContextUsedPercent(

@@ -1,120 +1,18 @@
-import { feature } from 'bun:bundle'
 import * as React from 'react'
 import { useEffect, useMemo, useRef } from 'react'
-import { EnterPlanModeTool } from 'src/tools/EnterPlanModeTool/EnterPlanModeTool.js'
 import { ExitPlanModeV2Tool } from 'src/tools/ExitPlanModeTool/ExitPlanModeV2Tool.js'
 import { useNotifyAfterTimeout } from '../../hooks/useNotifyAfterTimeout.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { AnyObject, Tool, ToolUseContext } from '../../Tool.js'
-import { AskUserQuestionTool } from '../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
-import { BashTool } from '../../tools/BashTool/BashTool.js'
-import { FileEditTool } from '../../tools/FileEditTool/FileEditTool.js'
-import { FileReadTool } from '../../tools/FileReadTool/FileReadTool.js'
-import { FileWriteTool } from '../../tools/FileWriteTool/FileWriteTool.js'
-import { GlobTool } from '../../tools/GlobTool/GlobTool.js'
-import { GrepTool } from '../../tools/GrepTool/GrepTool.js'
-import { NotebookEditTool } from '../../tools/NotebookEditTool/NotebookEditTool.js'
-import { PowerShellTool } from '../../tools/PowerShellTool/PowerShellTool.js'
-import { SkillTool } from '../../tools/SkillTool/SkillTool.js'
-import { WebFetchTool } from '../../tools/WebFetchTool/WebFetchTool.js'
 import type { AssistantMessage } from '../../types/message.js'
 import { logError } from '../../utils/log.js'
 import type { PermissionDecision } from '../../utils/permissions/PermissionResult.js'
 import { formatZodValidationError } from '../../utils/toolErrors.js'
-import { AskUserQuestionPermissionRequest } from './AskUserQuestionPermissionRequest/AskUserQuestionPermissionRequest.js'
-import { BashPermissionRequest } from './BashPermissionRequest/BashPermissionRequest.js'
-import { EnterPlanModePermissionRequest } from './EnterPlanModePermissionRequest/EnterPlanModePermissionRequest.js'
 import { ExitPlanModePermissionRequest } from './ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.js'
-import { FallbackPermissionRequest } from './FallbackPermissionRequest.js'
-import { FileEditPermissionRequest } from './FileEditPermissionRequest/FileEditPermissionRequest.js'
-import { FilesystemPermissionRequest } from './FilesystemPermissionRequest/FilesystemPermissionRequest.js'
-import { FileWritePermissionRequest } from './FileWritePermissionRequest/FileWritePermissionRequest.js'
-import { NotebookEditPermissionRequest } from './NotebookEditPermissionRequest/NotebookEditPermissionRequest.js'
-import { PowerShellPermissionRequest } from './PowerShellPermissionRequest/PowerShellPermissionRequest.js'
-import { SkillPermissionRequest } from './SkillPermissionRequest/SkillPermissionRequest.js'
-import { WebFetchPermissionRequest } from './WebFetchPermissionRequest/WebFetchPermissionRequest.js'
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const ReviewArtifactTool = feature('REVIEW_ARTIFACT')
-  ? (
-      require('../../tools/ReviewArtifactTool/ReviewArtifactTool.js') as typeof import('../../tools/ReviewArtifactTool/ReviewArtifactTool.js')
-    ).ReviewArtifactTool
-  : null
-
-const ReviewArtifactPermissionRequest = feature('REVIEW_ARTIFACT')
-  ? (
-      require('./ReviewArtifactPermissionRequest/ReviewArtifactPermissionRequest.js') as typeof import('./ReviewArtifactPermissionRequest/ReviewArtifactPermissionRequest.js')
-    ).ReviewArtifactPermissionRequest
-  : null
-
-const WorkflowTool = feature('WORKFLOW_SCRIPTS')
-  ? (
-      require('../../tools/WorkflowTool/WorkflowTool.js') as typeof import('../../tools/WorkflowTool/WorkflowTool.js')
-    ).WorkflowTool
-  : null
-
-const WorkflowPermissionRequest = feature('WORKFLOW_SCRIPTS')
-  ? (
-      require('../../tools/WorkflowTool/WorkflowPermissionRequest.js') as typeof import('../../tools/WorkflowTool/WorkflowPermissionRequest.js')
-    ).WorkflowPermissionRequest
-  : null
-
-const MonitorTool = feature('MONITOR_TOOL')
-  ? (
-      require('../../tools/MonitorTool/MonitorTool.js') as typeof import('../../tools/MonitorTool/MonitorTool.js')
-    ).MonitorTool
-  : null
-
-const MonitorPermissionRequest = feature('MONITOR_TOOL')
-  ? (
-      require('./MonitorPermissionRequest/MonitorPermissionRequest.js') as typeof import('./MonitorPermissionRequest/MonitorPermissionRequest.js')
-    ).MonitorPermissionRequest
-  : null
-
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
-/* eslint-enable @typescript-eslint/no-require-imports */
 import type { z } from 'zod/v4'
 import type { PermissionUpdate } from '../../utils/permissions/PermissionUpdateSchema.js'
 import type { WorkerBadgeProps } from './WorkerBadge.js'
-
-function permissionComponentForTool(
-  tool: Tool,
-): React.ComponentType<PermissionRequestProps> {
-  switch (tool) {
-    case FileEditTool:
-      return FileEditPermissionRequest
-    case FileWriteTool:
-      return FileWritePermissionRequest
-    case BashTool:
-      return BashPermissionRequest
-    case PowerShellTool:
-      return PowerShellPermissionRequest
-    case ReviewArtifactTool:
-      return ReviewArtifactPermissionRequest ?? FallbackPermissionRequest
-    case WebFetchTool:
-      return WebFetchPermissionRequest
-    case NotebookEditTool:
-      return NotebookEditPermissionRequest
-    case ExitPlanModeV2Tool:
-      return ExitPlanModePermissionRequest
-    case EnterPlanModeTool:
-      return EnterPlanModePermissionRequest
-    case SkillTool:
-      return SkillPermissionRequest
-    case AskUserQuestionTool:
-      return AskUserQuestionPermissionRequest
-    case WorkflowTool:
-      return WorkflowPermissionRequest ?? FallbackPermissionRequest
-    case MonitorTool:
-      return MonitorPermissionRequest ?? FallbackPermissionRequest
-    case GlobTool:
-    case GrepTool:
-    case FileReadTool:
-      return FilesystemPermissionRequest
-    default:
-      return FallbackPermissionRequest
-  }
-}
 
 export type PermissionRequestProps<Input extends AnyObject = AnyObject> = {
   toolUseConfirm: ToolUseConfirm<Input>
@@ -168,34 +66,8 @@ export type ToolUseConfirm<Input extends AnyObject = AnyObject> = {
   recheckPermission(): Promise<void>
 }
 
-function getNotificationMessage(toolUseConfirm: ToolUseConfirm): string {
-  const toolName = toolUseConfirm.tool.userFacingName(
-    toolUseConfirm.input as never,
-  )
-
-  if (toolUseConfirm.tool === ExitPlanModeV2Tool) {
-    return 'Claude Code needs your approval for the plan'
-  }
-
-  if (toolUseConfirm.tool === EnterPlanModeTool) {
-    return 'Claude Code wants to enter plan mode'
-  }
-
-  if (
-    feature('REVIEW_ARTIFACT') &&
-    toolUseConfirm.tool === ReviewArtifactTool
-  ) {
-    return 'Claude needs your approval for a review artifact'
-  }
-
-  if (!toolName || toolName.trim() === '') {
-    return 'Claude Code needs your attention'
-  }
-
-  return `Claude needs your permission to use ${toolName}`
-}
-
-// TODO: Move this to Tool.renderPermissionRequest
+// The queue's dialog. ExitPlanMode is the only tool it serves; the other tools
+// are asked through the dialog channel.
 export function PermissionRequest({
   toolUseConfirm,
   toolUseContext,
@@ -206,13 +78,15 @@ export function PermissionRequest({
   setStickyFooter,
 }: PermissionRequestProps): React.ReactNode {
   const { tool, input } = toolUseConfirm
-  // Malformed tool input must not reach the per-tool permission UIs (they
-  // assume a schema-valid input and can crash rendering it).
+  // Malformed tool input must not reach the permission UI (it assumes a
+  // schema-valid input and can crash rendering it).
   const inputValidation = useMemo(
     () => tool.inputSchema.safeParse(input),
     [input, tool.inputSchema],
   )
-  const rejectedInvalidInput = useRef(false)
+  const isExitPlanMode = toolUseConfirm.tool === ExitPlanModeV2Tool
+  const ready = inputValidation.success && isExitPlanMode
+  const rejected = useRef(false)
 
   // Handle Ctrl+C (app:interrupt) to reject
   useKeybinding(
@@ -222,37 +96,33 @@ export function PermissionRequest({
       onReject()
       toolUseConfirm.onReject()
     },
-    { context: 'Confirmation', isActive: inputValidation.success },
+    { context: 'Confirmation', isActive: ready },
   )
 
-  const notificationMessage = inputValidation.success
-    ? getNotificationMessage(toolUseConfirm)
-    : ''
-  useNotifyAfterTimeout(notificationMessage, 'permission_prompt')
+  useNotifyAfterTimeout(
+    ready ? 'Claude Code needs your approval for the plan' : '',
+    'permission_prompt',
+  )
 
-  // Invalid input: reject the tool use once (with the validation error) and
-  // close the dialog instead of rendering it.
+  // Invalid input or another tool: reject the tool use once and close the
+  // dialog instead of rendering it.
   useEffect(() => {
-    if (inputValidation.success || rejectedInvalidInput.current) return
-    rejectedInvalidInput.current = true
-    const message = formatZodValidationError(tool.name, inputValidation.error)
-    logError(
-      new Error(
-        `Permission dialog opened with invalid input — upstream should have validated. ${message}`,
-      ),
-    )
+    if (ready || rejected.current) return
+    rejected.current = true
+    const message = !inputValidation.success
+      ? `Permission dialog opened with invalid input — upstream should have validated. ${formatZodValidationError(tool.name, inputValidation.error)}`
+      : `PermissionRequest received unexpected tool ${tool.name} — only ExitPlanModeV2Tool is queue-path after CC-1990 PR-N-4.`
+    logError(new Error(message))
     toolUseConfirm.onReject(message)
     onDone()
-  }, [inputValidation, tool, toolUseConfirm, onDone])
+  }, [ready, inputValidation, tool, toolUseConfirm, onDone])
 
-  if (!inputValidation.success) {
+  if (!ready) {
     return null
   }
 
-  const PermissionComponent = permissionComponentForTool(toolUseConfirm.tool)
-
   return (
-    <PermissionComponent
+    <ExitPlanModePermissionRequest
       toolUseContext={toolUseContext}
       toolUseConfirm={toolUseConfirm}
       onDone={onDone}
