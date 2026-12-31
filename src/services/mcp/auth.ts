@@ -105,18 +105,6 @@ type MCPOAuthFlowErrorReason =
 const MAX_LOCK_RETRIES = 5
 
 /**
- * OAuth query parameters that should be redacted from logs.
- * These contain sensitive values that could enable CSRF or session fixation attacks.
- */
-const SENSITIVE_OAUTH_PARAMS = [
-  'state',
-  'nonce',
-  'code_challenge',
-  'code_verifier',
-  'code',
-]
-
-/**
  * Narrows an "SDK auth failed" message, with its cause, to a dynamic client
  * registration or metadata discovery failure.
  */
@@ -140,6 +128,18 @@ function classifySdkAuthFailure(
   }
   return 'sdk_auth_failed'
 }
+
+/**
+ * OAuth query parameters that should be redacted from logs.
+ * These contain sensitive values that could enable CSRF or session fixation attacks.
+ */
+const SENSITIVE_OAUTH_PARAMS = [
+  'state',
+  'nonce',
+  'code_challenge',
+  'code_verifier',
+  'code',
+]
 
 /**
  * Redacts sensitive OAuth query parameters from a URL for safe logging.
