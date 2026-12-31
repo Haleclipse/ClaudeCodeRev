@@ -21,8 +21,9 @@ import { recordStickyState } from '../utils/scrollStats.js'
  */
 const DEFAULT_ESTIMATE = 3
 /**
- * Extra rows rendered above and below the viewport. Generous because real
- * heights can be 10x the estimate for long tool results.
+ * Most extra rows rendered above and below the viewport. Generous because real
+ * heights can be 10x the estimate for long tool results. Short viewports take
+ * fewer (getOverscanRows).
  */
 const OVERSCAN_ROWS = 80
 /** Items rendered before the ScrollBox has laid out (viewportHeight=0). */
@@ -37,7 +38,9 @@ const COLD_START_COUNT = 30
  * shift; half of OVERSCAN_ROWS is the tightest safe bin (guarantees ≥40
  * rows of overscan remain before the new range is needed).
  */
-const SCROLL_QUANTUM = OVERSCAN_ROWS >> 1
+const SCROLL_QUANTUM = 40
+/** Fewest extra rows: one and a half scroll quanta */
+const MIN_OVERSCAN_ROWS = Math.round(SCROLL_QUANTUM * 1.5)
 /**
  * Worst-case height assumed for unmeasured items when computing coverage.
  * A MessageRow can be as small as 1 row (single-line tool call). Using 1
@@ -60,6 +63,14 @@ const MAX_MOUNTED_ITEMS = 300
 const SLIDE_STEP = 25
 
 const NOOP_UNSUB = () => {}
+
+/** Overscan rows for a viewport of the given height */
+function getOverscanRows(viewportHeight: number): number {
+  return Math.max(
+    MIN_OVERSCAN_ROWS,
+    Math.min(Math.round(viewportHeight * 1.5), OVERSCAN_ROWS),
+  )
+}
 
 export type VirtualScrollResult = {
   /** [startIndex, endIndex) half-open slice of items to render. */
@@ -264,6 +275,7 @@ export function useVirtualScroll(
   // the target, those frames find no children (blank rows).
   const pendingDelta = scrollRef.current?.getPendingDelta() ?? 0
   const viewportH = scrollRef.current?.getViewportHeight() ?? 0
+  const overscanRows = getOverscanRows(viewportH)
   // True means the ScrollBox is pinned to the bottom. This is the ONLY
   // stable "at bottom" signal: scrollTop/scrollHeight both reflect the
   // PREVIOUS render's layout, which depends on what WE rendered (topSpacer +
@@ -362,7 +374,7 @@ export function useVirtualScroll(
       // Sticky-scroll fallback. render-node-to-output may have moved scrollTop
       // without notifying us, so trust "at bottom" over the stale snapshot.
       // Walk back from the tail until we've covered viewport + overscan.
-      const budget = viewportH + OVERSCAN_ROWS
+      const budget = viewportH + overscanRows
       start = n
       while (start > 0 && totalHeight - offsets[start - 1]! < budget) {
         start--
@@ -425,7 +437,7 @@ export function useVirtualScroll(
       const clampedHi = clampedLo + Math.min(span, MAX_SPAN_ROWS)
       const effLo = Math.max(0, clampedLo - listOrigin)
       const effHi = clampedHi - listOrigin
-      const lo = effLo - OVERSCAN_ROWS
+      const lo = effLo - overscanRows
       // Binary search for start — offsets is monotone-increasing. The
       // linear while(start++) scan iterated ~27k times per render for the
       // 27k-msg session (scrolling from bottom, start≈27200). O(log n).
@@ -457,13 +469,13 @@ export function useVirtualScroll(
         }
       }
 
-      const needed = viewportH + 2 * OVERSCAN_ROWS
+      const needed = viewportH + 2 * overscanRows
       const maxEnd = Math.min(n, start + MAX_MOUNTED_ITEMS)
       let coverage = 0
       end = start
       while (
         end < maxEnd &&
-        (coverage < needed || offsets[end]! < effHi + viewportH + OVERSCAN_ROWS)
+        (coverage < needed || offsets[end]! < effHi + viewportH + overscanRows)
       ) {
         coverage +=
           heightCache.current.get(itemKeys[end]!) ?? PESSIMISTIC_HEIGHT
@@ -472,7 +484,7 @@ export function useVirtualScroll(
     }
     // Same coverage guarantee for the atBottom path (it walked start back
     // by estimated offsets, which can undershoot if items are small).
-    const needed = viewportH + 2 * OVERSCAN_ROWS
+    const needed = viewportH + 2 * overscanRows
     const minStart = Math.max(0, end - MAX_MOUNTED_ITEMS)
     let coverage = 0
     for (let i = start; i < end; i++) {
