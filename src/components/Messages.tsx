@@ -125,11 +125,9 @@ const BRIEF_TOOL_NAME: string | null =
         require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')
       ).BRIEF_TOOL_NAME
     : null
-const SEND_USER_FILE_TOOL_NAME: string | null = feature('KAIROS')
-  ? (
-      require('../tools/SendUserFileTool/prompt.js') as typeof import('../tools/SendUserFileTool/prompt.js')
-    ).SEND_USER_FILE_TOOL_NAME
-  : null
+const SEND_USER_FILE_TOOL_NAME: string = (
+  require('../tools/SendUserFileTool/prompt.js') as typeof import('../tools/SendUserFileTool/prompt.js')
+).SEND_USER_FILE_TOOL_NAME
 const isBriefEnabled =
   feature('KAIROS') || feature('KAIROS_BRIEF')
     ? (
@@ -725,30 +723,20 @@ const MessagesImpl = ({
       // that never called SendUserMessage. Default: drop redundant assistant
       // text in turns where SendUserMessage was called (the model's text is
       // working-notes that duplicate the SendUserMessage content).
-      const briefToolNames = [BRIEF_TOOL_NAME, SEND_USER_FILE_TOOL_NAME].filter(
-        (n): n is string => n !== null,
-      )
+      const briefToolNames = [BRIEF_TOOL_NAME!, SEND_USER_FILE_TOOL_NAME]
       // dropTextInBriefTurns should only trigger on SendUserMessage turns —
       // SendUserFile delivers a file without replacement text, so dropping
       // assistant text for file-only turns would leave the user with no context.
-      const dropTextToolNames = [BRIEF_TOOL_NAME].filter(
-        (n): n is string => n !== null,
-      )
-      const briefFiltered =
-        briefToolNames.length > 0 && !isTranscriptMode
-          ? isBriefOnly
-            ? filterForBriefTool(
-                messagesToShowNotTruncated,
-                briefToolNames,
-                dropTextToolNames,
-              )
-            : dropTextToolNames.length > 0
-              ? dropTextInBriefTurns(
-                  messagesToShowNotTruncated,
-                  dropTextToolNames,
-                )
-              : messagesToShowNotTruncated
-          : messagesToShowNotTruncated
+      const dropTextToolNames = [BRIEF_TOOL_NAME!]
+      const briefFiltered = !isTranscriptMode
+        ? isBriefOnly
+          ? filterForBriefTool(
+              messagesToShowNotTruncated,
+              briefToolNames,
+              dropTextToolNames,
+            )
+          : dropTextInBriefTurns(messagesToShowNotTruncated, dropTextToolNames)
+        : messagesToShowNotTruncated
 
       const messagesToShow = shouldTruncate
         ? briefFiltered.slice(-MAX_MESSAGES_TO_SHOW_IN_TRANSCRIPT_MODE)

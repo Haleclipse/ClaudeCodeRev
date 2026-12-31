@@ -34,9 +34,9 @@ const RemoteTriggerTool = feature('AGENT_TRIGGERS_REMOTE')
 const MonitorTool = feature('MONITOR_TOOL')
   ? require('./tools/MonitorTool/MonitorTool.js').MonitorTool
   : null
-const SendUserFileTool = feature('KAIROS')
-  ? require('./tools/SendUserFileTool/SendUserFileTool.js').SendUserFileTool
-  : null
+// Required unconditionally; SendUserFileTool.isEnabled() decides visibility.
+const SendUserFileTool =
+  require('./tools/SendUserFileTool/SendUserFileTool.js').SendUserFileTool
 const PushNotificationTool =
   feature('KAIROS') || feature('KAIROS_PUSH_NOTIFICATION')
     ? require('./tools/PushNotificationTool/PushNotificationTool.js')
@@ -44,6 +44,8 @@ const PushNotificationTool =
     : null
 // Gated; contents not visible.
 const GatedToolAfterPushNotification: Tool | null = null
+// Gated; contents not visible.
+const GatedToolBeforeSuggestBackgroundPR: Tool | null = null
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import { ScheduleWakeupTool } from './tools/ScheduleWakeupTool/ScheduleWakeupTool.js'
 import { TaskOutputTool } from './tools/TaskOutputTool/TaskOutputTool.js'
@@ -225,6 +227,9 @@ export function getAllBaseTools(): Tools {
     SkillTool,
     EnterPlanModeTool,
     ...(process.env.USER_TYPE === 'ant' ? [TungstenTool] : []),
+    ...(GatedToolBeforeSuggestBackgroundPR
+      ? [GatedToolBeforeSuggestBackgroundPR]
+      : []),
     ...(SuggestBackgroundPRTool ? [SuggestBackgroundPRTool] : []),
     ...(WebBrowserTool ? [WebBrowserTool] : []),
     ...(isTodoV2Enabled()
@@ -254,7 +259,7 @@ export function getAllBaseTools(): Tools {
     ...(RemoteTriggerTool ? [RemoteTriggerTool] : []),
     ...(MonitorTool ? [MonitorTool] : []),
     BriefTool,
-    ...(SendUserFileTool ? [SendUserFileTool] : []),
+    SendUserFileTool,
     ...(PushNotificationTool ? [PushNotificationTool] : []),
     ...(GatedToolAfterPushNotification ? [GatedToolAfterPushNotification] : []),
     ...(getPowerShellTool() ? [getPowerShellTool()] : []),
