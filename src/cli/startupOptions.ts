@@ -7,10 +7,14 @@
 
 import { feature } from 'bun:bundle'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+// Side-effect import; no visible usage.
+import '../constants/betas.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
+// Side-effect import; no visible usage.
+import '../utils/betas.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
   type EffortValue,
@@ -27,6 +31,9 @@ import {
   type PermissionMode,
   permissionModeFromString,
 } from '../utils/permissions/PermissionMode.js'
+// Side-effect import; no visible usage.
+import '../utils/settings/constants.js'
+import { getPolicyHelperAppendSystemPrompt } from '../utils/settings/policyHelper.js'
 import { getSettingsForSource } from '../utils/settings/settings.js'
 import type { SettingsJson } from '../utils/settings/types.js'
 
@@ -262,4 +269,30 @@ export function resolveInitialModels(input: {
     initialMainLoopModel ?? getDefaultMainLoopModel(),
   )
   return { effectiveModel, initialMainLoopModel, resolvedInitialModel }
+}
+
+/**
+ * The system prompt options: the policyHelper's appendSystemPrompt follows the
+ * command line one.
+ */
+export function resolveSystemPromptOptions(input: {
+  cli: {
+    systemPrompt: string | undefined
+    appendSystemPrompt: string | undefined
+  }
+  env: NodeJS.ProcessEnv
+  settings: SettingsJson
+}): {
+  systemPrompt: string | undefined
+  appendSystemPrompt: string | undefined
+} {
+  const systemPrompt = input.cli.systemPrompt
+  let appendSystemPrompt = input.cli.appendSystemPrompt
+  const helperSystemPrompt = getPolicyHelperAppendSystemPrompt()
+  if (helperSystemPrompt) {
+    appendSystemPrompt = appendSystemPrompt
+      ? `${appendSystemPrompt}\n\n${helperSystemPrompt}`
+      : helperSystemPrompt
+  }
+  return { systemPrompt, appendSystemPrompt }
 }
