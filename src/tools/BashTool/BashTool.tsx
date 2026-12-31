@@ -966,6 +966,8 @@ export const BashTool = buildTool({
 
     const isMainThread = !toolUseContext.agentId
     const preventCwdChanges = !isMainThread
+    // For the command events
+    let sandboxed = shouldUseSandbox(input)
 
     try {
       // Use the new async generator version of runShellCommand
@@ -1016,6 +1018,7 @@ export const BashTool = buildTool({
 
       // Get the final result from the generator's return value
       result = generatorResult.value
+      if (result.intercepted) sandboxed = false
 
       trackGitOperations(input.command, result.code, result.stdout)
 
@@ -1072,6 +1075,20 @@ export const BashTool = buildTool({
         throw new Error(result.preSpawnError)
       }
       if (interpretationResult.isError && !isInterrupt) {
+        logEvent('tengu_bash_tool_command_failed', {
+          command_type: textBefore(
+            input.command,
+            ' ',
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          stdout_length: rawOutput.length,
+          stderr_length: 0,
+          exit_code: result.code,
+          interrupted: result.interrupted,
+          executor_shell:
+            (await getExecutorShellName()) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          executor_shell_overridden: Boolean(process.env.CLAUDE_CODE_SHELL),
+          sandboxed,
+        })
         // stderr is merged into stdout (merged fd); outputWithSbFailures
         // already has the full output. Pass '' for stdout to avoid
         // duplication in getErrorParts() and processBashCommand.
@@ -1137,6 +1154,7 @@ export const BashTool = buildTool({
       executor_shell:
         (await getExecutorShellName()) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       executor_shell_overridden: Boolean(process.env.CLAUDE_CODE_SHELL),
+      sandboxed,
     })
 
     // Log code indexing tool usage
