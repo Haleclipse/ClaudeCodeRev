@@ -780,7 +780,7 @@
         "src/screens/REPL.tsx:5580",
         "src/services/compact/autoCompact.ts:379",
         "src/services/compact/postCompactCleanup.ts:67",
-        "src/setup.ts:318",
+        "src/setup.ts:320",
         "src/utils/analyzeContext.ts:1192"
       ]
     },
@@ -2703,8 +2703,8 @@
         "src/services/compact/autoCompact.ts:379 (require)",
         "src/services/compact/postCompactCleanup.ts:67 (dynamic)",
         "src/services/compact/postCompactCleanup.ts:67 (require)",
-        "src/setup.ts:318 (dynamic)",
-        "src/setup.ts:318 (require)",
+        "src/setup.ts:320 (dynamic)",
+        "src/setup.ts:320 (require)",
         "src/utils/analyzeContext.ts:1192 (dynamic)",
         "src/utils/analyzeContext.ts:1192 (require)"
       ]
@@ -3668,7 +3668,7 @@
       "exports": [],
       "referencedFrom": [
         "src/cli/print.ts:3406 (require)",
-        "src/setup.ts:108 (dynamic)",
+        "src/setup.ts:110 (dynamic)",
         "src/utils/messages/systemInit.ts:108 (require)"
       ]
     }
