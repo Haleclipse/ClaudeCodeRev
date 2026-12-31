@@ -2489,7 +2489,7 @@ export async function* executeHooks({
       if (hook.type === 'prompt') {
         if (!toolUseContext) {
           throw new Error(
-            'ToolUseContext is required for prompt hooks. This is a bug.',
+            `prompt-type hooks are not supported for ${hookEvent} events (no conversation context is available). Use a command-type hook instead.`,
           )
         }
         // Prompt and agent hooks do not run inside an agent hook's verifier
@@ -2536,7 +2536,7 @@ export async function* executeHooks({
       if (hook.type === 'agent') {
         if (!toolUseContext) {
           throw new Error(
-            'ToolUseContext is required for agent hooks. This is a bug.',
+            `agent-type hooks are not supported for ${hookEvent} events (no conversation context is available). Use a command-type hook instead.`,
           )
         }
         if (toolUseContext.agentId?.startsWith(HOOK_AGENT_ID_PREFIX)) {
