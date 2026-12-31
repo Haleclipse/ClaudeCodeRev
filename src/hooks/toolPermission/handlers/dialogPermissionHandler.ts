@@ -85,14 +85,6 @@ import {
 } from './interactiveHandler.js'
 import { permissionModeChangedSignal } from './permissionModeSignal.js'
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const MonitorTool = feature('MONITOR_TOOL')
-  ? (
-      require('../../../tools/MonitorTool/MonitorTool.js') as typeof import('../../../tools/MonitorTool/MonitorTool.js')
-    ).MonitorTool
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
-
 type DialogRoute<Payload> = {
   dialog: DialogContract<Payload, PermissionDialogResult>
   buildDescriptor: (state: {
@@ -132,6 +124,24 @@ const workflowDialog = null as DialogContract<
   unknown,
   PermissionDialogResult
 > | null
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const MonitorTool = feature('MONITOR_TOOL')
+  ? (
+      require('../../../tools/MonitorTool/MonitorTool.js') as typeof import('../../../tools/MonitorTool/MonitorTool.js')
+    ).MonitorTool
+  : null
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+function toolDialogEntry<Payload>(
+  entry: ToolDialogEntry<Payload>,
+): ToolDialogEntry<Payload> {
+  return entry
+}
+
+function findToolDialog(tool: Tool): ToolDialogEntry | undefined {
+  return TOOL_DIALOGS.find(entry => entry.matches(tool))
+}
 
 const TOOL_DIALOGS: ToolDialogEntry[] = [
   toolDialogEntry({
@@ -184,16 +194,6 @@ const TOOL_DIALOGS: ToolDialogEntry[] = [
       ]
     : []),
 ]
-
-function toolDialogEntry<Payload>(
-  entry: ToolDialogEntry<Payload>,
-): ToolDialogEntry<Payload> {
-  return entry
-}
-
-function findToolDialog(tool: Tool): ToolDialogEntry | undefined {
-  return TOOL_DIALOGS.find(entry => entry.matches(tool))
-}
 
 type DialogPermissionParams = Omit<
   InteractivePermissionParams,
