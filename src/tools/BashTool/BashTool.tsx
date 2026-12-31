@@ -339,7 +339,7 @@ For commands that are harder to parse at a glance (piped commands, obscure flags
 )
 
 // Always omit _simulatedSedEdit from the model-facing schema. It is an internal-only
-// field set by SedEditPermissionRequest after the user approves a sed edit preview.
+// field set by the sed edit permission payload, once the user approves its preview.
 // Exposing it in the schema would let the model bypass permission checks and the
 // sandbox by pairing an innocuous command with an arbitrary file write.
 // Also conditionally remove run_in_background when background tasks are disabled.

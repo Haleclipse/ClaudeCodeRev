@@ -1,5 +1,4 @@
 import { feature } from 'bun:bundle'
-import figures from 'figures'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Text, useTheme } from '../../../ink.js'
 import { useKeybinding } from '../../../keybindings/useKeybinding.js'
@@ -16,7 +15,6 @@ import {
   getSimpleCommandPrefix,
 } from '../../../tools/BashTool/bashPermissions.js'
 import { getDestructiveCommandWarning } from '../../../tools/BashTool/destructiveCommandWarning.js'
-import { parseSedEditCommand } from '../../../tools/BashTool/sedEditParser.js'
 import { shouldUseSandbox } from '../../../tools/BashTool/shouldUseSandbox.js'
 import { getCompoundCommandPrefixesStatic } from '../../../utils/bash/prefix.js'
 import {
@@ -31,8 +29,6 @@ import { SandboxManager } from '../../../utils/sandbox/sandbox-adapter.js'
 import { Select } from '../../CustomSelect/select.js'
 import { Byline } from '../../design-system/Byline.js'
 import { KeyboardShortcutHint } from '../../design-system/KeyboardShortcutHint.js'
-import { ShimmerChar } from '../../Spinner/ShimmerChar.js'
-import { useShimmerAnimation } from '../../Spinner/useShimmerAnimation.js'
 import { type UnaryEvent, usePermissionRequestLogging } from '../hooks.js'
 import { PermissionDecisionDebugInfo } from '../PermissionDecisionDebugInfo.js'
 import { PermissionDialog } from '../PermissionDialog.js'
@@ -42,42 +38,9 @@ import {
 } from '../PermissionExplanation.js'
 import type { PermissionRequestProps } from '../PermissionRequest.js'
 import { PermissionRuleExplanation } from '../PermissionRuleExplanation.js'
-import { SedEditPermissionRequest } from '../SedEditPermissionRequest/SedEditPermissionRequest.js'
 import { useShellPermissionFeedback } from '../useShellPermissionFeedback.js'
 import { logUnaryPermissionEvent } from '../utils.js'
 import { bashToolUseOptions } from './bashToolUseOptions.js'
-
-const CHECKING_TEXT = 'Attempting to auto-approve\u2026'
-
-// Isolates the 20fps shimmer clock from BashPermissionRequestInner. Before this
-// extraction, useShimmerAnimation lived inside the 535-line Inner body, so every
-// 50ms clock tick re-rendered the entire dialog (PermissionDialog + Select +
-// all children) for the ~1-3 seconds the classifier typically takes. Inner also
-// has a Compiler bailout (see below), so nothing was auto-memoized — the full
-// JSX tree was reconstructed 20-60 times per classifier check.
-function ClassifierCheckingSubtitle(): React.ReactNode {
-  const [ref, glimmerIndex] = useShimmerAnimation(
-    'requesting',
-    CHECKING_TEXT,
-    false,
-  )
-  return (
-    <Box ref={ref}>
-      <Text>
-        {[...CHECKING_TEXT].map((char, i) => (
-          <ShimmerChar
-            key={i}
-            char={char}
-            index={i}
-            glimmerIndex={glimmerIndex}
-            messageColor="inactive"
-            shimmerColor="subtle"
-          />
-        ))}
-      </Text>
-    </Box>
-  )
-}
 
 export function BashPermissionRequest(
   props: PermissionRequestProps,
@@ -94,24 +57,6 @@ export function BashPermissionRequest(
   const { command, description } = BashTool.inputSchema.parse(
     toolUseConfirm.input,
   )
-
-  // Detect sed in-place edit commands and delegate to SedEditPermissionRequest
-  // This renders sed edits like file edits with a diff view
-  const sedInfo = parseSedEditCommand(command)
-
-  if (sedInfo) {
-    return (
-      <SedEditPermissionRequest
-        toolUseConfirm={toolUseConfirm}
-        toolUseContext={toolUseContext}
-        onDone={onDone}
-        onReject={onReject}
-        verbose={verbose}
-        workerBadge={workerBadge}
-        sedInfo={sedInfo}
-      />
-    )
-  }
 
   // Regular bash command - render with hooks
   return (
@@ -268,23 +213,10 @@ function BashPermissionRequestInner({
     }
   }, [command, isCompound])
 
-  // Track whether classifier check was ever in progress (persists after completion).
-  // classifierCheckInProgress is set once at queue-push time (dialogPermissionHandler)
-  // and only ever transitions true→false, so capturing the mount-time value is
-  // sufficient — no latch/ref needed. The feature() ternary keeps the property
-  // read out of external builds (forbidden-string check).
-  const [classifierWasChecking] = useState(
-    feature('BASH_CLASSIFIER')
-      ? !!toolUseConfirm.classifierCheckInProgress
-      : false,
-  )
-
   // These derive solely from the tool input (fixed for the dialog lifetime).
-  // The shimmer clock used to live in this component and re-render it at 20fps
-  // while the classifier ran (see ClassifierCheckingSubtitle above for the
-  // extraction). React Compiler can't auto-memoize imported functions (can't
-  // prove side-effect freedom), so this useMemo still guards against any
-  // re-render source (e.g. Inner state updates). Same pattern as PR#20730.
+  // React Compiler can't auto-memoize imported functions (can't prove
+  // side-effect freedom), so this useMemo guards against any re-render source
+  // (e.g. Inner state updates). Same pattern as PR#20730.
   const { destructiveWarning, sandboxingEnabled, isSandboxed } = useMemo(() => {
     const destructiveWarning = getFeatureValue_CACHED_MAY_BE_STALE(
       'tengu_destructive_command_warning',
@@ -351,17 +283,6 @@ function BashPermissionRequestInner({
   }, [])
   useKeybinding('permission:toggleDebug', handleToggleDebug, {
     context: 'Confirmation',
-  })
-
-  // Allow Esc to dismiss the checkmark after auto-approval
-  const handleDismissCheckmark = useCallback(() => {
-    toolUseConfirm.onDismissCheckmark?.()
-  }, [toolUseConfirm])
-  useKeybinding('confirm:no', handleDismissCheckmark, {
-    context: 'Confirmation',
-    isActive: feature('BASH_CLASSIFIER')
-      ? !!toolUseConfirm.classifierAutoApproved
-      : false,
   })
 
   function onSelect(value: string) {
@@ -490,25 +411,6 @@ function BashPermissionRequestInner({
     }
   }
 
-  const classifierSubtitle = feature('BASH_CLASSIFIER') ? (
-    toolUseConfirm.classifierAutoApproved ? (
-      <Text>
-        <Text color="success">{figures.tick} Auto-approved</Text>
-        {toolUseConfirm.classifierMatchedRule && (
-          <Text dimColor>
-            {' \u00b7 matched "'}
-            {toolUseConfirm.classifierMatchedRule}
-            {'"'}
-          </Text>
-        )}
-      </Text>
-    ) : toolUseConfirm.classifierCheckInProgress ? (
-      <ClassifierCheckingSubtitle />
-    ) : classifierWasChecking ? (
-      <Text dimColor>Requires manual approval</Text>
-    ) : undefined
-  ) : undefined
-
   return (
     <PermissionDialog
       workerBadge={workerBadge}
@@ -517,7 +419,6 @@ function BashPermissionRequestInner({
           ? 'Bash command (unsandboxed)'
           : 'Bash command'
       }
-      subtitle={classifierSubtitle}
     >
       <Box flexDirection="column" paddingX={2} paddingY={1}>
         <Text dimColor={explainerState.visible}>
@@ -561,40 +462,12 @@ function BashPermissionRequestInner({
             />
             {destructiveWarning && (
               <Box marginBottom={1}>
-                <Text
-                  color="warning"
-                  dimColor={
-                    feature('BASH_CLASSIFIER')
-                      ? toolUseConfirm.classifierAutoApproved
-                      : false
-                  }
-                >
-                  {destructiveWarning}
-                </Text>
+                <Text color="warning">{destructiveWarning}</Text>
               </Box>
             )}
-            <Text
-              dimColor={
-                feature('BASH_CLASSIFIER')
-                  ? toolUseConfirm.classifierAutoApproved
-                  : false
-              }
-            >
-              Do you want to proceed?
-            </Text>
+            <Text>Do you want to proceed?</Text>
             <Select
-              options={
-                feature('BASH_CLASSIFIER')
-                  ? toolUseConfirm.classifierAutoApproved
-                    ? options.map(o => ({ ...o, disabled: true }))
-                    : options
-                  : options
-              }
-              isDisabled={
-                feature('BASH_CLASSIFIER')
-                  ? toolUseConfirm.classifierAutoApproved
-                  : false
-              }
+              options={options}
               inlineDescriptions
               onChange={onSelect}
               onCancel={() => handleReject()}
