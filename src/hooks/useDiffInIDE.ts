@@ -21,7 +21,8 @@ import {
   getEditsForPatch,
   getPatchForEdits,
 } from '../tools/FileEditTool/utils.js'
-import { getGlobalConfig } from '../utils/config.js'
+// Side-effect import; no visible usage.
+import '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getPatchFromContents } from '../utils/diff.js'
 import { isENOENT } from '../utils/errors.js'
