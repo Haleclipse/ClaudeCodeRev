@@ -50,6 +50,7 @@ import {
   detectLineEndings,
   getFileModificationTime,
   getFileModificationTimeAsync,
+  withFileWriteLock,
   writeTextContent,
 } from '../../utils/file.js'
 import {
@@ -594,18 +595,21 @@ async function applySedEdit(
 
   // Detect line endings and write new content
   const endings = detectLineEndings(absoluteFilePath)
-  writeTextContent(absoluteFilePath, newContent, encoding, endings)
+  // Writes to one path run one at a time
+  await withFileWriteLock(absoluteFilePath, async () => {
+    await writeTextContent(absoluteFilePath, newContent, encoding, endings)
+
+    // Update read timestamp to invalidate stale writes
+    toolUseContext.readFileState.set(absoluteFilePath, {
+      content: newContent,
+      timestamp: getFileModificationTime(absoluteFilePath),
+      offset: undefined,
+      limit: undefined,
+    })
+  })
 
   // Notify VS Code about the file change
   notifyVscodeFileUpdated(absoluteFilePath, originalContent, newContent)
-
-  // Update read timestamp to invalidate stale writes
-  toolUseContext.readFileState.set(absoluteFilePath, {
-    content: newContent,
-    timestamp: getFileModificationTime(absoluteFilePath),
-    offset: undefined,
-    limit: undefined,
-  })
 
   // Return success result matching sed output format (sed produces no output on success)
   return {
