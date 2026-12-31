@@ -552,11 +552,6 @@ export function setSessionOverridesGetter(
   getSessionOverrides = getter
 }
 
-/** The object the registered-hooks accessors read and write as a whole */
-function getHooksState(): SessionOverrides | State {
-  return getSessionOverrides() ?? STATE
-}
-
 export function getSessionId(): SessionId {
   return getSessionOverrides()?.sessionId ?? STATE.sessionId
 }
@@ -1769,6 +1764,11 @@ export function setMcpClientsAccessor(
 
 export function getMcpClientsFromAccessor(): MCPServerConnection[] | undefined {
   return mcpClientsAccessor?.()
+}
+
+/** The object the registered-hooks accessors read and write as a whole */
+function getHooksState(): SessionOverrides | State {
+  return getSessionOverrides() ?? STATE
 }
 
 export function registerHookCallbacks(

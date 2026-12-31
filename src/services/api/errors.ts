@@ -154,6 +154,35 @@ export type UnprocessableMedia = {
   kind: 'image' | 'document'
 }
 
+/**
+ * Is this raw API error text a media rejection that stripImagesFromMessages
+ * can fix? Reactive compact's summarize retry uses this to decide whether to
+ * strip and retry (media error) or bail (anything else).
+ */
+export function isMediaSizeError(raw: string): boolean {
+  return (
+    raw.includes('request_too_large') ||
+    parseUnprocessableMedia(raw) !== undefined
+  )
+}
+
+/**
+ * The media types an API error says to leave out of later requests: both for
+ * a request too large or with too much media, else the one it names
+ */
+export function getRejectedMediaTypes(
+  message: string,
+): Set<string> | undefined {
+  if (
+    message.includes('request_too_large') ||
+    message.toLowerCase().includes('too much media')
+  ) {
+    return new Set(['document', 'image'])
+  }
+  const media = parseUnprocessableMedia(message)
+  return media ? new Set([media.kind]) : undefined
+}
+
 export function parseUnprocessableMedia(
   message: string,
 ): UnprocessableMedia | undefined {
@@ -186,35 +215,6 @@ export function parseUnprocessableMediaError(
 }
 
 /**
- * The media types an API error says to leave out of later requests: both for
- * a request too large or with too much media, else the one it names
- */
-export function getRejectedMediaTypes(
-  message: string,
-): Set<string> | undefined {
-  if (
-    message.includes('request_too_large') ||
-    message.toLowerCase().includes('too much media')
-  ) {
-    return new Set(['document', 'image'])
-  }
-  const media = parseUnprocessableMedia(message)
-  return media ? new Set([media.kind]) : undefined
-}
-
-/**
- * Is this raw API error text a media rejection that stripImagesFromMessages
- * can fix? Reactive compact's summarize retry uses this to decide whether to
- * strip and retry (media error) or bail (anything else).
- */
-export function isMediaSizeError(raw: string): boolean {
-  return (
-    raw.includes('request_too_large') ||
-    parseUnprocessableMedia(raw) !== undefined
-  )
-}
-
-/**
  * Message-level predicate: is this assistant message a media rejection?
  * Parallel to isPromptTooLongMessage. Checks errorDetails (the raw API error
  * string) rather than content text, since media errors have per-variant content
@@ -228,16 +228,6 @@ export function isMediaSizeErrorMessage(msg: AssistantMessage): boolean {
   )
 }
 
-/** The notice for media removed from the conversation */
-export function getMediaRemovedErrorMessage(
-  kind: UnprocessableMedia['kind'],
-): string {
-  const subject = kind === 'document' ? 'a document' : 'an image'
-  const hint = getIsNonInteractiveSession()
-    ? 'Re-read the file with a different approach if you still need it.'
-    : 'Double press esc to edit your message, or re-read the file if you still need it.'
-  return `${API_ERROR_MESSAGE_PREFIX}: ${subject} in the conversation could not be processed and was removed. ${hint}`
-}
 export const CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE = 'Credit balance is too low'
 export const INVALID_API_KEY_ERROR_MESSAGE = 'Not logged in · Please run /login'
 export const INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL =
@@ -281,6 +271,16 @@ export function getRequestTooLargeErrorMessage(): string {
   return getIsNonInteractiveSession()
     ? `Request too large (${limits}). Try with a smaller file.`
     : `Request too large (${limits}). Double press esc to go back and try with a smaller file.`
+}
+/** The notice for media removed from the conversation */
+export function getMediaRemovedErrorMessage(
+  kind: UnprocessableMedia['kind'],
+): string {
+  const subject = kind === 'document' ? 'a document' : 'an image'
+  const hint = getIsNonInteractiveSession()
+    ? 'Re-read the file with a different approach if you still need it.'
+    : 'Double press esc to edit your message, or re-read the file if you still need it.'
+  return `${API_ERROR_MESSAGE_PREFIX}: ${subject} in the conversation could not be processed and was removed. ${hint}`
 }
 export const OAUTH_ORG_NOT_ALLOWED_ERROR_MESSAGE =
   'Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access'
