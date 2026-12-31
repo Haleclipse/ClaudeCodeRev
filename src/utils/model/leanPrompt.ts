@@ -19,6 +19,11 @@ export function isRemainingLeanPromptModel(_model: string): boolean {
   return false
 }
 
+// Model IDs ending in "-eap" (optionally followed by "[1m]" and the like)
+function isEapModelId(model: string): boolean {
+  return /-eap($|\[)/i.test(model)
+}
+
 // Lean-prompt models named by the client data (the canonical name contains a
 // simple_system_prompt key whose value is true) or by the tengu_velvet_cascade
 // config (the canonical name contains one of its `models` entries)
@@ -57,6 +62,7 @@ function isLeanPromptModel(model: string): boolean {
     isAdditionalLeanPromptModel(model) ||
     isFurtherLeanPromptModel(model) ||
     isRemainingLeanPromptModel(model) ||
+    isEapModelId(model) ||
     isClientDataLeanPromptModel(model)
   )
 }
@@ -64,7 +70,8 @@ function isLeanPromptModel(model: string): boolean {
 /**
  * Whether this model gets the lean tool descriptions, system prompt and memory
  * prompt: any model with CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT set, or a lean-prompt
- * model named by the client data or tengu_velvet_cascade, or with the
+ * model with an "-eap" ID or named by the client data or tengu_velvet_cascade,
+ * or with the
  * tengu_vellum_lantern flag on; a falsy value
  * (0 / false / no / off) of the variable turns it off regardless. Memoized per
  * model.
@@ -76,7 +83,11 @@ export const isLeanPromptEnabled = memoize((model?: string): boolean => {
     return false
   }
   if (!isLeanPromptModel(model)) return false
-  if (isRemainingLeanPromptModel(model) || isClientDataLeanPromptModel(model)) {
+  if (
+    isRemainingLeanPromptModel(model) ||
+    isEapModelId(model) ||
+    isClientDataLeanPromptModel(model)
+  ) {
     return true
   }
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_vellum_lantern', false)
