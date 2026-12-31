@@ -414,7 +414,9 @@ function dispatchInteractivePermission(
     },
     onReprompt(input, reason) {
       decisionReason = reason
-      currentInput = input
+      // A copy, so that the classifier race sees a reprompt even when the hook
+      // hands back the input object it was given
+      currentInput = feature('BASH_CLASSIFIER') ? { ...input } : input
     },
   })
 
