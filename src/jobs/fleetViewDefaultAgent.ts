@@ -4,12 +4,12 @@ import { randomUUID } from 'crypto'
 import { mkdir, readdir, rm, stat, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { spawnBgSession } from '../cli/bg.js'
+import { isLowMemory } from '../daemon/lowMemory.js'
+import { parseReferences } from '../history.js'
 import {
   ROUTINES_DISABLED_MESSAGE,
   ROUTINES_POLICY,
-} from '../constants/routines.js'
-import { isLowMemory } from '../daemon/lowMemory.js'
-import { parseReferences } from '../history.js'
+} from '../routines/policy.js'
 import {
   logFeatureBad,
   logFeatureOk,
