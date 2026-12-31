@@ -62,17 +62,6 @@ export type PathCommand =
   | 'sha1sum'
   | 'md5sum'
 
-/**
- * A path that starts with a shell variable, which is the filesystem root or a
- * top-level directory when the variable is unset or empty.
- */
-const POSSIBLY_EMPTY_VARIABLE_PATH_RE =
-  /^"?\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)"?\/(?:\*|\$|\/|["']|$)/
-
-/** The head of an rm/rmdir segment, after any environment assignments. */
-const REMOVAL_SEGMENT_RE =
-  /^(?:[A-Za-z_][A-Za-z0-9_]*\+?=[^\s]*\s+)*\\?(?:[^\s=]*\/)?(rm|rmdir)(?:\s|$)/
-
 /** The ask for a removal that permission rules cannot auto-allow. */
 export function buildDangerousRemovalAsk(
   command: 'rm' | 'rmdir',
@@ -131,6 +120,17 @@ export function checkDangerousRemovalPaths(
     message: `No dangerous removals detected for ${command} command`,
   }
 }
+
+/**
+ * A path that starts with a shell variable, which is the filesystem root or a
+ * top-level directory when the variable is unset or empty.
+ */
+const POSSIBLY_EMPTY_VARIABLE_PATH_RE =
+  /^"?\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)"?\/(?:\*|\$|\/|["']|$)/
+
+/** The head of an rm/rmdir segment, after any environment assignments. */
+const REMOVAL_SEGMENT_RE =
+  /^(?:[A-Za-z_][A-Za-z0-9_]*\+?=[^\s]*\s+)*\\?(?:[^\s=]*\/)?(rm|rmdir)(?:\s|$)/
 
 /**
  * Finds an rm/rmdir argument that starts with a possibly empty variable,
