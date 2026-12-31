@@ -9,6 +9,8 @@
  *
  * Sending keep-alives is gated behind CLAUDE_CODE_REMOTE_SEND_KEEPALIVES.
  * Diagnostic logging always fires to help diagnose idle gaps.
+ *
+ * The state lives in one object per owner key.
  */
 
 import { registerCleanup } from './cleanupRegistry.js'
@@ -19,70 +21,113 @@ const SESSION_ACTIVITY_INTERVAL_MS = 30_000
 
 export type SessionActivityReason = 'api_call' | 'tool_exec'
 
-let activityCallback: (() => void) | null = null
-let refcount = 0
-const activeReasons = new Map<SessionActivityReason, number>()
-let oldestActivityStartedAt: number | null = null
-let heartbeatTimer: ReturnType<typeof setInterval> | null = null
-let idleTimer: ReturnType<typeof setTimeout> | null = null
-let cleanupRegistered = false
+const CLI_OWNER_KEY = 'cli'
 
-function startHeartbeatTimer(): void {
-  clearIdleTimer()
-  heartbeatTimer = setInterval(() => {
-    logForDiagnosticsNoPII('debug', 'session_keepalive_heartbeat', {
-      refcount,
-    })
-    if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE_SEND_KEEPALIVES)) {
-      activityCallback?.()
-    }
-  }, SESSION_ACTIVITY_INTERVAL_MS)
+// The key of the state the functions below work on
+const getOwnerKey = (): string => CLI_OWNER_KEY
+
+type SessionActivityState = {
+  activityCallback: (() => void) | null
+  refcount: number
+  activeReasons: Map<SessionActivityReason, number>
+  oldestActivityStartedAt: number | null
+  heartbeatTimer: ReturnType<typeof setInterval> | null
+  idleTimer: ReturnType<typeof setTimeout> | null
+  // Set once the shutdown diagnostic is registered
+  cleanupHandle: (() => void) | null
 }
 
-function startIdleTimer(): void {
-  clearIdleTimer()
-  if (activityCallback === null) {
+const sessionActivityStates = new Map<string, SessionActivityState>()
+
+function createSessionActivityState(): SessionActivityState {
+  return {
+    activityCallback: null,
+    refcount: 0,
+    activeReasons: new Map(),
+    oldestActivityStartedAt: null,
+    heartbeatTimer: null,
+    idleTimer: null,
+    cleanupHandle: null,
+  }
+}
+
+function getSessionActivityState(): SessionActivityState {
+  const ownerKey = getOwnerKey()
+  let state = sessionActivityStates.get(ownerKey)
+  if (!state) {
+    state = createSessionActivityState()
+    sessionActivityStates.set(ownerKey, state)
+  }
+  return state
+}
+
+function startHeartbeatTimer(state: SessionActivityState): void {
+  clearIdleTimer(state)
+  state.heartbeatTimer = setInterval(
+    state => {
+      logForDiagnosticsNoPII('debug', 'session_keepalive_heartbeat', {
+        refcount: state.refcount,
+      })
+      if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE_SEND_KEEPALIVES)) {
+        state.activityCallback?.()
+      }
+    },
+    SESSION_ACTIVITY_INTERVAL_MS,
+    state,
+  )
+}
+
+function startIdleTimer(state: SessionActivityState): void {
+  clearIdleTimer(state)
+  if (state.activityCallback === null) {
     return
   }
-  idleTimer = setTimeout(() => {
-    logForDiagnosticsNoPII('info', 'session_idle_30s')
-    idleTimer = null
-  }, SESSION_ACTIVITY_INTERVAL_MS)
+  state.idleTimer = setTimeout(
+    state => {
+      logForDiagnosticsNoPII('info', 'session_idle_30s')
+      state.idleTimer = null
+    },
+    SESSION_ACTIVITY_INTERVAL_MS,
+    state,
+  )
 }
 
-function clearIdleTimer(): void {
-  if (idleTimer !== null) {
-    clearTimeout(idleTimer)
-    idleTimer = null
+function clearIdleTimer(state: SessionActivityState): void {
+  if (state.idleTimer !== null) {
+    clearTimeout(state.idleTimer)
+    state.idleTimer = null
   }
 }
 
 export function registerSessionActivityCallback(cb: () => void): void {
-  activityCallback = cb
+  const state = getSessionActivityState()
+  state.activityCallback = cb
   // Restart timer if work is already in progress (e.g. reconnect during streaming)
-  if (refcount > 0 && heartbeatTimer === null) {
-    startHeartbeatTimer()
+  if (state.refcount > 0 && state.heartbeatTimer === null) {
+    startHeartbeatTimer(state)
   }
 }
 
 export function unregisterSessionActivityCallback(): void {
-  activityCallback = null
+  const state = getSessionActivityState()
+  state.activityCallback = null
   // Stop timer if the callback is removed
-  if (heartbeatTimer !== null) {
-    clearInterval(heartbeatTimer)
-    heartbeatTimer = null
+  if (state.heartbeatTimer !== null) {
+    clearInterval(state.heartbeatTimer)
+    state.heartbeatTimer = null
   }
-  clearIdleTimer()
+  clearIdleTimer(state)
 }
 
 export function sendSessionActivitySignal(): void {
+  const state = getSessionActivityState()
   if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE_SEND_KEEPALIVES)) {
-    activityCallback?.()
+    state.activityCallback?.()
   }
 }
 
 export function isSessionActivityTrackingActive(): boolean {
-  return activityCallback !== null
+  return getSessionActivityState().activityCallback !== null
 }
 
 /**
@@ -90,24 +135,29 @@ export function isSessionActivityTrackingActive(): boolean {
  * is registered, start a periodic heartbeat timer.
  */
 export function startSessionActivity(reason: SessionActivityReason): void {
-  refcount++
-  activeReasons.set(reason, (activeReasons.get(reason) ?? 0) + 1)
-  if (refcount === 1) {
-    oldestActivityStartedAt = Date.now()
-    if (activityCallback !== null && heartbeatTimer === null) {
-      startHeartbeatTimer()
+  const state = getSessionActivityState()
+  state.refcount++
+  state.activeReasons.set(
+    reason,
+    (state.activeReasons.get(reason) ?? 0) + 1,
+  )
+  if (state.refcount === 1) {
+    state.oldestActivityStartedAt = Date.now()
+    if (state.activityCallback !== null && state.heartbeatTimer === null) {
+      startHeartbeatTimer(state)
     }
   }
-  if (!cleanupRegistered) {
-    cleanupRegistered = true
-    registerCleanup(async () => {
+  if (state.cleanupHandle === null) {
+    const ownerKey = getOwnerKey()
+    state.cleanupHandle = registerCleanup(async () => {
       logForDiagnosticsNoPII('info', 'session_activity_at_shutdown', {
-        refcount,
-        active: Object.fromEntries(activeReasons),
+        owner_key: ownerKey,
+        refcount: state.refcount,
+        active: Object.fromEntries(state.activeReasons),
         // Only meaningful while work is in-flight; stale otherwise.
         oldest_activity_ms:
-          refcount > 0 && oldestActivityStartedAt !== null
-            ? Date.now() - oldestActivityStartedAt
+          state.refcount > 0 && state.oldestActivityStartedAt !== null
+            ? Date.now() - state.oldestActivityStartedAt
             : null,
       })
     })
@@ -119,15 +169,16 @@ export function startSessionActivity(reason: SessionActivityReason): void {
  * and start an idle timer that logs after 30s of inactivity.
  */
 export function stopSessionActivity(reason: SessionActivityReason): void {
-  if (refcount > 0) {
-    refcount--
+  const state = getSessionActivityState()
+  if (state.refcount > 0) {
+    state.refcount--
   }
-  const n = (activeReasons.get(reason) ?? 0) - 1
-  if (n > 0) activeReasons.set(reason, n)
-  else activeReasons.delete(reason)
-  if (refcount === 0 && heartbeatTimer !== null) {
-    clearInterval(heartbeatTimer)
-    heartbeatTimer = null
-    startIdleTimer()
+  const n = (state.activeReasons.get(reason) ?? 0) - 1
+  if (n > 0) state.activeReasons.set(reason, n)
+  else state.activeReasons.delete(reason)
+  if (state.refcount === 0 && state.heartbeatTimer !== null) {
+    clearInterval(state.heartbeatTimer)
+    state.heartbeatTimer = null
+    startIdleTimer(state)
   }
 }
