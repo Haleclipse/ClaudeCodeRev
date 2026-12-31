@@ -76,7 +76,11 @@ import {
   getBridgeSessionNamePrefix,
   getBridgeTokenOverride,
 } from './bridgeConfig.js'
-import { isBridgeEnabledBlocking, isCseShimEnabled } from './bridgeEnabled.js'
+import {
+  getAttestationFilterPolicy,
+  isBridgeEnabledBlocking,
+  isCseShimEnabled,
+} from './bridgeEnabled.js'
 import type { ServerControlRequestHandlers } from './bridgeMessaging.js'
 import {
   getBridgeSession,
@@ -84,6 +88,7 @@ import {
   updateBridgeSessionTitle,
 } from './createSession.js'
 import { logBridgeSkip } from './debugUtils.js'
+import { setAttestationFilterPolicyProvider } from './deviceAttestation.js'
 import { syncTranscriptToServer } from './persistenceSync.js'
 import { initEnvLessBridgeCore } from './remoteBridgeCore.js'
 import type { BridgeState, ReplBridgeHandle } from './replBridge.js'
@@ -166,6 +171,7 @@ export async function initReplBridge(
   // Wire the cse_ shim kill switch so toCompatSessionId respects the
   // GrowthBook gate. Daemon/SDK paths skip this — shim defaults to active.
   setCseShimGate(isCseShimEnabled)
+  setAttestationFilterPolicyProvider(getAttestationFilterPolicy)
 
   // Session persistence hooks, handed to the bridge core when enabled. When a
   // v2 transport is ready: upload transcript entries the server is missing,

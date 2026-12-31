@@ -2,6 +2,11 @@ import type { StdoutMessage } from 'src/entrypoints/sdk/controlTypes.js'
 import { PassThrough } from 'stream'
 import { URL } from 'url'
 import { getSessionId } from '../bootstrap/state.js'
+import { getAttestationFilterPolicy } from '../bridge/bridgeEnabled.js'
+import {
+  setAttestationFilterPolicyProvider,
+  shouldDropUnattestedEvent,
+} from '../bridge/deviceAttestation.js'
 import { getPollIntervalConfig } from '../bridge/pollConfig.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { isDebugMode, logForDebugging } from '../utils/debug.js'
@@ -158,6 +163,18 @@ export class RemoteIO extends StructuredIO {
       } as const
       this.onCommandLifecycle = (uuid, state) => {
         this.ccrClient?.reportDelivery(uuid, LIFECYCLE_TO_DELIVERY[state])
+      }
+      if (this.isBridge) {
+        setAttestationFilterPolicyProvider(getAttestationFilterPolicy)
+        this.transport.setEventFilter(event => {
+          const drop = shouldDropUnattestedEvent(event)
+          if (drop) {
+            // A dropped event is still acknowledged to the server
+            this.ccrClient?.reportDelivery(event.event_id, 'received')
+            this.ccrClient?.reportDelivery(event.event_id, 'processed')
+          }
+          return drop
+        })
       }
       this.sessionState.onStateChanged = (state, details) => {
         this.ccrClient?.reportState(state, details)

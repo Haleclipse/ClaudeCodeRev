@@ -4,6 +4,7 @@ import { SSETransport } from '../cli/transports/SSETransport.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { updateSessionIngressAuthToken } from '../utils/sessionIngressAuth.js'
+import { shouldDropUnattestedEvent } from './deviceAttestation.js'
 import type {
   RequiresActionDetails,
   SessionStateValue,
@@ -238,6 +239,7 @@ export async function createV2ReplTransport(opts: {
     ccr.reportDelivery(event.event_id, 'received')
     ccr.reportDelivery(event.event_id, 'processed')
   })
+  sse.setEventFilter(shouldDropUnattestedEvent)
 
   // Both sse.connect() and ccr.initialize() are deferred to connect() below.
   // replBridge's calling order is newTransport → setOnConnect → setOnData →

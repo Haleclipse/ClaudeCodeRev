@@ -138,6 +138,8 @@ export type StreamClientEvent = {
   source: string
   payload: Record<string, unknown>
   created_at: string
+  /** Enum number or `DEVICE_ATTESTATION_STATUS_` name */
+  device_attestation_status?: number | string
 }
 
 // ---------------------------------------------------------------------------
@@ -162,6 +164,7 @@ export class SSETransport implements Transport {
   private onData?: (data: string) => void
   private onCloseCallback?: (closeCode?: number) => void
   private onEventCallback?: (event: StreamClientEvent) => void
+  private eventFilter?: (event: StreamClientEvent) => boolean
   private headers: Record<string, string>
   private sessionId?: string
   private refreshHeaders?: () => Record<string, string>
@@ -459,13 +462,21 @@ export class SSETransport implements Transport {
     const payload = ev.payload
     if (payload && typeof payload === 'object' && 'type' in payload) {
       const sessionLabel = this.sessionId ? ` session=${this.sessionId}` : ''
+      const attestationLabel = ev.device_attestation_status
+        ? ` attestation=${ev.device_attestation_status}`
+        : ''
       logForDebugging(
-        `SSETransport: Event seq=${ev.sequence_num} event_id=${ev.event_id} event_type=${ev.event_type} payload_type=${String(payload.type)}${sessionLabel}`,
+        `SSETransport: Event seq=${ev.sequence_num} event_id=${ev.event_id} event_type=${ev.event_type} payload_type=${String(payload.type)}${attestationLabel}${sessionLabel}`,
       )
       logForDiagnosticsNoPII('info', 'cli_sse_message_received')
-      // Pass the unwrapped payload as newline-delimited JSON,
-      // matching the format that StructuredIO/WebSocketTransport consumers expect
-      this.onData?.(jsonStringify(payload) + '\n')
+      if (this.eventFilter?.(ev)) {
+        logForDiagnosticsNoPII('warn', 'cli_sse_event_filtered')
+      } else {
+        // Pass the unwrapped payload as newline-delimited JSON,
+        // matching the format that StructuredIO/WebSocketTransport consumers
+        // expect
+        this.onData?.(jsonStringify(payload) + '\n')
+      }
     } else {
       logForDebugging(
         `SSETransport: Ignoring client_event with no type in payload: event_id=${ev.event_id}`,
@@ -672,6 +683,11 @@ export class SSETransport implements Transport {
 
   setOnEvent(callback: (event: StreamClientEvent) => void): void {
     this.onEventCallback = callback
+  }
+
+  /** Events for which the filter returns true are not passed to onData. */
+  setEventFilter(filter: (event: StreamClientEvent) => boolean): void {
+    this.eventFilter = filter
   }
 
   close(): void {

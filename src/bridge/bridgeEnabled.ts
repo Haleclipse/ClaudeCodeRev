@@ -19,6 +19,11 @@ import { isBareMode, isEnvTruthy } from '../utils/envUtils.js'
 import { isFirstPartyProvider } from '../utils/model/providers.js'
 import { lt } from '../utils/semver.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
+import {
+  type AttestationFilterPolicy,
+  DEFAULT_ATTESTATION_FILTER_POLICY,
+  parseAttestationFilterPolicy,
+} from './deviceAttestation.js'
 
 /**
  * Runtime check for bridge mode entitlement.
@@ -281,6 +286,27 @@ export function isCseShimEnabled(): boolean {
         true,
       )
     : true
+}
+
+/**
+ * The device attestation policy for inbound bridge events: not enforced unless
+ * the tengu_bridge_attestation_enforce gate is on, which takes the accepted
+ * statuses from tengu_bridge_attestation_enforce_config.
+ */
+export function getAttestationFilterPolicy(): AttestationFilterPolicy {
+  if (
+    !getFeatureValue_CACHED_MAY_BE_STALE(
+      'tengu_bridge_attestation_enforce',
+      false,
+    )
+  ) {
+    return DEFAULT_ATTESTATION_FILTER_POLICY
+  }
+  const config = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_bridge_attestation_enforce_config',
+    {},
+  )
+  return parseAttestationFilterPolicy(config)
 }
 
 /**
