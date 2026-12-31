@@ -331,11 +331,11 @@ export function isToolSearchEnabledOptimistic(): boolean {
   return true
 }
 
-// Whether print-mode MCP startup goes non-blocking through the tengu_ladder_mq7
-// flag; an explicitly false MCP_CONNECTION_NONBLOCKING always blocks
+// Whether print-mode MCP startup goes non-blocking: it does unless
+// MCP_CONNECTION_NONBLOCKING is explicitly false
 export function isMcpLadderNonblockingEnabled(): boolean {
   if (isEnvDefinedFalsy(process.env.MCP_CONNECTION_NONBLOCKING)) return false
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_ladder_mq7', false)
+  return true
 }
 
 /**
