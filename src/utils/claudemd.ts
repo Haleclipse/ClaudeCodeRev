@@ -666,10 +666,15 @@ export async function processMemoryFile(
     filePath,
   )
 
-  processedPaths.add(normalizedPath)
+  // A link whose target was already processed is not read again
   if (isSymlink) {
-    processedPaths.add(normalizePathForComparison(resolvedPath))
+    const normalizedTarget = normalizePathForComparison(resolvedPath)
+    if (processedPaths.has(normalizedTarget)) {
+      return []
+    }
+    processedPaths.add(normalizedTarget)
   }
+  processedPaths.add(normalizedPath)
 
   const { info: memoryFile, includePaths: resolvedIncludePaths } =
     await safelyReadMemoryFileAsync(filePath, type, resolvedPath)
