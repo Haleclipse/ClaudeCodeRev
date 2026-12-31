@@ -25,11 +25,14 @@ import { logFeatureSad } from '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
+import { startsWithApiErrorPrefix } from '../api/errors.js'
 import type { CompactEvent } from '../api/loopEvents.js'
 import {
   type CompactionResult,
   compactConversation,
+  ERROR_MESSAGE_INCOMPLETE_RESPONSE,
   ERROR_MESSAGE_PRECOMPACT_BLOCKED,
+  ERROR_MESSAGE_PROMPT_TOO_LONG,
   ERROR_MESSAGE_USER_ABORT,
   type RecompactionInfo,
 } from './compact.js'
@@ -37,6 +40,7 @@ import { runPostCompactCleanup } from './postCompactCleanup.js'
 import {
   type ContextPressure,
   type ContextPressureConfig,
+  DEFAULT_PRECOMPUTE_BUFFER_FRACTION,
   getAutoCompactThreshold,
   getContextPressure,
   getReactivePrecomputeThreshold,
@@ -223,6 +227,21 @@ export function shouldColdCompact(): boolean {
   return isEnvTruthy(process.env.CLAUDE_CODE_COLD_COMPACT)
 }
 
+// The share of the window reactive precompute keeps free (GrowthBook
+// tengu_amber_rokovoko); the default unless the value is in [0, 1)
+function getPrecomputeBufferFraction(): number {
+  const value = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_amber_rokovoko',
+    DEFAULT_PRECOMPUTE_BUFFER_FRACTION,
+  )
+  return typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value < 1
+    ? value
+    : DEFAULT_PRECOMPUTE_BUFFER_FRACTION
+}
+
 export type AutoCompactTrackingState = {
   compacted: boolean
   turnCounter: number
@@ -256,6 +275,7 @@ function getContextPressureConfig(): ContextPressureConfig {
   const blockingOverride = process.env.CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE
   return {
     enabled: isAutoCompactEnabled(),
+    precomputeBufferFraction: getPrecomputeBufferFraction(),
     testPctOverride: pctOverride ? parseFloat(pctOverride) : undefined,
     testBlockingOverride: blockingOverride
       ? parseInt(blockingOverride, 10)
@@ -509,7 +529,18 @@ export async function* autoCompactIfNeeded(
       return { wasCompacted: false }
     }
     if (!hasExactErrorMessage(error, ERROR_MESSAGE_USER_ABORT)) {
-      logError(error)
+      // API failures a compaction can expect are debug logs, not errors
+      if (
+        startsWithApiErrorPrefix(errorMessage(error)) ||
+        hasExactErrorMessage(error, ERROR_MESSAGE_PROMPT_TOO_LONG) ||
+        hasExactErrorMessage(error, ERROR_MESSAGE_INCOMPLETE_RESPONSE)
+      ) {
+        logForDebugging(`autocompact failed: ${errorMessage(error)}`, {
+          level: 'error',
+        })
+      } else {
+        logError(error)
+      }
     }
     // Increment consecutive failure count for circuit breaker.
     // The caller threads this through compactTracking so the
@@ -547,10 +578,10 @@ function getAutoCompactWindowHint(
 }
 
 /**
- * Run a compaction with the UI and SDK callbacks of the context turned into
- * events: they are yielded while it runs, and its result is returned. A
- * notification with JSX or a `fold` cannot travel as an event and still goes
- * to the context's `addNotification`.
+ * Run a compaction with the context's compaction events, response length
+ * updates and notifications turned into events: they are yielded while it
+ * runs, and its result is returned. A notification with JSX or a `fold` cannot
+ * travel as an event and still goes to the context's `addNotification`.
  */
 export async function* yieldCompactEvents<T>(
   compact: (context: ToolUseContext) => Promise<T>,
@@ -559,11 +590,7 @@ export async function* yieldCompactEvents<T>(
   const events = new Stream<CompactEvent | ToolNotification>()
   const context: ToolUseContext = {
     ...toolUseContext,
-    onCompactProgress: event =>
-      events.enqueue({ type: 'compact_progress', event }),
-    setSDKStatus: (status, metadata) =>
-      events.enqueue({ type: 'sdk_status', status, metadata }),
-    setStreamMode: mode => events.enqueue({ type: 'stream_mode', mode }),
+    onCompactEvent: event => events.enqueue(event),
     resetResponseLength: () =>
       events.enqueue({ type: 'response_length', op: 'reset' }),
     addResponseLength: delta =>

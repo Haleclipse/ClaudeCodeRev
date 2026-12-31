@@ -200,7 +200,7 @@ When done, return your result using the ${SYNTHETIC_OUTPUT_TOOL_NAME} tool with:
         handleMessageFromStream(message, {
           onMessage: () => {}, // we handle messages below
           onUpdateLength: toolUseContext.addResponseLength,
-          onSetStreamMode: toolUseContext.setStreamMode ?? (() => {}),
+          onSetStreamMode: () => {},
           onStreamingToolUses: () => {}, // not needed for hooks
         })
 

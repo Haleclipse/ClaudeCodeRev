@@ -29,6 +29,7 @@ import {
 } from './services/compact/reactiveCompact.js'
 import {
   discardPrecompute,
+  isPrecomputeSkippedSource,
   shouldStartPrecompute,
   startPrecompute,
   takePrecomputedSwap,
@@ -173,6 +174,7 @@ import { createBudgetTracker, checkTokenBudget } from './query/tokenBudget.js'
 import { count } from './utils/array.js'
 import { expandPath } from './utils/path.js'
 import { SCHEDULE_WAKEUP_TOOL_NAME } from './tools/ScheduleWakeupTool/prompt.js'
+import { matchesBreakSuggestion } from './utils/userPromptKeywords.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const snipModule = feature('HISTORY_SNIP')
@@ -378,7 +380,9 @@ export async function* query(
   } finally {
     // A subagent's precomputed compaction ends with its query
     const agentId = params.toolUseContext.agentId
-    if (agentId) discardPrecompute(agentId, 'subagent_exit')
+    if (agentId) {
+      discardPrecompute(agentId, 'subagent_exit', params.querySource)
+    }
   }
   // Only reached if queryLoop returned normally. Skipped on throw (error
   // propagates through yield*) and on .return() (Return completion closes
@@ -543,6 +547,13 @@ async function* queryLoop(
     let messagesForQuery = [...getMessagesAfterCompactBoundary(messages)]
 
     let tracking = compactTracking
+
+    // Until it compacts itself, a fork borrows the summary precomputed for its
+    // parent instead of precomputing its own
+    const isPreFirstCompactFork =
+      toolUseContext.precomputeSourceKey !== undefined &&
+      tracking?.compacted !== true &&
+      !isPrecomputeSkippedSource(querySource)
 
     // Enforce per-message budget on aggregate tool result size. Runs BEFORE
     // microcompact — cached MC operates purely by tool_use_id (never inspects
@@ -761,6 +772,7 @@ async function* queryLoop(
         hasAttemptedReactiveCompact,
         lastTransitionReason: state.transition?.reason,
         isReactiveFallbackEnabled: isReactiveCompactAllowed(),
+        isPreFirstCompactFork,
         contextTokens:
           tokenCountWithEstimation(
             messagesForQuery,
@@ -942,7 +954,10 @@ async function* queryLoop(
             backfilledMessagePairs: {
               src: AssistantMessage['message']
               dst: AssistantMessage['message']
-            }[] = []
+            }[] = [],
+            // Withheld media-size errors, yielded before the next message that
+            // is shown
+            withheldMediaErrors: AssistantMessage[] = []
           queryCheckpoint('query_api_streaming_start')
           for await (const message of deps.callModel({
             messages: prependUserContext(messagesForQuery, userContext),
@@ -999,6 +1014,7 @@ async function* queryLoop(
               maxOutputTokensOverride,
               fetchOverride: dumpPromptsFetch,
               mcpTools: appState.mcp.tools,
+              promptTooLongIsHandled: true,
               hasPendingMcpServers: appState.mcp.clients.some(
                 c => c.type === 'pending',
               ),
@@ -1071,6 +1087,7 @@ async function* queryLoop(
                   const tool = findToolByName(
                     toolUseContext.options.tools,
                     block.name,
+                    toolUseContext.options.toolAliases,
                   )
                   if (tool?.backfillObservableInput) {
                     const originalInput = block.input as Record<string, unknown>
@@ -1143,11 +1160,16 @@ async function* queryLoop(
             }
             if (isWithheldMediaSizeError(message)) {
               withheld = true
+              withheldMediaErrors.push(message)
             }
             if (isWithheldMaxOutputTokens(message)) {
               withheld = true
             }
             if (!withheld) {
+              if (withheldMediaErrors.length > 0) {
+                yield* withheldMediaErrors
+                withheldMediaErrors.length = 0
+              }
               yield yieldMessage
             }
             if (message.type === 'assistant') {
@@ -1296,7 +1318,6 @@ async function* queryLoop(
         }
       }
     } catch (error) {
-      logError(error)
       const errorMessage =
         error instanceof Error ? error.message : String(error)
       logEvent('tengu_query_error', {
@@ -1314,8 +1335,13 @@ async function* queryLoop(
         error instanceof ImageSizeError ||
         error instanceof ImageResizeError
       ) {
+        logForDebugging(`Query image error: ${errorMessage}`, {
+          level: 'error',
+        })
         const imageErrorMessage = createAssistantAPIErrorMessage({
           content: error.message,
+          error: 'invalid_request',
+          errorDetails: error.message,
           now: deps.now,
           uuid: deps.uuid,
         })
@@ -1328,6 +1354,7 @@ async function* queryLoop(
       // yield them as synthetic assistant messages. However if it does throw
       // due to a bug, we may end up in a state where we have already emitted
       // a tool_use block but will stop before emitting the tool_result.
+      logError(error)
       yield* yieldMissingToolResultBlocks(assistantMessages, errorMessage, deps)
 
       // Surface the real error instead of a misleading "[Request interrupted
@@ -1345,6 +1372,20 @@ async function* queryLoop(
       // To help track down bugs, log loudly for ants
       logAntError('Query error', error)
       return { reason: 'model_error', error }
+    }
+
+    if (
+      assistantMessages.some(assistantMessage =>
+        assistantMessage.message.content.some(
+          block => block.type === 'text' && matchesBreakSuggestion(block.text),
+        ),
+      )
+    ) {
+      logEvent('tengu_model_response_keyword_detected', {
+        is_suggests_break: true,
+        queryChainId: queryChainIdForAnalytics,
+        queryDepth: queryTracking.depth,
+      })
     }
 
     // Execute post-sampling hooks after model response is complete
@@ -1504,7 +1545,11 @@ async function* queryLoop(
           messages: messagesForQuery,
           isWithheld413,
           hasAttemptedReactiveCompact,
+          borrowFrom: isPreFirstCompactFork
+            ? toolUseContext.precomputeSourceKey
+            : undefined,
           ptlDetectedAt,
+          querySource,
         })
         const compacted = yield* yieldCompactEvents(
           context =>
@@ -1576,8 +1621,11 @@ async function* queryLoop(
 
         // compact_start went out while waiting on the precomputed summary
         if (emittedEarlyCompactStart) {
-          toolUseContext.onCompactProgress?.({ type: 'compact_end' })
-          toolUseContext.setSDKStatus?.(null)
+          toolUseContext.onCompactEvent?.({
+            type: 'compact_progress',
+            event: { type: 'compact_end' },
+          })
+          toolUseContext.onCompactEvent?.({ type: 'sdk_status', status: null })
         }
 
         // No recovery — surface the withheld error and exit. Do NOT fall
@@ -1588,7 +1636,8 @@ async function* queryLoop(
         const surfacedReason = isWithheldMedia
           ? 'image_error'
           : 'prompt_too_long'
-        if (!toolUseContext.abortController.signal.aborted) {
+        const isCompactQuery = querySource === 'compact'
+        if (!toolUseContext.abortController.signal.aborted && !isCompactQuery) {
           logEvent('tengu_ptl_surfaced_to_user', {
             reason:
               surfacedReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

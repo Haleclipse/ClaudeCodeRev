@@ -108,7 +108,10 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
-import { normalizeQuerySourceForTelemetry } from '../analytics/querySourceCategory.js'
+import {
+  isMainThreadQuerySource,
+  normalizeQuerySourceForTelemetry,
+} from '../analytics/querySourceCategory.js'
 import {
   getDefaultMaxOutputTokensForModel,
   queryModelWithStreaming,
@@ -564,13 +567,13 @@ export async function compactConversation(
     const appState = context.getAppState()
     void logPermissionContextForAnts(appState.toolPermissionContext, 'summary')
 
-    context.onCompactProgress?.({
-      type: 'hooks_start',
-      hookType: 'pre_compact',
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'hooks_start', hookType: 'pre_compact' },
     })
 
     // Execute PreCompact hooks
-    context.setSDKStatus?.('compacting')
+    context.onCompactEvent?.({ type: 'sdk_status', status: 'compacting' })
     const hookResult = await executePreCompactHooks(
       {
         trigger: isAutoCompact ? 'auto' : 'manual',
@@ -589,9 +592,12 @@ export async function compactConversation(
     const userDisplayMessage = hookResult.userDisplayMessage
 
     // Show requesting mode with up arrow and custom message
-    context.setStreamMode?.('requesting')
+    context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
     context.resetResponseLength?.()
-    context.onCompactProgress?.({ type: 'compact_start', hintText })
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'compact_start', hintText },
+    })
 
     // 3P default: true — forked-agent path reuses main conversation's prompt cache.
     // Experiment (Jan 2026) confirmed: false path is 98% cache miss, costs ~0.76% of
@@ -757,9 +763,9 @@ export async function compactConversation(
       postCompactFileAttachments.push(createAttachmentMessage(att))
     }
 
-    context.onCompactProgress?.({
-      type: 'hooks_start',
-      hookType: 'session_start',
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'hooks_start', hookType: 'session_start' },
     })
     // Execute SessionStart hooks after successful compaction
     const hookMessages = await processSessionStartHooks('compact', {
@@ -893,18 +899,20 @@ export async function compactConversation(
       isPromptCacheBreakDetectionEnabled()
     ) {
       notifyCompaction(
-        context.options.querySource ?? 'compact',
+        recompactionInfo?.querySource ?? 'compact',
         context.agentId,
       )
     }
-    markPostCompaction()
+    if (isMainThreadQuerySource(recompactionInfo?.querySource)) {
+      markPostCompaction()
 
-    // Re-append session metadata (custom title, tag) so it stays within
-    // the 16KB tail window that readLiteMetadata reads for --resume display.
-    // Without this, enough post-compaction messages push the metadata entry
-    // out of the window, causing --resume to show the auto-generated title
-    // instead of the user-set session name.
-    reAppendSessionMetadata()
+      // Re-append session metadata (custom title, tag) so it stays within
+      // the 16KB tail window that readLiteMetadata reads for --resume display.
+      // Without this, enough post-compaction messages push the metadata entry
+      // out of the window, causing --resume to show the auto-generated title
+      // instead of the user-set session name.
+      reAppendSessionMetadata()
+    }
 
     // Write a reduced transcript segment for the pre-compaction messages
     // (assistant mode only). Fire-and-forget — errors are logged internally.
@@ -912,9 +920,9 @@ export async function compactConversation(
       void sessionTranscriptModule?.writeSessionTranscriptSegment(messages)
     }
 
-    context.onCompactProgress?.({
-      type: 'hooks_start',
-      hookType: 'post_compact',
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'hooks_start', hookType: 'post_compact' },
     })
     const postCompactHookResult = await executePostCompactHooks(
       {
@@ -954,9 +962,12 @@ export async function compactConversation(
     }
     throw error
   } finally {
-    context.setStreamMode?.('requesting')
+    context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
     context.resetResponseLength?.()
-    context.onCompactProgress?.({ type: 'compact_end' })
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'compact_end' },
+    })
     logCompactionOtelEvent({
       trigger: isAutoCompact ? 'auto' : 'manual',
       success: !compactError,
@@ -965,9 +976,13 @@ export async function compactConversation(
       postTokens: postCompactTokens,
       error: compactError,
     })
-    context.setSDKStatus?.(null, {
-      compactResult: compactError ? 'failed' : 'success',
-      ...(compactError && { compactError }),
+    context.onCompactEvent?.({
+      type: 'sdk_status',
+      status: null,
+      metadata: {
+        compactResult: compactError ? 'failed' : 'success',
+        ...(compactError && { compactError }),
+      },
     })
   }
 }
@@ -1025,12 +1040,12 @@ export async function partialCompactConversation(
     const preCompactTokenCount = tokenCountWithEstimation(allMessages)
     preTokens = preCompactTokenCount
 
-    context.onCompactProgress?.({
-      type: 'hooks_start',
-      hookType: 'pre_compact',
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'hooks_start', hookType: 'pre_compact' },
     })
 
-    context.setSDKStatus?.('compacting')
+    context.onCompactEvent?.({ type: 'sdk_status', status: 'compacting' })
     const hookResult = await executePreCompactHooks(
       {
         trigger: 'manual',
@@ -1050,9 +1065,12 @@ export async function partialCompactConversation(
       customInstructions = `User context: ${userFeedback}`
     }
 
-    context.setStreamMode?.('requesting')
+    context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
     context.resetResponseLength?.()
-    context.onCompactProgress?.({ type: 'compact_start' })
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'compact_start' },
+    })
 
     const compactPrompt = getPartialCompactPrompt(customInstructions, direction)
     const summaryRequest = createUserMessage({
@@ -1199,9 +1217,9 @@ export async function partialCompactConversation(
       postCompactFileAttachments.push(createAttachmentMessage(att))
     }
 
-    context.onCompactProgress?.({
-      type: 'hooks_start',
-      hookType: 'session_start',
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'hooks_start', hookType: 'session_start' },
     })
     const hookMessages = await processSessionStartHooks('compact', {
       model: context.options.mainLoopModel,
@@ -1310,9 +1328,9 @@ export async function partialCompactConversation(
       )
     }
 
-    context.onCompactProgress?.({
-      type: 'hooks_start',
-      hookType: 'post_compact',
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'hooks_start', hookType: 'post_compact' },
     })
     const postCompactHookResult = await executePostCompactHooks(
       {
@@ -1358,9 +1376,12 @@ export async function partialCompactConversation(
     addErrorNotificationIfNeeded(error, context)
     throw error
   } finally {
-    context.setStreamMode?.('requesting')
+    context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
     context.resetResponseLength?.()
-    context.onCompactProgress?.({ type: 'compact_end' })
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'compact_end' },
+    })
     logCompactionOtelEvent({
       trigger: 'manual',
       success: !compactError,
@@ -1369,9 +1390,13 @@ export async function partialCompactConversation(
       postTokens,
       error: compactError,
     })
-    context.setSDKStatus?.(null, {
-      compactResult: compactError ? 'failed' : 'success',
-      ...(compactError && { compactError }),
+    context.onCompactEvent?.({
+      type: 'sdk_status',
+      status: null,
+      metadata: {
+        compactResult: compactError ? 'failed' : 'success',
+        ...(compactError && { compactError }),
+      },
     })
   }
 }
@@ -1449,12 +1474,12 @@ async function streamCompactSummary({
   // and the server doesn't consider the session stale.
   const activityInterval = isSessionActivityTrackingActive()
     ? setInterval(
-        (statusSetter?: (status: 'compacting' | null) => void) => {
+        (emitCompactEvent?: ToolUseContext['onCompactEvent']) => {
           sendSessionActivitySignal()
-          statusSetter?.('compacting')
+          emitCompactEvent?.({ type: 'sdk_status', status: 'compacting' })
         },
         30_000,
-        context.setSDKStatus,
+        context.onCompactEvent,
       )
     : undefined
 
@@ -1625,6 +1650,7 @@ async function streamCompactSummary({
         mcpTools: [],
         effortValue: context.getEffortValue(),
         enablePromptCaching: false,
+        promptTooLongIsHandled: true,
       },
     })
     const streamIter = streamingGen[Symbol.asyncIterator]()
@@ -1640,7 +1666,7 @@ async function streamCompactSummary({
         event.event.content_block.type === 'text'
       ) {
         hasStartedStreaming = true
-        context.setStreamMode?.('responding')
+        context.onCompactEvent?.({ type: 'stream_mode', mode: 'responding' })
       }
 
       if (

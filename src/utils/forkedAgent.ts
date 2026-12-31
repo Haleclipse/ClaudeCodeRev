@@ -336,6 +336,8 @@ export type SubagentContextOverrides = {
   contentReplacementState?: ContentReplacementState
   /** Override the isolation latch (defaults to the parent's, shared) */
   isolationLatch?: ToolUseContext['isolationLatch']
+  /** The key of the precomputed compaction the fork borrows */
+  precomputeSourceKey?: string
 }
 
 // The state keys an update from a subagent that doesn't share the app state
@@ -547,8 +549,7 @@ export function createSubagentContext(
     // UI callbacks - undefined for subagents (can't control parent UI)
     addNotification: undefined,
     setToolJSX: undefined,
-    setStreamMode: undefined,
-    setSDKStatus: undefined,
+    onCompactEvent: undefined,
     openMessageSelector: undefined,
 
     // Fields that can be overridden or copied from parent
@@ -558,6 +559,7 @@ export function createSubagentContext(
     // Generate new agentId for subagents (each subagent should have its own ID)
     agentId: overrides?.agentId ?? createAgentId(),
     agentType: overrides?.agentType,
+    precomputeSourceKey: overrides?.precomputeSourceKey,
 
     // Create new query tracking chain for subagent with incremented depth
     queryTracking: {
@@ -630,6 +632,9 @@ export async function runForkedAgent({
       current: toolUseContext.isolationLatch?.current ?? null,
       exemptServers: toolUseContext.isolationLatch?.exemptServers,
     },
+    // A fork borrows its parent's precomputed compaction
+    precomputeSourceKey:
+      overrides?.precomputeSourceKey ?? toolUseContext.agentId ?? 'main',
   })
 
   // Do NOT filterIncompleteToolCalls here — it drops the whole assistant on

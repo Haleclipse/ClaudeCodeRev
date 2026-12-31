@@ -23,6 +23,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
+import { normalizeQuerySourceForTelemetry } from '../analytics/querySourceCategory.js'
 import {
   hasReachedPrecomputeThreshold,
   isAutoCompactEnabled,
@@ -62,10 +63,14 @@ export type PrecomputedSwap = {
   statusAtPTL: PrecomputeEntry['status']
   leadMs: number
   totalMs: number
+  /** The summary came from another agent's precompute */
+  borrowed: boolean
 }
 
 // One entry per agent, 'main' for the main thread
 const precomputes = new Map<string, PrecomputeEntry>()
+// Background runs started for each of those keys; cleared when a subagent exits
+const precomputeAttemptCounts = new Map<string, number>()
 
 function precomputeKey(agentId: string | undefined): string {
   return agentId ?? 'main'
@@ -77,7 +82,7 @@ function isPrecomputedCompactEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_sepia_moth', false)
 }
 
-function isPrecomputeSkippedSource(querySource: QuerySource): boolean {
+export function isPrecomputeSkippedSource(querySource: QuerySource): boolean {
   if (querySource === 'compact') return true
   return false
 }
@@ -90,13 +95,14 @@ function createPrecomputeContext(
   return {
     ...context,
     abortController,
-    onCompactProgress: undefined,
-    setSDKStatus: undefined,
+    onCompactEvent: undefined,
   }
 }
 
 export function shouldStartPrecompute(params: {
   compactionResult: CompactionResult | undefined
+  /** A fork that borrows its parent's precompute until it compacts itself */
+  isPreFirstCompactFork?: boolean
   consecutiveFailures: number | undefined
   hasAttemptedReactiveCompact: boolean
   lastTransitionReason: string | undefined
@@ -106,6 +112,7 @@ export function shouldStartPrecompute(params: {
   autoCompactWindow: number | undefined
 }): boolean {
   if (params.compactionResult !== undefined) return false
+  if (params.isPreFirstCompactFork) return false
   if (params.consecutiveFailures !== undefined) return false
   if (params.hasAttemptedReactiveCompact) return false
   if (params.lastTransitionReason === 'precomputed_compact_swap') return false
@@ -137,12 +144,19 @@ export function startPrecompute(params: {
   const preCompactTokens = tokenCountWithEstimation(messages)
   const context = createPrecomputeContext(toolUseContext, abortController)
   const summaryParams = { ...cacheSafeParams, toolUseContext: context }
+  const querySourceForEvent = normalizeQuerySourceForTelemetry(
+    querySource,
+  ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  const attemptNumber = (precomputeAttemptCounts.get(key) ?? 0) + 1
+  precomputeAttemptCounts.set(key, attemptNumber)
   logEvent('tengu_precomputed_compact_started', {
     preCompactTokens,
     messageCount: messages.length,
+    querySource: querySourceForEvent,
+    precomputeAttemptNumber: attemptNumber,
   })
   logForDebugging(
-    `precomputed compact: started (${key}, ${messages.length} msgs, ~${preCompactTokens} tok)`,
+    `precomputed compact: started (${key}, ${messages.length} msgs, ~${preCompactTokens} tok, attempt ${attemptNumber})`,
   )
   const settled = (async () => {
     const hookResult = await executePreCompactHooks(
@@ -179,10 +193,23 @@ export function startPrecompute(params: {
       `precomputed compact: ${summary.ok ? 'ready' : `failed (${summary.reason})`} (${key}, ${durationMs}ms)`,
     )
     if (!summary.ok) {
+      // The reason discardPrecompute gave the abort
+      const clearReason =
+        summary.reason === 'aborted' &&
+        typeof abortController.signal.reason === 'string'
+          ? abortController.signal.reason
+          : undefined
       logEvent('tengu_precomputed_compact_failed', {
         reason:
           summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         durationMs,
+        querySource: querySourceForEvent,
+        preCompactTokens,
+        precomputeAttemptNumber: attemptNumber,
+        ...(clearReason !== undefined && {
+          clearReason:
+            clearReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
       })
       if (summary.reason === 'aborted') {
         logFeatureSad('compact_precomputed', 'compact_precomputed_aborted')
@@ -200,6 +227,9 @@ export function startPrecompute(params: {
       attempts: summary.result.attempt,
       groupsPreserved: summary.result.groupsPreserved,
       totalGroups: summary.result.totalGroups,
+      querySource: querySourceForEvent,
+      preCompactTokens,
+      precomputeAttemptNumber: attemptNumber,
     })
     logFeatureOk('compact_precomputed')
     updatePendingPrecompute(key, abortController, entry => ({
@@ -286,10 +316,44 @@ async function consumePrecompute(
   return current?.status === 'ready' ? { ready: current, statusAtPTL } : null
 }
 
+// Like consumePrecompute, for another agent's entry, which stays in place
+async function borrowPrecompute(
+  key: string,
+  signal: AbortSignal,
+): Promise<{
+  ready: ReadyEntry
+  statusAtPTL: PrecomputeEntry['status']
+} | null> {
+  const entry = precomputes.get(key)
+  if (entry === undefined || signal.aborted) return null
+  const statusAtPTL = entry.status
+  if (entry.status === 'pending') {
+    logForDebugging(`precomputed compact: awaiting borrowed in-flight (${key})`)
+    const turnAborted = await Promise.race([
+      entry.settled.then(() => false),
+      new Promise<boolean>(resolve => {
+        signal.addEventListener('abort', () => resolve(true), { once: true })
+      }),
+    ])
+    if (turnAborted) {
+      logForDebugging(
+        `precomputed compact: turn aborted while borrowing (${key}) — leaving entry`,
+      )
+      return null
+    }
+  }
+  const current = precomputes.get(key)
+  logForDebugging(
+    `precomputed compact: borrowed (${key}, ${current?.status ?? 'gone'})`,
+  )
+  return current?.status === 'ready' ? { ready: current, statusAtPTL } : null
+}
+
 /**
  * Called after a withheld prompt-too-long: hands over the precomputed summary
  * if there is one. emittedEarlyCompactStart tells the caller that
- * compact_start was already sent while waiting.
+ * compact_start was already sent while waiting. With borrowFrom, the summary
+ * precomputed under that key is tried first, then the agent's own.
  */
 export async function takePrecomputedSwap(params: {
   toolUseContext: ToolUseContext
@@ -297,11 +361,14 @@ export async function takePrecomputedSwap(params: {
   isWithheld413: boolean | undefined
   hasAttemptedReactiveCompact: boolean
   ptlDetectedAt: number
+  borrowFrom?: string
+  querySource?: QuerySource
 }): Promise<{
   swap: PrecomputedSwap | undefined
   emittedEarlyCompactStart: boolean
 }> {
-  const { toolUseContext, messages, ptlDetectedAt } = params
+  const { toolUseContext, messages, ptlDetectedAt, borrowFrom, querySource } =
+    params
   const eligible =
     params.isWithheld413 &&
     !params.hasAttemptedReactiveCompact &&
@@ -309,16 +376,29 @@ export async function takePrecomputedSwap(params: {
   if (!eligible) {
     return { swap: undefined, emittedEarlyCompactStart: false }
   }
+  const signal = toolUseContext.abortController.signal
   const isPending =
-    getPrecompute(toolUseContext.agentId)?.status === 'pending'
+    (borrowFrom !== undefined
+      ? precomputes.get(borrowFrom)
+      : getPrecompute(toolUseContext.agentId)
+    )?.status === 'pending'
   if (isPending) {
-    toolUseContext.onCompactProgress?.({ type: 'compact_start' })
-    toolUseContext.setSDKStatus?.('compacting')
+    toolUseContext.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'compact_start' },
+    })
+    toolUseContext.onCompactEvent?.({
+      type: 'sdk_status',
+      status: 'compacting',
+    })
   }
-  const consumed = await consumePrecompute(
-    toolUseContext.agentId,
-    toolUseContext.abortController.signal,
-  )
+  let consumed: Awaited<ReturnType<typeof consumePrecompute>> = null
+  let borrowed = false
+  if (borrowFrom !== undefined) {
+    consumed = await borrowPrecompute(borrowFrom, signal)
+    borrowed = consumed !== null
+  }
+  consumed ??= await consumePrecompute(toolUseContext.agentId, signal)
   if (!consumed) {
     return { swap: undefined, emittedEarlyCompactStart: isPending }
   }
@@ -327,7 +407,19 @@ export async function takePrecomputedSwap(params: {
     consumed.ready.precomputedAtUuid,
   )
   if (messagesSince === null) {
-    logPrecomputeDiscarded(consumed.ready, 'boundary_uuid_missing')
+    if (borrowed) {
+      logEvent('tengu_precompute_borrow_boundary_miss', {
+        querySource: normalizeQuerySourceForTelemetry(
+          querySource,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    } else {
+      logPrecomputeDiscarded(
+        consumed.ready,
+        'boundary_uuid_missing',
+        querySource,
+      )
+    }
     return { swap: undefined, emittedEarlyCompactStart: isPending }
   }
   return {
@@ -338,6 +430,7 @@ export async function takePrecomputedSwap(params: {
       statusAtPTL: consumed.statusAtPTL,
       leadMs: ptlDetectedAt - consumed.ready.startedAt,
       totalMs: consumed.ready.readyDurationMs,
+      borrowed,
     },
     emittedEarlyCompactStart: isPending,
   }
@@ -351,13 +444,20 @@ function messagesAfter(messages: Message[], uuid: string): Message[] | null {
   return messages.slice(index + 1).filter(message => message.type !== 'progress')
 }
 
-function logPrecomputeDiscarded(entry: PrecomputeEntry, reason: string): void {
+function logPrecomputeDiscarded(
+  entry: PrecomputeEntry,
+  reason: string,
+  querySource: QuerySource | undefined,
+): void {
   logEvent('tengu_precomputed_compact_discarded', {
     reason:
       reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     ageMs: Math.round(performance.now() - entry.startedAt),
     readyDurationMs: entry.readyDurationMs,
     preCompactTokens: entry.preCompactTokens,
+    querySource: normalizeQuerySourceForTelemetry(
+      querySource,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
   logForDebugging(
     `precomputed compact: discarded (${reason}, age ${Math.round(performance.now() - entry.startedAt)}ms)`,
@@ -368,10 +468,14 @@ function logPrecomputeDiscarded(entry: PrecomputeEntry, reason: string): void {
 export function discardPrecompute(
   agentId: string | undefined,
   reason: 'subagent_exit' | 'post_compact_cleanup',
+  querySource?: QuerySource,
 ): void {
   const key = precomputeKey(agentId)
   const entry = precomputes.get(key)
-  if (entry?.status === 'ready') logPrecomputeDiscarded(entry, reason)
-  entry?.abortController.abort()
+  if (entry?.status === 'ready') {
+    logPrecomputeDiscarded(entry, reason, querySource)
+  }
+  entry?.abortController.abort(reason)
   precomputes.delete(key)
+  if (reason === 'subagent_exit') precomputeAttemptCounts.delete(key)
 }

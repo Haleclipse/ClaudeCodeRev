@@ -13,6 +13,7 @@ import {
 import { resetGetMemoryFilesCache } from '../../utils/claudemd.js'
 import { clearSessionMessagesCache } from '../../utils/sessionStorage.js'
 import { clearBetaTracingState } from '../../utils/telemetry/betaSessionTracing.js'
+import { isMainThreadQuerySource } from '../analytics/querySourceCategory.js'
 import { resetMicrocompactState } from './microCompact.js'
 import { discardPrecompute } from './precomputedCompact.js'
 
@@ -36,10 +37,11 @@ const loopFireModule = feature('LOOP_DYNAMIC')
  * resets that would clobber main-thread module-level state. Subagents
  * (agent:*) run in the same process and share module-level state
  * (context-collapse store, getMemoryFiles one-shot hook flag,
- * getUserContext cache); resetting those when a SUBAGENT compacts
- * would corrupt the MAIN thread's state. All compaction callers should
- * pass querySource — undefined is only safe for callers that are
- * genuinely main-thread-only (/compact, /clear).
+ * getUserContext cache, microcompact state, system prompt sections,
+ * speculative checks, beta tracing state, classifier approvals); resetting
+ * those when a SUBAGENT compacts would corrupt the MAIN thread's state. All
+ * compaction callers should pass querySource — undefined is only safe for
+ * callers that are genuinely main-thread-only (/compact, /clear).
  *
  * agentId: the compacting agent, whose precomputed compaction is dropped
  * (the main thread's when omitted).
@@ -52,14 +54,9 @@ export function runPostCompactCleanup(
   // Subagents (agent:*) run in the same process and share module-level
   // state with the main thread. Only reset main-thread module-level state
   // (context-collapse, memory file cache) for main-thread compacts.
-  // Same startsWith pattern as isMainThread (index.ts:188).
-  const isMainThreadCompact =
-    querySource === undefined ||
-    querySource.startsWith('repl_main_thread') ||
-    querySource === 'sdk'
+  const isMainThreadCompact = isMainThreadQuerySource(querySource)
 
-  resetMicrocompactState()
-  discardPrecompute(agentId, 'post_compact_cleanup')
+  discardPrecompute(agentId, 'post_compact_cleanup', querySource)
   if (feature('CONTEXT_COLLAPSE')) {
     if (isMainThreadCompact) {
       /* eslint-disable @typescript-eslint/no-require-imports */
@@ -79,18 +76,19 @@ export function runPostCompactCleanup(
     // clear so all compaction paths behave consistently.
     getUserContext.cache.clear?.()
     resetGetMemoryFilesCache('compact')
+    resetMicrocompactState()
+    clearSystemPromptSections()
+    clearSpeculativeChecks()
+    // Intentionally NOT calling resetSentSkillNames(): re-injecting the full
+    // skill_listing (~4K tokens) post-compact is pure cache_creation. The
+    // model still has SkillTool in schema, invoked_skills preserves used
+    // skills, and dynamic additions are handled by skillChangeDetector /
+    // cacheUtils resets. See compactConversation() for full rationale.
+    clearBetaTracingState()
+    clearClassifierApprovals(
+      setAppState ? createClassifierApprovalsSetter(setAppState) : undefined,
+    )
   }
-  clearSystemPromptSections()
-  clearClassifierApprovals(
-    setAppState ? createClassifierApprovalsSetter(setAppState) : undefined,
-  )
-  clearSpeculativeChecks()
-  // Intentionally NOT calling resetSentSkillNames(): re-injecting the full
-  // skill_listing (~4K tokens) post-compact is pure cache_creation. The
-  // model still has SkillTool in schema, invoked_skills preserves used
-  // skills, and dynamic additions are handled by skillChangeDetector /
-  // cacheUtils resets. See compactConversation() for full rationale.
-  clearBetaTracingState()
   if (feature('LOOP_DYNAMIC') && isMainThreadCompact) {
     loopFireModule!.resetAutonomousLoopDelivered()
   }

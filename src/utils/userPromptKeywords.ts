@@ -27,6 +27,14 @@ export function matchesKeepGoingKeyword(input: string): boolean {
 }
 
 /**
+ * Whether model text tells the user to go to sleep or bed
+ */
+export function matchesBreakSuggestion(input: string): boolean {
+  const lowerInput = input.toLowerCase()
+  return /\bgo to (sleep|bed)\b/.test(lowerInput)
+}
+
+/**
  * Whether input is a short nudge ("are you there?", "still working?", a bare
  * "?" or "…", a greeting) rather than a new request.
  */

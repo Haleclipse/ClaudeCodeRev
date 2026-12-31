@@ -3,12 +3,16 @@
 // blocked MANUAL_COMPACT_BUFFER_TOKENS short of the hard window
 export const AUTOCOMPACT_BUFFER_TOKENS = 13_000
 export const MANUAL_COMPACT_BUFFER_TOKENS = 3_000
+// Share of the window reactive precompute keeps free, unless
+// tengu_amber_rokovoko says otherwise
+export const DEFAULT_PRECOMPUTE_BUFFER_FRACTION = 0.2
 // Nothing reads it and the bundle drops it; a top-level value like this is why
 // the module has an (empty) init
 const UNUSED_LEVELS: string[] = []
 
 export type ContextPressureConfig = {
   enabled: boolean
+  precomputeBufferFraction: number
   testPctOverride: number | undefined
   testBlockingOverride: number | undefined
 }
@@ -42,14 +46,16 @@ export function getAutoCompactThreshold(
   return autocompactThreshold
 }
 
-// Where reactive compaction starts the precomputed summary: a tenth of the
-// window short of it, or the auto-compact threshold where that is lower
+// Where reactive compaction starts the precomputed summary: the precompute
+// buffer fraction of the window short of it, or the auto-compact threshold
+// where that is lower
 export function getReactivePrecomputeThreshold(
   effectiveWindow: number,
   config: ContextPressureConfig,
 ): number {
   return Math.min(
-    effectiveWindow - Math.round(effectiveWindow * 0.1),
+    effectiveWindow -
+      Math.round(effectiveWindow * config.precomputeBufferFraction),
     getAutoCompactThreshold(effectiveWindow, config),
   )
 }

@@ -61,6 +61,10 @@ import {
   logEvent,
 } from '../analytics/index.js'
 import {
+  isMainThreadQuerySource,
+  normalizeQuerySourceForTelemetry,
+} from '../analytics/querySourceCategory.js'
+import {
   isMediaSizeErrorMessage,
   isPromptTooLongMessage,
 } from '../api/errors.js'
@@ -91,7 +95,6 @@ import {
   summarizeGroupsForReactiveCompact,
 } from './compactGroupSummary.js'
 import { suppressCompactWarning } from './compactWarningState.js'
-import { resetMicrocompactState } from './microCompact.js'
 import { runPostCompactCleanup } from './postCompactCleanup.js'
 import type { PrecomputedSwap } from './precomputedCompact.js'
 
@@ -186,6 +189,9 @@ export async function tryReactiveCompact(params: {
       effort_level:
         effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
+    querySource: normalizeQuerySourceForTelemetry(
+      querySource,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     precomputed: precomputed !== undefined,
   })
 
@@ -201,7 +207,10 @@ export async function tryReactiveCompact(params: {
           blockedBy: undefined,
         },
         summarize: () => {
-          toolUseContext.setSDKStatus?.('compacting')
+          toolUseContext.onCompactEvent?.({
+            type: 'sdk_status',
+            status: 'compacting',
+          })
           return reactiveCompactOnPromptTooLong({
             compactResult: precomputed.compactResult,
             messagesToPreserve: [
@@ -212,12 +221,14 @@ export async function tryReactiveCompact(params: {
             preCompactTokens: tokenCountWithEstimation(messages),
             startTime,
             cacheSafeParams,
+            querySource,
             trigger: 'auto',
             precomputed: true,
             precomputeTelemetry: {
               statusAtPTL: precomputed.statusAtPTL,
               leadMs: precomputed.leadMs,
               totalMs: precomputed.totalMs,
+              borrowed: precomputed.borrowed,
               messagesSinceTokens: roughTokenCountEstimationForMessages(
                 precomputed.messagesSince,
               ),
@@ -226,11 +237,14 @@ export async function tryReactiveCompact(params: {
         },
       }
     : await (async () => {
-        toolUseContext.onCompactProgress?.({
-          type: 'hooks_start',
-          hookType: 'pre_compact',
+        toolUseContext.onCompactEvent?.({
+          type: 'compact_progress',
+          event: { type: 'hooks_start', hookType: 'pre_compact' },
         })
-        toolUseContext.setSDKStatus?.('compacting')
+        toolUseContext.onCompactEvent?.({
+          type: 'sdk_status',
+          status: 'compacting',
+        })
         const hookResult = await executePreCompactHooks(
           { trigger: 'auto', customInstructions: null },
           toolUseContext.abortController.signal,
@@ -244,6 +258,7 @@ export async function tryReactiveCompact(params: {
             summarizeForReactiveCompact(messages, cacheSafeParams, {
               customInstructions: hookResult.newCustomInstructions,
               userWaitStartedAt: startTime,
+              querySource,
               initialTokenGap,
             }),
         }
@@ -252,17 +267,26 @@ export async function tryReactiveCompact(params: {
     logForDebugging(
       `Reactive compact blocked by PreCompact hook: ${hookResult.blockedBy}`,
     )
-    toolUseContext.onCompactProgress?.({ type: 'compact_end' })
-    toolUseContext.setSDKStatus?.(null)
+    toolUseContext.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'compact_end' },
+    })
+    toolUseContext.onCompactEvent?.({ type: 'sdk_status', status: null })
     return null
   }
 
-  toolUseContext.onCompactProgress?.({ type: 'compact_start' })
+  toolUseContext.onCompactEvent?.({
+    type: 'compact_progress',
+    event: { type: 'compact_start' },
+  })
   const outcome = await summarize().catch((error): ReactiveCompactOutcome => {
     logError(error)
     return { ok: false, reason: 'error', detail: errorMessage(error) }
   })
-  toolUseContext.onCompactProgress?.({ type: 'compact_end' })
+  toolUseContext.onCompactEvent?.({
+    type: 'compact_progress',
+    event: { type: 'compact_end' },
+  })
 
   const preTokens = tokenCountWithEstimation(messages)
   if (!outcome.ok) {
@@ -277,9 +301,10 @@ export async function tryReactiveCompact(params: {
       preTokens,
       error: compactError,
     })
-    toolUseContext.setSDKStatus?.(null, {
-      compactResult: 'failed',
-      compactError,
+    toolUseContext.onCompactEvent?.({
+      type: 'sdk_status',
+      status: null,
+      metadata: { compactResult: 'failed', compactError },
     })
     return null
   }
@@ -294,15 +319,18 @@ export async function tryReactiveCompact(params: {
       ? boundary.compactMetadata.postTokens
       : undefined,
   })
-  toolUseContext.setSDKStatus?.(null, { compactResult: 'success' })
+  toolUseContext.onCompactEvent?.({
+    type: 'sdk_status',
+    status: null,
+    metadata: { compactResult: 'success' },
+  })
 
   runPostCompactCleanup(
     querySource,
     toolUseContext.setAppState,
     toolUseContext.agentId,
   )
-  suppressCompactWarning()
-  resetMicrocompactState()
+  if (isMainThreadQuerySource(querySource)) suppressCompactWarning()
 
   const userDisplayMessage =
     [hookResult.userDisplayMessage, outcome.result.userDisplayMessage]
@@ -322,11 +350,13 @@ export async function summarizeForReactiveCompact(
     customInstructions?: string
     trigger?: 'auto' | 'manual'
     userWaitStartedAt?: number
+    querySource?: QuerySource
     initialTokenGap?: number
   },
 ): Promise<ReactiveCompactOutcome> {
   const preCompactTokens = tokenCountWithEstimation(messages)
   const startTime = options?.userWaitStartedAt ?? performance.now()
+  const querySource = options?.querySource
   const trigger = options?.trigger ?? 'auto'
   const summary = await summarizeGroupsForReactiveCompact(
     messages,
@@ -346,6 +376,9 @@ export async function summarizeForReactiveCompact(
         effort_level:
           effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       }),
+      querySource: normalizeQuerySourceForTelemetry(
+        querySource,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       reason:
         summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       trigger:
@@ -370,6 +403,7 @@ export async function summarizeForReactiveCompact(
     preCompactTokens,
     startTime,
     cacheSafeParams,
+    querySource,
     trigger,
     precomputed: false,
   })
@@ -387,12 +421,14 @@ export async function reactiveCompactOnPromptTooLong(params: {
   preCompactTokens: number
   startTime: number
   cacheSafeParams: CacheSafeParams
+  querySource?: QuerySource
   trigger: 'auto' | 'manual'
   precomputed: boolean
   precomputeTelemetry?: {
     statusAtPTL: PrecomputedSwap['statusAtPTL']
     leadMs: number
     totalMs: number
+    borrowed?: boolean
     messagesSinceTokens: number
   }
 }): Promise<ReactiveCompactOutcome> {
@@ -402,11 +438,13 @@ export async function reactiveCompactOnPromptTooLong(params: {
     preCompactTokens,
     startTime,
     cacheSafeParams,
+    querySource,
     trigger,
     precomputed,
     precomputeTelemetry,
   } = params
   const { toolUseContext } = cacheSafeParams
+  const isMainThread = isMainThreadQuerySource(querySource)
 
   // Store the current file state before clearing
   const preCompactReadFileState = cacheToObject(toolUseContext.readFileState)
@@ -416,13 +454,12 @@ export async function reactiveCompactOnPromptTooLong(params: {
 
   // Reset cache read baseline so the post-compact drop isn't flagged as a break
   if (isPromptCacheBreakDetectionEnabled()) {
-    notifyCompaction(
-      toolUseContext.options.querySource ?? 'compact',
-      toolUseContext.agentId,
-    )
+    notifyCompaction(querySource ?? 'compact', toolUseContext.agentId)
   }
-  markPostCompaction()
-  reAppendSessionMetadata()
+  if (isMainThread) {
+    markPostCompaction()
+    reAppendSessionMetadata()
+  }
 
   const lastPreCompactUuid = preCompactMessages.at(-1)?.uuid
   const boundaryMarker = createCompactBoundaryMessage(
@@ -456,9 +493,9 @@ export async function reactiveCompactOnPromptTooLong(params: {
     }
   })
 
-  toolUseContext.onCompactProgress?.({
-    type: 'hooks_start',
-    hookType: 'post_compact',
+  toolUseContext.onCompactEvent?.({
+    type: 'compact_progress',
+    event: { type: 'hooks_start', hookType: 'post_compact' },
   })
   const postCompactHookResult = await executePostCompactHooks(
     {
@@ -511,6 +548,9 @@ export async function reactiveCompactOnPromptTooLong(params: {
       effort_level:
         effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
+    querySource: normalizeQuerySourceForTelemetry(
+      querySource,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     attempts: compactResult.attempt,
     groupsPreserved: compactResult.groupsPreserved,
     totalGroups: compactResult.totalGroups,
@@ -523,6 +563,7 @@ export async function reactiveCompactOnPromptTooLong(params: {
     durationMs: Math.round(performance.now() - startTime),
     userWaitMs: Math.round(performance.now() - startTime),
     precomputed,
+    precomputeBorrowed: precomputeTelemetry?.borrowed,
     precomputeStatusAtPTL:
       precomputeTelemetry?.statusAtPTL as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     precomputeLeadMs: precomputeTelemetry
@@ -607,9 +648,9 @@ async function createReactivePostCompactAttachments(
     ),
   ].map(createAttachmentMessage)
 
-  context.onCompactProgress?.({
-    type: 'hooks_start',
-    hookType: 'session_start',
+  context.onCompactEvent?.({
+    type: 'compact_progress',
+    event: { type: 'hooks_start', hookType: 'session_start' },
   })
   const hookResults = await processSessionStartHooks('compact', {
     model: context.options.mainLoopModel,
