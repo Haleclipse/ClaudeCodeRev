@@ -47,6 +47,7 @@ import {
   useSetAppState,
 } from '../state/appStoreContext.js'
 import type { AppState } from '../state/AppStateStore.js'
+import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
 import type { AllowedPrompt } from '../tools/ExitPlanModeTool/ExitPlanModeV2Tool.js'
 import { TEAM_CREATE_TOOL_NAME } from '../tools/TeamCreateTool/constants.js'
 import { isAgentSwarmsEnabled } from '../utils/agentSwarmsEnabled.js'
@@ -315,17 +316,7 @@ function getContextUsedPercent(
  */
 function toResult(
   value: ResponseValue,
-  {
-    currentPlan,
-    planEditedLocally,
-    allowedPrompts,
-    acceptFeedback,
-    isBypassPermissionsModeAvailable,
-    trimmedFeedback,
-    hasImages,
-    imageBlocks,
-    showClearContext,
-  }: {
+  context: {
     currentPlan: string
     planEditedLocally: boolean
     allowedPrompts: AllowedPrompt[] | undefined
@@ -337,6 +328,17 @@ function toResult(
     showClearContext: boolean
   },
 ): PermissionDialogResult | null {
+  const {
+    currentPlan,
+    planEditedLocally,
+    allowedPrompts,
+    acceptFeedback,
+    isBypassPermissionsModeAvailable,
+    trimmedFeedback,
+    hasImages,
+    imageBlocks,
+    showClearContext,
+  } = context
   const updatedInput: Record<string, unknown> = planEditedLocally
     ? { plan: currentPlan }
     : {}
@@ -655,7 +657,10 @@ export function ConfirmExitPlanModeDialog({
       // Set initial message - REPL will handle context clear and fresh query
       // Add verification instruction if the feature is enabled
       // Dead code elimination: CLAUDE_CODE_VERIFY_PLAN='false' in external builds, so === 'true' check allows Bun to eliminate the string
-      const verificationInstruction = ''
+      const verificationInstruction =
+        undefined === 'true'
+          ? `\n\nIMPORTANT: When you have finished implementing the plan, you MUST call the "VerifyPlanExecution" tool directly (NOT the ${AGENT_TOOL_NAME} tool or an agent) to trigger background verification.`
+          : ''
 
       // Capture the transcript path before context is cleared (session ID will be regenerated)
       const transcriptHint = `\n\nIf you need specific details from before exiting plan mode (like exact code snippets, error messages, or content you generated), read the full transcript at: ${getTranscriptPath()}`
