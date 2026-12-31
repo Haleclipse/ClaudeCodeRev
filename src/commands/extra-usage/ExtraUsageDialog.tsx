@@ -29,8 +29,8 @@ import {
   FALLBACK_BUNDLES,
   fetchPaymentMethod,
   fetchPrepaidBalance,
-  fetchPrepaidBundles,
   fetchPurchaseStatus,
+  getAvailableBundles,
   getUserFacingErrorMessage,
   type PaymentMethod,
   type PrepaidBalance,
@@ -146,7 +146,7 @@ function ExtraUsageFlow({
             extraUsage ? Promise.resolve(null) : fetchUtilization(),
             fetchPrepaidBalance(),
             fetchPaymentMethod(),
-            fetchPrepaidBundles(),
+            getAvailableBundles(),
           ])
         setCurrency(
           (bundlesResponse?.currency ?? balance?.currency ?? 'USD').toUpperCase(),

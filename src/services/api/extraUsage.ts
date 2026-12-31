@@ -283,7 +283,7 @@ function buildMockBundles(tiers: [number, number][]): PrepaidBundle[] {
   })
 }
 
-export async function fetchPrepaidBundles(): Promise<PrepaidBundles | null> {
+export async function getAvailableBundles(): Promise<PrepaidBundles | null> {
   const mock = getMockExtraUsage()
   if (mock) {
     logFeatureOk('api_bundles_fetch')
