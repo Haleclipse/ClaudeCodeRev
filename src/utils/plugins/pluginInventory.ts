@@ -355,7 +355,8 @@ async function listSkillDirs(
     if (!dir) continue
     try {
       const skillFile = path.join(dir, 'SKILL.md')
-      if ((await fs.stat(skillFile)).isFile()) {
+      const skillFileStats = await fs.stat(skillFile)
+      if (skillFileStats.isFile()) {
         let name = ''
         try {
           const raw = await readFileHead(skillFile, MAX_COMPONENT_BYTES)

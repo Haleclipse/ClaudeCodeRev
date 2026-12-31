@@ -242,16 +242,14 @@ export function formatInstallCount(count: number): string {
   }
 
   if (count < 1000000) {
-    const k = count / 1000
     // Use toFixed(1) but remove trailing .0
-    const formatted = k.toFixed(1)
+    const formatted = (count / 1000).toFixed(1)
     return formatted.endsWith('.0')
       ? `${formatted.slice(0, -2)}K`
       : `${formatted}K`
   }
 
-  const m = count / 1000000
-  const formatted = m.toFixed(1)
+  const formatted = (count / 1000000).toFixed(1)
   return formatted.endsWith('.0')
     ? `${formatted.slice(0, -2)}M`
     : `${formatted}M`

@@ -122,7 +122,8 @@ export function withFileWriteLock<T>(
   path: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const result = (fileWriteQueues.get(path) ?? Promise.resolve()).then(fn)
+  const previous = fileWriteQueues.get(path) ?? Promise.resolve()
+  const result = previous.then(fn)
   const tail = result.then(
     () => {},
     () => {},
