@@ -44,7 +44,7 @@ import {
 import type { PermissionUpdate } from '../../utils/permissions/PermissionUpdateSchema.js'
 import {
   checkRuleBasedPermissions,
-  describeRuleOverrideOfHookInput,
+  guardHookUpdatedInput,
 } from '../../utils/permissions/permissions.js'
 import {
   logPermissionDecision,
@@ -255,7 +255,7 @@ function createPermissionContext(
           if (decision.behavior === 'allow') {
             const finalInput = decision.updatedInput ?? updatedInput ?? input
             if (decision.updatedInput) {
-              const ruleOverride = describeRuleOverrideOfHookInput(
+              const ruleOverride = guardHookUpdatedInput(
                 await checkRuleBasedPermissions(
                   tool,
                   finalInput,

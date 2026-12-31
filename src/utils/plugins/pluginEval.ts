@@ -59,6 +59,91 @@ export type PluginEvalResult = {
 /** The runner used until queries are judged by a model: every one is skipped. */
 export const skipTriggerRunner: TriggerRunner = async () => null
 
+async function loadEvalQueries(
+  evalsPath: string,
+): Promise<{ queries: EvalQuery[]; warnings: string[] }> {
+  const queries: EvalQuery[] = []
+  const warnings: string[] = []
+  let entries: string[]
+  try {
+    entries = await readdir(evalsPath)
+  } catch (error) {
+    if (isENOENT(error)) {
+      return {
+        queries: [],
+        warnings: [
+          `No evals/ folder found at ${evalsPath}. Create one with at least ${RECOMMENDED_MIN_QUERIES} <name>.md files (frontmatter: query, should_trigger).`,
+        ],
+      }
+    }
+    throw error
+  }
+  for (const file of entries.filter(name => name.endsWith('.md')).sort()) {
+    const filePath = path.join(evalsPath, file)
+    let raw: string
+    try {
+      raw = await readFile(filePath, 'utf8')
+    } catch (error) {
+      warnings.push(`Could not read ${file}: ${errorMessage(error)}`)
+      continue
+    }
+    const match = raw.match(FRONTMATTER_REGEX)
+    if (!match) {
+      warnings.push(
+        `${file}: missing YAML frontmatter (expected ---\\nquery: …\\nshould_trigger: …\\n---).`,
+      )
+      continue
+    }
+    let frontmatter: unknown
+    try {
+      frontmatter = parseYaml(match[1] ?? '')
+    } catch (error) {
+      warnings.push(`${file}: invalid YAML — ${errorMessage(error)}`)
+      continue
+    }
+    const parsed = EvalQueryFrontmatterSchema().safeParse(frontmatter)
+    if (!parsed.success) {
+      const issues = parsed.error.issues
+        .map(issue => `${issue.path.join('.')}: ${issue.message}`)
+        .join('; ')
+      warnings.push(`${file}: ${issues}`)
+      continue
+    }
+    const notes = raw.slice(match[0].length).trim()
+    queries.push({
+      file,
+      query: parsed.data.query,
+      shouldTrigger: parsed.data.should_trigger,
+      ...(notes && { notes }),
+    })
+  }
+  if (queries.length > 0 && queries.length < RECOMMENDED_MIN_QUERIES) {
+    warnings.push(
+      `Only ${queries.length} eval ${queries.length === 1 ? 'query' : 'queries'} found; the spec recommends at least ${RECOMMENDED_MIN_QUERIES} for meaningful coverage.`,
+    )
+  }
+  return { queries, warnings }
+}
+
+/** The `description` in the frontmatter of the plugin's SKILL.md, or ''. */
+async function readSkillDescription(pluginPath: string): Promise<string> {
+  try {
+    const content = await readFile(path.join(pluginPath, 'SKILL.md'), 'utf8')
+    const match = content.match(FRONTMATTER_REGEX)
+    if (!match) return ''
+    const frontmatter = parseYaml(match[1] ?? '')
+    if (
+      frontmatter &&
+      typeof frontmatter === 'object' &&
+      'description' in frontmatter &&
+      typeof frontmatter.description === 'string'
+    ) {
+      return frontmatter.description
+    }
+  } catch {}
+  return ''
+}
+
 export async function runPluginEval(
   pluginPath: string,
   signal: AbortSignal,
@@ -165,89 +250,4 @@ export function formatPluginEvalReport(result: PluginEvalResult): string {
     'Level 2 — interplay tests: not yet implemented. Tracks the plugin evaluation framework.',
   )
   return lines.join('\n')
-}
-
-/** The `description` in the frontmatter of the plugin's SKILL.md, or ''. */
-async function readSkillDescription(pluginPath: string): Promise<string> {
-  try {
-    const content = await readFile(path.join(pluginPath, 'SKILL.md'), 'utf8')
-    const match = content.match(FRONTMATTER_REGEX)
-    if (!match) return ''
-    const frontmatter = parseYaml(match[1] ?? '')
-    if (
-      frontmatter &&
-      typeof frontmatter === 'object' &&
-      'description' in frontmatter &&
-      typeof frontmatter.description === 'string'
-    ) {
-      return frontmatter.description
-    }
-  } catch {}
-  return ''
-}
-
-async function loadEvalQueries(
-  evalsPath: string,
-): Promise<{ queries: EvalQuery[]; warnings: string[] }> {
-  const queries: EvalQuery[] = []
-  const warnings: string[] = []
-  let entries: string[]
-  try {
-    entries = await readdir(evalsPath)
-  } catch (error) {
-    if (isENOENT(error)) {
-      return {
-        queries: [],
-        warnings: [
-          `No evals/ folder found at ${evalsPath}. Create one with at least ${RECOMMENDED_MIN_QUERIES} <name>.md files (frontmatter: query, should_trigger).`,
-        ],
-      }
-    }
-    throw error
-  }
-  for (const file of entries.filter(name => name.endsWith('.md')).sort()) {
-    const filePath = path.join(evalsPath, file)
-    let raw: string
-    try {
-      raw = await readFile(filePath, 'utf8')
-    } catch (error) {
-      warnings.push(`Could not read ${file}: ${errorMessage(error)}`)
-      continue
-    }
-    const match = raw.match(FRONTMATTER_REGEX)
-    if (!match) {
-      warnings.push(
-        `${file}: missing YAML frontmatter (expected ---\\nquery: …\\nshould_trigger: …\\n---).`,
-      )
-      continue
-    }
-    let frontmatter: unknown
-    try {
-      frontmatter = parseYaml(match[1] ?? '')
-    } catch (error) {
-      warnings.push(`${file}: invalid YAML — ${errorMessage(error)}`)
-      continue
-    }
-    const parsed = EvalQueryFrontmatterSchema().safeParse(frontmatter)
-    if (!parsed.success) {
-      const issues = parsed.error.issues
-        .map(issue => `${issue.path.join('.')}: ${issue.message}`)
-        .join('; ')
-      warnings.push(`${file}: ${issues}`)
-      continue
-    }
-    const notes = raw.slice(match[0].length).trim()
-    queries.push({
-      file,
-      query: parsed.data.query,
-      shouldTrigger: parsed.data.should_trigger,
-      ...(notes && { notes }),
-    })
-  }
-  if (queries.length > 0 && queries.length < RECOMMENDED_MIN_QUERIES) {
-    warnings.push(
-      `Only ${queries.length} eval ${queries.length === 1 ? 'query' : 'queries'} found; the spec recommends at least ${RECOMMENDED_MIN_QUERIES} for meaningful coverage.`,
-    )
-  }
-  return { queries, warnings }
 }

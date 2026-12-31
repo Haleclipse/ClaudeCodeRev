@@ -57,8 +57,8 @@ import type {
 } from 'src/utils/permissions/PermissionResult.js'
 import {
   checkRuleBasedPermissions,
-  describeRuleOverrideOfHookInput,
   findSafetyCheckReason,
+  guardHookUpdatedInput,
   hasPermissionsToUseTool,
 } from 'src/utils/permissions/permissions.js'
 import { writeToStdout } from 'src/utils/process.js'
@@ -1133,7 +1133,7 @@ async function executePermissionRequestHooksForSDK(
       if (decision.behavior === 'allow') {
         const finalInput = decision.updatedInput || input
         if (decision.updatedInput) {
-          const ruleOverride = describeRuleOverrideOfHookInput(
+          const ruleOverride = guardHookUpdatedInput(
             await checkRuleBasedPermissions(tool, finalInput, toolUseContext),
             tool.name,
           )

@@ -431,7 +431,7 @@ export function getRuleByContentsForToolName(
  * ask rule result for the rewritten input overrides it: log and return that
  * result, otherwise null.
  */
-export function describeRuleOverrideOfHookInput(
+export function guardHookUpdatedInput(
   ruleResult: PermissionAskDecision | PermissionDenyDecision | null,
   toolName: string,
 ): PermissionAskDecision | PermissionDenyDecision | null {
@@ -477,7 +477,7 @@ async function runPermissionRequestHooksForHeadlessAgent(
       if (decision.behavior === 'allow') {
         const finalInput = decision.updatedInput ?? input
         if (decision.updatedInput) {
-          const ruleOverride = describeRuleOverrideOfHookInput(
+          const ruleOverride = guardHookUpdatedInput(
             await checkRuleBasedPermissions(tool, finalInput, context),
             tool.name,
           )
