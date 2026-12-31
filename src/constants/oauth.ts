@@ -50,7 +50,7 @@ export const CLAUDE_AI_OAUTH_SCOPES = [
   'user:sessions:claude_code',
   'user:mcp_servers',
   'user:file_upload',
-  ...[],
+  ...[], // Gated; contents not visible.
 ] as const
 
 // All OAuth scopes - union of all scopes used in Claude CLI

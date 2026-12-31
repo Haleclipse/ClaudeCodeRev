@@ -164,7 +164,7 @@ const TOOL_DIALOGS: ToolDialogEntry[] = [
     dialog: skillPermissionDialog,
     build: buildSkillPermissionPayload,
   }),
-  ...[],
+  ...[], // Gated; contents not visible.
   toolDialogEntry({
     matches: tool => (tool as unknown) === PowerShellTool,
     dialog: powerShellPermissionDialog,

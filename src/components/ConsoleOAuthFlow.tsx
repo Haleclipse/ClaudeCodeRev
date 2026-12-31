@@ -523,7 +523,7 @@ function OAuthStatusMessage({
                   ),
                   value: 'platform',
                 },
-                ...[],
+                ...[], // Gated; contents not visible.
               ]}
               onChange={value => {
                 if (value === 'platform') {
