@@ -78,7 +78,6 @@ export type {
 import type { SpinnerMode } from './components/Spinner.js'
 import type { CompactEvent } from './services/api/loopEvents.js'
 import type { QuerySource } from './constants/querySource.js'
-import type { SDKStatus } from './entrypoints/agentSdkTypes.js'
 import type { ReplContext, AppState } from './state/AppStateStore.js'
 import type { ReplHydration } from './tools/REPLTool/types.js'
 import type { WebBrowserSlice } from './state/webBrowserState.js'
@@ -330,16 +329,10 @@ export type ToolUseContext = {
    *  Called by subagent streaming: a 'start' entry when a new API request
    *  starts and an 'end' entry with its output token count; `id` pairs them. */
   pushApiMetricsEntry?: (entry: ApiMetricsEvent & { id: string }) => void
-  setStreamMode?: (mode: SpinnerMode) => void
   /** Compaction progress, SDK status, stream mode and response length events */
   onCompactEvent?: (event: CompactEvent) => void
   /** A fork's key for borrowing the parent's precomputed compaction */
   precomputeSourceKey?: string
-  onCompactProgress?: (event: CompactProgressEvent) => void
-  setSDKStatus?: (
-    status: SDKStatus,
-    extra?: { compactResult?: 'success' | 'failed'; compactError?: string },
-  ) => void
   openMessageSelector?: () => void
   getFileHistoryState: () => FileHistoryState | undefined
   applyFileHistoryOp: (op: FileHistoryOp) => void

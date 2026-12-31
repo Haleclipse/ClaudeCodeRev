@@ -217,7 +217,10 @@ export type QueryEngineConfig = {
   includePartialMessages?: boolean
   /** Also report subagent text and thinking blocks as agent progress */
   forwardSubagentText?: boolean
-  setSDKStatus?: ToolUseContext['setSDKStatus']
+  setSDKStatus?: (
+    status: SDKStatus,
+    extra?: { compactResult?: 'success' | 'failed'; compactError?: string },
+  ) => void
   abortController?: AbortController
   orphanedPermission?: OrphanedPermission
   /**
@@ -1918,7 +1921,7 @@ export async function* ask({
   sessionState?: SessionState
   agents?: AgentDefinition[]
   allowedAgentTypes?: string[]
-  setSDKStatus?: ToolUseContext['setSDKStatus']
+  setSDKStatus?: QueryEngineConfig['setSDKStatus']
   orphanedPermission?: OrphanedPermission
   deferredToolUse?: HookDeferredToolAttachment
 }): AsyncGenerator<SDKMessage, void, unknown> {
