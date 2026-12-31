@@ -172,9 +172,9 @@ import {
 } from './bootstrap/state.js'
 import { createBudgetTracker, checkTokenBudget } from './query/tokenBudget.js'
 import { count } from './utils/array.js'
+import { matchesBreakSuggestion } from './utils/userPromptKeywords.js'
 import { expandPath } from './utils/path.js'
 import { SCHEDULE_WAKEUP_TOOL_NAME } from './tools/ScheduleWakeupTool/prompt.js'
-import { matchesBreakSuggestion } from './utils/userPromptKeywords.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const snipModule = feature('HISTORY_SNIP')

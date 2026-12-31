@@ -79,8 +79,8 @@ import {
   isSessionActivityTrackingActive,
   sendSessionActivitySignal,
 } from '../../utils/sessionActivity.js'
-import { processSessionStartHooks } from '../../utils/sessionStart.js'
 import { getTranscriptPath } from '../../utils/sessionPaths.js'
+import { processSessionStartHooks } from '../../utils/sessionStart.js'
 import {
   cleanMessagesForLogging,
   reAppendSessionMetadata,

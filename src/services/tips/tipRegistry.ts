@@ -794,16 +794,17 @@ const externalTips: Tip[] = [
     id: 'goal-command-nudge',
     content: async ctx => {
       const blue = color('suggestion', ctx.theme)
-      const originalCopy = `Set an objective with ${blue('/goal')} — Claude keeps working until it's met`
       // First-party API customers always get the original copy
-      if (is1PApiCustomer()) return originalCopy
+      if (is1PApiCustomer()) {
+        return `Set an objective with ${blue('/goal')} — Claude keeps working until it's met`
+      }
       switch (
         getFeatureValue_CACHED_MAY_BE_STALE<
           'off' | 'copy_orig' | 'copy_a' | 'copy_b'
         >('tengu_pewter_lark', 'off')
       ) {
         case 'copy_orig':
-          return originalCopy
+          return `Set an objective with ${blue('/goal')} — Claude keeps working until it's met`
         case 'copy_b':
           return `Use ${blue('/goal all tests pass')} and Claude keeps going until they do. Step away and come back to a finished task.`
         default:
@@ -813,6 +814,7 @@ const externalTips: Tip[] = [
     cooldownSessions: 3,
     isRelevant: async () => {
       if (is1PApiCustomer()) return true
+      if (!isClaudeAISubscriber()) return false
       return (
         getFeatureValue_CACHED_MAY_BE_STALE<
           'off' | 'copy_orig' | 'copy_a' | 'copy_b'
