@@ -30,6 +30,7 @@ import {
   isPerforceReadOnly,
   PERFORCE_READ_ONLY_MESSAGE,
   suggestPathUnderCwd,
+  withFileWriteLock,
   writeTextContent,
 } from '../../utils/file.js'
 import {
@@ -462,9 +463,7 @@ export const FileEditTool = buildTool({
 
     await diagnosticTracker.beforeFileEdited(absoluteFilePath)
 
-    // Ensure parent directory exists before the atomic read-modify-write section.
-    // These awaits must stay OUTSIDE the critical section below — a yield between
-    // the staleness check and writeTextContent lets concurrent edits interleave.
+    // Ensure parent directory exists before the locked read-modify-write section.
     await fs.mkdir(dirname(absoluteFilePath))
     if (fileHistoryEnabled()) {
       // Backup captures pre-edit content — safe to call before the staleness
@@ -478,73 +477,97 @@ export const FileEditTool = buildTool({
       )
     }
 
-    // 2. Load current state and confirm no changes since last read
-    // Please avoid async operations between here and writing to disk to preserve atomicity
     const {
-      content: originalFileContents,
+      originalFileContents,
       fileExists,
-      encoding,
-      lineEndings: endings,
-    } = readFileForEdit(absoluteFilePath)
+      actualOldString,
+      updatedFile,
+      patch,
+    } = await withFileWriteLock(absoluteFilePath, async () => {
+      // 2. Load current state and confirm no changes since last read
+      const {
+        content: originalFileContents,
+        fileExists,
+        encoding,
+        lineEndings: endings,
+      } = readFileForEdit(absoluteFilePath)
 
-    if (fileExists) {
-      const lastRead = readFileState.get(absoluteFilePath)
-      if (!lastRead) {
-        throw new Error(FILE_NOT_READ_ERROR)
-      }
-      const lastWriteTime = getFileModificationTime(absoluteFilePath)
-      if (lastWriteTime > lastRead.timestamp) {
-        // Timestamp indicates modification, but on Windows timestamps can change
-        // without content changes (cloud sync, antivirus, etc.). For full reads,
-        // compare content as a fallback to avoid false positives.
-        const isFullRead =
-          (lastRead.offset ?? 1) <= 1 && lastRead.limit === undefined
-        const contentUnchanged =
-          isFullRead && fileStateMatchesContent(lastRead, originalFileContents)
-        if (!contentUnchanged) {
-          throw new Error(FILE_MODIFIED_SINCE_READ_ERROR)
+      if (fileExists) {
+        const lastRead = readFileState.get(absoluteFilePath)
+        if (!lastRead) {
+          throw new Error(FILE_NOT_READ_ERROR)
+        }
+        const lastWriteTime = getFileModificationTime(absoluteFilePath)
+        if (lastWriteTime > lastRead.timestamp) {
+          // Timestamp indicates modification, but on Windows timestamps can
+          // change without content changes (cloud sync, antivirus, etc.). For
+          // full reads, compare content as a fallback to avoid false positives.
+          const isFullRead =
+            (lastRead.offset ?? 1) <= 1 && lastRead.limit === undefined
+          const contentUnchanged =
+            isFullRead &&
+            fileStateMatchesContent(lastRead, originalFileContents)
+          if (!contentUnchanged) {
+            throw new Error(FILE_MODIFIED_SINCE_READ_ERROR)
+          }
         }
       }
-    }
 
-    // 3. Use findActualString to handle quote normalization
-    const actualOldString =
-      findActualString(originalFileContents, old_string) || old_string
+      // 3. Use findActualString to handle quote normalization
+      const actualOldString =
+        findActualString(originalFileContents, old_string) || old_string
 
-    // Preserve curly quotes in new_string when the file uses them, and write
-    // it in the same \uXXXX or character form as the match
-    const actualNewString = matchUnicodeEscaping(
-      old_string,
-      actualOldString,
-      preserveQuoteStyle(old_string, actualOldString, new_string),
-    )
+      // Preserve curly quotes in new_string when the file uses them, and write
+      // it in the same \uXXXX or character form as the match
+      const actualNewString = matchUnicodeEscaping(
+        old_string,
+        actualOldString,
+        preserveQuoteStyle(old_string, actualOldString, new_string),
+      )
 
-    // 4. Generate patch
-    const editResult = getPatchForEdit({
-      filePath: absoluteFilePath,
-      fileContents: originalFileContents,
-      oldString: actualOldString,
-      newString: actualNewString,
-      replaceAll: replace_all,
+      // 4. Generate patch
+      const editResult = getPatchForEdit({
+        filePath: absoluteFilePath,
+        fileContents: originalFileContents,
+        oldString: actualOldString,
+        newString: actualNewString,
+        replaceAll: replace_all,
+      })
+      // Memory files get their frontmatter stamps before the write; re-diff
+      // when stamping changed the content
+      const updatedFile = stampMemoryFileContent(
+        absoluteFilePath,
+        editResult.updatedFile,
+      )
+      const patch =
+        updatedFile === editResult.updatedFile
+          ? editResult.patch
+          : getPatchFromContents({
+              filePath: absoluteFilePath,
+              oldContent: originalFileContents,
+              newContent: updatedFile,
+              convertTabs: true,
+            })
+
+      // 5. Write to disk
+      await writeTextContent(absoluteFilePath, updatedFile, encoding, endings)
+
+      // 6. Update read timestamp, to invalidate stale writes
+      readFileState.set(absoluteFilePath, {
+        content: updatedFile,
+        timestamp: getFileModificationTime(absoluteFilePath),
+        offset: undefined,
+        limit: undefined,
+      })
+
+      return {
+        originalFileContents,
+        fileExists,
+        actualOldString,
+        updatedFile,
+        patch,
+      }
     })
-    // Memory files get their frontmatter stamps before the write; re-diff
-    // when stamping changed the content
-    const updatedFile = stampMemoryFileContent(
-      absoluteFilePath,
-      editResult.updatedFile,
-    )
-    const patch =
-      updatedFile === editResult.updatedFile
-        ? editResult.patch
-        : getPatchFromContents({
-            filePath: absoluteFilePath,
-            oldContent: originalFileContents,
-            newContent: updatedFile,
-            convertTabs: true,
-          })
-
-    // 5. Write to disk
-    writeTextContent(absoluteFilePath, updatedFile, encoding, endings)
 
     // Notify LSP servers about file modification (didChange) and save (didSave)
     const lspManager = getLspServerManager()
@@ -572,14 +595,6 @@ export const FileEditTool = buildTool({
 
     // Notify VSCode about the file change for diff view
     notifyVscodeFileUpdated(absoluteFilePath, originalFileContents, updatedFile)
-
-    // 6. Update read timestamp, to invalidate stale writes
-    readFileState.set(absoluteFilePath, {
-      content: updatedFile,
-      timestamp: getFileModificationTime(absoluteFilePath),
-      offset: undefined,
-      limit: undefined,
-    })
 
     // 7. Log events
     if (absoluteFilePath.endsWith(`${sep}CLAUDE.md`)) {

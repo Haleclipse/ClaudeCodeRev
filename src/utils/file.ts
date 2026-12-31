@@ -7,7 +7,14 @@ import {
   openSync,
   writeFileSync,
 } from 'fs'
-import { realpath, stat } from 'fs/promises'
+import {
+  type FileHandle,
+  lstat,
+  open,
+  readlink,
+  realpath,
+  stat,
+} from 'fs/promises'
 import { homedir } from 'os'
 import {
   basename,
@@ -104,12 +111,35 @@ export function isPerforceReadOnly(mode: number): boolean {
 export const PERFORCE_READ_ONLY_MESSAGE =
   'File is read-only — it has not been opened for edit in Perforce. Run `p4 edit <file>` to check it out, then retry. Do not chmod the file writable; that bypasses Perforce tracking.'
 
-export function writeTextContent(
+// The tail of the write chain of each path
+const fileWriteQueues = new Map<string, Promise<void>>()
+
+/**
+ * Runs `fn` after the earlier calls for the same path string have settled; a
+ * failed one does not block the next.
+ */
+export function withFileWriteLock<T>(
+  path: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const result = (fileWriteQueues.get(path) ?? Promise.resolve()).then(fn)
+  const tail = result.then(
+    () => {},
+    () => {},
+  )
+  fileWriteQueues.set(path, tail)
+  void tail.then(() => {
+    if (fileWriteQueues.get(path) === tail) fileWriteQueues.delete(path)
+  })
+  return result
+}
+
+export async function writeTextContent(
   filePath: string,
   content: string,
   encoding: BufferEncoding,
   endings: LineEndingType,
-): void {
+): Promise<void> {
   let toWrite = content
   if (endings === 'CRLF') {
     // Normalize any existing CRLF to LF first so a new_string that already
@@ -117,7 +147,7 @@ export function writeTextContent(
     toWrite = content.replaceAll('\r\n', '\n').split('\n').join('\r\n')
   }
 
-  writeFileSyncAndFlush_DEPRECATED(filePath, toWrite, { encoding })
+  await writeFileAndFlush(filePath, toWrite, { encoding })
 }
 
 export function detectFileEncoding(filePath: string): BufferEncoding {
@@ -557,6 +587,174 @@ export function writeFileSyncAndFlush_DEPRECATED(
       )
     } finally {
       closeSync(fd)
+    }
+  }
+}
+
+// writeFileSyncAndFlush_DEPRECATED with fs/promises
+async function writeFileAndFlush(
+  filePath: string,
+  content: string,
+  options: {
+    encoding: BufferEncoding
+    mode?: number
+    allowSymlink?: boolean
+    checkParentDir?: boolean
+  } = { encoding: 'utf-8' },
+): Promise<void> {
+  const fs = getFsImplementation()
+  const noFollow = options.allowSymlink ? 0 : fsConstants.O_NOFOLLOW
+
+  let targetPath = filePath
+  let targetMode: number | undefined
+  let targetExists = false
+
+  if (options.allowSymlink) {
+    // Check if the target file is a symlink to preserve it
+    // Note: We don't use safeResolvePath here because we need to manually handle
+    // symlinks to ensure we write to the target while preserving the symlink itself
+    try {
+      // Try to read the symlink - if successful, it's a symlink
+      const linkTarget = await readlink(filePath)
+      // Resolve to absolute path
+      targetPath = isAbsolute(linkTarget)
+        ? linkTarget
+        : resolve(dirname(filePath), linkTarget)
+      logForDebugging(`Writing through symlink: ${filePath} -> ${targetPath}`)
+    } catch {
+      // ENOENT (doesn't exist) or EINVAL (not a symlink) — keep targetPath = filePath
+    }
+  } else {
+    if (options.checkParentDir) {
+      // Opening with O_NOFOLLOW fails on a symlinked directory; other errors
+      // are ignored here
+      try {
+        await (
+          await open(
+            dirname(filePath),
+            fsConstants.O_RDONLY |
+              fsConstants.O_DIRECTORY |
+              fsConstants.O_NOFOLLOW,
+          )
+        ).close()
+      } catch (e) {
+        const code = getErrnoCode(e)
+        if (code === 'ELOOP' || code === 'ENOTDIR') {
+          throw new Error(
+            `Refusing to write into symlinked directory: ${dirname(filePath)}`,
+          )
+        }
+      }
+    }
+    try {
+      const linkStats = await lstat(filePath)
+      if (linkStats.isSymbolicLink()) {
+        throw new Error(
+          `Refusing to write through symlink: ${filePath}. Resolve the symlink and pass the real target path explicitly.`,
+        )
+      }
+      targetMode = linkStats.mode
+      targetExists = true
+    } catch (e) {
+      if (!isENOENT(e)) throw e
+    }
+  }
+
+  // Try atomic write first
+  const tempPath = `${targetPath}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`
+
+  // Permissions of an existing link target (reused in both atomic and fallback paths)
+  if (options.allowSymlink && !targetExists) {
+    try {
+      targetMode = (await fs.stat(targetPath)).mode
+      targetExists = true
+    } catch (e) {
+      if (!isENOENT(e)) throw e
+    }
+  }
+  if (targetExists && targetMode !== undefined) {
+    logForDebugging(`Preserving file permissions: ${targetMode.toString(8)}`)
+  } else if (options.mode !== undefined) {
+    // Use provided mode for new files
+    targetMode = options.mode
+    logForDebugging(`Setting permissions for new file: ${targetMode.toString(8)}`)
+  }
+
+  try {
+    logForDebugging(`Writing to temp file: ${tempPath}`)
+
+    // Create the temp file exclusively, with the mode if it is for a new file
+    const handle = await open(
+      tempPath,
+      fsConstants.O_WRONLY |
+        fsConstants.O_CREAT |
+        fsConstants.O_EXCL |
+        noFollow,
+      !targetExists && options.mode !== undefined ? options.mode : undefined,
+    )
+    try {
+      await handle.writeFile(content, { encoding: options.encoding })
+      // For existing files, apply their permissions
+      if (targetExists && targetMode !== undefined) {
+        await handle.chmod(targetMode)
+        logForDebugging(`Applied original permissions to temp file`)
+      }
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    logForDebugging(
+      `Temp file written successfully, size: ${content.length} bytes`,
+    )
+
+    // Atomic rename (on POSIX systems, this is atomic)
+    // On Windows, this will overwrite the destination if it exists
+    logForDebugging(`Renaming ${tempPath} to ${targetPath}`)
+    await fs.rename(tempPath, targetPath)
+    logForDebugging(`File ${targetPath} written atomically`)
+  } catch (atomicError) {
+    logForDebugging(`Failed to write file atomically: ${atomicError}`, {
+      level: 'error',
+    })
+
+    // Clean up temp file on error
+    try {
+      logForDebugging(`Cleaning up temp file: ${tempPath}`)
+      await fs.unlink(tempPath)
+    } catch (cleanupError) {
+      logForDebugging(`Failed to clean up temp file: ${cleanupError}`)
+    }
+
+    // Fallback to non-atomic write
+    logForDebugging(`Falling back to non-atomic write for ${targetPath}`)
+    let handle: FileHandle
+    try {
+      handle = await open(
+        targetPath,
+        fsConstants.O_WRONLY |
+          fsConstants.O_CREAT |
+          fsConstants.O_TRUNC |
+          noFollow,
+        // Only set mode for new files
+        !targetExists && options.mode !== undefined ? options.mode : undefined,
+      )
+    } catch (openError) {
+      if (getErrnoCode(openError) === 'ELOOP') {
+        throw new Error(
+          `Refusing to write through symlink: ${targetPath} (O_NOFOLLOW)`,
+        )
+      }
+      logForDebugging(`Non-atomic write also failed: ${openError}`)
+      throw openError
+    }
+    try {
+      await handle.writeFile(content, { encoding: options.encoding })
+      await handle.sync()
+      logForDebugging(
+        `File ${targetPath} written successfully with non-atomic fallback`,
+      )
+    } finally {
+      await handle.close()
     }
   }
 }

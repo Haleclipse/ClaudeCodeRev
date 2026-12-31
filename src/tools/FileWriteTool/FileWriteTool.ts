@@ -28,6 +28,7 @@ import {
   getFileModificationTime,
   isPerforceReadOnly,
   PERFORCE_READ_ONLY_MESSAGE,
+  withFileWriteLock,
   writeTextContent,
 } from '../../utils/file.js'
 import {
@@ -334,11 +335,10 @@ export const FileWriteTool = buildTool({
 
     await diagnosticTracker.beforeFileEdited(fullFilePath)
 
-    // Ensure parent directory exists before the atomic read-modify-write section.
-    // Must stay OUTSIDE the critical section below (a yield between the staleness
-    // check and writeTextContent lets concurrent edits interleave), and BEFORE the
-    // write (lazy-mkdir-on-ENOENT would fire a spurious tengu_atomic_write_error
-    // inside writeFileSyncAndFlush_DEPRECATED before ENOENT propagates back).
+    // Ensure parent directory exists before the locked read-modify-write section,
+    // and BEFORE the write (lazy-mkdir-on-ENOENT would fire a spurious
+    // tengu_atomic_write_error inside the atomic write before ENOENT propagates
+    // back).
     await getFsImplementation().mkdir(dir)
     if (fileHistoryEnabled()) {
       // Backup captures pre-edit content — safe to call before the staleness
@@ -352,49 +352,60 @@ export const FileWriteTool = buildTool({
       )
     }
 
-    // Load current state and confirm no changes since last read.
-    // Please avoid async operations between here and writing to disk to preserve atomicity.
-    let meta: ReturnType<typeof readFileSyncWithMetadata> | null
-    try {
-      meta = readFileSyncWithMetadata(fullFilePath)
-    } catch (e) {
-      if (isENOENT(e)) {
-        meta = null
-      } else {
-        throw e
-      }
-    }
-
-    if (meta !== null) {
-      const lastRead = readFileState.get(fullFilePath)
-      if (!lastRead) {
-        throw new Error(FILE_NOT_READ_ERROR)
-      }
-      const lastWriteTime = getFileModificationTime(fullFilePath)
-      if (lastWriteTime > lastRead.timestamp) {
-        // Timestamp indicates modification, but on Windows timestamps can change
-        // without content changes (cloud sync, antivirus, etc.). For full reads,
-        // compare content as a fallback to avoid false positives.
-        const isFullRead =
-          (lastRead.offset ?? 1) <= 1 && lastRead.limit === undefined
-        // meta.content is CRLF-normalized — matches readFileState's normalized form.
-        if (!(isFullRead && fileStateMatchesContent(lastRead, meta.content))) {
-          throw new Error(FILE_MODIFIED_SINCE_READ_ERROR)
+    const oldContent = await withFileWriteLock(fullFilePath, async () => {
+      // Load current state and confirm no changes since last read.
+      let meta: ReturnType<typeof readFileSyncWithMetadata> | null
+      try {
+        meta = readFileSyncWithMetadata(fullFilePath)
+      } catch (e) {
+        if (isENOENT(e)) {
+          meta = null
+        } else {
+          throw e
         }
       }
-    }
 
-    const enc = meta?.encoding ?? 'utf8'
-    const oldContent = meta?.content ?? null
+      if (meta !== null) {
+        const lastRead = readFileState.get(fullFilePath)
+        if (!lastRead) {
+          throw new Error(FILE_NOT_READ_ERROR)
+        }
+        const lastWriteTime = getFileModificationTime(fullFilePath)
+        if (lastWriteTime > lastRead.timestamp) {
+          // Timestamp indicates modification, but on Windows timestamps can
+          // change without content changes (cloud sync, antivirus, etc.). For
+          // full reads, compare content as a fallback to avoid false positives.
+          const isFullRead =
+            (lastRead.offset ?? 1) <= 1 && lastRead.limit === undefined
+          // meta.content is CRLF-normalized — matches readFileState's
+          // normalized form.
+          if (!(isFullRead && fileStateMatchesContent(lastRead, meta.content))) {
+            throw new Error(FILE_MODIFIED_SINCE_READ_ERROR)
+          }
+        }
+      }
 
-    // Write is a full content replacement — the model sent explicit line endings
-    // in `content` and meant them. Do not rewrite them. Previously we preserved
-    // the old file's line endings (or sampled the repo via ripgrep for new
-    // files), which silently corrupted e.g. bash scripts with \r on Linux when
-    // overwriting a CRLF file or when binaries in cwd poisoned the repo sample.
-    // Memory files get their frontmatter stamps before the write.
-    content = stampMemoryFileContent(fullFilePath, content)
-    writeTextContent(fullFilePath, content, enc, 'LF')
+      const enc = meta?.encoding ?? 'utf8'
+      const oldContent = meta?.content ?? null
+
+      // Write is a full content replacement — the model sent explicit line
+      // endings in `content` and meant them. Do not rewrite them. Previously we
+      // preserved the old file's line endings (or sampled the repo via ripgrep
+      // for new files), which silently corrupted e.g. bash scripts with \r on
+      // Linux when overwriting a CRLF file or when binaries in cwd poisoned the
+      // repo sample. Memory files get their frontmatter stamps before the write.
+      content = stampMemoryFileContent(fullFilePath, content)
+      await writeTextContent(fullFilePath, content, enc, 'LF')
+
+      // Update read timestamp, to invalidate stale writes
+      readFileState.set(fullFilePath, {
+        content,
+        timestamp: getFileModificationTime(fullFilePath),
+        offset: undefined,
+        limit: undefined,
+      })
+      return oldContent
+    })
 
     // Notify LSP servers about file modification (didChange) and save (didSave)
     const lspManager = getLspServerManager()
@@ -420,14 +431,6 @@ export const FileWriteTool = buildTool({
 
     // Notify VSCode about the file change for diff view
     notifyVscodeFileUpdated(fullFilePath, oldContent, content)
-
-    // Update read timestamp, to invalidate stale writes
-    readFileState.set(fullFilePath, {
-      content,
-      timestamp: getFileModificationTime(fullFilePath),
-      offset: undefined,
-      limit: undefined,
-    })
 
     // Log when writing to CLAUDE.md
     if (fullFilePath.endsWith(`${sep}CLAUDE.md`)) {

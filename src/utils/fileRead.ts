@@ -100,3 +100,26 @@ export function readFileSyncWithMetadata(filePath: string): {
 export function readFileSync(filePath: string): string {
   return readFileSyncWithMetadata(filePath).content
 }
+
+// readFileSyncWithMetadata with an asynchronous read
+export async function readFileWithMetadata(filePath: string): Promise<{
+  content: string
+  encoding: BufferEncoding
+  lineEndings: LineEndingType
+}> {
+  const fs = getFsImplementation()
+  const { resolvedPath, isSymlink } = safeResolvePath(fs, filePath)
+
+  if (isSymlink) {
+    logForDebugging(`Reading through symlink: ${filePath} -> ${resolvedPath}`)
+  }
+
+  const encoding = detectEncodingForResolvedPath(resolvedPath)
+  const raw = await fs.readFile(resolvedPath, { encoding })
+  const lineEndings = detectLineEndingsForString(raw.slice(0, 4096))
+  return {
+    content: raw.replaceAll('\r\n', '\n'),
+    encoding,
+    lineEndings,
+  }
+}
