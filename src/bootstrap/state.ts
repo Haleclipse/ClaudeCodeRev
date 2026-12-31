@@ -519,8 +519,42 @@ function getInitialState(): State {
 // AND ESPECIALLY HERE
 const STATE: State = getInitialState()
 
+/**
+ * Per-session values that accessors read ahead of STATE when a getter is
+ * registered and returns an object. Nothing registers one.
+ */
+type SessionOverrides = Pick<
+  State,
+  | 'originalCwd'
+  | 'projectRoot'
+  | 'sessionId'
+  | 'sessionProjectDir'
+  | 'parentSessionId'
+  | 'cachedClaudeMdContent'
+  | 'mainThreadAgentType'
+  | 'mainThreadAgentHooks'
+  | 'sessionCronTasks'
+  | 'sessionCreatedTeams'
+  | 'registeredHooks'
+> & { secrets: { sessionIngressToken: State['sessionIngressToken'] } }
+
+let getSessionOverrides: () => SessionOverrides | undefined = () => {
+  return undefined
+}
+
+export function setSessionOverridesGetter(
+  getter: () => SessionOverrides | undefined,
+): void {
+  getSessionOverrides = getter
+}
+
+/** The object the registered-hooks accessors read and write as a whole */
+function getHooksState(): SessionOverrides | State {
+  return getSessionOverrides() ?? STATE
+}
+
 export function getSessionId(): SessionId {
-  return STATE.sessionId
+  return getSessionOverrides()?.sessionId ?? STATE.sessionId
 }
 
 export function regenerateSessionId(
@@ -544,7 +578,8 @@ export function regenerateSessionId(
 }
 
 export function getParentSessionId(): SessionId | undefined {
-  return STATE.parentSessionId
+  const overrides = getSessionOverrides()
+  return overrides ? overrides.parentSessionId : STATE.parentSessionId
 }
 
 /**
@@ -569,6 +604,8 @@ export function switchSession(
   // session ID (e.g. a remote container restart) keeps its slug.
   if (STATE.sessionId !== sessionId) {
     STATE.planSlugCache.delete(STATE.sessionId)
+    // The interrupted API message id belongs to the outgoing session
+    STATE.lastCancelledAPIMessageId = null
   }
   STATE.sessionId = sessionId
   STATE.sessionProjectDir = projectDir
@@ -591,11 +628,12 @@ export const onSessionSwitch = sessionSwitched.subscribe
  * originalCwd). See `switchSession()`.
  */
 export function getSessionProjectDir(): string | null {
-  return STATE.sessionProjectDir
+  const overrides = getSessionOverrides()
+  return overrides ? overrides.sessionProjectDir : STATE.sessionProjectDir
 }
 
 export function getOriginalCwd(): string {
-  return STATE.originalCwd
+  return getSessionOverrides()?.originalCwd ?? STATE.originalCwd
 }
 
 /**
@@ -606,7 +644,7 @@ export function getOriginalCwd(): string {
  * Use for project identity (history, skills, sessions) not file operations.
  */
 export function getProjectRoot(): string {
-  return STATE.projectRoot
+  return getSessionOverrides()?.projectRoot ?? STATE.projectRoot
 }
 
 const originalCwdChanged = createSignal<[cwd: string]>()
@@ -1367,7 +1405,10 @@ export function setParentManagedSettings(
 }
 
 export function getSessionIngressToken(): string | null | undefined {
-  return STATE.sessionIngressToken
+  const overrides = getSessionOverrides()
+  return overrides
+    ? overrides.secrets.sessionIngressToken
+    : STATE.sessionIngressToken
 }
 
 export function setSessionIngressToken(token: string | null): void {
@@ -1453,11 +1494,19 @@ export function getLastClassifierRequests(): unknown[] | null {
 }
 
 export function setCachedClaudeMdContent(content: string | null): void {
-  STATE.cachedClaudeMdContent = content
+  const overrides = getSessionOverrides()
+  if (overrides) {
+    overrides.cachedClaudeMdContent = content
+  } else {
+    STATE.cachedClaudeMdContent = content
+  }
 }
 
 export function getCachedClaudeMdContent(): string | null {
-  return STATE.cachedClaudeMdContent
+  const overrides = getSessionOverrides()
+  return overrides
+    ? overrides.cachedClaudeMdContent
+    : STATE.cachedClaudeMdContent
 }
 
 export function addToInMemoryErrorLog(errorInfo: {
@@ -1555,7 +1604,7 @@ export type LoopChainState = {
 }
 
 export function getSessionCronTasks(): SessionCronTask[] {
-  return STATE.sessionCronTasks
+  return getSessionOverrides()?.sessionCronTasks ?? STATE.sessionCronTasks
 }
 
 export function getSessionPrResolved(): boolean {
@@ -1721,37 +1770,39 @@ export function getMcpClientsFromAccessor(): MCPServerConnection[] | undefined {
 export function registerHookCallbacks(
   hooks: Partial<Record<HookEvent, RegisteredHookMatcher[]>>,
 ): void {
-  if (!STATE.registeredHooks) {
-    STATE.registeredHooks = {}
+  const state = getHooksState()
+  if (!state.registeredHooks) {
+    state.registeredHooks = {}
   }
 
   // `registerHookCallbacks` may be called multiple times, so we need to merge (not overwrite)
   for (const [event, matchers] of Object.entries(hooks)) {
     const eventKey = event as HookEvent
-    if (!STATE.registeredHooks[eventKey]) {
-      STATE.registeredHooks[eventKey] = []
+    if (!state.registeredHooks[eventKey]) {
+      state.registeredHooks[eventKey] = []
     }
-    STATE.registeredHooks[eventKey]!.push(...matchers)
+    state.registeredHooks[eventKey]!.push(...matchers)
   }
 }
 
 export function getRegisteredHooks(): Partial<
   Record<HookEvent, RegisteredHookMatcher[]>
 > | null {
-  return STATE.registeredHooks
+  return getHooksState().registeredHooks
 }
 
 export function clearRegisteredHooks(): void {
-  STATE.registeredHooks = null
+  getHooksState().registeredHooks = null
 }
 
 export function clearRegisteredPluginHooks(): void {
-  if (!STATE.registeredHooks) {
+  const state = getHooksState()
+  if (!state.registeredHooks) {
     return
   }
 
   const filtered: Partial<Record<HookEvent, RegisteredHookMatcher[]>> = {}
-  for (const [event, matchers] of Object.entries(STATE.registeredHooks)) {
+  for (const [event, matchers] of Object.entries(state.registeredHooks)) {
     // Keep only callback hooks (those without pluginRoot)
     const callbackHooks = matchers.filter(m => !('pluginRoot' in m))
     if (callbackHooks.length > 0) {
@@ -1759,7 +1810,7 @@ export function clearRegisteredPluginHooks(): void {
     }
   }
 
-  STATE.registeredHooks = Object.keys(filtered).length > 0 ? filtered : null
+  state.registeredHooks = Object.keys(filtered).length > 0 ? filtered : null
 }
 
 export function getPlanSlugCache(): Map<string, string> {
@@ -1767,7 +1818,9 @@ export function getPlanSlugCache(): Map<string, string> {
 }
 
 export function getSessionCreatedTeams(): Set<string> {
-  return STATE.sessionCreatedTeams
+  return (
+    getSessionOverrides()?.sessionCreatedTeams ?? STATE.sessionCreatedTeams
+  )
 }
 
 // Teleported session tracking for reliability logging
@@ -1918,21 +1971,35 @@ export function getSlowOperations(): ReadonlyArray<{
 }
 
 export function getMainThreadAgentType(): string | undefined {
-  return STATE.mainThreadAgentType
+  const overrides = getSessionOverrides()
+  return overrides ? overrides.mainThreadAgentType : STATE.mainThreadAgentType
 }
 
 export function setMainThreadAgentType(agentType: string | undefined): void {
-  STATE.mainThreadAgentType = agentType
+  const overrides = getSessionOverrides()
+  if (overrides) {
+    overrides.mainThreadAgentType = agentType
+  } else {
+    STATE.mainThreadAgentType = agentType
+  }
 }
 
 export function getMainThreadAgentHooks(): HooksSettings | undefined {
-  return STATE.mainThreadAgentHooks
+  const overrides = getSessionOverrides()
+  return overrides
+    ? overrides.mainThreadAgentHooks
+    : STATE.mainThreadAgentHooks
 }
 
 export function setMainThreadAgentHooks(
   hooks: HooksSettings | undefined,
 ): void {
-  STATE.mainThreadAgentHooks = hooks
+  const overrides = getSessionOverrides()
+  if (overrides) {
+    overrides.mainThreadAgentHooks = hooks
+  } else {
+    STATE.mainThreadAgentHooks = hooks
+  }
 }
 
 export function getSessionSkillAllowlist(): string[] | undefined {
