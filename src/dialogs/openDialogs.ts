@@ -20,6 +20,15 @@ export const openDialogs = {
   open(dialog: DialogRequest): void {
     store.setState(state => ({ open: [...state.open, dialog] }))
   },
+  update(id: string, payload: unknown): void {
+    store.setState(state => {
+      const index = state.open.findIndex(dialog => dialog.id === id)
+      if (index === -1) return state
+      const open = state.open.slice()
+      open[index] = { ...state.open[index]!, payload }
+      return { open }
+    })
+  },
   answer(id: string, result: unknown): void {
     if (!removeDialog(id)) return
     closed.emit({ id, type: 'answered', result })
@@ -50,4 +59,12 @@ export function useTopDialog(): DialogRequest | null {
 
 function getTopDialog(): DialogRequest | null {
   return store.getState().open.at(-1) ?? null
+}
+
+export function useHasOpenDialog(): boolean {
+  return useSyncExternalStore(store.subscribe, hasOpenDialog, hasOpenDialog)
+}
+
+function hasOpenDialog(): boolean {
+  return store.getState().open.length > 0
 }

@@ -43,6 +43,9 @@ function useDialogChannel(channel: DialogBus): void {
       openDialogs.open(request)
     })
     const unsubscribeCancel = channel.onCancel(dismissDialog)
+    const unsubscribeUpdate = channel.onUpdate(({ id, payload }) => {
+      if (ids.has(id)) openDialogs.update(id, payload)
+    })
     const unsubscribeClosed = openDialogs.onClosed(dialog => {
       if (!ids.delete(dialog.id)) return
       channel.reply(
@@ -54,6 +57,7 @@ function useDialogChannel(channel: DialogBus): void {
     return () => {
       unsubscribeRequests()
       unsubscribeCancel()
+      unsubscribeUpdate()
       unsubscribeClosed()
       for (const id of ids) {
         openDialogs.dismiss(id)
