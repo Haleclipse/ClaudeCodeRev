@@ -4,7 +4,6 @@ import { join } from 'path'
 import * as React from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
-import type { UUID } from 'crypto'
 import { getSessionId } from '../../bootstrap/state.js'
 import { clearConversation } from '../../commands/clear/conversation.js'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
@@ -24,9 +23,12 @@ import {
   enqueue,
   enqueuePendingNotification,
 } from '../../utils/messageQueueManager.js'
-import { createSystemMessage } from '../../utils/messages.js'
+import {
+  createSystemMessage,
+  type handleMessageFromStream,
+} from '../../utils/messages.js'
 import { getPlansDirectory } from '../../utils/plans.js'
-import { getTranscriptPath } from '../../utils/sessionStorage.js'
+import { getTranscriptPath } from '../../utils/sessionPaths.js'
 import { archiveRemoteSession } from '../../utils/teleport.js'
 import { generateWordSlug } from '../../utils/words.js'
 import { Select } from '../CustomSelect/select.js'
@@ -48,9 +50,11 @@ type Props = {
   memorySelector?: MemorySelector
   sessionEnvVars?: Map<string, string>
   getAppState: () => AppState
-  setConversationId: (id: UUID) => void
   isolationLatch?: IsolationLatch
-  resetTerminalTitle?: () => void
+  /** The REPL's handler for query stream events */
+  onQueryEvent: (
+    event: Parameters<typeof handleMessageFromStream>[0],
+  ) => void
 }
 
 /**
@@ -67,10 +71,10 @@ export function UltraplanChoiceDialog({
   memorySelector,
   sessionEnvVars,
   getAppState,
-  setConversationId,
   isolationLatch,
-  resetTerminalTitle,
+  onQueryEvent,
 }: Props): React.ReactNode {
+  'use no memo'
   useRegisterOverlay('ultraplan-choice')
   const setAppState = useSetAppState()
   const taskRegistry = useTaskRegistry()
@@ -99,17 +103,17 @@ export function UltraplanChoiceDialog({
           () => true,
           () => false,
         )
-        await clearConversation({
+        for await (const event of clearConversation({
           setMessages,
           readFileState,
           memorySelector,
           sessionEnvVars,
           getAppState,
           setAppState,
-          setConversationId,
           isolationLatch,
-          resetTerminalTitle,
-        })
+        })) {
+          onQueryEvent(event)
+        }
         if (hadTranscript) {
           setMessages(prev => [
             ...prev,

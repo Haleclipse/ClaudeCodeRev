@@ -300,6 +300,7 @@ import { isFgLeftArrowAgentsAvailable } from '../cli/fleetUsage.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { shouldAutoOpenProTrialExpired } from '../services/proTrial.js'
+import type { CompactEvent } from '../services/api/loopEvents.js'
 import {
   textForResubmit,
   handleMessageFromStream,
@@ -2249,6 +2250,27 @@ export function REPL({
   const resetResponseLength = useCallback(() => {
     responseLengthRef.current = 0
   }, [])
+  // The compaction events of the query stream and of tools that compact
+  const onCompactEvent = useCallback(
+    (compactEvent: CompactEvent) => {
+      switch (compactEvent.type) {
+        case 'compact_progress':
+          applyCompactProgress(compactEvent.event)
+          return
+        case 'stream_mode':
+          setSpinnerMode(compactEvent.mode)
+          return
+        case 'response_length':
+          if (compactEvent.op === 'reset') resetResponseLength()
+          else addResponseLength(compactEvent.delta)
+          return
+        case 'sdk_status':
+          // For SDK hosts only
+          return
+      }
+    },
+    [addResponseLength, resetResponseLength],
+  )
   // Per-request API metrics from the stream: start (TTFT) and end (output
   // tokens) events, matched by request id.
   const onApiMetrics = useCallback(
@@ -3806,7 +3828,12 @@ export function REPL({
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
         memorySelector: memorySelectorRef.current,
         isolationLatch: isolationLatchRef.current,
-        resetTerminalTitle,
+        onQueryEvent: event => {
+          if (event.type === 'conversation_reset') {
+            setConversationId(event.newConversationId)
+            resetTerminalTitle()
+          }
+        },
         addResponseLength,
         resetResponseLength,
         pushApiMetricsEntry:
@@ -3825,13 +3852,11 @@ export function REPL({
                 })
               }
             : undefined,
-        setStreamMode: setSpinnerMode,
-        onCompactProgress: applyCompactProgress,
+        onCompactEvent,
         setHasInterruptibleToolInProgress: (v: boolean) => {
           hasInterruptibleToolInProgressRef.current = v
         },
         resume,
-        setConversationId,
         contentReplacementState: contentReplacementStateRef.current,
       }
     },
@@ -3857,6 +3882,7 @@ export function REPL({
       appendSystemPrompt,
       setConversationId,
       resetTerminalTitle,
+      onCompactEvent,
       taskRegistry,
     ],
   )
@@ -4059,38 +4085,28 @@ export function REPL({
             prev.activeGoal === activeGoal ? prev : { ...prev, activeGoal },
           ),
         onInProgressToolUseIDs: setInProgressToolUseIDs,
+        onConversationReset: newConversationId => {
+          setConversationId(newConversationId)
+          resetTerminalTitle()
+        },
         onStreamingThinking: setStreamingThinking,
         onApiMetrics,
         onStreamingText,
         // Automatic compaction reports through the query stream
-        onCompactEvent: compactEvent => {
-          switch (compactEvent.type) {
-            case 'compact_progress':
-              applyCompactProgress(compactEvent.event)
-              return
-            case 'stream_mode':
-              setSpinnerMode(compactEvent.mode)
-              return
-            case 'response_length':
-              if (compactEvent.op === 'reset') resetResponseLength()
-              else addResponseLength(compactEvent.delta)
-              return
-            case 'sdk_status':
-              // For SDK hosts only
-              return
-          }
-        },
+        onCompactEvent,
       })
     },
     [
       dispatchMessageOp,
-      addResponseLength,
-      resetResponseLength,
       setStreamingToolUses,
       setStreamingThinking,
       onStreamingText,
       addNotification,
       setAppState,
+      addResponseLength,
+      onCompactEvent,
+      setConversationId,
+      resetTerminalTitle,
     ],
   )
 
@@ -4664,7 +4680,7 @@ export function REPL({
         const { clearConversation } = await import(
           '../commands/clear/conversation.js'
         )
-        await clearConversation({
+        for await (const event of clearConversation({
           setMessages,
           readFileState: readFileState.current,
           discoveredSkillNames: discoveredSkillNamesRef.current,
@@ -4674,10 +4690,10 @@ export function REPL({
           memorySelector: memorySelectorRef.current,
           getAppState: () => store.getState(),
           setAppState,
-          setConversationId,
           isolationLatch: isolationLatchRef.current,
-          resetTerminalTitle,
-        })
+        })) {
+          onQueryEvent(event)
+        }
         bashTools.current.clear()
         bashToolsProcessedIdx.current = 0
 
@@ -7304,9 +7320,8 @@ export function REPL({
                         memorySelector={memorySelectorRef.current}
                         sessionEnvVars={sessionEnvVarsRef.current}
                         getAppState={() => store.getState()}
-                        setConversationId={setConversationId}
                         isolationLatch={isolationLatchRef.current}
-                        resetTerminalTitle={resetTerminalTitle}
+                        onQueryEvent={onQueryEvent}
                       />
                     )
                   : null}
