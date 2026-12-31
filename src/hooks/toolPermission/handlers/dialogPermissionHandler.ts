@@ -328,7 +328,7 @@ function dispatchInteractivePermission(
       })
       return
     }
-    if (ctx.tool === BashTool) {
+    if ((ctx.tool as unknown) === BashTool) {
       const toolInput = result.updatedInput ?? ctx.input
       const command =
         typeof toolInput.command === 'string' ? toolInput.command : ''

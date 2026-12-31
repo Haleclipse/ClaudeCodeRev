@@ -44,6 +44,7 @@ import {
   useClock,
   useInterval,
   useTimeout,
+  useDebouncedCallback,
 } from '../ink.js'
 import type { DOMElement } from '../ink.js'
 import type { SDKSystemMessage } from '../entrypoints/agentSdkTypes.js'
@@ -93,6 +94,7 @@ import {
   getCaps,
   setCaps,
   isReplBridgeActive,
+  setLastCancelledAPIMessageId,
 } from '../bootstrap/state.js'
 import { asSessionId, asAgentId } from '../types/ids.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -127,6 +129,7 @@ import {
   type LocalAgentTaskState,
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
 import { withPendingActionSignal } from '../hooks/toolPermission/PermissionContext.js'
+import { permissionModeChangedSignal } from '../hooks/toolPermission/handlers/permissionModeSignal.js'
 import {
   registerLeaderToolUseConfirmQueue,
   unregisterLeaderToolUseConfirmQueue,
@@ -184,7 +187,6 @@ import {
   setStoredInputValue,
   useIsInputEmpty,
 } from '../components/PromptInput/promptInputValueStore.js'
-import { useDebounceCallback } from 'usehooks-ts'
 import { getSystemPrompt } from '../constants/prompts.js'
 import { buildEffectiveSystemPrompt } from '../utils/systemPrompt.js'
 import { getSystemContext, getUserContext } from '../context.js'
@@ -318,7 +320,10 @@ import {
   stripOldToolResultsForStorage,
   isCommandBreadcrumbText,
 } from '../utils/messages.js'
-import { generateSessionTitle } from '../utils/sessionTitle.js'
+import {
+  findFirstHumanUserMessage,
+  generateSessionTitle,
+} from '../utils/sessionTitle.js'
 import {
   LOCAL_COMMAND_STDERR_TAG,
   LOCAL_COMMAND_STDOUT_TAG,
@@ -378,6 +383,7 @@ import { renderToolProgress } from '../components/ToolProgressSlot.js'
 import { createDialogBus } from '../dialogs/createDialogBus.js'
 import { DialogHost } from '../dialogs/DialogHost.js'
 import { createRequestDialog } from '../dialogs/dialogContract.js'
+import { useHasOpenDialog } from '../dialogs/openDialogs.js'
 import { resumeAgentBackground } from '../tools/AgentTool/resumeAgent.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { getReplPrimitiveTools } from '../tools/REPLTool/primitiveTools.js'
@@ -467,6 +473,7 @@ import {
   isBgSession,
   updateSessionName,
   updateSessionActivity,
+  type SessionStatus,
 } from '../utils/concurrentSessions.js'
 import { openAgentsViaLeftArrow } from '../commands/background/openAgentsViaLeftArrow.js'
 import { restoreMcpTasks } from '../services/mcp/mcpTasks.js'
@@ -1797,10 +1804,11 @@ export function REPL({
       : isLoading || hasRunningAgents
         ? 'busy'
         : 'idle'
-  // Activity reported to the PID file: idle with a running shell task counts as busy
+  // Activity reported to the PID file: idle with a running shell task is
+  // reported as shell
   const hasRunningShells = useMemo(() => hasRunningShellTasks(tasks), [tasks])
-  const sessionActivityStatus: TabStatusKind =
-    sessionStatus === 'idle' && hasRunningShells ? 'busy' : sessionStatus
+  const sessionActivityStatus: SessionStatus =
+    sessionStatus === 'idle' && hasRunningShells ? 'shell' : sessionStatus
   const titleIsAnimating = sessionStatus === 'busy'
   // Title animation state lives in <AnimatedTerminalTitle> so the 960ms tick
   // doesn't re-render REPL. titleDisabled/terminalTitle are still computed
@@ -2086,7 +2094,7 @@ export function REPL({
     () => setIsPromptInputActive(false),
     [],
   )
-  const debouncedClearPromptInputActive = useDebounceCallback(
+  const debouncedClearPromptInputActive = useDebouncedCallback(
     clearPromptInputActive,
     PROMPT_SUPPRESSION_MS,
   )
@@ -2216,6 +2224,8 @@ export function REPL({
       outputTokens?: number
     }>
   >([])
+  // API message id of the reply streaming now, for reporting a cancel
+  const inFlightMessageIdRef = useRef<string | null>(null)
   // Incremented each time apiMetricsRef is reset.
   const apiMetricsGenerationRef = useRef(0)
   const addResponseLength = useCallback((length: number) => {
@@ -2241,10 +2251,13 @@ export function REPL({
   const onApiMetrics = useCallback(
     (
       event:
-        | { type: 'start'; id?: string; ttftMs: number }
+        | { type: 'start'; id?: string; messageId?: string; ttftMs: number }
         | { type: 'end'; id?: string; outputTokens: number },
     ) => {
       if (event.type === 'start') {
+        if (event.messageId != null) {
+          inFlightMessageIdRef.current = event.messageId
+        }
         const now = Date.now()
         const baseline = responseLengthRef.current
         apiMetricsRef.current.push({
@@ -2424,9 +2437,11 @@ export function REPL({
     false,
   )
   // Vim mode, history search and the help menu live in PromptInput; REPL only
-  // tracks whether any of them is an active input overlay (for Esc-to-cancel)
-  // and keeps the vim mode across PromptInput remounts.
+  // tracks whether history search or the help menu is an active input overlay
+  // (for Esc-to-cancel), whether vim is editing (Esc leaves the mode, Ctrl+C
+  // still interrupts), and keeps the vim mode across PromptInput remounts.
   const [isInputOverlayActive, setIsInputOverlayActive] = useState(false)
+  const [isVimEditing, setIsVimEditing] = useState(false)
   const vimModeRef = useRef<VimMode>('INSERT')
 
   // showBashesDialog is REPL-level so it survives PromptInput unmounting.
@@ -2491,6 +2506,7 @@ export function REPL({
     responseLengthRef.current = 0
     apiMetricsRef.current = []
     apiMetricsGenerationRef.current++
+    inFlightMessageIdRef.current = null
     setStreamingText(null)
     setStreamingToolUses([])
     clearSpinnerOverrides()
@@ -3196,6 +3212,8 @@ export function REPL({
   }
 
   const focusedInputDialog = getFocusedInputDialog()
+  // The prompt is hidden while a dialog of the dialog channel is open
+  const hasOpenDialog = useHasOpenDialog()
 
   // True when permission prompts exist but are hidden because the user is typing
   const hasSuppressedDialogs =
@@ -3300,6 +3318,7 @@ export function REPL({
       ])
     }
 
+    setLastCancelledAPIMessageId(inFlightMessageIdRef.current)
     resetLoadingState()
 
     // Clear any active token budget so the backstop doesn't fire on
@@ -3356,6 +3375,8 @@ export function REPL({
     setToolUseConfirmQueue,
     onCancel,
     getConnectionSummary: () => apiConnectionStatusRef.current?.summary(),
+    getInFlightMessageId: () =>
+      inFlightMessageIdRef.current ?? undefined,
     onAgentsKilled: () =>
       setMessages(prev => [...prev, createAgentsKilledMessage()]),
     isMessageSelectorVisible: isMessageSelectorVisible || !!showBashesDialog,
@@ -3365,6 +3386,7 @@ export function REPL({
     popCommandFromQueue: handleQueuedCommandOnCancel,
     isLocalJSXCommand: toolJSX?.isLocalJSXCommand,
     isInputOverlayActive,
+    isVimEditing,
     inputMode,
     isInputEmpty,
   }
@@ -3600,6 +3622,8 @@ export function REPL({
           })
           return currentQueue
         })
+        // Open permission dialogs recheck too
+        permissionModeChangedSignal.emit()
       }, setToolUseConfirmQueue)
     },
     [setAppState, setToolUseConfirmQueue],
@@ -3680,14 +3704,9 @@ export function REPL({
           customSystemPrompt,
           appendSystemPrompt,
           refreshTools: computeTools,
-          // Behind a gate, the query loop picks up MCP servers that connect
-          // during the turn
-          refreshMcpClients: getFeatureValue_CACHED_MAY_BE_STALE(
-            'tengu_ashen_kelp',
-            false,
-          )
-            ? () => mergeClients(initialMcpClients, store.getState().mcp.clients)
-            : undefined,
+          // The query loop picks up MCP servers that connect during the turn
+          refreshMcpClients: () =>
+            mergeClients(initialMcpClients, store.getState().mcp.clients),
         },
         getAppState: () => store.getState(),
         setAppState,
@@ -3923,6 +3942,7 @@ export function REPL({
         description: terminalTitle,
         taskRegistry,
         agentDefinition: mainThreadAgentDefinition,
+        setAppState,
       })
     })()
   }, [
@@ -4112,9 +4132,7 @@ export function REPL({
         !agentTitle &&
         !haikuTitleAttemptedRef.current
       ) {
-        const firstUserMessage = newMessages.find(
-          m => m.type === 'user' && !m.isMeta,
-        )
+        const firstUserMessage = findFirstHumanUserMessage(newMessages)
         const text =
           firstUserMessage?.type === 'user'
             ? getContentText(firstUserMessage.message.content)
@@ -4484,6 +4502,8 @@ export function REPL({
           // if onQueryImpl throws. onTurnComplete is called separately in
           // onQueryImpl only on successful completion.
           resetLoadingState()
+          // A turn that ran to its end has no cancelled reply to report
+          if (shouldQuery) setLastCancelledAPIMessageId(null)
 
           await mrOnTurnComplete(
             messagesRef.current,
@@ -5402,7 +5422,7 @@ export function REPL({
   const openAgents = useCallback(() => {
     if (feature('BG_SESSIONS')) {
       if (openingAgentsRef.current) return
-      const { tasks, effortValue } = store.getState(),
+      const { tasks, effortValue, toolPermissionContext } = store.getState(),
         warn = (text: string) =>
           setMessages(prev => {
             const last = prev.at(-1)
@@ -5426,6 +5446,7 @@ export function REPL({
       void openAgentsViaLeftArrow(
         messages,
         effortValue,
+        toolPermissionContext.mode,
         agentTitle ?? haikuTitle,
       ).then(error => {
         openingAgentsRef.current = false
@@ -7369,6 +7390,7 @@ export function REPL({
 
                 {!toolJSX?.shouldHidePromptInput &&
                   !focusedInputDialog &&
+                  !hasOpenDialog &&
                   !isExiting &&
                   !disabled && (
                     <>
@@ -7441,6 +7463,7 @@ export function REPL({
                         onSubmit={onSubmit}
                         onAgentSubmit={onAgentSubmit}
                         onInputOverlayActiveChange={setIsInputOverlayActive}
+                        onVimEditingChange={setIsVimEditing}
                         initialVimMode={vimModeRef.current}
                         onVimModeChange={handleVimModeChange}
                         insertTextRef={
