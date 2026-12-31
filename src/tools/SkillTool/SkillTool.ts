@@ -323,6 +323,8 @@ async function executeForkedSkill(
                 type: 'skill_progress',
                 prompt: skillContent,
                 agentId,
+                agentType: agentDefinition.agentType,
+                description: command.description,
               },
             })
           }

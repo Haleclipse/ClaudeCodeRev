@@ -4233,7 +4233,7 @@ async function assemblePluginLoadResult(
     sessionPlugins.length > 0
       ? loadSessionOnlyPlugins(sessionPlugins)
       : Promise.resolve(none),
-    // Skill plugin source; it has no loader.
+    // Skills-directory source; loadSkillsAsPlugins is not wired in here
     Promise.resolve(none),
   ])
   // 3. Load built-in plugins that ship with the CLI
