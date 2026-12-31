@@ -49,7 +49,6 @@ import { getMainLoopModel } from '../../utils/model/model.js'
 import { shortenHomePath } from '../../utils/path.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import { formatDependencyCountSuffix } from '../../utils/plugins/dependencyResolver.js'
-import { getUniqueInstallCounts } from '../../utils/plugins/installCounts.js'
 import {
   isPluginInstalled,
   loadInstalledPluginsV2,
@@ -70,6 +69,7 @@ import {
 import { loadPluginMcpServers } from '../../utils/plugins/mcpPluginIntegration.js'
 import { resolveMissingDependencies } from '../../utils/plugins/missingDependencies.js'
 import { parseMarketplaceInput } from '../../utils/plugins/parseMarketplaceInput.js'
+import { getUniqueInstallCounts } from '../../utils/plugins/installCounts.js'
 import {
   buildPluginId,
   parsePluginIdentifier,

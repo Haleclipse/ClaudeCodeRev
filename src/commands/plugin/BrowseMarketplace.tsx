@@ -20,10 +20,6 @@ import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import {
-  formatInstallCount,
-  getUniqueInstallCounts,
-} from '../../utils/plugins/installCounts.js'
-import {
   isPluginGloballyInstalled,
   isPluginInstalled,
 } from '../../utils/plugins/installedPluginsManager.js'
@@ -40,6 +36,10 @@ import {
 } from '../../utils/plugins/marketplaceManager.js'
 import { installMissingDependenciesForPlugin } from '../../utils/plugins/missingDependencies.js'
 import { OFFICIAL_MARKETPLACE_NAME } from '../../utils/plugins/officialMarketplace.js'
+import {
+  formatInstallCount,
+  getUniqueInstallCounts,
+} from '../../utils/plugins/installCounts.js'
 import { installPluginFromMarketplace } from '../../utils/plugins/pluginInstallationHelpers.js'
 import { isPluginBlockedByPolicy } from '../../utils/plugins/pluginPolicy.js'
 import { plural } from '../../utils/stringUtils.js'
