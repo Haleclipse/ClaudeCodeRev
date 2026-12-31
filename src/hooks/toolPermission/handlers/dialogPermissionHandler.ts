@@ -113,7 +113,7 @@ type ToolDialogEntry<Payload = any> = {
   build: (params: PermissionPromptPayloadParams) => Payload
 }
 
-// The review artifact and workflow entries are gated off in this build
+// Always null, so the last two TOOL_DIALOGS entries are never added
 const reviewArtifactTool = null as Tool | null
 const reviewArtifactDialog = null as DialogContract<
   unknown,

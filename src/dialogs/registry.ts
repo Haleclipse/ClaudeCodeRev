@@ -34,8 +34,8 @@ export type DialogComponent = React.FunctionComponent<{
   answer: (result: any) => void
 }>
 
-// The review artifact and workflow dialogs are gated off in this build: their
-// components and contracts are empty slots
+// Always null, so the two adapters below stay null and the last two
+// DIALOG_COMPONENTS entries are never added
 const reviewArtifactPermissionComponent = null as DialogComponent | null
 const reviewArtifactPermissionContract = null as DialogContract<
   unknown,

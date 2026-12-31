@@ -107,7 +107,10 @@ export type BridgeConfig = {
   sessionIngressUrl: string
   /** Debug file path passed via --debug-file. */
   debugFile?: string
-  /** Loopback ports of a live preview tunnel; never set in this build. */
+  /**
+   * Loopback ports of a live preview tunnel; always undefined, since parseArgs
+   * rejects --enable-live-preview.
+   */
   livePreviewPorts?: Set<number>
 }
 

@@ -432,7 +432,7 @@ export async function initEnvLessBridgeCore(
 
   // ── 4. State ────────────────────────────────────────────────────────────
 
-  // Live preview tunnel; nothing opens one in this build
+  // Live preview tunnel; never assigned
   let previewTunnel = null as {
     updateAccessToken(token: string): void
     stop(): void

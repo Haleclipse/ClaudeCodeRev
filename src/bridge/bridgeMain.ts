@@ -192,7 +192,7 @@ export async function runBridgeLoop(
   // Stored separately from handle.accessToken because the token refresh
   // scheduler overwrites that field with the OAuth token (~3h55m in).
   const sessionIngressTokens = new Map<string, string>()
-  // Live preview tunnels by session; nothing opens one in this build
+  // Live preview tunnels by session; nothing adds an entry
   const previewTunnels = new Map<
     string,
     { stop(): void; updateAccessToken(token: string): void }
@@ -1747,9 +1747,9 @@ export type ParsedArgs = {
   sessionId?: string
   /** Resume the last session in this directory (reads bridge-pointer.json). */
   continueSession: boolean
-  /** --enable-live-preview; rejected in this build. */
+  /** --enable-live-preview; parseArgs rejects it. */
   enableLivePreview?: boolean
-  /** Ports given with --preview-port; rejected in this build. */
+  /** Ports given with --preview-port; parseArgs rejects them. */
   previewPorts?: number[]
   help: boolean
   error?: string

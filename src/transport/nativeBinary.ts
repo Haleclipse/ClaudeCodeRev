@@ -9,7 +9,7 @@ import { existsSync } from 'fs'
 
 const PACKAGE_PREFIX = '@anthropic-ai/claude-agent-sdk'
 
-/** Whether this is a musl runtime; false in this build. */
+/** Whether this is a musl runtime; always false. */
 function isMuslRuntime(): boolean {
   return false
 }
