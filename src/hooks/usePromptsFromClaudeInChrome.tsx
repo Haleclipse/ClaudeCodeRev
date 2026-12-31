@@ -2,6 +2,10 @@ import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs
 import { useEffect, useRef } from 'react'
 import { logError } from 'src/utils/log.js'
 import { z } from 'zod/v4'
+import {
+  logFeatureOk,
+  logFeatureSad,
+} from '../services/analytics/featureHealth.js'
 import { callIdeRpc } from '../services/mcp/client.js'
 import type {
   ConnectedMCPServer,
@@ -12,6 +16,8 @@ import {
   CLAUDE_IN_CHROME_MCP_SERVER_NAME,
   isTrackedClaudeInChromeTabId,
 } from '../utils/claudeInChrome/common.js'
+import { logForDebugging } from '../utils/debug.js'
+import { toError } from '../utils/errors.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import { enqueuePendingNotification } from '../utils/messageQueueManager.js'
 
@@ -114,8 +120,22 @@ export function usePromptsFromClaudeInChrome(
         ? 'skip_all_permission_checks'
         : 'ask'
 
-    void callIdeRpc('set_permission_mode', { mode: chromeMode }, chromeClient)
+    callIdeRpc('set_permission_mode', { mode: chromeMode }, chromeClient)
+      .then(onPermissionModeSynced)
+      .catch(onPermissionModeSyncFailed)
   }, [mcpClients, toolPermissionMode])
+}
+
+function onPermissionModeSynced(): void {
+  logFeatureOk('chrome_permission_sync')
+}
+
+function onPermissionModeSyncFailed(error: unknown): void {
+  logFeatureSad('chrome_permission_sync', 'set_mode_failed')
+  logForDebugging(
+    `claude-in-chrome set_permission_mode failed: ${toError(error).message}`,
+    { level: 'error' },
+  )
 }
 
 function findChromeClient(
