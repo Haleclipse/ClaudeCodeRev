@@ -6,13 +6,14 @@
 import { sep } from 'path'
 import { ENTER_WORKTREE_TOOL_NAME } from '../tools/EnterWorktreeTool/constants.js'
 import { getCwd } from './cwd.js'
-import { findGitRoot } from './git.js'
+import { findCanonicalGitRoot, findGitRoot } from './git.js'
 import { getCurrentWorktreeSession } from './worktreeSession.js'
 
 /**
  * Why `filePath` (already expanded) may not be edited, or null when it may.
  * Once the session is in a worktree only the pre-worktree directory is
- * off limits; before that, a git checkout at the working directory is.
+ * off limits; before that, a git checkout at the working directory is,
+ * unless it is a linked worktree (its canonical root differs).
  */
 export function checkBgIsolation(
   filePath: string,
@@ -29,9 +30,9 @@ export function checkBgIsolation(
         : null
     }
     const cwd = getCwd()
-    if (cwd.includes(`${sep}.claude${sep}worktrees${sep}`)) return null
     if (!filePath.startsWith(cwd + sep)) return null
-    if (!findGitRoot(cwd)) return null
+    const gitRoot = findGitRoot(cwd)
+    if (!gitRoot || findCanonicalGitRoot(cwd) !== gitRoot) return null
     return `This background session hasn't isolated its changes yet. Call ${ENTER_WORKTREE_TOOL_NAME} first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path.`
   }
   return null
