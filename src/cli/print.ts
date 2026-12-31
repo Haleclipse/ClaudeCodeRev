@@ -676,6 +676,19 @@ function createKeepAliveTicker(
   }
 }
 
+/** Report the failure of a turn in the session's post-turn summary. */
+export function reportTurnFailed(
+  sessionState: SessionState,
+  detail: string | undefined,
+): void {
+  const summary = {
+    status_category: 'failed' as const,
+    status_detail: detail || 'Run failed',
+    needs_action: '',
+  }
+  sessionState.notifyMetadataChanged({ post_turn_summary: summary })
+}
+
 export async function runHeadless(
   inputPrompt: string | AsyncIterable<string>,
   getAppState: () => AppState,
@@ -840,6 +853,10 @@ export async function runHeadless(
     if (SandboxManager.isSandboxRequired()) {
       // stream-json consumers get a result message, not just stderr
       if (options.outputFormat === 'stream-json') {
+        reportTurnFailed(
+          structuredIO.sessionState,
+          `Sandbox required but unavailable: ${sandboxUnavailableReason}`,
+        )
         await structuredIO.write({
           type: 'result',
           subtype: 'error_during_execution',
@@ -858,6 +875,10 @@ export async function runHeadless(
             `Sandbox required but unavailable: ${sandboxUnavailableReason}. Set sandbox.failIfUnavailable=false to allow unsandboxed execution.`,
           ],
         })
+        await Promise.race([
+          structuredIO.flushSessionState(),
+          sleep(5000, undefined, { unref: true }),
+        ])
       }
       process.stderr.write(
         `\nError: sandbox required but unavailable: ${sandboxUnavailableReason}\n` +
@@ -1256,8 +1277,14 @@ export async function runHeadless(
     await extractMemoriesModule!.drainPendingExtraction()
   }
 
+  const transportClosedPermanently =
+    structuredIO instanceof RemoteIO &&
+    structuredIO.permanentCloseCode !== undefined
   gracefulShutdownSync(
-    lastMessage?.type === 'result' && lastMessage?.is_error ? 1 : 0,
+    (lastMessage?.type === 'result' && lastMessage?.is_error) ||
+      transportClosedPermanently
+      ? 1
+      : 0,
   )
 }
 
@@ -2893,6 +2920,14 @@ function runHeadlessStreaming(
                       })
                       turnStartedAt = undefined
                     }
+                    if (message.is_error) {
+                      reportTurnFailed(
+                        structuredIO.sessionState,
+                        message.subtype === 'success'
+                          ? message.result
+                          : message.errors[0],
+                      )
+                    }
                     // Flush pending SDK events so they appear before result on the stream.
                     for (const event of drainSdkEvents()) {
                       output.enqueue(event)
@@ -3131,6 +3166,7 @@ function runHeadlessStreaming(
       // Write directly to structuredIO to ensure immediate delivery
       try {
         if (options.sessionMirror) await flushSessionStorage()
+        reportTurnFailed(structuredIO.sessionState, errorMessage(error))
         await structuredIO.write({
           type: 'result',
           subtype: 'error_during_execution',
@@ -3153,6 +3189,10 @@ function runHeadlessStreaming(
       } catch {
         // If we can't emit the error result, continue with shutdown anyway
       }
+      await Promise.race([
+        structuredIO.flushSessionState(),
+        sleep(5000, undefined, { unref: true }),
+      ])
       suggestionState.abortController?.abort()
       gracefulShutdownSync(1)
       return
@@ -3693,11 +3733,15 @@ function runHeadlessStreaming(
             requestedModel === 'default'
               ? getDefaultMainLoopModel()
               : requestedModel
+          const previousModel = getMainLoopModel()
           activeUserSpecifiedModel = model
           setMainLoopModelOverride(model)
           setAppState(prev => ({ ...prev, mainLoopModelForSession: model }))
           structuredIO.sessionState.notifyMetadataChanged({ model })
-          injectModelSwitchBreadcrumbs(requestedModel, model)
+          // A breadcrumb only when the main loop model actually changes
+          if (getMainLoopModel() !== previousModel) {
+            injectModelSwitchBreadcrumbs(requestedModel, model)
+          }
 
           sendControlResponseSuccess(message)
         } else if (message.request.subtype === 'set_max_thinking_tokens') {
@@ -5053,6 +5097,7 @@ function runHeadlessStreaming(
                     // stdin processing loop so they resolve pending
                     // permission requests from the SDK consumer.
                     structuredIO.injectControlResponse(response)
+                    return true
                   },
                   onInterrupt() {
                     abortController?.abort()

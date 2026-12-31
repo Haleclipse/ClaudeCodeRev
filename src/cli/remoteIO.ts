@@ -43,6 +43,8 @@ export class RemoteIO extends StructuredIO {
   private readonly teeStdout: boolean = false
   private ccrClient: CCRClient | null = null
   private keepAliveTimer: ReturnType<typeof setInterval> | null = null
+  /** Close code of a transport that closed for good. */
+  permanentCloseCode?: number
 
   constructor(
     streamUrl: string,
@@ -108,7 +110,13 @@ export class RemoteIO extends StructuredIO {
     })
 
     // Set up close callback to handle connection failures
-    this.transport.setOnClose(() => {
+    this.transport.setOnClose(closeCode => {
+      if (closeCode !== undefined) {
+        this.permanentCloseCode = closeCode
+        process.stderr.write(
+          `RemoteIO: transport closed permanently (code ${closeCode})\n`,
+        )
+      }
       // End the input stream to trigger graceful shutdown
       this.inputStream.end()
     })
@@ -244,6 +252,10 @@ export class RemoteIO extends StructuredIO {
 
   override flushDeliveryAcks(): Promise<void> {
     return this.ccrClient?.flushDeliveryAcks() ?? Promise.resolve()
+  }
+
+  override flushSessionState(): Promise<void> {
+    return this.ccrClient?.flushWorkerState() ?? Promise.resolve()
   }
 
   override get internalEventsPending(): number {

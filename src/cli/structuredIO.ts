@@ -316,6 +316,11 @@ export class StructuredIO {
     return Promise.resolve()
   }
 
+  /** Flush pending session state reports. Non-remote IO has none. */
+  flushSessionState(): Promise<void> {
+    return Promise.resolve()
+  }
+
   /** Internal-event queue depth. Overridden by RemoteIO; zero otherwise. */
   get internalEventsPending(): number {
     return 0

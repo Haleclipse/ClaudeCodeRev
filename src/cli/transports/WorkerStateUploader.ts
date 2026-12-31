@@ -51,6 +51,15 @@ export class WorkerStateUploader {
     this.pending = null
   }
 
+  /** Resolves once the in-flight PUT and the pending patch are sent. */
+  async flush(): Promise<void> {
+    while (!this.closed) {
+      if (this.inflight) await this.inflight
+      else if (this.pending) await this.drain()
+      else return
+    }
+  }
+
   private async drain(): Promise<void> {
     if (this.inflight || this.closed) return
     if (!this.pending) return

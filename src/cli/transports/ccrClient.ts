@@ -907,6 +907,11 @@ export class CCRClient {
     return this.eventUploader.flush()
   }
 
+  /** Wait for the pending PUT /worker patches. */
+  async flushWorkerState(): Promise<void> {
+    return this.workerState.flush()
+  }
+
   /**
    * Read foreground agent internal events from
    * GET /sessions/{id}/worker/internal-events.
