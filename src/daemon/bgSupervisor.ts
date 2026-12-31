@@ -45,6 +45,7 @@ import { getLowMemoryThreshold } from './lowMemory.js'
 import {
   ensureDaemonConfigDir,
   ensureDaemonRuntimeDir,
+  getDaemonAuthSnapshotPath,
   getDaemonPtyDir,
   getDaemonPtySockPath,
   getDaemonRuntimeDir,
@@ -67,7 +68,9 @@ import {
 /** How long a settled worker stays before it is retired. */
 const RETIRE_GRACE_MS = 3600000,
   // The same while free memory is low
-  LOW_MEMORY_RETIRE_GRACE_MS = 60000
+  LOW_MEMORY_RETIRE_GRACE_MS = 60000,
+  // How often the workers are swept
+  RETIRE_SWEEP_INTERVAL_MS = 60000
 
 export type BgSupervisorOptions = {
   spawnPty?: PtySpawner
@@ -392,6 +395,7 @@ export async function startBgSupervisor(
               () => {},
             )
           } else {
+            void unlink(getDaemonAuthSnapshotPath(short)).catch(() => {})
             void unlink(entry.rendezvousSock).catch(() => {})
             if (entry.ptySock) {
               void unlink(entry.ptySock).catch(() => {})
@@ -428,8 +432,21 @@ export async function startBgSupervisor(
     onKeepAliveChange()
     if (workers.size > 0) spareWanted = true
     prepareSpare()
+    let lastTick = Date.now()
     const retireTimer = setInterval(
       (handles: Map<string, BgWorker>, replenishSpare: () => void) => {
+        // A gap much longer than the interval means the machine slept or the
+        // clock jumped: move the workers' grace clocks on instead of retiring
+        const now = Date.now()
+        const drift = now - lastTick - RETIRE_SWEEP_INTERVAL_MS
+        lastTick = now
+        if (drift > RETIRE_SWEEP_INTERVAL_MS) {
+          for (const worker of handles.values()) {
+            worker.shiftGraceClocksForward(drift)
+          }
+          replenishSpare()
+          return
+        }
         const threshold = getLowMemoryThreshold()
         const grace =
           threshold > 0 && freemem() < threshold
@@ -440,7 +457,7 @@ export async function startBgSupervisor(
         }
         replenishSpare()
       },
-      60000,
+      RETIRE_SWEEP_INTERVAL_MS,
       workers,
       prepareSpare,
     )
@@ -587,6 +604,9 @@ function watchWorker(
         ).catch(() => {}),
       )
     } else {
+      track(
+        unlink(getDaemonAuthSnapshotPath(worker.record.short)).catch(() => {}),
+      )
       const entry = worker.rosterEntry()
       track(unlink(entry.rendezvousSock).catch(() => {}))
       if (entry.ptySock) {

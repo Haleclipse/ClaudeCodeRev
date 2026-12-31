@@ -34,6 +34,8 @@ import { createSignal } from '../utils/signal.js'
 import type { AuthSnapshot } from './authManager.js'
 import { createDecModeTracker } from './decModes.js'
 import {
+  getDaemonAuthDir,
+  getDaemonAuthSnapshotPath,
   getDaemonPtySockPath,
   getDaemonRvSockPath,
   getPtyPidPath,
@@ -261,27 +263,21 @@ export const STRIPPED_ENV_VARS = [
 ]
 
 /**
- * The supervisor's environment, the OAuth token on macOS, the dispatched
- * variables, then the variables that mark a background session.
+ * The supervisor's environment, the path of the login snapshot, the dispatched
+ * variables, then the variables that mark a background session. With a
+ * snapshot the inherited OAuth token is dropped.
  */
 function buildWorkerEnv(
   dispatch: Dispatch,
   jobDir: string,
-  auth: AuthSnapshot | undefined,
+  authSnapshotPath: string | undefined,
   rendezvousSock: string,
 ): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {
     ...process.env,
-    ...(auth &&
-      getPlatform() === 'macos' && {
-        CLAUDE_CODE_OAUTH_TOKEN: auth.accessToken,
-        ...(auth.subscriptionType && {
-          CLAUDE_CODE_SUBSCRIPTION_TYPE: auth.subscriptionType,
-        }),
-        ...(auth.rateLimitTier && {
-          CLAUDE_CODE_RATE_LIMIT_TIER: auth.rateLimitTier,
-        }),
-      }),
+    ...(authSnapshotPath && {
+      CLAUDE_BG_AUTH_SNAPSHOT_PATH: authSnapshotPath,
+    }),
     // The worker does not get SSH_* (stripped below) and a background session
     // turns fullscreen on by default, so the Windows-over-SSH opt-out is
     // decided here.
@@ -309,7 +305,31 @@ function buildWorkerEnv(
   for (const name of STRIPPED_ENV_VARS) {
     if (!dispatch.env?.[name]) delete env[name]
   }
+  if (authSnapshotPath) delete env.CLAUDE_CODE_OAUTH_TOKEN
   return env
+}
+
+/**
+ * On macOS, write the login the supervisor hands a worker to
+ * `<runtime dir>/auth/<short>.json` (directory 0700, file 0600). Returns the
+ * path, or undefined without a snapshot, off macOS or when the write fails.
+ */
+export async function writeAuthSnapshot(
+  short: string,
+  snapshot: AuthSnapshot | undefined,
+): Promise<string | undefined> {
+  if (!snapshot || getPlatform() !== 'macos') return
+  const path = getDaemonAuthSnapshotPath(short)
+  try {
+    await mkdir(getDaemonAuthDir(), { recursive: true, mode: 0o700 })
+    await writeFile(path, JSON.stringify(snapshot), { mode: 0o600 })
+    return path
+  } catch (error) {
+    logForDebugging(`writeAuthSnapshot failed: ${errorMessage(error)}`, {
+      level: 'warn',
+    })
+    return
+  }
 }
 
 /**
@@ -548,6 +568,9 @@ export class BgWorker {
     if (this.isTransitioning || this.attachers.size > 0) {
       return { retired: false, reason: 'in-progress' }
     }
+    if (this.lastInputAt && Date.now() - this.lastInputAt < graceMs) {
+      return { retired: false, reason: 'recent-input' }
+    }
     if (!state) {
       if (
         this.dispatch.source === 'spare' &&
@@ -735,12 +758,15 @@ export class BgWorker {
   }
 
   /** Environment and arguments a spare host runs a dispatch with. */
-  static buildClaimFrame(dispatch: Dispatch, auth: AuthSnapshot | undefined) {
+  static buildClaimFrame(
+    dispatch: Dispatch,
+    authSnapshotPath: string | undefined,
+  ) {
     const jobDir = getJobDir(dispatch.short)
     const env = buildWorkerEnv(
       dispatch,
       jobDir,
-      auth,
+      authSnapshotPath,
       getDaemonRvSockPath(dispatch.short),
     )
     if (dispatch.reattachEnv) Object.assign(env, dispatch.reattachEnv)
@@ -908,6 +934,16 @@ export class BgWorker {
   /** Count as input, so idle retirement starts over. */
   noteActivity(): void {
     this.lastInputAt = Date.now()
+  }
+
+  /**
+   * Move the timestamps the grace periods count from forward by `ms`, so that
+   * time the machine slept is not taken for idleness.
+   */
+  shiftGraceClocksForward(ms: number): void {
+    if (ms <= 0) return
+    if (this.adoptedAt !== undefined) this.adoptedAt += ms
+    if (this.lastInputAt !== undefined) this.lastInputAt += ms
   }
 
   /** Tell the session whether a terminal has focus on it. */
@@ -1136,6 +1172,10 @@ export class BgWorker {
     const dispatch = this.dispatch
     const jobDir = getJobDir(dispatch.short)
     await mkdir(jobDir, { recursive: true }).catch(() => {})
+    const authSnapshotPath = await writeAuthSnapshot(
+      dispatch.short,
+      this.getAuthSnapshot?.(),
+    )
     const sourceSessionId =
       dispatch.launch.mode === 'resume' ? dispatch.launch.sessionId : undefined
     let hasTranscript = false
@@ -1194,7 +1234,7 @@ export class BgWorker {
     const env = buildWorkerEnv(
       dispatch,
       jobDir,
-      this.getAuthSnapshot?.(),
+      authSnapshotPath,
       this.rvSockPath ?? getDaemonRvSockPath(dispatch.short),
     )
     if (this.attempt > 1 && hasTranscript) {
@@ -1217,8 +1257,8 @@ export class BgWorker {
         short: dispatch.short,
       })
     } catch (error) {
-      // ENOENT with the working directory gone: the job ends as crashed instead
-      // of being respawned
+      // ENOENT ends the job as crashed instead of respawning it: the working
+      // directory is gone, or else the binary was deleted
       if (isENOENT(error)) {
         const cwdExists = await access(dispatch.cwd).then(
           () => true,
@@ -1238,6 +1278,18 @@ export class BgWorker {
           this.onStream.emit(notice)
           return this.settle('crashed')
         }
+        const detail =
+          'daemon binary was deleted (upgrade in progress) — run your command again to use the new version'
+        logEvent('tengu_bg_spawn_binary_gone', {
+          short: this.dispatch
+            .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          attempt: this.attempt,
+        })
+        this.patch({ state: 'crashed', detail })
+        const notice = `\r\n\x1b[2m[${detail}]\x1b[0m\r\n`
+        this.pushRing(notice)
+        this.onStream.emit(notice)
+        return this.settle('crashed')
       }
       return this.scheduleRespawn(errorMessage(error))
     }

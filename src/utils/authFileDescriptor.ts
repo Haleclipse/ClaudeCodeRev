@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from 'fs'
+import { unlink } from 'fs/promises'
 import {
   getApiKeyFromFd,
   getOauthTokenFromFd,
@@ -166,11 +167,52 @@ function getCredentialFromFd({
 }
 
 /**
+ * A background worker on macOS gets its login as a one-shot JSON file named by
+ * CLAUDE_BG_AUTH_SNAPSHOT_PATH (written by the daemon, see writeAuthSnapshot).
+ * The variable is dropped and the file deleted after the read; the access token
+ * becomes the FD token and the subscription fields go back into the
+ * environment.
+ */
+function consumeBgAuthSnapshot(): void {
+  const path = process.env.CLAUDE_BG_AUTH_SNAPSHOT_PATH
+  if (!path) return
+  delete process.env.CLAUDE_BG_AUTH_SNAPSHOT_PATH
+  try {
+    // eslint-disable-next-line custom-rules/no-sync-fs -- one-shot read before the token is needed, caller is sync
+    const content = getFsImplementation().readFileSync(path, {
+      encoding: 'utf8',
+    })
+    void unlink(path).catch(() => {})
+    const snapshot = JSON.parse(content)
+    if (typeof snapshot?.accessToken !== 'string' || !snapshot.accessToken) {
+      logForDebugging('bg auth snapshot missing accessToken', { level: 'warn' })
+      return
+    }
+    setOauthTokenFromFd(snapshot.accessToken)
+    if (snapshot.subscriptionType) {
+      process.env.CLAUDE_CODE_SUBSCRIPTION_TYPE = snapshot.subscriptionType
+    }
+    if (snapshot.rateLimitTier) {
+      process.env.CLAUDE_CODE_RATE_LIMIT_TIER = snapshot.rateLimitTier
+    }
+    logForDebugging('Consumed bg auth snapshot from sockDir')
+  } catch (error) {
+    if (!isENOENT(error)) {
+      logForDebugging(
+        `Failed to consume bg auth snapshot: ${errorMessage(error)}`,
+        { level: 'warn' },
+      )
+    }
+  }
+}
+
+/**
  * Get the CCR-injected OAuth token. See getCredentialFromFd for FD-vs-disk
  * rationale. Env var: CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR.
  * Well-known file: /home/claude/.claude/remote/.oauth_token.
  */
 export function getOAuthTokenFromFileDescriptor(): string | null {
+  consumeBgAuthSnapshot()
   return getCredentialFromFd({
     envVar: 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR',
     wellKnownPath: CCR_OAUTH_TOKEN_PATH,

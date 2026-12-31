@@ -223,11 +223,16 @@ export async function ensureDaemon(
       reason: `spawn ${bgSupervisorNoun()}: ${errorMessage(spawnError)}`,
     }
   }
-  const reachable = await waitForPing(20_000)
+  let reachable = await waitForPing(30_000)
+  // Far more than a minute since the call began: the machine slept or the clock
+  // jumped while waiting, so wait a little longer
+  const clockJumped = Date.now() - startedAt > 60_000
+  if (!reachable && clockJumped) reachable = await waitForPing(5000)
   logEvent('tengu_bg_daemon_install', {
     outcome_ok: reachable,
     via_service: false,
     fresh_install: false,
+    clock_jump: clockJumped,
     duration_ms: Date.now() - startedAt,
     platform_darwin: getPlatform() === 'macos',
     platform_linux: getPlatform() === 'linux',
@@ -241,7 +246,7 @@ export async function ensureDaemon(
   logFeatureBad('daemon_ensure_running', 'daemon_ensure_transient_unreachable')
   return {
     ok: false,
-    reason: `${bgSupervisorNoun()} did not become reachable within 20s`,
+    reason: `${bgSupervisorNoun()} did not become reachable within 30s`,
   }
 }
 

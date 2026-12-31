@@ -328,8 +328,8 @@ const GHA_SUBPROCESS_SCRUB = [
  * automatically when `allowed_non_write_users` is configured — the flag that
  * exposes a workflow to untrusted content (prompt injection surface).
  *
- * The OAuth token, subscription info, background-session markers and every
- * OTEL_* variable are dropped whether or not scrubbing is on.
+ * The OAuth token, subscription info, login snapshot path, background-session
+ * markers and every OTEL_* variable are dropped whether or not scrubbing is on.
  */
 // Registered by init.ts after the upstreamproxy module is dynamically imported
 // in CCR sessions. Stays undefined in non-CCR startups so we never pull in the
@@ -365,11 +365,13 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
     : {}
   const hasToolchainEnv = Object.keys(toolchainEnv).length > 0
   const scrub = shouldScrubSubprocessEnv()
-  // The OAuth token and subscription info, not passed on to subprocesses
+  // The OAuth token, subscription info and the path of the login snapshot, not
+  // passed on to subprocesses
   const hasAuthEnv =
     process.env.CLAUDE_CODE_OAUTH_TOKEN !== undefined ||
     process.env.CLAUDE_CODE_SUBSCRIPTION_TYPE !== undefined ||
-    process.env.CLAUDE_CODE_RATE_LIMIT_TIER !== undefined
+    process.env.CLAUDE_CODE_RATE_LIMIT_TIER !== undefined ||
+    process.env.CLAUDE_BG_AUTH_SNAPSHOT_PATH !== undefined
   // Variables that mark a background session, not passed on to subprocesses
   let hasSessionEnv = false
   if (feature('BG_SESSIONS')) {
@@ -396,6 +398,7 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
   delete env.CLAUDE_CODE_OAUTH_TOKEN
   delete env.CLAUDE_CODE_SUBSCRIPTION_TYPE
   delete env.CLAUDE_CODE_RATE_LIMIT_TIER
+  delete env.CLAUDE_BG_AUTH_SNAPSHOT_PATH
   if (feature('BG_SESSIONS')) {
     delete env.CLAUDE_CODE_SESSION_KIND
     delete env.CLAUDE_BG_SOURCE

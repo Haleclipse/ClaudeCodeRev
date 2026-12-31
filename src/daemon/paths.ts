@@ -182,6 +182,16 @@ export function getDaemonRvDir(): string {
   return join(getDaemonRuntimeDir(), 'rv')
 }
 
+/** `<runtime dir>/auth`, where the login snapshots of workers are written. */
+export function getDaemonAuthDir(): string {
+  return join(getDaemonRuntimeDir(), 'auth')
+}
+
+/** `<runtime dir>/auth/<short>.json`, the login snapshot of one worker. */
+export function getDaemonAuthSnapshotPath(short: string): string {
+  return join(getDaemonAuthDir(), `${short}.json`)
+}
+
 export function getDaemonRvSockPath(id: string): string {
   if (getPlatform() === 'windows') return getDaemonPipeName(`rv-${id}`)
   return join(getDaemonRvDir(), `${id}.sock`)

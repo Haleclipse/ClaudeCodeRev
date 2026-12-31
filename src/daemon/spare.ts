@@ -20,7 +20,12 @@ import { sleep } from '../utils/sleep.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import type { AuthSnapshot } from './authManager.js'
 import { applyClaim, type ClaimMessage, receiveClaim } from './bgClaim.js'
-import { BgWorker, type PtySpawner, STRIPPED_ENV_VARS } from './bgWorker.js'
+import {
+  BgWorker,
+  type PtySpawner,
+  STRIPPED_ENV_VARS,
+  writeAuthSnapshot,
+} from './bgWorker.js'
 import {
   getDaemonSpareClaimSockPath,
   getDaemonSpareDir,
@@ -187,11 +192,12 @@ export async function spawnSpare(options: {
 
 /**
  * The supervisor's environment without what a worker is not given, marked as a
- * background session.
+ * background session. On macOS the inherited OAuth token is dropped too.
  */
 function buildSpareEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env }
   for (const name of STRIPPED_ENV_VARS) delete env[name]
+  if (getPlatform() === 'macos') delete env.CLAUDE_CODE_OAUTH_TOKEN
   Object.assign(env, {
     CLAUDE_CODE_SESSION_KIND: 'bg',
     CLAUDE_BG_BACKEND: 'daemon',
@@ -219,39 +225,45 @@ export function claimSpare(
     spawnPty,
     getAuthSnapshot,
   })
-  sendClaimWithRetry(
-    spare.claimSock,
-    buildClaim(dispatch, getAuthSnapshot),
-  ).catch(error => {
-    logEvent('tengu_bg_sendclaim_failed', {
-      short:
-        dispatch.short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      errno: getErrnoCode(
-        error,
-      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      error: errorMessage(error).slice(
-        0,
-        100,
-      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  // The login snapshot is written first; the claim goes out without it when the
+  // write fails
+  void writeAuthSnapshot(dispatch.short, getAuthSnapshot?.())
+    .then(authSnapshotPath =>
+      sendClaimWithRetry(
+        spare.claimSock,
+        buildClaim(dispatch, authSnapshotPath),
+      ),
+    )
+    .catch(error => {
+      logEvent('tengu_bg_sendclaim_failed', {
+        short:
+          dispatch.short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        errno: getErrnoCode(
+          error,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        error: errorMessage(error).slice(
+          0,
+          100,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      logForDebugging(`[bg-spare] send-claim failed: ${errorMessage(error)}`, {
+        level: 'warn',
+      })
+      const socket = connect(spare.ptySock)
+      socket.on('error', () => {})
+      socket.once('connect', () => {
+        socket.write(encodeControlFrame({ t: 'kill', sig: 'SIGTERM' }))
+        socket.end()
+      })
     })
-    logForDebugging(`[bg-spare] send-claim failed: ${errorMessage(error)}`, {
-      level: 'warn',
-    })
-    const socket = connect(spare.ptySock)
-    socket.on('error', () => {})
-    socket.once('connect', () => {
-      socket.write(encodeControlFrame({ t: 'kill', sig: 'SIGTERM' }))
-      socket.end()
-    })
-  })
   return worker
 }
 
 function buildClaim(
   dispatch: Dispatch,
-  getAuthSnapshot: (() => AuthSnapshot | undefined) | undefined,
+  authSnapshotPath: string | undefined,
 ): ClaimMessage {
-  const { env, argv } = BgWorker.buildClaimFrame(dispatch, getAuthSnapshot?.())
+  const { env, argv } = BgWorker.buildClaimFrame(dispatch, authSnapshotPath)
   return { cwd: dispatch.cwd, env, argv, sessionId: dispatch.sessionId }
 }
 

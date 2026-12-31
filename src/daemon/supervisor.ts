@@ -12,7 +12,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
-import { getErrnoCode } from '../utils/errors.js'
+import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import {
   getProcessStartTime,
   isSameProcessStart,
@@ -60,7 +60,7 @@ export type SupervisorOptions = {
   idleGraceMs?: number
 }
 
-/** What the binary at `path` resolves to, or null. */
+/** What the binary at `path` resolves to, or null when it is gone. */
 async function statBinary(
   path: string,
 ): Promise<{ target: string; mtimeMs: number } | null> {
@@ -68,8 +68,9 @@ async function statBinary(
     const target = await realpath(path)
     const info = await stat(target)
     return { target, mtimeMs: info.mtimeMs }
-  } catch {
-    return null
+  } catch (error) {
+    if (isENOENT(error)) return null
+    throw error
   }
 }
 
@@ -222,7 +223,10 @@ export async function runSupervisor(
   const binaryPath = isRunningFromVersionsDir()
     ? getServiceExecutablePath()
     : (invocation.prefixArgs[0] ?? invocation.cmd)
-  const startBinary = await statBinary(binaryPath)
+  const startBinary = await statBinary(binaryPath).catch(error => {
+    logError(error)
+    return null
+  })
   let configured: ConfiguredWorkers | null = null
   const auth = createAuth(
     signal,
@@ -249,24 +253,32 @@ export async function runSupervisor(
   }
   const checkBinary = async () => {
     if (upgradeDetected || !startBinary) return upgradeDetected
-    const current = await statBinary(binaryPath)
-    if (
-      signal.aborted ||
-      recalled ||
-      !current ||
-      !binaryChanged(startBinary, current)
-    ) {
+    let current: Awaited<ReturnType<typeof statBinary>>
+    try {
+      current = await statBinary(binaryPath)
+    } catch (error) {
+      logError(error)
       return false
     }
+    if (signal.aborted || recalled) return false
+    // A binary that is gone counts as upgraded too
+    if (current !== null && !binaryChanged(startBinary, current)) return false
     upgradeDetected = true
-    const change =
-      startBinary.target === current.target
-        ? 'mtime changed'
-        : `${startBinary.target} → ${current.target}`
-    log.write(
-      'supervisor',
-      `binary at ${binaryPath} changed (${change}) — self-restarting for upgrade`,
-    )
+    if (current === null) {
+      log.write(
+        'supervisor',
+        `binary at ${binaryPath} was deleted (was ${startBinary.target}) — exiting for upgrade`,
+      )
+    } else {
+      const change =
+        startBinary.target === current.target
+          ? 'mtime changed'
+          : `${startBinary.target} → ${current.target}`
+      log.write(
+        'supervisor',
+        `binary at ${binaryPath} changed (${change}) — self-restarting for upgrade`,
+      )
+    }
     finish?.()
     return true
   }

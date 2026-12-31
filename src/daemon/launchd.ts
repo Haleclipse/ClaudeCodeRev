@@ -259,7 +259,7 @@ export async function isServiceInstalled(): Promise<boolean> {
     const { code } = await execFileNoThrow(
       'launchctl',
       ['print', getServiceTarget()],
-      { useCwd: false },
+      { useCwd: false, timeout: 5000 },
     )
     return code === 0
   }
