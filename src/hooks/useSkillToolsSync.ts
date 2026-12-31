@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { getOriginalCwd, getSessionSkillAllowlist } from '../bootstrap/state.js'
 import {
+  filterShadowedFallbackSkills,
   filterSkillsByAllowlist,
   getMcpSkillCommands,
   getSkillToolCommands,
@@ -14,6 +15,10 @@ import { logError } from '../utils/log.js'
 
 // Conditionally required module that builds the skill tools
 const skillToolsModule = null as {
+  skillToolMembershipUnchanged(
+    previous: Tools,
+    skills: Command[],
+  ): boolean
   buildSkillTools(
     skills: Command[],
     options: { emitTelemetry: boolean },
@@ -35,11 +40,18 @@ export function useSkillToolsSync(): void {
         if (cancelled) return
         const mcpSkills = getMcpSkillCommands(mcpCommands)
         const skills = filterSkillsByAllowlist(
-          [...toolCommands, ...mcpSkills],
+          filterShadowedFallbackSkills([...toolCommands, ...mcpSkills]),
           getSessionSkillAllowlist(),
         )
         setAppState(prev => {
-          if (prev.skillTools.length === skills.length) return prev
+          if (
+            skillToolsModule.skillToolMembershipUnchanged(
+              prev.skillTools,
+              skills,
+            )
+          ) {
+            return prev
+          }
           return {
             ...prev,
             skillTools: skillToolsModule.buildSkillTools(skills, {
