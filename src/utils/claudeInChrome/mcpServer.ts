@@ -21,6 +21,8 @@ import {
 import { enableConfigs, getGlobalConfig, saveGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
+import { getWebSocketTLSOptions } from '../mtls.js'
+import { getWebSocketProxyUrl } from '../proxy.js'
 import { sideQuery } from '../sideQuery.js'
 import { getAllSocketPaths, getSecureSocketPath } from './common.js'
 
@@ -140,6 +142,13 @@ export function createChromeContext(
       getOAuthToken: async () => {
         await checkAndRefreshOAuthTokenIfNeeded().catch(() => {})
         return getClaudeAIOAuthTokens()?.accessToken ?? ''
+      },
+      // mTLS / custom CA and proxy settings apply to the bridge WebSocket too
+      getWsOptions: () => {
+        const tlsOptions = getWebSocketTLSOptions()
+        const proxy = getWebSocketProxyUrl(chromeBridgeUrl)
+        if (!tlsOptions && !proxy) return undefined
+        return { ...tlsOptions, ...(proxy && { proxy }) }
       },
       ...(isLocalBridge() && { devUserId: 'dev_user_local' }),
     },
