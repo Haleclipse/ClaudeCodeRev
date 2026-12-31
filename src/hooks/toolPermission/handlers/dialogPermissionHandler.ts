@@ -42,7 +42,6 @@ import {
 import { powerShellPermissionDialog } from '../../../dialogs/powerShellPermissionKind.js'
 import { skillPermissionDialog } from '../../../dialogs/skillPermissionKind.js'
 import { webFetchPermissionDialog } from '../../../dialogs/webFetchPermissionKind.js'
-import { getTerminalFocused } from '../../../ink/terminal-focus-state.js'
 import type { Tool } from '../../../Tool.js'
 import { AskUserQuestionTool } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import { BashTool } from '../../../tools/BashTool/BashTool.js'
@@ -537,6 +536,9 @@ function startQueuedClassifierCheck(
   permissionPromptStartTimeMs: number,
   isReprompted: () => boolean,
 ): void {
+  // Only this classifier path looks at the terminal focus
+  const { getTerminalFocused } =
+    require('../../../ink/terminal-focus-state.js') as typeof import('../../../ink/terminal-focus-state.js')
   const { ctx } = params
   const { resolve: resolveOnce, isResolved, claim } = resolver
   const { setClassifierApprovals } = ctx.toolUseContext
