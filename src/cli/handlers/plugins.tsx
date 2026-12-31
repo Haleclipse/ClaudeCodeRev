@@ -633,6 +633,23 @@ export async function pluginListHandler(
         errors: [getPluginErrorMessage(e)],
       })
     }
+    // Notes about skills directories no plugin was loaded from
+    for (const w of skillsDirLoadWarnings.filter(
+      w =>
+        !skillsDirPlugins.some(
+          p =>
+            w.source === p.source || ('plugin' in w && w.plugin === p.name),
+        ),
+    )) {
+      plugins.push({
+        id: w.source,
+        version: 'unknown',
+        scope: 'project',
+        enabled: false,
+        installPath: '',
+        notes: [getPluginWarningMessage(w)],
+      })
+    }
 
     // If --available is set, also load available plugins from marketplaces
     let output: string
@@ -704,7 +721,11 @@ export async function pluginListHandler(
     // Load errors can exist with no such plugin (e.g. --plugin-dir points at a
     // nonexistent path). Don't early-exit over them — fall through to the
     // sections below so the failure is visible.
-    if (inlineLoadErrors.length === 0 && skillsDirLoadErrors.length === 0) {
+    if (
+      inlineLoadErrors.length === 0 &&
+      skillsDirLoadErrors.length === 0 &&
+      skillsDirLoadWarnings.length === 0
+    ) {
       lines.push(
         'No plugins installed. Use `claude plugin install` to install a plugin.',
       )
@@ -792,8 +813,21 @@ export async function pluginListHandler(
     }
   }
 
-  if (skillsDirPlugins.length > 0 || skillsDirLoadErrors.length > 0) {
+  const skillsDirNotes = skillsDirLoadWarnings.filter(
+    w =>
+      !skillsDirPlugins.some(
+        p => w.source === p.source || ('plugin' in w && w.plugin === p.name),
+      ),
+  )
+  if (
+    skillsDirPlugins.length > 0 ||
+    skillsDirLoadErrors.length > 0 ||
+    skillsDirNotes.length > 0
+  ) {
     lines.push('Skills-directory plugins (.claude/skills/*):', '')
+    for (const note of skillsDirNotes) {
+      lines.push(`  ${figures.warning} ${getPluginWarningMessage(note)}`, '')
+    }
     for (const p of skillsDirPlugins) {
       const pErrors = skillsDirLoadErrors.filter(e => isErrorOfPlugin(e, p))
       const pNotes = skillsDirLoadWarnings.filter(
