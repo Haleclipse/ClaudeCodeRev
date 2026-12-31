@@ -27,6 +27,7 @@ import {
   type PermissionMode,
   permissionModeFromString,
 } from '../utils/permissions/PermissionMode.js'
+import { getSettingsForSource } from '../utils/settings/settings.js'
 import type { SettingsJson } from '../utils/settings/types.js'
 
 const NO_CACHED_AUTO_MODE_CONFIG: unique symbol = Symbol(
@@ -146,24 +147,36 @@ export function resolvePermissionModeOption(input: {
   }
   if (settings.permissions?.defaultMode) {
     const settingsMode = settings.permissions.defaultMode as PermissionMode
-    // CCR only supports acceptEdits and plan — ignore other defaultModes from
-    // settings (e.g. bypassPermissions would otherwise silently grant full
-    // access in a remote environment).
+    // CCR only supports acceptEdits, plan, default and auto — ignore other
+    // defaultModes from settings (e.g. bypassPermissions would otherwise
+    // silently grant full access in a remote environment).
     if (
       isEnvTruthy(env.CLAUDE_CODE_REMOTE) &&
-      !['acceptEdits', 'plan', 'default'].includes(settingsMode)
+      !['acceptEdits', 'plan', 'default', 'auto'].includes(settingsMode)
     ) {
       logForDebugging(
-        `settings defaultMode "${settingsMode}" is not supported in CLAUDE_CODE_REMOTE — only acceptEdits and plan are allowed`,
+        `settings defaultMode "${settingsMode}" is not supported in CLAUDE_CODE_REMOTE — only acceptEdits, plan, default, and auto are allowed`,
         { level: 'warn' },
       )
       logEvent('tengu_ccr_unsupported_default_mode_ignored', {
         mode: settingsMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
     }
-    // auto from settings requires the same gate check as from CLI
+    // auto from settings requires the same gate check as from CLI, and a
+    // source outside the repository that grants it
     else if (feature('TRANSCRIPT_CLASSIFIER') && settingsMode === 'auto') {
-      if (autoModeCircuitBrokenSync) {
+      if (
+        !(['policySettings', 'userSettings', 'flagSettings'] as const).some(
+          source =>
+            getSettingsForSource(source)?.permissions?.defaultMode === 'auto',
+        )
+      ) {
+        logForDebugging(
+          'settings defaultMode "auto" ignored — only policy/user/flag settings may grant auto mode (projectSettings and localSettings are repo-controllable)',
+          { level: 'warn' },
+        )
+        logEvent('tengu_settings_auto_mode_untrusted_source_ignored', {})
+      } else if (autoModeCircuitBrokenSync) {
         logForDebugging(
           'auto mode circuit breaker active (cached) — falling back to default',
           { level: 'warn' },
