@@ -464,7 +464,8 @@ export async function initializeKeybindingWatcher(
       pollInterval: FILE_STABILITY_POLL_INTERVAL_MS,
     },
     ignorePermissionErrors: true,
-    usePolling: false,
+    usePolling: true,
+    interval: 2000,
     atomic: true,
   })
 
