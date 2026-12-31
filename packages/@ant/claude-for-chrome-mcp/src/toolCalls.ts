@@ -232,7 +232,7 @@ function handleToolCallDisconnected(
 }
 
 /** Display name of a browser: cleaned and cut, "Browser N" when empty. */
-function browserName(ext: ChromeExtensionInfo, index: number): string {
+function browserName(ext: { name?: string }, index: number): string {
   // eslint-disable-next-line no-control-regex
   const name = (ext.name ?? "").replace(/[\r\n\t\u0000-\u001f]/g, " ").trim();
   if (!name) return `Browser ${index + 1}`;
@@ -435,10 +435,7 @@ async function handleSwitchBrowser(
       content: [
         {
           type: "text",
-          text: `Connected to browser "${browserName(
-            { deviceId: result.deviceId, name: result.name, connectedAt: 0 },
-            0,
-          )}".`,
+          text: `Connected to browser "${browserName(result, 0)}".`,
         },
       ],
     };

@@ -130,10 +130,10 @@ export function* normalizeMessage(message: Message): Generator<SDKMessage> {
         message.data.type === 'agent_progress' ||
         message.data.type === 'skill_progress'
       ) {
-        const { agentType, description } = message.data as {
-          agentType?: string
-          description?: string
-        }
+        const agentType = (message.data as any).agentType as string | undefined
+        const description = (message.data as any).description as
+          | string
+          | undefined
         for (const _ of normalizeMessages([message.data.message])) {
           switch (_.type) {
             case 'assistant':

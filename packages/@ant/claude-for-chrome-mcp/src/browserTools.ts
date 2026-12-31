@@ -2,6 +2,16 @@ import { WAIT_MAX_DURATION_S } from "./timeouts.js";
 
 const JAVASCRIPT_TOOL_NAME = "javascript_tool";
 
+/** The tools that need the bridge connection. */
+export const BRIDGE_ONLY_TOOL_NAMES = new Set([
+  "switch_browser",
+  "list_connected_browsers",
+  "select_browser",
+]);
+
+const CONFIRM_IN_CHROME_OPTION =
+  "Open a confirmation screen in every connected Chrome extension and let me select the right one there.";
+
 export const BROWSER_TOOLS = [
   {
     name: JAVASCRIPT_TOOL_NAME,
@@ -635,16 +645,6 @@ export const BROWSER_TOOLS = [
     },
   },
 ];
-
-/** The tools that need the bridge connection. */
-export const BRIDGE_ONLY_TOOL_NAMES = new Set([
-  "switch_browser",
-  "list_connected_browsers",
-  "select_browser",
-]);
-
-const CONFIRM_IN_CHROME_OPTION =
-  "Open a confirmation screen in every connected Chrome extension and let me select the right one there.";
 
 /** The instruction to have the user choose among the connected browsers. */
 export function askUserInstruction(askUserToolName?: string): string {

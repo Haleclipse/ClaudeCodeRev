@@ -54,12 +54,11 @@ export function createClaudeForChromeMcpServer(
     },
   );
 
-  const chooseInstruction = askUserInstruction(context.askUserToolName);
-
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     if (context.isDisabled?.()) {
       return { tools: [] };
     }
+    const chooseInstruction = askUserInstruction(context.askUserToolName);
     return {
       tools: (context.bridgeConfig
         ? BROWSER_TOOLS

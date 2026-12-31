@@ -155,9 +155,8 @@ function handleLine(line: string): void {
   }
   // The terminal of the client now attached to this session, or null
   if (message.type === 'attacher-caps') {
-    const caps = message.caps as AttacherCaps | null
-    setAttacherCaps(caps)
-    setChalkLevelForAttacher(caps?.colorLevel)
+    setAttacherCaps(message.caps as AttacherCaps | null)
+    setChalkLevelForAttacher((message.caps as AttacherCaps | null)?.colorLevel)
     return
   }
   if (message.type === 'reply' && typeof message.text === 'string') {

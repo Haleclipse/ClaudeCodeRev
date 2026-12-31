@@ -38,11 +38,11 @@ import {
 import { logError } from '../../utils/log.js'
 import { clearAllPlanSlugs } from '../../utils/plans.js'
 import { setCwd } from '../../utils/Shell.js'
-import { processSessionStartHooks } from '../../utils/sessionStart.js'
 import {
   getAgentTranscriptPath,
   getTranscriptPath,
 } from '../../utils/sessionPaths.js'
+import { processSessionStartHooks } from '../../utils/sessionStart.js'
 import {
   clearSessionMetadata,
   getCurrentSessionTitle,
