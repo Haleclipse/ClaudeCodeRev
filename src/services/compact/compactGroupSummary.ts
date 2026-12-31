@@ -24,7 +24,7 @@ import {
   getLastAssistantMessage,
   getMessagesAfterCompactBoundary,
 } from '../../utils/messages.js'
-import { getTranscriptPath } from '../../utils/sessionStorage.js'
+import { getTranscriptPath } from '../../utils/sessionPaths.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,

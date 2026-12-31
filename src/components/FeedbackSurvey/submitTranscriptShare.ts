@@ -17,9 +17,9 @@ import {
   redact,
   redactObject,
 } from '../../utils/redact.js'
+import { getTranscriptPath } from '../../utils/sessionPaths.js'
 import {
   extractAgentIdsFromMessages,
-  getTranscriptPath,
   loadSubagentTranscripts,
   MAX_TRANSCRIPT_READ_BYTES,
 } from '../../utils/sessionStorage.js'

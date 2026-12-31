@@ -15,7 +15,7 @@ import {
   DEFAULT_MAX_AGE_DAYS,
   isKairosCronEnabled,
 } from '../../tools/ScheduleCronTool/prompt.js'
-import { getProjectDir } from '../../utils/sessionStorage.js'
+import { getProjectDir } from '../../utils/sessionPaths.js'
 import { registerBundledSkill } from '../bundledSkills.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */

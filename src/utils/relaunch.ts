@@ -16,10 +16,10 @@ import {
   claimShutdown,
 } from './gracefulShutdown.js'
 import { getRelaunchCommand } from './relaunchCommand.js'
+import { getProjectDir } from './sessionPaths.js'
 import {
   flushSessionStorage,
   getMaterializedSessionFile,
-  getProjectDir,
 } from './sessionStorage.js'
 import { withTimeout } from './sleep.js'
 

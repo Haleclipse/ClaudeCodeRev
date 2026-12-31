@@ -35,10 +35,8 @@ import {
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
-import {
-  getAgentTranscriptPath,
-  recordSidechainTranscript,
-} from '../utils/sessionStorage.js'
+import { getAgentTranscriptPath } from '../utils/sessionPaths.js'
+import { recordSidechainTranscript } from '../utils/sessionStorage.js'
 import {
   evictTaskOutput,
   initTaskOutputAsSymlink,

@@ -14,10 +14,8 @@ import type {
   LocalJSXCommandContext,
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
-import {
-  getTranscriptPath,
-  saveAgentColor,
-} from '../../utils/sessionStorage.js'
+import { getTranscriptPath } from '../../utils/sessionPaths.js'
+import { saveAgentColor } from '../../utils/sessionStorage.js'
 import { mergeStandaloneAgentContext } from '../../utils/standaloneAgent.js'
 import { isTeammate } from '../../utils/teammate.js'
 

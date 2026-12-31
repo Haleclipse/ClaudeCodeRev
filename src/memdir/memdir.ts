@@ -28,7 +28,7 @@ import { isEnvTruthy } from '../utils/envUtils.js'
 import { getErrnoCode } from '../utils/errors.js'
 import { formatFileSize } from '../utils/format.js'
 import { isLeanPromptEnabled } from '../utils/model/leanPrompt.js'
-import { getProjectDir } from '../utils/sessionStorage.js'
+import { getProjectDir } from '../utils/sessionPaths.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
 import { isBashToolEnabled } from '../utils/shell/shellToolUtils.js'
 import {

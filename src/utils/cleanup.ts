@@ -19,7 +19,7 @@ import * as lockfile from './lockfile.js'
 import { logError } from './log.js'
 import { cleanupOldVersions } from './nativeInstaller/index.js'
 import { cleanupOldPastes } from './pasteStore.js'
-import { getProjectsDir } from './sessionStorage.js'
+import { getProjectsDir } from './sessionPaths.js'
 import { getSettingsWithAllErrors } from './settings/allErrors.js'
 import { isSettingSourceEnabled } from './settings/constants.js'
 import {

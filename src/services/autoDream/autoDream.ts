@@ -45,7 +45,7 @@ import {
 } from '../../memdir/paths.js'
 import { buildTinyMemoryDreamPrompt } from '../../memdir/tinyMemoryPrompts.js'
 import { isAutoDreamEnabled } from './config.js'
-import { getProjectDir } from '../../utils/sessionStorage.js'
+import { getProjectDir } from '../../utils/sessionPaths.js'
 import {
   getOriginalCwd,
   getKairosActive,

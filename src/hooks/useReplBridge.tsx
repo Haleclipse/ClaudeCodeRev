@@ -97,10 +97,8 @@ import {
   transitionPermissionMode,
 } from '../utils/permissions/permissionSetup.js'
 import type { PermissionMode as InternalPermissionMode } from '../utils/permissions/PermissionMode.js'
-import {
-  getTranscriptPath,
-  saveAgentColor,
-} from '../utils/sessionStorage.js'
+import { getTranscriptPath } from '../utils/sessionPaths.js'
+import { saveAgentColor } from '../utils/sessionStorage.js'
 import { parseSlashCommand } from '../utils/slashCommandParsing.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
 import { permissionModeChangedSignal } from './toolPermission/handlers/permissionModeSignal.js'

@@ -42,9 +42,9 @@ import {
   getSmallFastModel,
 } from '../utils/model/model.js'
 import { redact } from '../utils/redact.js'
+import { getTranscriptPath } from '../utils/sessionPaths.js'
 import {
   getMaterializedSessionFile,
-  getTranscriptPath,
   worktreeStateSignal,
 } from '../utils/sessionStorage.js'
 import { sideQuery } from '../utils/sideQuery.js'

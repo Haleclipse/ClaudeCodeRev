@@ -20,7 +20,7 @@ import {
 } from '../../hooks.js'
 import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 import { extractTextContent, getLastAssistantMessage } from '../../messages.js'
-import { getAgentTranscriptPath } from '../../sessionStorage.js'
+import { getAgentTranscriptPath } from '../../sessionPaths.js'
 
 export async function executeStopFailureHooks(
   lastMessage: AssistantMessage,

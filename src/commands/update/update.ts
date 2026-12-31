@@ -11,9 +11,9 @@ import { isBgSession } from '../../utils/concurrentSessions.js'
 import { logError } from '../../utils/log.js'
 import { getRelaunchCwd, relaunchSession } from '../../utils/relaunch.js'
 import { getRelaunchCommand } from '../../utils/relaunchCommand.js'
+import { getProjectDir } from '../../utils/sessionPaths.js'
 import {
   getMaterializedSessionFile,
-  getProjectDir,
   isChainParticipant,
   isLoggableMessage,
   persistLeafCheckpoint,

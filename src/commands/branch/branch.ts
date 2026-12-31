@@ -18,10 +18,9 @@ import type {
 } from '../../types/logs.js'
 import { isENOENT, toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
+import { getProjectDir, getTranscriptPath } from '../../utils/sessionPaths.js'
 import {
   getCurrentSessionTitle,
-  getProjectDir,
-  getTranscriptPath,
   getTranscriptPathForSession,
   isTranscriptMessage,
   saveAgentName,

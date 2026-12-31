@@ -55,12 +55,12 @@ import {
 import type { PermissionMode } from '../utils/permissions/PermissionMode.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { readFileForRemote } from '../utils/readFileForRemote.js'
+import { listSubagentIdsFromDisk } from '../utils/sessionPaths.js'
 import {
   clearInternalEventWriter,
   getCurrentSessionAgentColor,
   getCurrentSessionAiTitle,
   getCurrentSessionTitle,
-  listSubagentIdsFromDisk,
   saveCustomTitle,
   setInternalEventReader,
   setInternalEventWriter,

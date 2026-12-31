@@ -42,7 +42,7 @@ import {
 } from '../path.js'
 import { getPlanSlugIfExists, getPlansDirectory } from '../plans.js'
 import { getPlatform } from '../platform.js'
-import { getProjectDir } from '../sessionStorage.js'
+import { getProjectDir } from '../sessionPaths.js'
 import { SETTING_SOURCES } from '../settings/constants.js'
 import { WSL_MANAGED_SETTINGS_DIR } from '../settings/mdm/constants.js'
 import { getWslInheritsWindowsSettings } from '../settings/mdm/settings.js'

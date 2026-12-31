@@ -7,9 +7,9 @@ import {
 import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import { updateSessionName } from '../../utils/concurrentSessions.js'
+import { getTranscriptPath } from '../../utils/sessionPaths.js'
 import {
   getMaterializedSessionFile,
-  getTranscriptPath,
   saveAgentName,
   saveAiGeneratedTitle,
   saveCustomTitle,

@@ -5,8 +5,8 @@ import { logForDebugging } from '../utils/debug.js'
 import { isENOENT } from '../utils/errors.js'
 import { readLinesReverse } from '../utils/fsOperations.js'
 import { isCompactBoundaryMessage } from '../utils/messages.js'
+import { getAgentTranscriptPath } from '../utils/sessionPaths.js'
 import {
-  getAgentTranscriptPath,
   getTranscriptPathForSession,
   isTranscriptMessage,
 } from '../utils/sessionStorage.js'

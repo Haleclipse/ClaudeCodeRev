@@ -49,9 +49,9 @@ import {
 } from '../../utils/messages.js'
 import { getClaudeTempDir } from '../../utils/permissions/filesystem.js'
 import { extractReadFilesFromMessages } from '../../utils/queryHelpers.js'
+import { getTranscriptPath } from '../../utils/sessionPaths.js'
 import {
   fireSessionMirror,
-  getTranscriptPath,
   trackSessionWrite,
 } from '../../utils/sessionStorage.js'
 import { SHELL_TOOL_NAMES } from '../../utils/shell/shellToolUtils.js'
