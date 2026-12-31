@@ -10,8 +10,19 @@ export type ShellProgress = { status: 'completed' | 'failed' | 'killed' | 'runni
 export type MCPProgress = { progress?: number; total?: number; progressMessage?: string }
 export type WebSearchProgress = { status?: string }
 export type REPLToolProgress = { status?: string; output?: string }
-export type AgentToolProgress = { agentId?: string; status?: string; message?: any }
-export type SkillToolProgress = { skillName?: string; status?: string }
+export type AgentToolProgress = {
+  agentId?: string
+  agentType?: string
+  description?: string
+  status?: string
+  message?: any
+}
+export type SkillToolProgress = {
+  skillName?: string
+  agentType?: string
+  description?: string
+  status?: string
+}
 export type TaskOutputProgress = { taskId: string; status?: string }
 export type SdkWorkflowProgress = { toolName: string; status?: string; progress?: number; total?: number }
 export type ToolProgressData =

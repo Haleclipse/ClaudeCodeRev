@@ -602,12 +602,14 @@ export function emitTaskProgress(
   description: string,
   startTime: number,
   lastToolName: string,
+  subagentType?: string,
 ): void {
   const progress = getProgressUpdate(tracker)
   emitTaskProgressEvent({
     taskId,
     toolUseId,
     description: progress.lastActivity?.activityDescription ?? description,
+    subagentType,
     startTime,
     totalTokens: progress.tokenCount,
     toolUses: progress.toolUseCount,
@@ -954,6 +956,7 @@ export async function runAsyncAgentLifecycle({
           description,
           metadata.startTime,
           lastToolName,
+          metadata.agentType,
         )
       }
     }

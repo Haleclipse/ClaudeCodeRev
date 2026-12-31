@@ -120,7 +120,7 @@ export const McpStdioServerConfigSchema = lazySchema(() =>
       .boolean()
       .optional()
       .describe(
-        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even when MCP_CONNECTION_NONBLOCKING=1, since the tools must be present when the turn-1 prompt is built.',
+        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.',
       ),
   }),
 )
@@ -146,7 +146,7 @@ export const McpSSEServerConfigSchema = lazySchema(() =>
       .boolean()
       .optional()
       .describe(
-        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even when MCP_CONNECTION_NONBLOCKING=1, since the tools must be present when the turn-1 prompt is built.',
+        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.',
       ),
   }),
 )
@@ -161,7 +161,7 @@ export const McpHttpServerConfigSchema = lazySchema(() =>
       .boolean()
       .optional()
       .describe(
-        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even when MCP_CONNECTION_NONBLOCKING=1, since the tools must be present when the turn-1 prompt is built.',
+        'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.',
       ),
   }),
 )
@@ -1459,6 +1459,16 @@ export const SDKUserMessageSchema = lazySchema(() =>
   SDKUserMessageContentSchema().extend({
     uuid: UUIDPlaceholder().optional(),
     session_id: z.string().optional(),
+    subagent_type: z
+      .string()
+      .optional()
+      .describe('Subagent type that produced this message.'),
+    task_description: z
+      .string()
+      .optional()
+      .describe(
+        'Description of the subagent task that produced this message.',
+      ),
   }),
 )
 
@@ -1544,6 +1554,17 @@ export const SDKAssistantMessageSchema = lazySchema(() =>
     error: SDKAssistantMessageErrorSchema().optional(),
     uuid: UUIDPlaceholder(),
     session_id: z.string(),
+    request_id: z.string().optional(),
+    subagent_type: z
+      .string()
+      .optional()
+      .describe('Subagent type that produced this message.'),
+    task_description: z
+      .string()
+      .optional()
+      .describe(
+        'Description of the subagent task that produced this message.',
+      ),
   }),
 )
 
@@ -1589,6 +1610,7 @@ export const SDKResultSuccessSchema = lazySchema(() =>
     subtype: z.literal('success'),
     duration_ms: z.number(),
     duration_api_ms: z.number(),
+    ttft_ms: z.number().optional(),
     is_error: z.boolean(),
     api_error_status: z.number().nullable().optional(),
     num_turns: z.number(),
@@ -2028,6 +2050,10 @@ export const SDKTaskStartedMessageSchema = lazySchema(() =>
     task_id: z.string(),
     tool_use_id: z.string().optional(),
     description: z.string(),
+    subagent_type: z
+      .string()
+      .optional()
+      .describe('Subagent type for Task tool subagents.'),
     task_type: z.string().optional(),
     workflow_name: z
       .string()
@@ -2111,6 +2137,10 @@ export const SDKTaskProgressMessageSchema = lazySchema(() =>
     task_id: z.string(),
     tool_use_id: z.string().optional(),
     description: z.string(),
+    subagent_type: z
+      .string()
+      .optional()
+      .describe('Subagent type for Task tool subagents.'),
     usage: z.object({
       total_tokens: z.number(),
       tool_uses: z.number(),

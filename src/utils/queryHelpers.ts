@@ -121,6 +121,7 @@ export function* normalizeMessage(message: Message): Generator<SDKMessage> {
           session_id: getSessionId(),
           uuid: _.uuid,
           error: _.error,
+          ...(_.requestId !== undefined && { request_id: _.requestId }),
         }
       }
       return
@@ -129,6 +130,10 @@ export function* normalizeMessage(message: Message): Generator<SDKMessage> {
         message.data.type === 'agent_progress' ||
         message.data.type === 'skill_progress'
       ) {
+        const { agentType, description } = message.data as {
+          agentType?: string
+          description?: string
+        }
         for (const _ of normalizeMessages([message.data.message])) {
           switch (_.type) {
             case 'assistant':
@@ -143,6 +148,11 @@ export function* normalizeMessage(message: Message): Generator<SDKMessage> {
                 session_id: getSessionId(),
                 uuid: _.uuid,
                 error: _.error,
+                ...(_.requestId !== undefined && { request_id: _.requestId }),
+                ...(agentType !== undefined && { subagent_type: agentType }),
+                ...(description !== undefined && {
+                  task_description: description,
+                }),
               }
               break
             case 'user':
@@ -158,6 +168,10 @@ export function* normalizeMessage(message: Message): Generator<SDKMessage> {
                   ? { content: _.toolUseResult, ..._.mcpMeta }
                   : _.toolUseResult,
                 ...(_.origin && { origin: _.origin }),
+                ...(agentType !== undefined && { subagent_type: agentType }),
+                ...(description !== undefined && {
+                  task_description: description,
+                }),
               }
               break
           }

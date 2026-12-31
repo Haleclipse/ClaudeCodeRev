@@ -140,6 +140,9 @@ export function toSDKMessages(messages: Message[]): SDKMessage[] {
             parent_tool_use_id: null,
             uuid: message.uuid,
             error: message.error,
+            ...(message.requestId !== undefined && {
+              request_id: message.requestId,
+            }),
           },
         ]
       case 'user':

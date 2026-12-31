@@ -11,6 +11,7 @@ export function emitTaskProgress(params: {
   taskId: string
   toolUseId: string | undefined
   description: string
+  subagentType?: string
   startTime: number
   totalTokens: number
   toolUses: number
@@ -24,6 +25,7 @@ export function emitTaskProgress(params: {
     task_id: params.taskId,
     tool_use_id: params.toolUseId,
     description: params.description,
+    subagent_type: params.subagentType,
     usage: {
       total_tokens: params.totalTokens,
       tool_uses: params.toolUses,

@@ -594,6 +594,7 @@ export function updateAgentSummary(
     toolUseCount: number
     startTime: number
     toolUseId: string | undefined
+    agentType: string
   } | null = null
 
   taskRegistry.update<LocalAgentTaskState>(taskId, task => {
@@ -606,6 +607,7 @@ export function updateAgentSummary(
       toolUseCount: task.progress?.toolUseCount ?? 0,
       startTime: task.startTime,
       toolUseId: task.toolUseId,
+      agentType: task.agentType,
     }
 
     return {
@@ -623,11 +625,13 @@ export function updateAgentSummary(
   // Gate on the SDK option so coordinator-mode sessions without the flag don't
   // leak summary events to consumers who didn't opt in.
   if (captured && getSdkAgentProgressSummariesEnabled()) {
-    const { tokenCount, toolUseCount, startTime, toolUseId } = captured
+    const { tokenCount, toolUseCount, startTime, toolUseId, agentType } =
+      captured
     emitTaskProgress({
       taskId,
       toolUseId,
       description: summary,
+      subagentType: agentType,
       startTime,
       totalTokens: tokenCount,
       toolUses: toolUseCount,

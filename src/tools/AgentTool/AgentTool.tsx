@@ -1203,6 +1203,8 @@ export const AgentTool = buildTool({
                   type: 'agent_progress',
                   prompt,
                   agentId: syncAgentId,
+                  agentType: selectedAgent.agentType,
+                  description,
                 },
               })
             }
@@ -1410,6 +1412,7 @@ export const AgentTool = buildTool({
                             description,
                             startTime,
                             lastToolName,
+                            selectedAgent.agentType,
                           )
                         }
                       }
@@ -1575,6 +1578,7 @@ export const AgentTool = buildTool({
                     description,
                     agentStartTime,
                     lastToolName,
+                    selectedAgent.agentType,
                   )
                   // Keep AppState task.progress in sync when SDK summaries are
                   // enabled, so updateAgentSummary reads correct token/tool counts
@@ -1644,6 +1648,8 @@ export const AgentTool = buildTool({
                     // reads progressMessages[0]). Omit here to avoid duplication.
                     prompt: '',
                     agentId: syncAgentId,
+                    agentType: selectedAgent.agentType,
+                    description,
                   },
                 })
               }

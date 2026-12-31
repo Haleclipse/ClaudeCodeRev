@@ -223,6 +223,10 @@ export function registerTask(task: TaskState, setAppState: SetAppState): void {
     task_id: task.id,
     tool_use_id: task.toolUseId,
     description: task.description,
+    subagent_type:
+      'agentType' in task
+        ? (task.agentType as string | undefined)
+        : undefined,
     task_type: task.type,
     workflow_name:
       'workflowName' in task

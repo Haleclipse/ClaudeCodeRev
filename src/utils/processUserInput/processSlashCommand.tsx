@@ -299,6 +299,8 @@ async function executeForkedSlashCommand(
         type: 'agent_progress',
         prompt: skillContent,
         agentId,
+        agentType: agentDefinition.agentType,
+        description: command.description,
       },
       parentToolUseID,
       toolUseID: `${parentToolUseID}-${toolUseCounter}`,

@@ -10,6 +10,7 @@ type TaskStartedEvent = {
   task_id: string
   tool_use_id?: string
   description: string
+  subagent_type?: string
   task_type?: string
   workflow_name?: string
   prompt?: string
@@ -42,6 +43,7 @@ type TaskProgressEvent = {
   task_id: string
   tool_use_id?: string
   description: string
+  subagent_type?: string
   usage: {
     total_tokens: number
     tool_uses: number
