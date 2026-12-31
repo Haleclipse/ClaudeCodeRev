@@ -59,11 +59,11 @@ export function createClaudeForChromeMcpServer(
       return { tools: [] };
     }
     const chooseInstruction = askUserInstruction(context.askUserToolName);
+    const tools = context.bridgeConfig
+      ? BROWSER_TOOLS
+      : BROWSER_TOOLS.filter((t) => !BRIDGE_ONLY_TOOL_NAMES.has(t.name));
     return {
-      tools: (context.bridgeConfig
-        ? BROWSER_TOOLS
-        : BROWSER_TOOLS.filter((t) => !BRIDGE_ONLY_TOOL_NAMES.has(t.name))
-      ).map((tool) =>
+      tools: tools.map((tool) =>
         tool.name === "list_connected_browsers"
           ? {
               ...tool,

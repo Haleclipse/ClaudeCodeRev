@@ -490,7 +490,8 @@ export class BridgeClient implements SocketClient {
     Array<ChromeExtensionInfo & { isLocal: boolean }>
   > {
     if (!(await this.ensureConnected())) return [];
-    return (await this.queryBridgeExtensions()).map((ext) => ({
+    const extensions = await this.queryBridgeExtensions();
+    return extensions.map((ext) => ({
       ...ext,
       isLocal: this.isLocalExtension(ext),
     }));
