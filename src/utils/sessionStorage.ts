@@ -130,7 +130,7 @@ import { replaceLoneSurrogatesInPlace } from './stringUtils.js'
 import type { ContentReplacementRecord } from './toolResultStorage.js'
 import { validateUuid } from './uuid.js'
 
-// Transitional: modules that still import these from here move to sessionPaths.js
+// Re-exported for the modules that import these from here
 export {
   clearAgentTranscriptSubdir,
   extractTeammateTranscriptsFromTasks,

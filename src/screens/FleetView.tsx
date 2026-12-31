@@ -5134,8 +5134,8 @@ export async function mountFleetView(
     action:
       'list_open' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  // What is typed before the first frame is held back for the view. Ctrl+C is
-  // raw input by now, so it is turned into SIGINT here
+  // What is typed before the first frame is held back for the view. A Ctrl+C
+  // byte read here is turned into SIGINT
   const heldInput: Buffer[] = []
   function holdInput(): void {
     let chunk: Buffer | string | null

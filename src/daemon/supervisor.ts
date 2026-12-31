@@ -89,8 +89,8 @@ function binaryChanged(
 
 /**
  * Run until aborted, idle without clients, asked to shut down or yield over the
- * control socket, recalled as a service, or the binary changed. The result says
- * whether an upgrade was seen and the code to exit with.
+ * control socket, recalled as a service, or the binary changed or was deleted.
+ * The result says whether an upgrade was seen and the code to exit with.
  */
 export async function runSupervisor(
   options: SupervisorOptions,

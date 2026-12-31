@@ -211,6 +211,7 @@ function consumeBgAuthSnapshot(): void {
  * Get the CCR-injected OAuth token. See getCredentialFromFd for FD-vs-disk
  * rationale. Env var: CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR.
  * Well-known file: /home/claude/.claude/remote/.oauth_token.
+ * A background worker's login snapshot is consumed first.
  */
 export function getOAuthTokenFromFileDescriptor(): string | null {
   consumeBgAuthSnapshot()
