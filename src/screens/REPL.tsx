@@ -384,6 +384,7 @@ import { createDialogBus } from '../dialogs/createDialogBus.js'
 import { DialogHost } from '../dialogs/DialogHost.js'
 import { createRequestDialog } from '../dialogs/dialogContract.js'
 import { useHasOpenDialog } from '../dialogs/openDialogs.js'
+import { useTopDialogLayout } from '../dialogs/registry.js'
 import { resumeAgentBackground } from '../tools/AgentTool/resumeAgent.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { getReplPrimitiveTools } from '../tools/REPLTool/primitiveTools.js'
@@ -2294,7 +2295,8 @@ export function REPL({
     setMessages,
     setIsLoading: setIsExternalLoading,
     onInit: handleRemoteInit,
-    setToolUseConfirmQueue,
+    requestDialog,
+    toolPermissionContext,
     tools: combinedInitialTools,
     setStreamingToolUses,
     setStreamMode: setSpinnerMode,
@@ -2308,7 +2310,8 @@ export function REPL({
     config: directConnectConfig,
     setMessages,
     setIsLoading: setIsExternalLoading,
-    setToolUseConfirmQueue,
+    requestDialog,
+    toolPermissionContext,
     tools: combinedInitialTools,
     permissionMode: toolPermissionContext.mode,
   })
@@ -2320,7 +2323,8 @@ export function REPL({
     session: sshSession,
     setMessages,
     setIsLoading: setIsExternalLoading,
-    setToolUseConfirmQueue,
+    requestDialog,
+    toolPermissionContext,
     tools: combinedInitialTools,
     permissionMode: toolPermissionContext.mode,
   })
@@ -3214,6 +3218,8 @@ export function REPL({
   const focusedInputDialog = getFocusedInputDialog()
   // The prompt is hidden while a dialog of the dialog channel is open
   const hasOpenDialog = useHasOpenDialog()
+  // A dialog with the modal layout is shown in the modal slot
+  const isModalDialogOpen = useTopDialogLayout() === 'modal'
 
   // True when permission prompts exist but are hidden because the user is typing
   const hasSuppressedDialogs =
@@ -6066,6 +6072,7 @@ export function REPL({
     isLoading,
     focusedInputDialog,
     onSubmitMessage: handleIncomingPrompt,
+    requestDialog,
   })
 
   useMailboxBridge({ isLoading, onSubmitMessage: handleIncomingPrompt })
@@ -6741,7 +6748,15 @@ export function REPL({
   const toolJsxCentered =
     isFullscreenEnvEnabled() && toolJSX?.isLocalJSXCommand === true
   const centeredModal: React.ReactNode = toolJsxCentered ? toolJSX!.jsx : null
-  const scrollsModal = centeredModal != null && !scrollProbeActive
+  // Dialogs with the modal layout (plan approval) take the modal slot over a
+  // local-jsx command
+  const modalContent: React.ReactNode = isModalDialogOpen ? (
+    <DialogHost variant="modal" />
+  ) : (
+    centeredModal
+  )
+  const isModalShown = isModalDialogOpen || centeredModal != null
+  const scrollsModal = isModalShown && !scrollProbeActive
 
   // <AlternateScreen> at the root: everything below is inside its
   // <Box height={rows}>. Handlers/contexts are zero-height so ScrollBox's
@@ -6772,12 +6787,12 @@ export function REPL({
         scrollRef={scrollsModal ? modalScrollRef : scrollRef}
         isActive={
           isFullscreenEnvEnabled() &&
-          (centeredModal != null ||
+          (isModalShown ||
             !focusedInputDialog ||
             focusedInputDialog === 'tool-permission')
         }
         onScroll={
-          centeredModal || toolPermissionOverlay || viewedAgentTask
+          isModalShown || toolPermissionOverlay || viewedAgentTask
             ? undefined
             : composedOnScroll
         }
@@ -6791,7 +6806,7 @@ export function REPL({
         <FullscreenLayout
           scrollRef={scrollRef}
           overlay={toolPermissionOverlay}
-          modal={centeredModal}
+          modal={modalContent}
           modalScrollRef={modalScrollRef}
           dividerYRef={dividerYRef}
           hidePill={!!viewedAgentTask}
@@ -6819,7 +6834,7 @@ export function REPL({
                 placeholderElement={
                   !disabled &&
                   !viewedAgentTask &&
-                  !centeredModal &&
+                  !isModalShown &&
                   userInputOnProcessing ? (
                     <UserTextMessage
                       param={{ text: userInputOnProcessing, type: 'text' }}

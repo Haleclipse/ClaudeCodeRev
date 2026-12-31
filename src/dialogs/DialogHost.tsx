@@ -6,18 +6,35 @@ import { useEffect } from 'react'
 import { Box } from '../ink.js'
 import type { DialogBus } from './createDialogBus.js'
 import { openDialogs, useTopDialog } from './openDialogs.js'
-import { DIALOG_COMPONENTS, type DialogComponent } from './registry.js'
+import {
+  DIALOG_COMPONENTS,
+  DIALOG_LAYOUTS,
+  type DialogComponent,
+  type DialogLayout,
+} from './registry.js'
 
 type Props = {
-  channel: DialogBus
+  /** Requests to open as dialogs; a host without one only shows them */
+  channel?: DialogBus
+  /** Only dialogs of this layout are shown */
+  variant?: DialogLayout
   components?: Record<string, DialogComponent>
+  layouts?: Record<string, DialogLayout>
 }
 
-export function DialogHost({ channel, components }: Props): React.ReactNode {
+export function DialogHost({
+  channel,
+  variant,
+  components,
+  layouts,
+}: Props): React.ReactNode {
+  const shownVariant = variant === undefined ? 'inline' : variant
   const registry = components === undefined ? DIALOG_COMPONENTS : components
+  const layoutOf = layouts === undefined ? DIALOG_LAYOUTS : layouts
   useDialogChannel(channel)
   const topDialog = useTopDialog()
   if (!topDialog) return null
+  if ((layoutOf[topDialog.kind] ?? 'inline') !== shownVariant) return null
   const Component = registry[topDialog.kind]
   if (!Component) {
     openDialogs.dismiss(topDialog.id)
@@ -35,8 +52,9 @@ export function DialogHost({ channel, components }: Props): React.ReactNode {
 
 // Open the requests of the channel as dialogs and reply when they close.
 // Unmounting answers the pending ones as cancelled.
-function useDialogChannel(channel: DialogBus): void {
+function useDialogChannel(channel: DialogBus | undefined): void {
   useEffect(() => {
+    if (!channel) return
     const ids = new Set<string>()
     const unsubscribeRequests = channel.subscribe(request => {
       ids.add(request.id)

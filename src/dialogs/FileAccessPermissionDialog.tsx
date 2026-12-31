@@ -215,6 +215,7 @@ export function FileAccessPermissionDialog({
           title={`Opened changes in ${ideLabel} ⧉`}
           subtitle={payload.subtitle}
           innerPaddingX={0}
+          workerBadge={payload.workerBadge}
         >
           {symlinkWarning}
           {isSupportedVSCodeTerminal() && (
@@ -259,6 +260,7 @@ export function FileAccessPermissionDialog({
         title={payload.title}
         subtitle={payload.subtitle}
         innerPaddingX={0}
+        workerBadge={payload.workerBadge}
       >
         {symlinkWarning}
         {payload.content}

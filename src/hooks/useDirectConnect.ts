@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
-import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
+import type { RequestDialog } from '../dialogs/dialogContract.js'
 import {
   type DirectConnectConfig,
   DirectConnectSessionManager,
 } from '../server/directConnectManager.js'
-import type { Tool } from '../Tool.js'
+import type { Tool, ToolPermissionContext } from '../Tool.js'
 import type { Message as MessageType } from '../types/message.js'
 import type { PermissionMode } from '../types/permissions.js'
 import { gracefulShutdown } from '../utils/gracefulShutdown.js'
@@ -18,7 +18,8 @@ type UseDirectConnectProps = {
   config: DirectConnectConfig | undefined
   setMessages: React.Dispatch<React.SetStateAction<MessageType[]>>
   setIsLoading: (loading: boolean) => void
-  setToolUseConfirmQueue: React.Dispatch<React.SetStateAction<ToolUseConfirm[]>>
+  requestDialog: RequestDialog
+  toolPermissionContext: ToolPermissionContext
   tools: Tool[]
   permissionMode: PermissionMode
 }
@@ -27,7 +28,8 @@ export function useDirectConnect({
   config,
   setMessages,
   setIsLoading,
-  setToolUseConfirmQueue,
+  requestDialog,
+  toolPermissionContext,
   tools,
   permissionMode,
 }: UseDirectConnectProps): RemoteSessionHookResult {
@@ -54,7 +56,8 @@ export function useDirectConnect({
     adapter,
     setMessages,
     setIsLoading,
-    setToolUseConfirmQueue,
+    requestDialog,
+    toolPermissionContext,
     tools,
     permissionMode,
   })

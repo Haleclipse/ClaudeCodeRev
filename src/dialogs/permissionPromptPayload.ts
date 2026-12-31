@@ -9,6 +9,7 @@ import {
   AskUserQuestionTool,
   type Question,
 } from '../tools/AskUserQuestionTool/AskUserQuestionTool.js'
+import type { AllowedPrompt } from '../tools/ExitPlanModeTool/ExitPlanModeV2Tool.js'
 import type { AssistantMessage } from '../types/message.js'
 import { isENOENT } from '../utils/errors.js'
 import { readFileSync } from '../utils/fileRead.js'
@@ -16,6 +17,7 @@ import { getBashPromptAllowDescriptions } from '../utils/permissions/bashClassif
 import type { PermissionAskDecision } from '../utils/permissions/PermissionResult.js'
 import type { PermissionUpdate } from '../utils/permissions/PermissionUpdateSchema.js'
 import { shouldShowAlwaysAllowOptions } from '../utils/permissions/permissionsLoader.js'
+import { getPlan, getPlanFilePath } from '../utils/plans.js'
 import type { ThemeName } from '../utils/theme.js'
 
 export type PermissionPromptPayload = {
@@ -76,6 +78,18 @@ export type BashPermissionPayload = PermissionPromptPayload & {
   command: string
   classifierState: 'pending' | 'no-match' | 'error' | 'none'
   existingAllowDescriptions: readonly string[]
+}
+
+export type ExitPlanModePermissionPayload = PermissionPromptPayload & {
+  plan: string
+  planFilePath: string
+  allowedPrompts?: AllowedPrompt[]
+  /** Token counts of the reply that asked, for the context use percentage */
+  usage?: {
+    input_tokens: number
+    cache_creation_input_tokens?: number | null
+    cache_read_input_tokens?: number | null
+  }
 }
 
 export type PermissionDialogResult =
@@ -269,6 +283,27 @@ export function buildPowerShellPermissionPayload(
   const command =
     typeof params.input.command === 'string' ? params.input.command : ''
   return { ...payload, command }
+}
+
+export function buildExitPlanModePermissionPayload(
+  params: PermissionPromptPayloadParams,
+): ExitPlanModePermissionPayload {
+  const payload = buildPermissionPromptPayload(params)
+  const plan = getPlan() ?? ''
+  const planFilePath = getPlanFilePath()
+  const allowedPrompts = Array.isArray(params.input.allowedPrompts)
+    ? (params.input.allowedPrompts as AllowedPrompt[])
+    : undefined
+  const replyUsage = params.assistantMessage.message.usage
+  const usage =
+    replyUsage && typeof replyUsage.input_tokens === 'number'
+      ? {
+          input_tokens: replyUsage.input_tokens,
+          cache_creation_input_tokens: replyUsage.cache_creation_input_tokens,
+          cache_read_input_tokens: replyUsage.cache_read_input_tokens,
+        }
+      : undefined
+  return { ...payload, plan, planFilePath, allowedPrompts, usage }
 }
 
 export function buildBashPermissionPayload(

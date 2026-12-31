@@ -4,9 +4,9 @@ import { setCwdState } from '../bootstrap/state.js'
 import { BoundedUUIDSet } from '../bridge/bridgeMessaging.js'
 import { useClock } from '../ink.js'
 import type { SDKSystemMessage } from '../entrypoints/agentSdkTypes.js'
-import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import type { SpinnerMode } from '../components/Spinner/types.js'
 import type { SDKControlRequestInner } from '../entrypoints/sdk/controlTypes.js'
+import type { RequestDialog } from '../dialogs/dialogContract.js'
 import {
   type RemotePermissionResponse,
   type RemoteSessionConfig,
@@ -22,7 +22,11 @@ import {
 } from '../remote/sdkMessageAdapter.js'
 import { useSetAppState } from '../state/appStoreContext.js'
 import type { AppState } from '../state/AppStateStore.js'
-import type { InProgressToolUseIDsAction, Tool } from '../Tool.js'
+import type {
+  InProgressToolUseIDsAction,
+  Tool,
+  ToolPermissionContext,
+} from '../Tool.js'
 import { findToolByName } from '../Tool.js'
 import type { Message as MessageType } from '../types/message.js'
 import type {
@@ -32,6 +36,7 @@ import type {
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { truncateToWidth } from '../utils/format.js'
+import { getToolPermissionDialog } from '../utils/swarm/toolPermissionDialog.js'
 import {
   type ApiMetricsEvent,
   createSystemMessage,
@@ -59,7 +64,9 @@ type UseRemoteSessionProps = {
   setMessages: React.Dispatch<React.SetStateAction<MessageType[]>>
   setIsLoading: (loading: boolean) => void
   onInit: (initMessage: SDKSystemMessage) => void
-  setToolUseConfirmQueue: React.Dispatch<React.SetStateAction<ToolUseConfirm[]>>
+  /** Shows the remote permission requests */
+  requestDialog: RequestDialog
+  toolPermissionContext: ToolPermissionContext
   tools: Tool[]
   setStreamingToolUses: React.Dispatch<
     React.SetStateAction<StreamingToolUse[]>
@@ -88,14 +95,15 @@ type UseRemoteSessionResult = {
  * - Event stream connection to CCR
  * - Converting SDK messages to REPL messages
  * - Sending user input to CCR via HTTP POST
- * - Permission request/response flow via existing ToolUseConfirm queue
+ * - Permission request/response flow via the dialog channel
  */
 export function useRemoteSession({
   config,
   setMessages,
   setIsLoading,
   onInit,
-  setToolUseConfirmQueue,
+  requestDialog,
+  toolPermissionContext,
   tools,
   setStreamingToolUses,
   setStreamMode,
@@ -168,6 +176,20 @@ export function useRemoteSession({
   useEffect(() => {
     toolsRef.current = tools
   }, [tools])
+
+  // The same for what a permission request is asked with
+  const requestDialogRef = useRef(requestDialog)
+  useEffect(() => {
+    requestDialogRef.current = requestDialog
+  }, [requestDialog])
+  const toolPermissionContextRef = useRef(toolPermissionContext)
+  useEffect(() => {
+    toolPermissionContextRef.current = toolPermissionContext
+  }, [toolPermissionContext])
+
+  // Open permission dialogs by request id, to close them when the remote
+  // cancels the request or the session is torn down
+  const openDialogsRef = useRef(new Map<string, AbortController>())
 
   // Send later permission mode changes to the remote session
   const permissionModeRef = useRef(permissionMode)
@@ -391,81 +413,68 @@ export function useRemoteSession({
           findToolByName(toolsRef.current, request.tool_name) ??
           createToolStub(request.tool_name)
 
-        const syntheticMessage = createSyntheticAssistantMessage(
-          request,
-          requestId,
-        )
-
+        const description =
+          request.description ?? `${request.tool_name} requires permission`
         const permissionResult: PermissionAskDecision = {
           behavior: 'ask',
-          message:
-            request.description ?? `${request.tool_name} requires permission`,
+          message: description,
           suggestions: request.permission_suggestions,
           blockedPath: request.blocked_path,
         }
-
-        const toolUseConfirm: ToolUseConfirm = {
-          assistantMessage: syntheticMessage,
+        const { dialog, descriptor } = getToolPermissionDialog({
           tool,
-          description:
-            request.description ?? `${request.tool_name} requires permission`,
           input: request.input,
-          toolUseContext: {} as ToolUseConfirm['toolUseContext'],
+          description,
           toolUseID: request.tool_use_id,
           permissionResult,
-          permissionPromptStartTimeMs: Date.now(),
-          onUserInteraction() {
-            // No-op for remote — classifier runs on the container
-          },
-          onAbort() {
-            const response: RemotePermissionResponse = {
-              behavior: 'deny',
-              message: 'User aborted',
-            }
-            manager.respondToPermissionRequest(requestId, response)
-            setToolUseConfirmQueue(queue =>
-              queue.filter(item => item.toolUseID !== request.tool_use_id),
-            )
-          },
-          onAllow(updatedInput, _permissionUpdates, _feedback) {
-            const response: RemotePermissionResponse = {
-              behavior: 'allow',
-              updatedInput,
-            }
-            manager.respondToPermissionRequest(requestId, response)
-            setToolUseConfirmQueue(queue =>
-              queue.filter(item => item.toolUseID !== request.tool_use_id),
-            )
-            // Resume loading indicator after approving
-            setIsLoading(true)
-          },
-          onReject(feedback?: string) {
-            const response: RemotePermissionResponse = {
-              behavior: 'deny',
-              message: feedback ?? 'User denied permission',
-            }
-            manager.respondToPermissionRequest(requestId, response)
-            setToolUseConfirmQueue(queue =>
-              queue.filter(item => item.toolUseID !== request.tool_use_id),
-            )
-          },
-          async recheckPermission() {
-            // No-op for remote — permission state is on the container
-          },
-        }
-
-        setToolUseConfirmQueue(queue => [...queue, toolUseConfirm])
+          assistantMessage: createSyntheticAssistantMessage(request, requestId),
+          theme: 'dark',
+          toolPermissionContext: toolPermissionContextRef.current,
+        })
+        const controller = new AbortController()
+        openDialogsRef.current.set(requestId, controller)
         // Pause loading indicator while waiting for permission
         setIsLoading(false)
+        void requestDialogRef
+          .current(dialog, descriptor, { signal: controller.signal })
+          .then(answer => {
+            // Cancelled by the remote or by the teardown: nothing to answer
+            if (!openDialogsRef.current.delete(requestId)) return
+            switch (answer.behavior) {
+              case 'allow': {
+                const response: RemotePermissionResponse = {
+                  behavior: 'allow',
+                  updatedInput: answer.updatedInput,
+                }
+                manager.respondToPermissionRequest(requestId, response)
+                // Resume loading indicator after approving
+                setIsLoading(true)
+                return
+              }
+              case 'deny':
+                manager.respondToPermissionRequest(requestId, {
+                  behavior: 'deny',
+                  message: answer.feedback ?? 'User denied permission',
+                })
+                return
+              case 'cancelled':
+                manager.respondToPermissionRequest(requestId, {
+                  behavior: 'deny',
+                  message: 'User aborted',
+                })
+                return
+            }
+          })
       },
-      onPermissionCancelled: (requestId, toolUseId) => {
+      onPermissionCancelled: (requestId, _toolUseId) => {
         logForDebugging(
           `[useRemoteSession] Permission request cancelled: ${requestId}`,
         )
-        const idToRemove = toolUseId ?? requestId
-        setToolUseConfirmQueue(queue =>
-          queue.filter(item => item.toolUseID !== idToRemove),
-        )
+        const controller = openDialogsRef.current.get(requestId)
+        if (controller) {
+          openDialogsRef.current.delete(requestId)
+          controller.abort()
+        }
         setIsLoading(true)
       },
       onConnected: () => {
@@ -544,6 +553,11 @@ export function useRemoteSession({
         cancelPresence()
         cancelPresence = null
       }
+      const openPermissionDialogs = openDialogsRef.current
+      for (const controller of openPermissionDialogs.values()) {
+        controller.abort()
+      }
+      openPermissionDialogs.clear()
       void reportClientPresence(config.sessionId, clientId, true)
       void markSessionRead(config.sessionId)
       manager.disconnect()
@@ -554,7 +568,6 @@ export function useRemoteSession({
     setMessages,
     setIsLoading,
     onInit,
-    setToolUseConfirmQueue,
     setStreamingToolUses,
     setStreamMode,
     setInProgressToolUseIDs,

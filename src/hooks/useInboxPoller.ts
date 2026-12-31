@@ -1,10 +1,10 @@
 import { randomUUID } from 'crypto'
 import { useCallback, useEffect, useRef } from 'react'
-import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import { TEAMMATE_MESSAGE_TAG } from '../constants/xml.js'
 import { useTerminalNotification } from '../ink/useTerminalNotification.js'
 import { useInterval } from '../ink.js'
 import { sendNotification } from '../services/notifier.js'
+import type { RequestDialog } from '../dialogs/dialogContract.js'
 import type { AppState } from '../state/AppStateStore.js'
 import {
   useAppState,
@@ -12,10 +12,9 @@ import {
   useSetAppState,
 } from '../state/appStoreContext.js'
 import { useTaskRegistry } from '../state/useTaskRegistry.js'
-import { findToolByName } from '../Tool.js'
+import { findToolByName, type Tool } from '../Tool.js'
 import { isInProcessTeammateTask } from '../tasks/InProcessTeammateTask/types.js'
 import { getAllBaseTools } from '../tools.js'
-import type { PermissionUpdate } from '../types/permissions.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
   findInProcessTeammateTaskId,
@@ -37,7 +36,6 @@ import {
 } from '../utils/swarm/backends/registry.js'
 import type { PaneBackendType } from '../utils/swarm/backends/types.js'
 import { TEAM_LEAD_NAME } from '../utils/swarm/constants.js'
-import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
 import {
   sendPermissionResponseViaMailbox,
   sendSandboxPermissionResponseViaMailbox,
@@ -46,6 +44,7 @@ import {
   removeTeammateFromTeamFile,
   setMemberMode,
 } from '../utils/swarm/teamHelpers.js'
+import { getToolPermissionDialog } from '../utils/swarm/toolPermissionDialog.js'
 import { unassignTeammateTasks } from '../utils/tasks.js'
 import {
   getAgentName,
@@ -112,6 +111,23 @@ function getAgentNameToPoll(appState: AppState): string | undefined {
 
 const INBOX_POLL_INTERVAL_MS = 1000
 
+// Stands in for a tool this process does not have, such as a teammate's MCP
+// tool: the dialog shows its name in place of the call
+function createUnknownTool(
+  name: string,
+): Pick<
+  Tool,
+  'name' | 'userFacingName' | 'renderToolUseMessage' | 'isMcp'
+> {
+  const isMcp = name.startsWith('mcp__')
+  return {
+    name,
+    userFacingName: () => (isMcp ? `${name} (MCP)` : name),
+    renderToolUseMessage: () => name,
+    isMcp,
+  }
+}
+
 type Props = {
   enabled: boolean
   isLoading: boolean
@@ -119,6 +135,8 @@ type Props = {
   // Returns true if submission succeeded, false if rejected (e.g., query already running)
   // Dead code elimination: parameter named onSubmitMessage to avoid "teammate" string in external builds
   onSubmitMessage: (formatted: string) => boolean
+  /** Shows the permission requests of teammates */
+  requestDialog: RequestDialog
 }
 
 /**
@@ -134,6 +152,7 @@ export function useInboxPoller({
   isLoading,
   focusedInputDialog,
   onSubmitMessage,
+  requestDialog,
 }: Props): void {
   // Assign to original name for clarity within the function
   const onSubmitTeammateMessage = onSubmitMessage
@@ -142,6 +161,8 @@ export function useInboxPoller({
   const taskRegistry = useTaskRegistry()
   const inboxMessageCount = useAppState(s => s.inbox.messages.length)
   const terminal = useTerminalNotification()
+  // Permission requests whose dialog is open
+  const openRequestIdsRef = useRef(new Set<string>())
 
   const poll = useCallback(async () => {
     if (!enabled) return
@@ -254,7 +275,7 @@ export function useInboxPoller({
       }
     }
 
-    // Handle permission requests (leader side) - route to ToolUseConfirmQueue
+    // Handle permission requests (leader side) - ask through the dialog channel
     if (
       permissionRequests.length > 0 &&
       isTeamLead(currentAppState.teamContext)
@@ -263,98 +284,75 @@ export function useInboxPoller({
         `[InboxPoller] Found ${permissionRequests.length} permission request(s)`,
       )
 
-      const setToolUseConfirmQueue = getLeaderToolUseConfirmQueue()
       const teamName = currentAppState.teamContext?.teamName
 
       for (const m of permissionRequests) {
         const parsed = isPermissionRequest(m.text)
         if (!parsed) continue
 
-        if (setToolUseConfirmQueue) {
-          // Route through the standard ToolUseConfirmQueue so tmux workers
-          // get the same tool-specific UI (BashPermissionRequest, FileEditToolDiff, etc.)
-          // as in-process teammates.
-          const tool = findToolByName(getAllBaseTools(), parsed.tool_name)
-          if (!tool) {
-            logForDebugging(
-              `[InboxPoller] Unknown tool ${parsed.tool_name}, skipping permission request`,
-            )
-            continue
-          }
+        // Deduplicate: if markMessagesAsRead failed on a prior poll, the same
+        // message will be re-read — skip if its dialog is still open.
+        if (openRequestIdsRef.current.has(parsed.request_id)) continue
+        openRequestIdsRef.current.add(parsed.request_id)
 
-          const entry: ToolUseConfirm = {
-            assistantMessage: createAssistantMessage({ content: '' }),
-            tool,
-            description: parsed.description,
-            input: parsed.input,
-            toolUseContext: {} as ToolUseConfirm['toolUseContext'],
-            toolUseID: parsed.tool_use_id,
-            permissionResult: {
-              behavior: 'ask',
-              message: parsed.description,
-            },
-            permissionPromptStartTimeMs: Date.now(),
-            workerBadge: {
-              name: parsed.agent_id,
-              color: 'cyan',
-            },
-            onUserInteraction() {
-              // No-op for tmux workers (no classifier auto-approval)
-            },
-            onAbort() {
+        const tool =
+          findToolByName(getAllBaseTools(), parsed.tool_name) ??
+          createUnknownTool(parsed.tool_name)
+        const { dialog, descriptor } = getToolPermissionDialog({
+          tool: tool as Tool,
+          input: parsed.input,
+          description: parsed.description,
+          toolUseID: parsed.tool_use_id,
+          permissionResult: {
+            behavior: 'ask',
+            message: parsed.description,
+          },
+          assistantMessage: createAssistantMessage({ content: '' }),
+          theme: 'dark',
+          workerBadge: {
+            name: parsed.agent_id,
+            color: m.color ?? 'cyan',
+          },
+          toolPermissionContext: currentAppState.toolPermissionContext,
+        })
+        void requestDialog(dialog, descriptor).then(answer => {
+          openRequestIdsRef.current.delete(parsed.request_id)
+          switch (answer.behavior) {
+            case 'allow':
+              void sendPermissionResponseViaMailbox(
+                parsed.agent_id,
+                {
+                  decision: 'approved',
+                  resolvedBy: 'leader',
+                  updatedInput: answer.updatedInput,
+                  permissionUpdates: answer.permissionUpdates,
+                },
+                parsed.request_id,
+                teamName,
+              )
+              return
+            case 'deny':
+              void sendPermissionResponseViaMailbox(
+                parsed.agent_id,
+                {
+                  decision: 'rejected',
+                  resolvedBy: 'leader',
+                  feedback: answer.feedback,
+                },
+                parsed.request_id,
+                teamName,
+              )
+              return
+            case 'cancelled':
               void sendPermissionResponseViaMailbox(
                 parsed.agent_id,
                 { decision: 'rejected', resolvedBy: 'leader' },
                 parsed.request_id,
                 teamName,
               )
-            },
-            onAllow(
-              updatedInput: Record<string, unknown>,
-              permissionUpdates: PermissionUpdate[],
-            ) {
-              void sendPermissionResponseViaMailbox(
-                parsed.agent_id,
-                {
-                  decision: 'approved',
-                  resolvedBy: 'leader',
-                  updatedInput,
-                  permissionUpdates,
-                },
-                parsed.request_id,
-                teamName,
-              )
-            },
-            onReject(feedback?: string) {
-              void sendPermissionResponseViaMailbox(
-                parsed.agent_id,
-                {
-                  decision: 'rejected',
-                  resolvedBy: 'leader',
-                  feedback,
-                },
-                parsed.request_id,
-                teamName,
-              )
-            },
-            async recheckPermission() {
-              // No-op for tmux workers — permission state is on the worker side
-            },
+              return
           }
-
-          // Deduplicate: if markMessagesAsRead failed on a prior poll,
-          // the same message will be re-read — skip if already queued.
-          setToolUseConfirmQueue(queue => {
-            if (queue.some(q => q.toolUseID === parsed.tool_use_id)) {
-              return queue
-            }
-            return [...queue, entry]
-          })
-        } else {
-          logForDebugging(
-            `[InboxPoller] ToolUseConfirmQueue unavailable, dropping permission request from ${parsed.agent_id}`,
-          )
-        }
+        })
       }
 
       // Send desktop notification for the first request

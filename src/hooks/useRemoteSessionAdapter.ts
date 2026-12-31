@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
+import type { RequestDialog } from '../dialogs/dialogContract.js'
 import type { RemotePermissionResponse } from '../remote/RemoteSessionManager.js'
 import {
   createSyntheticAssistantMessage,
@@ -10,7 +10,7 @@ import {
   isSessionEndMessage,
 } from '../remote/sdkMessageAdapter.js'
 import type { DirectConnectCallbacks } from '../server/directConnectManager.js'
-import type { Tool } from '../Tool.js'
+import type { Tool, ToolPermissionContext } from '../Tool.js'
 import { findToolByName } from '../Tool.js'
 import type { Message as MessageType } from '../types/message.js'
 import type {
@@ -19,6 +19,7 @@ import type {
 } from '../types/permissions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { createSystemMessage } from '../utils/messages.js'
+import { getToolPermissionDialog } from '../utils/swarm/toolPermissionDialog.js'
 import type { RemoteMessageContent } from '../utils/teleport/api.js'
 
 type RemoteSessionManagerCallbacks = DirectConnectCallbacks & {
@@ -60,7 +61,9 @@ type UseRemoteSessionAdapterProps = {
   adapter: RemoteSessionAdapter | undefined
   setMessages: React.Dispatch<React.SetStateAction<MessageType[]>>
   setIsLoading: (loading: boolean) => void
-  setToolUseConfirmQueue: React.Dispatch<React.SetStateAction<ToolUseConfirm[]>>
+  /** Shows the remote permission requests */
+  requestDialog: RequestDialog
+  toolPermissionContext: ToolPermissionContext
   tools: Tool[]
   permissionMode?: PermissionMode
 }
@@ -69,7 +72,8 @@ export function useRemoteSessionAdapter({
   adapter,
   setMessages,
   setIsLoading,
-  setToolUseConfirmQueue,
+  requestDialog,
+  toolPermissionContext,
   tools,
   permissionMode,
 }: UseRemoteSessionAdapterProps): RemoteSessionHookResult {
@@ -84,6 +88,16 @@ export function useRemoteSessionAdapter({
   useEffect(() => {
     toolsRef.current = tools
   }, [tools])
+
+  // The same for what a permission request is asked with
+  const requestDialogRef = useRef(requestDialog)
+  useEffect(() => {
+    requestDialogRef.current = requestDialog
+  }, [requestDialog])
+  const toolPermissionContextRef = useRef(toolPermissionContext)
+  useEffect(() => {
+    toolPermissionContextRef.current = toolPermissionContext
+  }, [toolPermissionContext])
 
   const permissionModeRef = useRef(permissionMode)
   useEffect(() => {
@@ -142,52 +156,40 @@ export function useRemoteSessionAdapter({
           blockedPath: request.blocked_path,
         }
 
-        const removeFromQueue = () =>
-          setToolUseConfirmQueue(queue =>
-            queue.filter(item => item.toolUseID !== request.tool_use_id),
-          )
-
-        const toolUseConfirm: ToolUseConfirm = {
-          assistantMessage: createSyntheticAssistantMessage(request, requestId),
+        const { dialog, descriptor } = getToolPermissionDialog({
           tool,
-          description,
           input: request.input,
-          toolUseContext: {} as ToolUseConfirm['toolUseContext'],
+          description,
           toolUseID: request.tool_use_id,
           permissionResult,
-          permissionPromptStartTimeMs: Date.now(),
-          onUserInteraction() {
-            // No-op for remote
-          },
-          onAbort() {
-            manager.respondToPermissionRequest(requestId, {
-              behavior: 'deny',
-              message: 'User aborted',
-            })
-            removeFromQueue()
-          },
-          onAllow(updatedInput) {
-            manager.respondToPermissionRequest(requestId, {
-              behavior: 'allow',
-              updatedInput,
-            })
-            removeFromQueue()
-            setIsLoading(true)
-          },
-          onReject(feedback) {
-            manager.respondToPermissionRequest(requestId, {
-              behavior: 'deny',
-              message: feedback ?? 'User denied permission',
-            })
-            removeFromQueue()
-          },
-          async recheckPermission() {
-            // No-op for remote
-          },
-        }
-
-        setToolUseConfirmQueue(queue => [...queue, toolUseConfirm])
+          assistantMessage: createSyntheticAssistantMessage(request, requestId),
+          theme: 'dark',
+          toolPermissionContext: toolPermissionContextRef.current,
+        })
         setIsLoading(false)
+        void requestDialogRef.current(dialog, descriptor).then(answer => {
+          switch (answer.behavior) {
+            case 'allow':
+              manager.respondToPermissionRequest(requestId, {
+                behavior: 'allow',
+                updatedInput: answer.updatedInput,
+              })
+              setIsLoading(true)
+              return
+            case 'deny':
+              manager.respondToPermissionRequest(requestId, {
+                behavior: 'deny',
+                message: answer.feedback ?? 'User denied permission',
+              })
+              return
+            case 'cancelled':
+              manager.respondToPermissionRequest(requestId, {
+                behavior: 'deny',
+                message: 'User aborted',
+              })
+              return
+          }
+        })
       },
       onConnected: () => {
         logForDebugging(`[${label}] connected`)
@@ -238,7 +240,7 @@ export function useRemoteSessionAdapter({
       cleanup?.()
       managerRef.current = null
     }
-  }, [adapter, setMessages, setIsLoading, setToolUseConfirmQueue])
+  }, [adapter, setMessages, setIsLoading])
 
   const sendMessage = useCallback(
     async (content: RemoteMessageContent): Promise<boolean> => {

@@ -144,7 +144,10 @@ export function SkillPermissionDialog({
   }
 
   return (
-    <PermissionDialog title={`Use skill "${payload.skill}"?`}>
+    <PermissionDialog
+      title={`Use skill "${payload.skill}"?`}
+      workerBadge={payload.workerBadge}
+    >
       <Text>Claude may use instructions, code, or files from this Skill.</Text>
       {payload.skillDescription ? (
         <Box flexDirection="column" paddingX={2} paddingY={1}>

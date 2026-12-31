@@ -2,6 +2,7 @@
  * The component that shows each dialog kind.
  */
 import * as React from 'react'
+import { useSyncExternalStore } from 'react'
 import { ElicitationDialog } from '../components/mcp/ElicitationDialog.js'
 import { ComputerUseApproval } from '../components/permissions/ComputerUseApproval/ComputerUseApproval.js'
 import type { ElicitationRequestEvent } from '../services/mcp/elicitationHandler.js'
@@ -12,14 +13,17 @@ import { BashPermissionDialog } from './BashPermissionDialog.js'
 import { bashPermissionDialog } from './bashPermissionKind.js'
 import { computerUseApprovalDialog } from './computerUseKind.js'
 import { ConfirmEnterPlanModeDialog } from './ConfirmEnterPlanModeDialog.js'
+import { ConfirmExitPlanModeDialog } from './ConfirmExitPlanModeDialog.js'
 import type { DialogContract } from './dialogContract.js'
 import { mcpUrlElicitationDialog } from './elicitationKind.js'
 import { enterPlanModePermissionDialog } from './enterPlanModePermissionKind.js'
+import { exitPlanModePermissionDialog } from './exitPlanModePermissionKind.js'
 import { FileAccessPermissionDialog } from './FileAccessPermissionDialog.js'
 import { filePermissionDialog } from './filePermissionKind.js'
 import { it2SetupDialog } from './it2SetupKind.js'
 import { MonitorPermissionDialog } from './MonitorPermissionDialog.js'
 import { monitorPermissionDialog } from './monitorPermissionKind.js'
+import { openDialogs } from './openDialogs.js'
 import { PermissionPromptDialog } from './PermissionPromptDialog.js'
 import { PowerShellPermissionDialog } from './PermissionPromptForPowerShell.js'
 import { permissionPromptDialog } from './permissionPromptKind.js'
@@ -103,6 +107,9 @@ const AskUserQuestionPermission: DialogComponent = ({ payload, answer }) =>
 const EnterPlanModePermission: DialogComponent = ({ payload, answer }) =>
   React.createElement(ConfirmEnterPlanModeDialog, { payload, answer })
 
+const ExitPlanModePermission: DialogComponent = ({ payload, answer }) =>
+  React.createElement(ConfirmExitPlanModeDialog, { payload, answer })
+
 const MonitorPermission: DialogComponent = ({ payload, answer }) =>
   React.createElement(MonitorPermissionDialog, { payload, answer })
 
@@ -123,6 +130,13 @@ if (workflowPermissionComponent) {
     React.createElement(Component, { payload, answer })
 }
 
+/** Where a dialog kind is shown; kinds not listed are shown inline. */
+export type DialogLayout = 'inline' | 'modal'
+
+export const DIALOG_LAYOUTS: Record<string, DialogLayout> = {
+  [exitPlanModePermissionDialog.kind]: 'modal',
+}
+
 export const DIALOG_COMPONENTS: Record<string, DialogComponent> = {
   [it2SetupDialog.kind]: It2Setup,
   [computerUseApprovalDialog.kind]: ComputerUse,
@@ -134,6 +148,7 @@ export const DIALOG_COMPONENTS: Record<string, DialogComponent> = {
   [filePermissionDialog.kind]: FilePermission,
   [askUserQuestionPermissionDialog.kind]: AskUserQuestionPermission,
   [enterPlanModePermissionDialog.kind]: EnterPlanModePermission,
+  [exitPlanModePermissionDialog.kind]: ExitPlanModePermission,
   [monitorPermissionDialog.kind]: MonitorPermission,
   [bashPermissionDialog.kind]: BashPermission,
   ...(ReviewArtifactPermission &&
@@ -144,4 +159,18 @@ export const DIALOG_COMPONENTS: Record<string, DialogComponent> = {
     workflowPermissionContract && {
       [workflowPermissionContract.kind]: WorkflowPermission,
     }),
+}
+
+/** The layout of the dialog on top, undefined when none is open. */
+export function getTopDialogLayout(): DialogLayout | undefined {
+  const topDialog = openDialogs.getState().open.at(-1)
+  return topDialog ? (DIALOG_LAYOUTS[topDialog.kind] ?? 'inline') : undefined
+}
+
+export function useTopDialogLayout(): DialogLayout | undefined {
+  return useSyncExternalStore(
+    openDialogs.subscribe,
+    getTopDialogLayout,
+    getTopDialogLayout,
+  )
 }

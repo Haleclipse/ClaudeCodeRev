@@ -19,6 +19,7 @@ import {
   registerPermissionCallback,
   unregisterPermissionCallback,
 } from '../../hooks/useSwarmPermissionPoller.js'
+import { permissionModeChangedSignal } from '../../hooks/toolPermission/handlers/permissionModeSignal.js'
 import { createMemorySelector } from '../../memdir/memorySelector.js'
 import {
   logFeatureBad,
@@ -110,15 +111,13 @@ import {
 import { unregisterAgent as unregisterPerfettoAgent } from '../telemetry/perfettoTracing.js'
 import { createContentReplacementState } from '../toolResultStorage.js'
 import { TEAM_LEAD_NAME } from './constants.js'
-import {
-  getLeaderSetToolPermissionContext,
-  getLeaderToolUseConfirmQueue,
-} from './leaderPermissionBridge.js'
+import { getLeaderSetToolPermissionContext } from './leaderPermissionBridge.js'
 import {
   createPermissionRequest,
   sendPermissionRequestViaMailbox,
 } from './permissionSync.js'
 import { TEAMMATE_SYSTEM_PROMPT_ADDENDUM } from './teammatePromptAddendum.js'
+import { getToolPermissionDialog } from './toolPermissionDialog.js'
 
 type SetAppStateFn = (updater: (prev: AppState) => AppState) => void
 
@@ -128,11 +127,11 @@ const PERMISSION_POLL_INTERVAL_MS = 500
  * Creates a canUseTool function for in-process teammates that properly resolves
  * 'ask' permissions via the UI rather than treating them as denials.
  *
- * Always uses the leader's ToolUseConfirm dialog with a worker badge when
- * the bridge is available, giving teammates the same tool-specific UI
- * (BashPermissionRequest, FileEditToolDiff, etc.) as the leader's own tools.
+ * Asks through the leader's dialog channel with a worker badge when the context
+ * has one, giving teammates the same tool-specific dialogs as the leader's own
+ * tools.
  *
- * Falls back to the mailbox system when the bridge is unavailable:
+ * Falls back to the mailbox system when there is no dialog channel:
  * sends a permission request to the leader's inbox, waits for the response
  * in the teammate's own mailbox.
  */
@@ -203,148 +202,123 @@ function createInProcessCanUseTool(
       return { behavior: 'ask', message: SUBAGENT_REJECT_MESSAGE }
     }
 
-    const setToolUseConfirmQueue = getLeaderToolUseConfirmQueue()
-
-    // Standard path: use ToolUseConfirm dialog with worker badge
-    if (setToolUseConfirmQueue) {
-      return new Promise<PermissionDecision>(resolve => {
-        let decisionMade = false
-        const permissionStartMs = Date.now()
-
-        // Report permission wait time to the caller so it can be
-        // subtracted from the displayed elapsed time.
-        const reportPermissionWait = () => {
-          onPermissionWaitMs(Date.now() - permissionStartMs)
-        }
-
-        const onAbortListener = () => {
-          if (decisionMade) return
-          decisionMade = true
-          reportPermissionWait()
-          resolve({ behavior: 'ask', message: SUBAGENT_REJECT_MESSAGE })
-          setToolUseConfirmQueue(queue =>
-            queue.filter(item => item.toolUseID !== toolUseID),
-          )
-        }
-
-        abortController.signal.addEventListener('abort', onAbortListener, {
-          once: true,
-        })
-
-        setToolUseConfirmQueue(queue => [
-          ...queue,
-          {
-            assistantMessage,
-            tool: tool as Tool,
-            description,
+    // Standard path: the leader's dialog channel, with a worker badge
+    const requestDialog = toolUseContext.requestDialog
+    if (requestDialog) {
+      const workerBadge = identity.color
+        ? { name: identity.agentName, color: identity.color }
+        : undefined
+      const { dialog, descriptor } = getToolPermissionDialog({
+        tool: tool as Tool,
+        input,
+        description,
+        toolUseID,
+        permissionResult: result,
+        assistantMessage,
+        theme: 'dark',
+        workerBadge,
+        toolPermissionContext: appState.toolPermissionContext,
+      })
+      const permissionStartMs = Date.now()
+      const dialogController = new AbortController()
+      const onAbortListener = () => dialogController.abort()
+      abortController.signal.addEventListener('abort', onAbortListener, {
+        once: true,
+      })
+      // Set when a permission mode or rule change allows the tool while the
+      // dialog is open, which then closes it
+      let allowedByRecheck: PermissionDecision | undefined
+      const unsubscribeModeChanges = permissionModeChangedSignal.subscribe(
+        () => {
+          if (allowedByRecheck !== undefined) return
+          void hasPermissionsToUseTool(
+            tool,
             input,
             toolUseContext,
+            assistantMessage,
             toolUseID,
-            permissionResult: result,
-            permissionPromptStartTimeMs: permissionStartMs,
-            workerBadge: identity.color
-              ? { name: identity.agentName, color: identity.color }
-              : undefined,
-            onUserInteraction() {
-              // No-op for teammates (no classifier auto-approval)
-            },
-            onAbort() {
-              if (decisionMade) return
-              decisionMade = true
-              abortController.signal.removeEventListener(
-                'abort',
-                onAbortListener,
-              )
-              reportPermissionWait()
-              resolve({ behavior: 'ask', message: SUBAGENT_REJECT_MESSAGE })
-            },
-            async onAllow(
-              updatedInput: Record<string, unknown>,
-              permissionUpdates: PermissionUpdate[],
-              feedback?: string,
-              contentBlocks?: ContentBlockParam[],
+          ).then(freshResult => {
+            if (
+              allowedByRecheck !== undefined ||
+              freshResult.behavior !== 'allow'
             ) {
-              if (decisionMade) return
-              decisionMade = true
-              abortController.signal.removeEventListener(
-                'abort',
-                onAbortListener,
-              )
-              reportPermissionWait()
-              persistPermissionUpdates(permissionUpdates)
-              // Write back permission updates to the leader's shared context
-              if (permissionUpdates.length > 0) {
-                const setToolPermissionContext =
-                  getLeaderSetToolPermissionContext()
-                if (setToolPermissionContext) {
-                  const currentAppState = toolUseContext.getAppState()
-                  const updatedContext = applyPermissionUpdates(
-                    currentAppState.toolPermissionContext,
-                    permissionUpdates,
-                  )
-                  // Preserve the leader's mode to prevent workers'
-                  // transformed 'acceptEdits' context from leaking back
-                  // to the coordinator
-                  setToolPermissionContext(updatedContext, {
-                    preserveMode: true,
-                  })
-                }
-              }
-              const trimmedFeedback = feedback?.trim()
-              resolve({
-                behavior: 'allow',
-                updatedInput,
-                userModified: false,
-                acceptFeedback: trimmedFeedback || undefined,
-                ...(contentBlocks &&
-                  contentBlocks.length > 0 && { contentBlocks }),
-              })
-            },
-            onReject(feedback?: string, contentBlocks?: ContentBlockParam[]) {
-              if (decisionMade) return
-              decisionMade = true
-              abortController.signal.removeEventListener(
-                'abort',
-                onAbortListener,
-              )
-              reportPermissionWait()
-              const message = feedback
-                ? `${SUBAGENT_REJECT_MESSAGE_WITH_REASON_PREFIX}${feedback}`
-                : SUBAGENT_REJECT_MESSAGE
-              resolve({ behavior: 'ask', message, contentBlocks })
-            },
-            async recheckPermission() {
-              if (decisionMade) return
-              const freshResult = await hasPermissionsToUseTool(
-                tool,
-                input,
-                toolUseContext,
-                assistantMessage,
-                toolUseID,
-              )
-              if (freshResult.behavior === 'allow') {
-                decisionMade = true
-                abortController.signal.removeEventListener(
-                  'abort',
-                  onAbortListener,
+              return
+            }
+            allowedByRecheck = {
+              ...freshResult,
+              updatedInput: input,
+              userModified: false,
+            }
+            dialogController.abort()
+          })
+        },
+      )
+      try {
+        const answer = await requestDialog(dialog, descriptor, {
+          signal: dialogController.signal,
+        })
+        switch (answer.behavior) {
+          case 'allow': {
+            const {
+              updatedInput,
+              permissionUpdates,
+              feedback,
+              contentBlocks,
+            } = answer
+            persistPermissionUpdates(permissionUpdates ?? [])
+            // Write back permission updates to the leader's shared context
+            if (permissionUpdates && permissionUpdates.length > 0) {
+              const setToolPermissionContext =
+                getLeaderSetToolPermissionContext()
+              if (setToolPermissionContext) {
+                const currentAppState = toolUseContext.getAppState()
+                const updatedContext = applyPermissionUpdates(
+                  currentAppState.toolPermissionContext,
+                  permissionUpdates,
                 )
-                reportPermissionWait()
-                setToolUseConfirmQueue(queue =>
-                  queue.filter(item => item.toolUseID !== toolUseID),
-                )
-                resolve({
-                  ...freshResult,
-                  updatedInput: input,
-                  userModified: false,
+                // Preserve the leader's mode to prevent workers'
+                // transformed 'acceptEdits' context from leaking back
+                // to the coordinator
+                setToolPermissionContext(updatedContext, {
+                  preserveMode: true,
                 })
               }
-            },
-          },
-        ])
-      })
+            }
+            const trimmedFeedback = feedback?.trim()
+            return {
+              behavior: 'allow',
+              updatedInput,
+              userModified: false,
+              acceptFeedback: trimmedFeedback || undefined,
+              ...(contentBlocks &&
+                contentBlocks.length > 0 && { contentBlocks }),
+            }
+          }
+          case 'deny': {
+            const { feedback, contentBlocks } = answer
+            return {
+              behavior: 'ask',
+              message: feedback
+                ? `${SUBAGENT_REJECT_MESSAGE_WITH_REASON_PREFIX}${feedback}`
+                : SUBAGENT_REJECT_MESSAGE,
+              contentBlocks,
+            }
+          }
+          case 'cancelled': {
+            if (allowedByRecheck !== undefined) return allowedByRecheck
+            return { behavior: 'ask', message: SUBAGENT_REJECT_MESSAGE }
+          }
+        }
+      } finally {
+        unsubscribeModeChanges()
+        abortController.signal.removeEventListener('abort', onAbortListener)
+        // Report permission wait time to the caller so it can be subtracted
+        // from the displayed elapsed time.
+        onPermissionWaitMs(Date.now() - permissionStartMs)
+      }
     }
 
-    // Fallback: use mailbox system when leader UI queue is unavailable
+    // Fallback: use mailbox system when there is no dialog channel
     return new Promise<PermissionDecision>(resolve => {
       const request = createPermissionRequest({
         toolName: (tool as Tool).name,

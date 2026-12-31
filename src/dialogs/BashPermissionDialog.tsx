@@ -383,6 +383,7 @@ export function BashPermissionDialog({
           : 'Bash command'
       }
       subtitle={classifierSubtitle}
+      workerBadge={payload.workerBadge}
     >
       <Box flexDirection="column" paddingX={2} paddingY={1}>
         <Text>{payload.renderedToolUseMessage}</Text>

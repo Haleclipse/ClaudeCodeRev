@@ -273,7 +273,10 @@ export function PowerShellPermissionDialog({
   )
 
   return (
-    <PermissionDialog title="PowerShell command">
+    <PermissionDialog
+      title="PowerShell command"
+      workerBadge={payload.workerBadge}
+    >
       <Box flexDirection="column" paddingX={2} paddingY={1}>
         <Text>{payload.renderedToolUseMessage}</Text>
         <Text dimColor>{payload.description}</Text>

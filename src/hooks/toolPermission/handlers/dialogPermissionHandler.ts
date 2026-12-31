@@ -1,6 +1,6 @@
 /**
- * Interactive permission dispatch: the dialog channel for every tool but
- * ExitPlanMode when the context has one, the confirm queue otherwise.
+ * Interactive permission dispatch: every tool is asked through the dialog
+ * channel. The confirm queue branch at the end is not reached.
  */
 import { feature } from 'bun:bundle'
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
@@ -14,6 +14,7 @@ import { askUserQuestionPermissionDialog } from '../../../dialogs/askUserQuestio
 import { bashPermissionDialog } from '../../../dialogs/bashPermissionKind.js'
 import type { DialogContract } from '../../../dialogs/dialogContract.js'
 import { enterPlanModePermissionDialog } from '../../../dialogs/enterPlanModePermissionKind.js'
+import { exitPlanModePermissionDialog } from '../../../dialogs/exitPlanModePermissionKind.js'
 import { filePermissionDialog } from '../../../dialogs/filePermissionKind.js'
 import {
   buildFilePermissionDescriptor,
@@ -29,6 +30,7 @@ import { permissionPromptDialog } from '../../../dialogs/permissionPromptKind.js
 import {
   buildAskUserQuestionPermissionPayload,
   buildBashPermissionPayload,
+  buildExitPlanModePermissionPayload,
   buildMonitorPermissionPayload,
   buildPermissionPromptPayload,
   buildPowerShellPermissionPayload,
@@ -139,7 +141,7 @@ function toolDialogEntry<Payload>(
   return entry
 }
 
-function findToolDialog(tool: Tool): ToolDialogEntry | undefined {
+export function findToolDialog(tool: Tool): ToolDialogEntry | undefined {
   return TOOL_DIALOGS.find(entry => entry.matches(tool))
 }
 
@@ -158,6 +160,11 @@ const TOOL_DIALOGS: ToolDialogEntry[] = [
     matches: tool => (tool as unknown) === EnterPlanModeTool,
     dialog: enterPlanModePermissionDialog,
     build: buildPermissionPromptPayload,
+  }),
+  toolDialogEntry({
+    matches: tool => tool === ExitPlanModeV2Tool,
+    dialog: exitPlanModePermissionDialog,
+    build: buildExitPlanModePermissionPayload,
   }),
   toolDialogEntry({
     matches: tool => (tool as unknown) === SkillTool,
@@ -208,10 +215,11 @@ type DialogPermissionParams = Omit<
 /**
  * Handles the interactive (main-agent) permission flow.
  *
- * With a dialog channel (toolUseContext.requestDialog), every tool but
- * ExitPlanMode is asked through it, each with the dialog for its kind.
- * Otherwise the request is pushed to the confirm queue with callbacks:
- * onAbort, onAllow, onReject, recheckPermission, onUserInteraction.
+ * Every tool is asked through the dialog channel (toolUseContext.requestDialog),
+ * each with the dialog for its kind; without the channel nothing is asked. The
+ * confirm queue push at the end, with the callbacks onAbort, onAllow, onReject,
+ * recheckPermission and onUserInteraction, is only for ExitPlanMode, which has
+ * its own dialog above.
  *
  * Runs permission hooks, the remote relays and the bash classifier check
  * asynchronously in the background, racing them against user interaction. Uses
@@ -236,15 +244,40 @@ function dispatchInteractivePermission(
   } = params
 
   const { resolve: resolveOnce, isResolved, claim } = createResolveOnce(resolve)
-
-  if (ctx.toolUseContext.requestDialog !== undefined) {
-    const resolver = { resolve: resolveOnce, isResolved, claim }
-    const toolDialog = findToolDialog(ctx.tool)
-    if (toolDialog !== undefined) {
+  const resolver = { resolve: resolveOnce, isResolved, claim }
+  const toolDialog = findToolDialog(ctx.tool)
+  if (toolDialog !== undefined) {
+    handleDialogPermission(params, resolver, {
+      dialog: toolDialog.dialog,
+      buildDescriptor: ({ input, permissionResult }) =>
+        toolDialog.build({
+          tool: ctx.tool,
+          input,
+          description,
+          toolUseID: ctx.toolUseID,
+          permissionResult,
+          assistantMessage: ctx.assistantMessage,
+          theme: 'dark',
+        }),
+    })
+    return
+  }
+  if (isFilePermissionTool(ctx.tool)) {
+    const toolInput = result.updatedInput ?? ctx.input
+    const filePath = getPermissionFilePath(ctx.tool, toolInput)
+    if (filePath !== null) {
+      const eligibility = getIdeDiffEligibility(
+        ctx.tool,
+        toolInput,
+        ctx.toolUseContext,
+      )
+      const permissionPromptStartTimeMs = Date.now()
+      let racers: DialogRacers | undefined
       handleDialogPermission(params, resolver, {
-        dialog: toolDialog.dialog,
-        buildDescriptor: ({ input, permissionResult }) =>
-          toolDialog.build({
+        dialog: filePermissionDialog,
+        buildDescriptor: ({ input, permissionResult }) => {
+          const path = getPermissionFilePath(ctx.tool, input) ?? filePath
+          const payload = buildFilePermissionDescriptor({
             tool: ctx.tool,
             input,
             description,
@@ -252,70 +285,67 @@ function dispatchInteractivePermission(
             permissionResult,
             assistantMessage: ctx.assistantMessage,
             theme: 'dark',
-          }),
-      })
-      return
-    }
-    if (isFilePermissionTool(ctx.tool)) {
-      const toolInput = result.updatedInput ?? ctx.input
-      const filePath = getPermissionFilePath(ctx.tool, toolInput)
-      if (filePath !== null) {
-        const eligibility = getIdeDiffEligibility(
-          ctx.tool,
-          toolInput,
-          ctx.toolUseContext,
-        )
-        const permissionPromptStartTimeMs = Date.now()
-        let racers: DialogRacers | undefined
-        handleDialogPermission(params, resolver, {
-          dialog: filePermissionDialog,
-          buildDescriptor: ({ input, permissionResult }) => {
-            const path = getPermissionFilePath(ctx.tool, input) ?? filePath
-            const payload = buildFilePermissionDescriptor({
-              tool: ctx.tool,
-              input,
-              description,
-              toolUseID: ctx.toolUseID,
-              permissionResult,
-              assistantMessage: ctx.assistantMessage,
-              theme: 'dark',
-              filePath: path,
-            })
-            // After a hook rewrote the input, the IDE diff is out of date
-            if (eligibility !== null && racers?.isReprompted() !== true) {
-              return {
-                ...payload,
-                showingDiffInIDE: true,
-                ideName: eligibility.ideName,
-              }
+            filePath: path,
+          })
+          // After a hook rewrote the input, the IDE diff is out of date
+          if (eligibility !== null && racers?.isReprompted() !== true) {
+            return {
+              ...payload,
+              showingDiffInIDE: true,
+              ideName: eligibility.ideName,
             }
-            return payload
-          },
-          unaryEvent: getFileToolUnaryEvent(ctx.tool, toolInput, filePath),
-          onRacersReady: ready => {
-            racers = ready
-            if (eligibility === null) return
-            const { closeTab } = startIdeDiffRace({
-              ctx,
-              tool: ctx.tool,
-              input: toolInput,
-              permissionResult: result,
-              permissionPromptStartTimeMs,
-              eligibility,
-              claim: resolver.claim,
-              notifyBridge: ready.notifyBridge,
-              dismissAndTeardown: ready.dismissAndTeardown,
-              resolveOnce: resolver.resolve,
-            })
-            ready.addTeardown(closeTab)
-          },
-        })
-        return
-      }
+          }
+          return payload
+        },
+        unaryEvent: getFileToolUnaryEvent(ctx.tool, toolInput, filePath),
+        onRacersReady: ready => {
+          racers = ready
+          if (eligibility === null) return
+          const { closeTab } = startIdeDiffRace({
+            ctx,
+            tool: ctx.tool,
+            input: toolInput,
+            permissionResult: result,
+            permissionPromptStartTimeMs,
+            eligibility,
+            claim: resolver.claim,
+            notifyBridge: ready.notifyBridge,
+            dismissAndTeardown: ready.dismissAndTeardown,
+            resolveOnce: resolver.resolve,
+          })
+          ready.addTeardown(closeTab)
+        },
+      })
+      return
+    }
+    handleDialogPermission(params, resolver, {
+      dialog: permissionPromptDialog,
+      buildDescriptor: ({ input, permissionResult }) =>
+        buildPermissionPromptPayload({
+          tool: ctx.tool,
+          input,
+          description,
+          toolUseID: ctx.toolUseID,
+          permissionResult,
+          assistantMessage: ctx.assistantMessage,
+          theme: 'dark',
+        }),
+    })
+    return
+  }
+  if ((ctx.tool as unknown) === BashTool) {
+    const toolInput = result.updatedInput ?? ctx.input
+    const command =
+      typeof toolInput.command === 'string' ? toolInput.command : ''
+    const sedInfo = parseSedEditCommand(command)
+    if (sedInfo !== null) {
       handleDialogPermission(params, resolver, {
-        dialog: permissionPromptDialog,
-        buildDescriptor: ({ input, permissionResult }) =>
-          buildPermissionPromptPayload({
+        dialog: filePermissionDialog,
+        buildDescriptor: ({ input, permissionResult }) => {
+          const inputCommand =
+            typeof input.command === 'string' ? input.command : ''
+          const inputSedInfo = parseSedEditCommand(inputCommand) ?? sedInfo
+          return buildSedEditPermissionDescriptor({
             tool: ctx.tool,
             input,
             description,
@@ -323,71 +353,46 @@ function dispatchInteractivePermission(
             permissionResult,
             assistantMessage: ctx.assistantMessage,
             theme: 'dark',
-          }),
+            sedInfo: inputSedInfo,
+          })
+        },
+        unaryEvent: getSedEditUnaryEvent(sedInfo.filePath),
       })
       return
     }
-    if ((ctx.tool as unknown) === BashTool) {
-      const toolInput = result.updatedInput ?? ctx.input
-      const command =
-        typeof toolInput.command === 'string' ? toolInput.command : ''
-      const sedInfo = parseSedEditCommand(command)
-      if (sedInfo !== null) {
-        handleDialogPermission(params, resolver, {
-          dialog: filePermissionDialog,
-          buildDescriptor: ({ input, permissionResult }) => {
-            const inputCommand =
-              typeof input.command === 'string' ? input.command : ''
-            const inputSedInfo = parseSedEditCommand(inputCommand) ?? sedInfo
-            return buildSedEditPermissionDescriptor({
-              tool: ctx.tool,
-              input,
-              description,
-              toolUseID: ctx.toolUseID,
-              permissionResult,
-              assistantMessage: ctx.assistantMessage,
-              theme: 'dark',
-              sedInfo: inputSedInfo,
-            })
-          },
-          unaryEvent: getSedEditUnaryEvent(sedInfo.filePath),
-        })
-        return
-      }
-      const toolPermissionContext = ctx.toolUseContext.getToolPermissionContext()
-      handleDialogPermission(params, resolver, {
-        dialog: bashPermissionDialog,
-        buildDescriptor: ({ input, permissionResult }) =>
-          buildBashPermissionPayload({
-            tool: ctx.tool,
-            input,
-            description,
-            toolUseID: ctx.toolUseID,
-            permissionResult,
-            assistantMessage: ctx.assistantMessage,
-            theme: 'dark',
-            classifierState: 'none',
-            toolPermissionContext,
-          }),
-      })
-      return
-    }
-    if (ctx.tool !== ExitPlanModeV2Tool) {
-      handleDialogPermission(params, resolver, {
-        dialog: permissionPromptDialog,
-        buildDescriptor: ({ input, permissionResult }) =>
-          buildPermissionPromptPayload({
-            tool: ctx.tool,
-            input,
-            description,
-            toolUseID: ctx.toolUseID,
-            permissionResult,
-            assistantMessage: ctx.assistantMessage,
-            theme: 'dark',
-          }),
-      })
-      return
-    }
+    const toolPermissionContext = ctx.toolUseContext.getToolPermissionContext()
+    handleDialogPermission(params, resolver, {
+      dialog: bashPermissionDialog,
+      buildDescriptor: ({ input, permissionResult }) =>
+        buildBashPermissionPayload({
+          tool: ctx.tool,
+          input,
+          description,
+          toolUseID: ctx.toolUseID,
+          permissionResult,
+          assistantMessage: ctx.assistantMessage,
+          theme: 'dark',
+          classifierState: 'none',
+          toolPermissionContext,
+        }),
+    })
+    return
+  }
+  if (ctx.tool !== ExitPlanModeV2Tool) {
+    handleDialogPermission(params, resolver, {
+      dialog: permissionPromptDialog,
+      buildDescriptor: ({ input, permissionResult }) =>
+        buildPermissionPromptPayload({
+          tool: ctx.tool,
+          input,
+          description,
+          toolUseID: ctx.toolUseID,
+          permissionResult,
+          assistantMessage: ctx.assistantMessage,
+          theme: 'dark',
+        }),
+    })
+    return
   }
 
   const permissionPromptStartTimeMs = Date.now()

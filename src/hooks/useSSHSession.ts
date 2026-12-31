@@ -7,9 +7,9 @@
  */
 
 import { useMemo } from 'react'
-import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
+import type { RequestDialog } from '../dialogs/dialogContract.js'
 import type { SSHSession } from '../ssh/createSSHSession.js'
-import type { Tool } from '../Tool.js'
+import type { Tool, ToolPermissionContext } from '../Tool.js'
 import type { Message as MessageType } from '../types/message.js'
 import type { PermissionMode } from '../types/permissions.js'
 import { gracefulShutdown } from '../utils/gracefulShutdown.js'
@@ -23,7 +23,8 @@ type UseSSHSessionProps = {
   session: SSHSession | undefined
   setMessages: React.Dispatch<React.SetStateAction<MessageType[]>>
   setIsLoading: (loading: boolean) => void
-  setToolUseConfirmQueue: React.Dispatch<React.SetStateAction<ToolUseConfirm[]>>
+  requestDialog: RequestDialog
+  toolPermissionContext: ToolPermissionContext
   tools: Tool[]
   permissionMode: PermissionMode
 }
@@ -32,7 +33,8 @@ export function useSSHSession({
   session,
   setMessages,
   setIsLoading,
-  setToolUseConfirmQueue,
+  requestDialog,
+  toolPermissionContext,
   tools,
   permissionMode,
 }: UseSSHSessionProps): RemoteSessionHookResult {
@@ -63,7 +65,8 @@ export function useSSHSession({
     adapter,
     setMessages,
     setIsLoading,
-    setToolUseConfirmQueue,
+    requestDialog,
+    toolPermissionContext,
     tools,
     permissionMode,
   })

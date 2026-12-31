@@ -40,6 +40,7 @@ type Props = {
 }
 
 export function ConfirmEnterPlanModeDialog({
+  payload,
   answer,
 }: Props): React.ReactNode {
   const toolPermissionContextMode = useAppState(
@@ -59,7 +60,11 @@ export function ConfirmEnterPlanModeDialog({
   }
 
   return (
-    <PermissionDialog color="planMode" title="Enter plan mode?">
+    <PermissionDialog
+      color="planMode"
+      title="Enter plan mode?"
+      workerBadge={payload.workerBadge}
+    >
       <Box flexDirection="column" marginTop={1} paddingX={1}>
         <Text>
           Claude wants to enter plan mode to explore and design an

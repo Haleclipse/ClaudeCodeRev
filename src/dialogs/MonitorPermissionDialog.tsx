@@ -112,7 +112,10 @@ export function MonitorPermissionDialog({
   const promptOptions: PermissionPromptOption<OptionValue>[] = options
 
   return (
-    <PermissionDialog title={MONITOR_TOOL_NAME}>
+    <PermissionDialog
+      title={MONITOR_TOOL_NAME}
+      workerBadge={payload.workerBadge}
+    >
       <Box flexDirection="column" paddingX={2} paddingY={1}>
         {payload.mcp ? (
           <Text>

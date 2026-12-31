@@ -106,7 +106,7 @@ export function WebFetchPermissionDialog({
   }, [payload.hostname, showAlwaysAllow])
 
   return (
-    <PermissionDialog title="Fetch">
+    <PermissionDialog title="Fetch" workerBadge={payload.workerBadge}>
       <Box flexDirection="column" paddingX={2} paddingY={1}>
         <Text>{payload.renderedToolUseMessage}</Text>
         <Text dimColor>{payload.description}</Text>
