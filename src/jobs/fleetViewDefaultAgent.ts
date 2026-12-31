@@ -71,6 +71,8 @@ function toFleetViewAgentEntry(agent: AgentDefinition) {
 
 export type FleetViewAgent = ReturnType<typeof toFleetViewAgentEntry>
 
+export const FLEET_VIEW_DEFAULT_AGENT = toFleetViewAgentEntry(CLAUDE_AGENT)
+
 /** The agents FleetView offers: custom ones, not built-in or plugin agents. */
 export async function listFleetViewAgents(
   cwd: string,
@@ -280,8 +282,6 @@ export async function dispatchFleetViewJob(
   else logFeatureOk('fleet_view_dispatch')
   return { ok: true, jobId: spawned.short, sessionId: newSessionId }
 }
-
-export const FLEET_VIEW_DEFAULT_AGENT = toFleetViewAgentEntry(CLAUDE_AGENT)
 
 /** A pre-warmed session of the default agent, waiting for a prompt. */
 type SpareSession = {

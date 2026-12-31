@@ -5742,13 +5742,12 @@ async function handleInitializeRequest(
     options.appendSubagentSystemPrompt = request.appendSubagentSystemPrompt
   }
   if (request.toolAliases !== undefined) {
-    const toolAliases = request.toolAliases as Record<string, string>
-    options.toolAliases = toolAliases
+    options.toolAliases = request.toolAliases
     setAppState(prev => ({
       ...prev,
       toolPermissionContext: {
         ...prev.toolPermissionContext,
-        toolAliases,
+        toolAliases: request.toolAliases as Record<string, string>,
       },
     }))
   }

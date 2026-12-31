@@ -529,13 +529,6 @@ const NAME_ATTEMPTS = 3
 const PLACEHOLDER_NAME_RE =
   /^(unspecified|untitled|unnamed)\b|^(unknown|no) (request|task|job|input)\b/
 
-// Tools that only schedule or watch, left out of the tool summary
-const SCHEDULING_TOOL_NAMES = new Set([
-  SCHEDULE_WAKEUP_TOOL_NAME,
-  CRON_CREATE_TOOL_NAME,
-  MONITOR_TOOL_NAME,
-])
-
 /** Give an unnamed job a short label that no live job is using. */
 async function nameJob(
   dir: string,
@@ -929,6 +922,13 @@ async function classifySession(
     `[classifier] ${state.prevState} · ${result.detail}${needs ? ` · needs: ${needs}` : ''}`,
   )
 }
+
+// Tools that only schedule or watch, left out of the tool summary
+const SCHEDULING_TOOL_NAMES = new Set([
+  SCHEDULE_WAKEUP_TOOL_NAME,
+  CRON_CREATE_TOOL_NAME,
+  MONITOR_TOOL_NAME,
+])
 
 /**
  * The five most called tools by name, e.g. "Bash×3, Read". The scheduling and
