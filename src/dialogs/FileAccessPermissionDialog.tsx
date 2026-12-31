@@ -208,10 +208,12 @@ export function FileAccessPermissionDialog({
 
   // The diff is open in the IDE: saving it there answers, as do these options
   if (payload.showingDiffInIDE) {
+    const ideLabel = payload.ideName ?? 'IDE'
+    const symlinkWindowTitle = `Opened changes in ${ideLabel} ⧉`
     return (
       <>
         <PermissionDialog
-          title={`Opened changes in ${payload.ideName ?? 'IDE'} ⧉`}
+          title={symlinkWindowTitle}
           subtitle={payload.subtitle}
           innerPaddingX={0}
         >
