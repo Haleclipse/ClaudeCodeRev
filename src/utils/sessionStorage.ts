@@ -100,6 +100,16 @@ import {
 } from './messages.js'
 import { sanitizePath } from './path.js'
 import {
+  clearAgentTranscriptSubdir,
+  extractTeammateTranscriptsFromTasks,
+  getAgentTranscriptPath,
+  getProjectDir,
+  getProjectsDir,
+  getTranscriptPath,
+  listSubagentIdsFromDisk,
+  setAgentTranscriptSubdir,
+} from './sessionPaths.js'
+import {
   extractJsonStringField,
   extractLastJsonStringField,
   listProjectDirCandidates,
@@ -119,6 +129,18 @@ import {
 import { replaceLoneSurrogatesInPlace } from './stringUtils.js'
 import type { ContentReplacementRecord } from './toolResultStorage.js'
 import { validateUuid } from './uuid.js'
+
+// Transitional: modules that still import these from here move to sessionPaths.js
+export {
+  clearAgentTranscriptSubdir,
+  extractTeammateTranscriptsFromTasks,
+  getAgentTranscriptPath,
+  getProjectDir,
+  getProjectsDir,
+  getTranscriptPath,
+  listSubagentIdsFromDisk,
+  setAgentTranscriptSubdir,
+}
 
 // Cache MACRO.VERSION at module level to work around bun --define bug in async contexts
 // See: https://github.com/oven-sh/bun/issues/26168
@@ -285,15 +307,6 @@ export function isEphemeralToolProgress(dataType: unknown): boolean {
   return typeof dataType === 'string' && EPHEMERAL_PROGRESS_TYPES.has(dataType)
 }
 
-export function getProjectsDir(): string {
-  return join(getClaudeConfigHomeDir(), 'projects')
-}
-
-export function getTranscriptPath(): string {
-  const projectDir = getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
-  return join(projectDir, `${getSessionId()}.jsonl`)
-}
-
 // Path of the transcript file the current Project writes to, or null when none
 // has been materialized.
 export function getMaterializedSessionFile(): string | null {
@@ -334,35 +347,6 @@ export const INDEX_BOUNDARY_SCAN_BYTES = 4096
 // lines below the first size, searched up to the second, are parsed for it.
 export const INDEX_LAST_PROMPT_SCAN_BYTES = 1024
 export const LAST_PROMPT_PREFIX_SCAN_BYTES = 64
-
-// In-memory map of agentId → subdirectory for grouping related subagent
-// transcripts (e.g. workflow runs write to subagents/workflows/<runId>/).
-// Populated before the agent runs; consulted by getAgentTranscriptPath.
-const agentTranscriptSubdirs = new Map<string, string>()
-
-export function setAgentTranscriptSubdir(
-  agentId: string,
-  subdir: string,
-): void {
-  agentTranscriptSubdirs.set(agentId, subdir)
-}
-
-export function clearAgentTranscriptSubdir(agentId: string): void {
-  agentTranscriptSubdirs.delete(agentId)
-}
-
-export function getAgentTranscriptPath(agentId: AgentId): string {
-  // Same sessionProjectDir consistency as getTranscriptPathForSession —
-  // subagent transcripts live under the session dir, so if the session
-  // transcript is at sessionProjectDir, subagent transcripts are too.
-  const projectDir = getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
-  const sessionId = getSessionId()
-  const subdir = agentTranscriptSubdirs.get(agentId)
-  const base = subdir
-    ? join(projectDir, sessionId, 'subagents', subdir)
-    : join(projectDir, sessionId, 'subagents')
-  return join(base, `agent-${agentId}.jsonl`)
-}
 
 function getAgentMetadataPath(agentId: AgentId): string {
   return getAgentTranscriptPath(agentId).replace(/\.jsonl$/, '.meta.json')
@@ -623,15 +607,6 @@ async function readSessionAliases(cwd: string): Promise<string[]> {
     return []
   }
 }
-
-// Memoized: called 12+ times per turn via hooks.ts createBaseHookInput
-// (PostToolUse path, 5×/turn) + various save* functions. Input is a cwd
-// string; homedir/env/regex are all session-invariant so the result is
-// stable for a given input. Worktree switches just change the key — no
-// cache clear needed.
-export const getProjectDir = memoize((projectDir: string): string => {
-  return join(getProjectsDir(), sanitizePath(projectDir))
-})
 
 const SESSION_ALIASES_FILENAME = '.session-aliases'
 
@@ -5600,35 +5575,6 @@ export function extractAgentIdsFromMessages(messages: Message[]): string[] {
 }
 
 /**
- * Extract teammate transcripts directly from AppState tasks.
- * In-process teammates store their messages in task.messages,
- * which is more reliable than loading from disk since each teammate turn
- * uses a random agentId for transcript storage.
- */
-export function extractTeammateTranscriptsFromTasks(tasks: {
-  [taskId: string]: {
-    type: string
-    identity?: { agentId: string }
-    messages?: Message[]
-  }
-}): { [agentId: string]: Message[] } {
-  const transcripts: { [agentId: string]: Message[] } = {}
-
-  for (const task of Object.values(tasks)) {
-    if (
-      task.type === 'in_process_teammate' &&
-      task.identity?.agentId &&
-      task.messages &&
-      task.messages.length > 0
-    ) {
-      transcripts[task.identity.agentId] = task.messages
-    }
-  }
-
-  return transcripts
-}
-
-/**
  * Load subagent transcripts for the given agent IDs
  */
 export async function loadSubagentTranscripts(
@@ -5656,28 +5602,6 @@ export async function loadSubagentTranscripts(
     }
   }
   return transcripts
-}
-
-// Globs the session's subagents dir directly — unlike AppState.tasks, this survives task eviction.
-export async function listSubagentIdsFromDisk(): Promise<string[]> {
-  const subagentsDir = join(
-    getSessionProjectDir() ?? getProjectDir(getOriginalCwd()),
-    getSessionId(),
-    'subagents',
-  )
-  let entries: Dirent[]
-  try {
-    entries = await readdir(subagentsDir, { withFileTypes: true })
-  } catch {
-    return []
-  }
-  // Filename format is the inverse of getAgentTranscriptPath() — keep in sync.
-  return entries
-    .filter(
-      d =>
-        d.isFile() && d.name.startsWith('agent-') && d.name.endsWith('.jsonl'),
-    )
-    .map(d => d.name.slice('agent-'.length, -'.jsonl'.length))
 }
 
 export async function loadAllSubagentTranscriptsFromDisk(): Promise<{
