@@ -1724,6 +1724,53 @@ export async function acquireOAuthRefreshLock(
   }
 }
 
+const LOCK_ACQUIRE_ATTEMPTS = 5
+
+/**
+ * Runs fn holding the OAuth refresh lock, with the tokens re-read under the
+ * lock. A held lock is retried after 1-2 s, up to LOCK_ACQUIRE_ATTEMPTS
+ * attempts.
+ */
+export async function withOAuthRefreshLock<T>(
+  fn: (locked: {
+    lockedTokens: OAuthTokens | null
+    lockAttempts: number
+  }) => Promise<T>,
+): Promise<T> {
+  const configDir = getClaudeConfigHomeDir()
+  await mkdir(configDir, { recursive: true })
+  let release: (() => Promise<void>) | undefined
+  let lockAttempts = 0
+  while (!release) {
+    lockAttempts++
+    try {
+      release = await acquireOAuthRefreshLock(configDir)
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ELOCKED') {
+        if (lockAttempts < LOCK_ACQUIRE_ATTEMPTS) {
+          await sleep(1000 + Math.random() * 1000)
+          continue
+        }
+        throw new Error(
+          `Lock acquisition failed after ${lockAttempts} attempts: another process is refreshing`,
+        )
+      }
+      throw error
+    }
+  }
+  try {
+    clearOAuthTokenCache()
+    const lockedTokens = await getClaudeAIOAuthTokensAsync()
+    return await fn({ lockedTokens, lockAttempts })
+  } finally {
+    try {
+      await release()
+    } catch (error) {
+      logError(error)
+    }
+  }
+}
+
 // In-flight promise for deduplicating concurrent calls
 let pendingRefreshCheck: Promise<boolean> | null = null
 
