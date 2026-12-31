@@ -19,6 +19,7 @@ import {
 } from '../../utils/teleport/environments.js'
 import {
   getCodeWebUrl,
+  getExistingGithubAuthSource,
   type ImportTokenError,
   importGithubToken,
   isSignedIn,
@@ -74,7 +75,7 @@ function errorMessage(err: ImportTokenError, codeUrl: string): string {
 
 type Step =
   | { name: 'checking' }
-  | { name: 'confirm'; token: RedactedGithubToken }
+  | { name: 'confirm'; token: RedactedGithubToken; existingOAuth: boolean }
   | { name: 'uploading' }
 
 function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
@@ -108,8 +109,15 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
           )
           return
         }
-        case 'has_gh_token':
-          setStep({ name: 'confirm', token: result.token })
+        case 'has_gh_token': {
+          const authSource = await getExistingGithubAuthSource()
+          if (cancelledRef.current) return
+          setStep({
+            name: 'confirm',
+            token: result.token,
+            existingOAuth: authSource === 'oauth',
+          })
+        }
       }
     })
     // onDone is stable across renders; intentionally not in deps.
@@ -204,9 +212,20 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
         <Text dimColor>
           Your local credentials are used to authenticate with GitHub
         </Text>
+        {step.existingOAuth && (
+          <Box marginTop={1}>
+            <Text color="warning">
+              You&apos;re already connected via the GitHub App. Continuing
+              replaces your authentication credential for Claude Code on the web.
+              Your repository access will change to reflect your local
+              token&apos;s scopes. You can reconnect the GitHub App from
+              claude.ai/settings/connectors later.
+            </Text>
+          </Box>
+        )}
       </Box>
       <ConfirmSelect
-        confirmLabel="Continue"
+        confirmLabel={step.existingOAuth ? 'Replace connection' : 'Continue'}
         cancelLabel="Cancel"
         onConfirm={() => void handleConfirm(token)}
         onCancel={handleCancel}

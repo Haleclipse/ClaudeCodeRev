@@ -97,6 +97,44 @@ export async function importGithubToken(
   }
 }
 
+/**
+ * How the organization's GitHub access for Claude Code on the web is currently
+ * authorized: `'oauth'` (the GitHub App) or `'cli_import'` (a token imported by
+ * this command). Null when not connected or the query fails.
+ */
+export async function getExistingGithubAuthSource(): Promise<
+  'oauth' | 'cli_import' | null
+> {
+  let accessToken: string, orgUUID: string
+  try {
+    ;({ accessToken, orgUUID } = await prepareApiRequest())
+  } catch {
+    return null
+  }
+
+  const url = `${getOauthConfig().BASE_API_URL}/api/oauth/organizations/${orgUUID}/sync/github/auth`
+  try {
+    const response = await axios.get<{
+      is_authenticated?: boolean
+      auth_source?: string
+    }>(url, {
+      headers: {
+        ...getOAuthHeaders(accessToken),
+        'x-organization-uuid': orgUUID,
+      },
+      timeout: 10000,
+      validateStatus: () => true,
+    })
+    if (response.status !== 200 || !response.data?.is_authenticated) return null
+    const authSource = response.data.auth_source
+    return authSource === 'oauth' || authSource === 'cli_import'
+      ? authSource
+      : null
+  } catch {
+    return null
+  }
+}
+
 /** Returns true when the user has valid Claude OAuth credentials. */
 export async function isSignedIn(): Promise<boolean> {
   try {
