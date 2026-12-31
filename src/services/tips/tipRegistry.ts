@@ -794,21 +794,29 @@ const externalTips: Tip[] = [
     id: 'goal-command-nudge',
     content: async ctx => {
       const blue = color('suggestion', ctx.theme)
-      const variant = getFeatureValue_CACHED_MAY_BE_STALE<
-        'off' | 'copy_a' | 'copy_b'
-      >('tengu_pewter_lark', 'off')
-      return variant === 'copy_b'
-        ? `Use ${blue('/goal all tests pass')} and Claude keeps going until they do. Step away and come back to a finished task.`
-        : `${blue('/goal')} keeps Claude working until a condition is met. Good for "tests pass", "build succeeds", or long refactors.`
+      const originalCopy = `Set an objective with ${blue('/goal')} — Claude keeps working until it's met`
+      // First-party API customers always get the original copy
+      if (is1PApiCustomer()) return originalCopy
+      switch (
+        getFeatureValue_CACHED_MAY_BE_STALE<
+          'off' | 'copy_orig' | 'copy_a' | 'copy_b'
+        >('tengu_pewter_lark', 'off')
+      ) {
+        case 'copy_orig':
+          return originalCopy
+        case 'copy_b':
+          return `Use ${blue('/goal all tests pass')} and Claude keeps going until they do. Step away and come back to a finished task.`
+        default:
+          return `${blue('/goal')} keeps Claude working until a condition is met. Good for "tests pass", "build succeeds", or long refactors.`
+      }
     },
     cooldownSessions: 3,
     isRelevant: async () => {
-      if (!is1PApiCustomer()) return false
+      if (is1PApiCustomer()) return true
       return (
-        getFeatureValue_CACHED_MAY_BE_STALE<'off' | 'copy_a' | 'copy_b'>(
-          'tengu_pewter_lark',
-          'off',
-        ) !== 'off'
+        getFeatureValue_CACHED_MAY_BE_STALE<
+          'off' | 'copy_orig' | 'copy_a' | 'copy_b'
+        >('tengu_pewter_lark', 'off') !== 'off'
       )
     },
   },
