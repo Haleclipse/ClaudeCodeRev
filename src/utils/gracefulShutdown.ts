@@ -670,20 +670,7 @@ export async function gracefulShutdown(
     })
   }
 
-  // Flush analytics — capped at 500ms. Previously unbounded: the 1P exporter
-  // awaits all pending axios POSTs (10s each), eating the full failsafe budget.
-  // Lost analytics on slow networks are acceptable; a hanging exit is not.
-  try {
-    const [{ shutdown1PEventLogging }, { shutdownDatadog }] =
-      await Promise.all([
-        import('../services/analytics/firstPartyEventLogger.js'),
-        import('../services/analytics/datadog.js'),
-      ])
-    const flushes = [shutdown1PEventLogging(), shutdownDatadog()]
-    await Promise.race([Promise.all(flushes), sleep(500)])
-  } catch {
-    // Ignore analytics shutdown errors
-  }
+  await flushAnalyticsSinks()
 
   if (options?.finalMessage) {
     try {
@@ -695,6 +682,23 @@ export async function gracefulShutdown(
   }
 
   forceExit(exitCode)
+}
+
+// Flush analytics — capped at 500ms. Previously unbounded: the 1P exporter
+// awaits all pending axios POSTs (10s each), eating the full failsafe budget.
+// Lost analytics on slow networks are acceptable; a hanging exit is not.
+export async function flushAnalyticsSinks(): Promise<void> {
+  try {
+    const [{ shutdown1PEventLogging }, { shutdownDatadog }] =
+      await Promise.all([
+        import('../services/analytics/firstPartyEventLogger.js'),
+        import('../services/analytics/datadog.js'),
+      ])
+    const flushes = [shutdown1PEventLogging(), shutdownDatadog()]
+    await Promise.race([Promise.all(flushes), sleep(500)])
+  } catch {
+    // Ignore analytics shutdown errors
+  }
 }
 
 class CleanupTimeoutError extends Error {

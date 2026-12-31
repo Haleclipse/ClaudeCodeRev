@@ -14,6 +14,7 @@ import {
   cleanupTerminalModes,
   emitScrollTelemetrySummary,
   claimShutdown,
+  flushAnalyticsSinks,
 } from './gracefulShutdown.js'
 import { getRelaunchCommand } from './relaunchCommand.js'
 import { getProjectDir } from './sessionPaths.js'
@@ -74,9 +75,15 @@ export async function relaunchSession(
       30000,
       'flush timeout (relaunch)',
     ).catch(() => {}),
-    withTimeout(runCleanupFunctions(), 2000, 'cleanup timeout').catch(
-      () => {},
-    ),
+    withTimeout(runCleanupFunctions(), 2000, 'cleanup timeout')
+      .catch(() => {})
+      .then(() =>
+        withTimeout(
+          flushAnalyticsSinks(),
+          1000,
+          'analytics flush timeout',
+        ).catch(() => {}),
+      ),
   ])
   options.preSpawn?.()
 
