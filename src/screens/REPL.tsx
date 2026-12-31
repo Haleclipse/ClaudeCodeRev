@@ -2910,7 +2910,25 @@ export function REPL({
         // a session without an agent name would inherit the previous session's
         // cached name and write it to the wrong transcript on first message.
         clearSessionMetadata()
-        restoreSessionMetadata(log)
+        // A fork does not take over the source session's bridge session
+        restoreSessionMetadata(
+          entrypoint === 'fork'
+            ? { ...log, bridgeSessionId: undefined, bridgeLastSeq: undefined }
+            : log,
+        )
+        // Resuming a session that had a bridge session turns Remote Control
+        // back on, unless it is already on in both directions
+        if (entrypoint !== 'fork' && log.bridgeSessionId) {
+          setAppState(prev =>
+            prev.replBridgeEnabled && !prev.replBridgeOutboundOnly
+              ? prev
+              : {
+                  ...prev,
+                  replBridgeEnabled: true,
+                  replBridgeOutboundOnly: false,
+                },
+          )
+        }
         // Resumed sessions shouldn't re-title from mid-conversation context
         // (same reasoning as the useRef seed), and the previous session's
         // Haiku title shouldn't carry over.
