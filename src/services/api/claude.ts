@@ -1213,9 +1213,9 @@ function removeOversizedImage(
 
 /**
  * Passes the SDK stream through, adding a synthetic `ping` event when no event
- * arrives for `gapMs` although bytes did (at most `maxPings` in a row), so
- * consumers can tell a quiet stream from a dead one. Without `chunkTimes`
- * (no byte watchdog) the stream is passed through unchanged.
+ * arrives for `gapMs` although bytes did (at most `maxPings` in a row).
+ * Without `chunkTimes` (no byte watchdog) the stream is passed through
+ * unchanged.
  */
 async function* withKeepalivePings(
   stream: Stream<BetaRawMessageStreamEvent>,

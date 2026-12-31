@@ -384,7 +384,8 @@ const CONTROL_CHARS_RE = /[\x00-\x08\x0E-\x1F\x7F-\x9F]/g
 
 /**
  * The job's name, else the first words of its (redacted) intent, at most 25
- * columns; without either, the template name.
+ * columns; without either, `current session` for the current session,
+ * `new session` for a `bg` job that is working, else the template name.
  */
 export function jobLabel(state: JobState, isCurrentSession = false): string {
   if (state.name) {
@@ -1316,7 +1317,7 @@ export function isSelfDriving(state: JobState): boolean {
   )
 }
 
-/** The row icon; null while busy (the spinner is drawn instead). */
+/** The row icon; null while busy or running a shell (the spinner is drawn instead). */
 export function pickIcon(
   state: JobState,
   activity: Activity | null | undefined,

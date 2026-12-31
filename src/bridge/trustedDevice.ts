@@ -29,7 +29,8 @@ import { jsonStringify } from '../utils/slowOperations.js'
  *
  * Enrollment (POST /auth/trusted_devices) is gated server-side by
  * account_session.created_at < 10min. /login enrolls; after that
- * enrollTrustedDeviceIfNeeded enrolls lazily.
+ * enrollTrustedDeviceIfNeeded enrolls lazily, and fetchRemoteCredentials
+ * re-enrolls when an untrusted_device rejection keeps the same (or no) token.
  * Token is persistent (90d rolling expiry) and stored in keychain.
  *
  * See anthropics/anthropic#274559 (spec), #310375 (B1b tenant RPCs),
@@ -179,8 +180,9 @@ export function clearTrustedDeviceToken(): void {
 
 /**
  * Enroll this device via POST /auth/trusted_devices and persist the token
- * to keychain. Best-effort — logs and returns on failure so callers
- * (post-login hooks) don't block the login flow.
+ * to keychain. Best-effort — logs and returns on failure, so callers
+ * (post-login hooks, the remote bridge retry) carry on and the login flow
+ * isn't blocked.
  *
  * The server gates enrollment on account_session.created_at < 10min, so
  * /login calls this immediately. Lazy enrollment (enrollTrustedDeviceIfNeeded)
@@ -189,8 +191,9 @@ export function clearTrustedDeviceToken(): void {
 export async function enrollTrustedDevice(): Promise<void> {
   // Lazy require — utils/auth.ts transitively pulls ~1300 modules
   // (config → file → permissions → sessionStorage → commands). Daemon callers
-  // of getTrustedDeviceToken() don't need this; only /login and lazy enrollment
-  // (enrollTrustedDeviceIfNeeded) do.
+  // of getTrustedDeviceToken() don't need this; only enrollment callers (/login,
+  // lazy enrollment via enrollTrustedDeviceIfNeeded, the remote bridge's
+  // untrusted_device retry) do.
   /* eslint-disable @typescript-eslint/no-require-imports */
   const {
     isClaudeAISubscriber,

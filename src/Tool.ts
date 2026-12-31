@@ -274,7 +274,7 @@ export type ToolUseContext = {
     f: (prev: AppState['computerUseMcpState']) => AppState['computerUseMcpState'],
   ) => void
   /** Shows a dialog and resolves with its answer. Only the REPL and print/SDK
-   * mode provide it. */
+   * mode provide it; subagent contexts reuse the parent context's. */
   requestDialog?: RequestDialog
   /**
    * Notified when a queued command's uuid is started / completed. In

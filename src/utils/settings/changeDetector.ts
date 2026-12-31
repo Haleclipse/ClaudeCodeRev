@@ -413,7 +413,10 @@ export function createSettingsChangeDetector(
 }
 
 /**
- * Collect settings file paths and their deduplicated parent directories to watch.
+ * Collect settings file paths and the paths to watch: the files' deduplicated
+ * parent directories, or on macOS the settings files themselves, with their
+ * directory too when one is missing (directories that have to be watched whole
+ * stay directories).
  * Returns all potential settings file paths for watched directories, not just those
  * that exist at init time, so that newly-created files are also detected.
  */

@@ -89,8 +89,9 @@ export function isNonCustomOpusModel(model: ModelName): boolean {
  * Priority order within this function:
  * 1. Model override during session (from /model command) - highest priority
  * 2. Model override at startup (from --model flag)
- * 3. The model recorded at startup (ANTHROPIC_MODEL or the settings model),
- *    so another session writing the user settings does not change this one
+ * 3. The model resolved at startup (--model, else the main-thread agent's
+ *    model, else ANTHROPIC_MODEL or the settings model), so another session
+ *    writing the user settings does not change this one
  * 4. ANTHROPIC_MODEL environment variable
  * 5. Settings (from user's saved settings)
  */
@@ -122,9 +123,11 @@ export function getUserSpecifiedModelSetting(): ModelSetting | undefined {
  * Model Selection Priority Order:
  * 1. Model override during session (from /model command) - highest priority
  * 2. Model override at startup (from --model flag)
- * 3. ANTHROPIC_MODEL environment variable
- * 4. Settings (from user's saved settings)
- * 5. Built-in default
+ * 3. The model resolved at startup (--model, else the main-thread agent's
+ *    model, else ANTHROPIC_MODEL or the settings model)
+ * 4. ANTHROPIC_MODEL environment variable
+ * 5. Settings (from user's saved settings)
+ * 6. Built-in default
  *
  * @returns The resolved model name to use
  */

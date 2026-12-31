@@ -96,7 +96,7 @@ type VoiceStreamMessage =
 
 // ─── Availability ──────────────────────────────────────────────────────
 
-/** Whether to ask the server to forward interim transcripts while typing. */
+/** Whether to ask the server to forward typed interim transcripts (forward_interims=typed). */
 export function isTypedInterimsEnabled(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_VOICE_FORWARD_INTERIMS_TYPED)) {
     return true

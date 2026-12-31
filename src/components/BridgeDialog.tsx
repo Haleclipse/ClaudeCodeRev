@@ -124,7 +124,8 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
   const contextSuffix =
     contextParts.length > 0 ? ' \u00b7 ' + contextParts.join(' \u00b7 ') : ''
 
-  // Footer text matches standalone bridge
+  // Idle and active footers match standalone bridge; the failed footer is the
+  // REPL one ("Run /remote-control to retry")
   const footerText = error
     ? REPL_FAILED_FOOTER_TEXT
     : displayUrl
