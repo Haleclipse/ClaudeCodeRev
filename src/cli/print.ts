@@ -715,6 +715,7 @@ export async function runHeadless(
     appendSystemPrompt: string | undefined
     planModeInstructions?: string | undefined
     appendSubagentSystemPrompt?: string | undefined
+    toolAliases?: Record<string, string> | undefined
     excludeDynamicSections?: boolean | undefined
     userSpecifiedModel: string | undefined
     fallbackModel: string | undefined
@@ -1313,6 +1314,7 @@ function runHeadlessStreaming(
     appendSystemPrompt: string | undefined
     planModeInstructions?: string | undefined
     appendSubagentSystemPrompt?: string | undefined
+    toolAliases?: Record<string, string> | undefined
     excludeDynamicSections?: boolean | undefined
     userSpecifiedModel: string | undefined
     fallbackModel: string | undefined
@@ -2849,6 +2851,7 @@ function runHeadlessStreaming(
                   appendSystemPrompt: options.appendSystemPrompt,
                   planModeInstructions: options.planModeInstructions,
                   appendSubagentSystemPrompt: options.appendSubagentSystemPrompt,
+                  toolAliases: options.toolAliases,
                   excludeDynamicSections: options.excludeDynamicSections,
                   getAppState,
                   setAppState,
@@ -3686,6 +3689,7 @@ function runHeadlessStreaming(
             options,
             agents,
             getAppState,
+            setAppState,
           )
 
           // Enable prompt suggestions in AppState when SDK consumer opts in.
@@ -5706,6 +5710,7 @@ async function handleInitializeRequest(
   },
   agents: AgentDefinition[],
   getAppState: () => AppState,
+  setAppState: (f: (prev: AppState) => AppState) => void,
 ): Promise<void> {
   if (initialized) {
     output.enqueue({
@@ -5735,6 +5740,17 @@ async function handleInitializeRequest(
   }
   if (request.appendSubagentSystemPrompt !== undefined) {
     options.appendSubagentSystemPrompt = request.appendSubagentSystemPrompt
+  }
+  if (request.toolAliases !== undefined) {
+    const toolAliases = request.toolAliases as Record<string, string>
+    options.toolAliases = toolAliases
+    setAppState(prev => ({
+      ...prev,
+      toolPermissionContext: {
+        ...prev.toolPermissionContext,
+        toolAliases,
+      },
+    }))
   }
   if (request.excludeDynamicSections !== undefined) {
     options.excludeDynamicSections = request.excludeDynamicSections
@@ -5881,6 +5897,7 @@ async function handleInitializeRequest(
       client => client.type === 'pending',
     ),
     mcpNonBlocking: getMcpConnectNonBlocking(),
+    session_mirror: !!options.sessionMirror,
   })
 
   // After the initialize message, check the auth status-
