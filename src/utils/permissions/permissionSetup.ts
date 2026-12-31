@@ -529,11 +529,14 @@ function isPermissionUpdateDestination(
 
 /**
  * Removes dangerous permissions from the in-memory context, and optionally
- * persists the removal to settings files on disk.
+ * persists the removal to settings files on disk. With includeAllSources the
+ * rules of every source are removed, not only those of sources a permission
+ * update can be written to.
  */
 export function removeDangerousPermissions(
   context: ToolPermissionContext,
   dangerousPermissions: DangerousPermissionInfo[],
+  includeAllSources = false,
 ): ToolPermissionContext {
   // Group dangerous rules by their source (destination for updates)
   const rulesBySource = new Map<
@@ -542,10 +545,10 @@ export function removeDangerousPermissions(
   >()
   for (const perm of dangerousPermissions) {
     // Skip sources that can't be persisted (flagSettings, policySettings, command)
-    if (!isPermissionUpdateDestination(perm.source)) {
+    if (!includeAllSources && !isPermissionUpdateDestination(perm.source)) {
       continue
     }
-    const destination = perm.source
+    const destination = perm.source as PermissionUpdateDestination
     const existing = rulesBySource.get(destination) || []
     existing.push(perm.ruleValue)
     rulesBySource.set(destination, existing)
@@ -599,7 +602,7 @@ export function stripDangerousPermissionsForAutoMode(
       `Ignoring dangerous permission ${permission.ruleDisplay} from ${permission.sourceDisplay} (bypasses classifier)`,
     )
   }
-  // Mirror removeDangerousPermissions' source filter so stash == what was actually removed.
+  // Every source is stashed, so stash == what was actually removed.
   // Merge into the existing stash (deduplicated) so a repeated strip keeps the
   // rules stripped earlier.
   const stripped: ToolPermissionRulesBySource = {}
@@ -611,13 +614,12 @@ export function stripDangerousPermissionsForAutoMode(
     }
   }
   for (const perm of dangerousPermissions) {
-    if (!isPermissionUpdateDestination(perm.source)) continue
     const ruleString = permissionRuleValueToString(perm.ruleValue)
     const sourceRules = (stripped[perm.source] ??= [])
     if (!sourceRules.includes(ruleString)) sourceRules.push(ruleString)
   }
   return {
-    ...removeDangerousPermissions(context, dangerousPermissions),
+    ...removeDangerousPermissions(context, dangerousPermissions, true),
     strippedDangerousRules: stripped,
   }
 }

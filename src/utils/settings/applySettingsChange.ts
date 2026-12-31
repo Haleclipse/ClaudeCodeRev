@@ -23,7 +23,7 @@ import {
 import { syncPermissionRulesFromDisk } from '../permissions/permissions.js'
 import { loadAllPermissionRulesFromDisk } from '../permissions/permissionsLoader.js'
 import { getMappedDriveRoots } from '../permissions/trustedNetworkDirectories.js'
-import { EDITABLE_SETTING_SOURCES, type SettingSource } from './constants.js'
+import { SETTING_SOURCES, type SettingSource } from './constants.js'
 import { getInitialSettings, getSettingsForSource } from './settings.js'
 
 /**
@@ -89,7 +89,7 @@ export function applySettingsChange(
     // Drop the stash for setting sources: their rules were just reloaded
     // from disk, and auto mode re-strips them (transitionPlanAutoMode)
     if (newContext.strippedDangerousRules !== undefined) {
-      const settingSources = new Set<string>(EDITABLE_SETTING_SOURCES)
+      const settingSources = new Set<string>(SETTING_SOURCES)
       const kept: NonNullable<ToolPermissionContext['strippedDangerousRules']> =
         {}
       for (const [source, rules] of Object.entries(

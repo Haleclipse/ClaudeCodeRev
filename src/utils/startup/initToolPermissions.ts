@@ -51,7 +51,7 @@ export async function initStartupToolPermissionContext(opts: {
     )
   }
 
-  if (feature('TRANSCRIPT_CLASSIFIER') && dangerousPermissions.length > 0) {
+  if (feature('TRANSCRIPT_CLASSIFIER') && opts.permissionMode === 'auto') {
     toolPermissionContext = stripDangerousPermissionsForAutoMode(
       toolPermissionContext,
     )
