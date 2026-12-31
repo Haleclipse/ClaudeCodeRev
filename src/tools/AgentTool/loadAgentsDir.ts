@@ -393,7 +393,11 @@ export const getAgentDefinitionsWithOverrides = memoize(
       // Kick off plugin agent loading concurrently with memory snapshot init —
       // loadPluginAgents is memoized and takes no args, so it's independent.
       // Join both so neither becomes a floating promise if the other throws.
-      let pluginAgentsPromise = loadPluginAgents()
+      // A failure loses only the plugin agents
+      let pluginAgentsPromise = loadPluginAgents().catch(error => {
+        logError(error)
+        return []
+      })
       if (feature('AGENT_MEMORY_SNAPSHOT') && isAutoMemoryEnabled()) {
         const [pluginAgents_] = await Promise.all([
           pluginAgentsPromise,
