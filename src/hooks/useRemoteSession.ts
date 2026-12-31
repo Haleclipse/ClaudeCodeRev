@@ -36,7 +36,6 @@ import type {
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { truncateToWidth } from '../utils/format.js'
-import { getToolPermissionDialog } from '../utils/swarm/toolPermissionDialog.js'
 import {
   type ApiMetricsEvent,
   createSystemMessage,
@@ -45,6 +44,7 @@ import {
   type StreamingToolUse,
 } from '../utils/messages.js'
 import { generateSessionTitle } from '../utils/sessionTitle.js'
+import { getToolPermissionDialog } from '../utils/swarm/toolPermissionDialog.js'
 import type { RemoteMessageContent } from '../utils/teleport/api.js'
 import {
   markSessionRead,

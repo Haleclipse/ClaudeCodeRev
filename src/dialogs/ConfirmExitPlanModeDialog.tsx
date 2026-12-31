@@ -91,9 +91,9 @@ import {
   editFileInEditor,
   editPromptInEditor,
 } from '../utils/promptEditor.js'
+import { getTranscriptPath } from '../utils/sessionPaths.js'
 import {
   getCurrentSessionTitle,
-  getTranscriptPath,
   saveAgentName,
   saveAiGeneratedTitle,
 } from '../utils/sessionStorage.js'

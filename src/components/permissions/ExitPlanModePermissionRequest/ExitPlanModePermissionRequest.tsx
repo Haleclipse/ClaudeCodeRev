@@ -23,13 +23,13 @@ import {
   setNeedsAutoModeExitAttachment,
   setNeedsPlanModeExitAttachment,
 } from '../../../bootstrap/state.js'
+import { launchUltraplan } from '../../../commands/ultraplan.js'
 import {
   autoNameSessionFromPlan,
   buildPermissionUpdates,
   buildPlanApprovalOptions,
   type ResponseValue,
 } from '../../../dialogs/ConfirmExitPlanModeDialog.js'
-import { launchUltraplan } from '../../../commands/ultraplan.js'
 import { useMainLoopModel } from '../../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
 import { Box, Text, useTimeout } from '../../../ink.js'
@@ -71,7 +71,7 @@ import {
   editFileInEditor,
   editPromptInEditor,
 } from '../../../utils/promptEditor.js'
-import { getTranscriptPath } from '../../../utils/sessionStorage.js'
+import { getTranscriptPath } from '../../../utils/sessionPaths.js'
 import { isUltraplanEnabled } from '../../../utils/ultraplan/config.js'
 import { Select } from '../../CustomSelect/index.js'
 import { DashedBox } from '../../design-system/DashedBox.js'
