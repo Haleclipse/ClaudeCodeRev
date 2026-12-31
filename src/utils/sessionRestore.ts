@@ -269,7 +269,7 @@ export function restoreAgentFromSession(
  * keep the startup mode. An explicit --permission-mode or
  * --dangerously-skip-permissions on the command line wins. plan and
  * bypassPermissions are never restored; auto only while the auto-mode gate
- * still allows it (and then auto mode is re-activated).
+ * still allows it.
  */
 async function restorePermissionModeFromSession(
   persistedMode: PermissionMode | undefined,
@@ -285,11 +285,7 @@ async function restorePermissionModeFromSession(
     const { isAutoModeGateEnabled } = await import(
       './permissions/permissionSetup.js'
     )
-    const { setAutoModeActive } = await import(
-      './permissions/autoModeState.js'
-    )
     if (!isAutoModeGateEnabled()) return
-    setAutoModeActive(true)
   }
   return mode
 }
@@ -397,6 +393,8 @@ type ResumeLoadResult = {
   prNumber?: number
   prUrl?: string
   prRepository?: string
+  bridgeSessionId?: string
+  bridgeLastSeq?: number
   turnInterruptionState?: TurnInterruptionState
 }
 
@@ -578,9 +576,17 @@ export async function processResumedConversation(
   // is re-appended on session exit. Fork doesn't take ownership of the
   // original session's worktree — a "Remove" on the fork's exit dialog
   // would delete a worktree the original session still references — so
-  // strip worktreeSession from the fork path so the cache stays unset.
+  // strip worktreeSession from the fork path so the cache stays unset. The
+  // original session's bridge session is dropped the same way.
   restoreSessionMetadata(
-    opts.forkSession ? { ...result, worktreeSession: undefined } : result,
+    opts.forkSession
+      ? {
+          ...result,
+          worktreeSession: undefined,
+          bridgeSessionId: undefined,
+          bridgeLastSeq: undefined,
+        }
+      : result,
   )
 
   if (!opts.forkSession) {
@@ -638,6 +644,31 @@ export async function processResumedConversation(
   )
   if (transcriptModel) {
     setMainLoopModelOverride(transcriptModel)
+  }
+  // Apply the restored mode as a mode transition from the startup mode, so
+  // entering or leaving auto mode strips or restores the dangerous rules
+  let restoredToolPermissionContext:
+    | AppState['toolPermissionContext']
+    | undefined
+  if (restoredPermissionMode) {
+    const { transitionPermissionMode } = await import(
+      './permissions/permissionSetup.js'
+    )
+    const startupContext = context.initialState.toolPermissionContext
+    try {
+      restoredToolPermissionContext = {
+        ...transitionPermissionMode(
+          startupContext.mode,
+          restoredPermissionMode,
+          startupContext,
+        ),
+        mode: restoredPermissionMode,
+      }
+    } catch (error) {
+      logForDebugging(
+        `[sessionRestore] transitionPermissionMode rejected restored mode '${restoredPermissionMode}': ${error}`,
+      )
+    }
   }
   const restoredAttribution = opts.includeAttribution
     ? computeRestoredAttributionState(result)
@@ -698,15 +729,22 @@ export async function processResumedConversation(
     initialState: {
       ...initialState,
       initialMessage,
+      // Resuming a session that had a bridge session turns Remote Control back
+      // on, unless it is already on in both directions
+      ...(!opts.forkSession &&
+        result.bridgeSessionId &&
+        !(
+          initialState.replBridgeEnabled && !initialState.replBridgeOutboundOnly
+        ) && {
+          replBridgeEnabled: true,
+          replBridgeOutboundOnly: false,
+        }),
       ...(resumedAgentType && { agent: resumedAgentType }),
       ...(transcriptModel && { mainLoopModel: transcriptModel }),
       ...(restoredAttribution && { attribution: restoredAttribution }),
       ...(standaloneAgentContext && { standaloneAgentContext }),
-      ...(restoredPermissionMode && {
-        toolPermissionContext: {
-          ...context.initialState.toolPermissionContext,
-          mode: restoredPermissionMode,
-        },
+      ...(restoredToolPermissionContext && {
+        toolPermissionContext: restoredToolPermissionContext,
       }),
       agentDefinitions: refreshedAgentDefs,
     },
