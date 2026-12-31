@@ -5,14 +5,14 @@
 
 import type { SpinnerMode } from '../../components/Spinner/types.js'
 import type { SDKStatus } from '../../entrypoints/agentSdkTypes.js'
-import type { CompactProgressEvent, ToolUseContext } from '../../Tool.js'
+import type { CompactProgressEvent } from '../../Tool.js'
 
 export type CompactEvent =
   | { type: 'compact_progress'; event: CompactProgressEvent }
   | {
       type: 'sdk_status'
       status: SDKStatus
-      metadata?: Parameters<NonNullable<ToolUseContext['setSDKStatus']>>[1]
+      metadata?: { compactResult?: 'success' | 'failed'; compactError?: string }
     }
   | { type: 'stream_mode'; mode: SpinnerMode }
   | { type: 'response_length'; op: 'reset' }
