@@ -20,6 +20,9 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { getCacheControl, should1hCacheTTL } from '../services/api/claude.js'
+import { MONITOR_TOOL_NAME } from '../tools/MonitorTool/prompt.js'
+import { CRON_CREATE_TOOL_NAME } from '../tools/ScheduleCronTool/prompt.js'
+import { SCHEDULE_WAKEUP_TOOL_NAME } from '../tools/ScheduleWakeupTool/prompt.js'
 import { TOOL_SEARCH_TOOL_NAME } from '../tools/ToolSearchTool/prompt.js'
 import type { PersistedWorktreeSession } from '../types/logs.js'
 import type { AssistantMessage } from '../types/message.js'
@@ -526,6 +529,13 @@ const NAME_ATTEMPTS = 3
 const PLACEHOLDER_NAME_RE =
   /^(unspecified|untitled|unnamed)\b|^(unknown|no) (request|task|job|input)\b/
 
+// Tools that only schedule or watch, left out of the tool summary
+const SCHEDULING_TOOL_NAMES = new Set([
+  SCHEDULE_WAKEUP_TOOL_NAME,
+  CRON_CREATE_TOOL_NAME,
+  MONITOR_TOOL_NAME,
+])
+
 /** Give an unnamed job a short label that no live job is using. */
 async function nameJob(
   dir: string,
@@ -920,13 +930,19 @@ async function classifySession(
   )
 }
 
-/** The five most called tools by name, e.g. "Bash×3, Read". */
+/**
+ * The five most called tools by name, e.g. "Bash×3, Read". The scheduling and
+ * watching tools are not counted.
+ */
 export function summarizeToolCalls(messages: AssistantMessage[]): string {
   const counts = new Map<string, number>()
   for (const message of messages) {
     if (Array.isArray(message.message.content)) {
       for (const block of message.message.content) {
-        if (block.type === 'tool_use')
+        if (
+          block.type === 'tool_use' &&
+          !SCHEDULING_TOOL_NAMES.has(block.name)
+        )
           counts.set(block.name, (counts.get(block.name) ?? 0) + 1)
       }
     }

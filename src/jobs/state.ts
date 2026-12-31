@@ -1,4 +1,3 @@
-import { watch } from 'fs'
 import { mkdir, readdir, readFile, stat, writeFile } from 'fs/promises'
 import { basename, dirname, join } from 'path'
 import { z } from 'zod/v4'
@@ -122,31 +121,46 @@ export function getJobShortId(): string {
 }
 
 /**
- * Call `onChange` once when the job's state.json changes. The watcher closes
- * itself after that, or after 10 seconds. Returns a function that closes it.
+ * Call `onChange` once when the job's state.json changes: its mtime is read
+ * every 200ms (-1 while unreadable) and the first reading is the baseline. The
+ * poll ends after the change, or after 10 seconds. Returns a function that
+ * stops it.
  */
 export function watchJobState(id: string, onChange: () => void): () => void {
-  try {
-    const watcher = watch(getJobDir(id), (_event, filename) => {
-      if (filename && filename !== STATE_FILE_NAME) return
-      close()
-      onChange()
-    })
-    const timer = setTimeout(close, 10_000)
-    let closed = false
-    function close(): void {
-      if (closed) return
-      closed = true
-      clearTimeout(timer)
-      try {
-        watcher.close()
-      } catch {}
+  const statePath = join(getJobDir(id), STATE_FILE_NAME)
+  let closed = false
+  let baseline = Number.NaN
+
+  function check(mtimeMs: number): void {
+    if (closed) return
+    if (Number.isNaN(baseline)) {
+      baseline = mtimeMs
+      return
     }
-    watcher.on('error', close)
-    return close
-  } catch {
-    return () => {}
+    if (mtimeMs === baseline) return
+    close()
+    onChange()
   }
+
+  function poll(): void {
+    stat(statePath).then(
+      info => check(info.mtimeMs),
+      () => check(-1),
+    )
+  }
+  poll()
+
+  const interval = setInterval(poll, 200)
+  const timer = setTimeout(close, 10_000)
+
+  function close(): void {
+    if (closed) return
+    closed = true
+    clearInterval(interval)
+    clearTimeout(timer)
+  }
+
+  return close
 }
 
 /**
