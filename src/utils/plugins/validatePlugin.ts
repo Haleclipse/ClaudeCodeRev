@@ -12,6 +12,8 @@ import {
   PluginMarketplaceEntrySchema,
   PluginMarketplaceSchema,
 } from './schemas.js'
+// Side-effect import; no visible usage.
+import './unusedPluginSkillModule.js'
 
 /**
  * Fields that belong in marketplace.json entries (PluginMarketplaceEntrySchema)

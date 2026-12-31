@@ -171,6 +171,8 @@ import {
   shouldLoadSkillsDirPlugin,
   type SkillsDirPluginCandidate,
 } from './skillsDirPlugins.js'
+// Side-effect import; no visible usage.
+import './unusedPluginSkillModule.js'
 import {
   convertDirectoryToZipInPlace,
   extractZipToDirectory,
