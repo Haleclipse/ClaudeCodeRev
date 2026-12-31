@@ -11,6 +11,7 @@ import { countMessagesTokensWithAPI } from '../../services/tokenEstimation.js'
 import { getSkillFrontmatterText } from '../../skills/loadSkillsDir.js'
 import type { Command } from '../../types/command.js'
 import type { LoadedPlugin } from '../../types/plugin.js'
+import { uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage, toError } from '../errors.js'
 import {
@@ -19,6 +20,7 @@ import {
 } from '../frontmatterParser.js'
 import { logError } from '../log.js'
 import { extractDescriptionFromMarkdown } from '../markdownConfigLoader.js'
+import { jsonParse } from '../slowOperations.js'
 import { getMarketplace } from './marketplaceManager.js'
 import {
   isDirectoryMarketplaceName,
@@ -38,6 +40,7 @@ export type PluginInventory = {
   skills: PluginComponent[]
   hooks: string[]
   mcpServers: string[]
+  lspServers: string[]
 }
 
 export type PluginTokenCost = {
@@ -66,6 +69,7 @@ export async function getPluginInventory(
       mcpServers: definition.mcpServers
         ? Object.keys(definition.mcpServers)
         : [],
+      lspServers: [],
     }
   }
 
@@ -99,7 +103,16 @@ export async function getPluginInventory(
     : await readMcpJsonServerNames(plugin.path)
   const mcpServers =
     ownServers.length > 0 ? ownServers : declaredKeys(entry?.mcpServers)
-  return { commands, agents, skills, hooks, mcpServers }
+  const ownLspServers = plugin.lspServers
+    ? Object.keys(plugin.lspServers)
+    : (await readLspJsonServerNames(plugin.path)).concat(
+        declaredKeys(plugin.manifest.lspServers),
+      )
+  const lspServers =
+    ownLspServers.length > 0
+      ? uniq(ownLspServers)
+      : declaredKeys(entry?.lspServers)
+  return { commands, agents, skills, hooks, mcpServers, lspServers }
 }
 
 /**
@@ -278,13 +291,28 @@ function declaredKeys(declared: unknown): string[] {
 async function readMcpJsonServerNames(pluginPath: string): Promise<string[]> {
   try {
     const raw = await fs.readFile(path.join(pluginPath, '.mcp.json'), 'utf-8')
-    const parsed = JSON.parse(raw)
+    const parsed = jsonParse(raw)
     if (parsed == null || typeof parsed !== 'object') return []
     const servers =
       'mcpServers' in parsed && typeof parsed.mcpServers === 'object'
         ? parsed.mcpServers
         : parsed
     return servers == null ? [] : Object.keys(servers)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Server names in the plugin's own .lsp.json: its top-level keys. Empty when
+ * the file cannot be read or parsed.
+ */
+async function readLspJsonServerNames(pluginPath: string): Promise<string[]> {
+  try {
+    const raw = await fs.readFile(path.join(pluginPath, '.lsp.json'), 'utf-8')
+    const parsed = jsonParse(raw)
+    if (parsed == null || typeof parsed !== 'object') return []
+    return Object.keys(parsed)
   } catch {
     return []
   }
@@ -315,13 +343,34 @@ async function listMarkdownFiles(
   return files
 }
 
-/** The subdirectories holding a SKILL.md. */
+/**
+ * The skill directories under `dirs`: a directory holding a SKILL.md is one
+ * skill itself, otherwise its subdirectories holding one.
+ */
 async function listSkillDirs(
   dirs: (string | undefined)[],
 ): Promise<PluginComponent[]> {
   const skills: PluginComponent[] = []
   for (const dir of dirs) {
     if (!dir) continue
+    try {
+      const skillFile = path.join(dir, 'SKILL.md')
+      if ((await fs.stat(skillFile)).isFile()) {
+        let name = ''
+        try {
+          const raw = await readFileHead(skillFile, MAX_COMPONENT_BYTES)
+          const { frontmatter } = parseFrontmatter(raw, skillFile)
+          name =
+            typeof frontmatter.name === 'string' ? frontmatter.name.trim() : ''
+        } catch {
+          // The directory name is used
+        }
+        skills.push({ name: name || path.basename(dir), path: dir })
+        continue
+      }
+    } catch {
+      // Not a skill directory itself
+    }
     let entries
     try {
       entries = await fs.readdir(dir, { withFileTypes: true })

@@ -250,6 +250,7 @@ function PluginComponentsDisplay({
     ['Skills', inventory.skills.map(s => s.name)],
     ['Hooks', inventory.hooks],
     ['MCP Servers', inventory.mcpServers],
+    ['LSP Servers', inventory.lspServers],
   ]
   const shownGroups = groups.filter(([, names]) => names.length > 0)
 

@@ -1605,22 +1605,27 @@ export async function pluginDetailsHandler(
   lines.push(`  Source: ${loaded.source}`)
   lines.push('')
   lines.push('Component inventory')
-  const groups: [string, string[]][] = [
+  // Title, names, and a note on what the group costs
+  const groups: [string, string[], string][] = [
     [
       'Skills',
       [...inventory.skills, ...inventory.commands].map(c => c.name).sort(),
+      '',
     ],
-    ['Agents', inventory.agents.map(c => c.name)],
-    ['Hooks', inventory.hooks],
-    ['MCP servers', inventory.mcpServers],
+    ['Agents', inventory.agents.map(c => c.name), ''],
+    ['Hooks', inventory.hooks, '  (harness-only — no model context cost)'],
+    [
+      'MCP servers',
+      inventory.mcpServers,
+      '  (tool schemas resolved at runtime; not counted)',
+    ],
+    [
+      'LSP servers',
+      inventory.lspServers,
+      '  (out-of-process tooling; no model context cost)',
+    ],
   ]
-  for (const [title, names] of groups) {
-    const note =
-      title === 'Hooks'
-        ? '  (harness-only — no model context cost)'
-        : title === 'MCP servers'
-          ? '  (tool schemas resolved at runtime; not counted)'
-          : ''
+  for (const [title, names, note] of groups) {
     lines.push(
       `  ${title} (${names.length})${names.length > 0 ? `  ${names.join(', ')}` : ''}${names.length > 0 ? note : ''}`,
     )
