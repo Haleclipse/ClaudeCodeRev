@@ -121,6 +121,7 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
 import { feature } from 'bun:bundle'
 import type { ClientOptions } from '@anthropic-ai/sdk'
 import {
+  APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
   APIUserAbortError,
@@ -259,13 +260,15 @@ import {
   CUSTOM_OFF_SWITCH_MESSAGE,
   getAssistantMessageFromErrorWithStatus,
   getErrorMessageIfRefusal,
+  getMediaRemovedErrorMessage,
   getRejectedThinkingType,
   isAdvisorToolResultRejected,
   isAfkModeBetaRejected,
   isCacheDiagnosisBetaRejected,
   isMidConversationSystemRejected,
   isValidAPIMessage,
-  parseImageDimensionError,
+  parseUnprocessableMediaError,
+  type UnprocessableMedia,
 } from './errors.js'
 import { isForkCachePointEnabled } from './forkCachePoint.js'
 import {
@@ -276,6 +279,10 @@ import {
   logAPISuccessAndDuration,
   type NonNullableUsage,
 } from './logging.js'
+import {
+  removeLatestBase64Blocks,
+  removeOversizedImage,
+} from './mediaBlockStrip.js'
 import {
   checkResponseForCacheBreak,
   isPromptCacheBreakDetectionEnabled,
@@ -643,7 +650,6 @@ export async function verifyApiKey(
     if (errorFromRetry instanceof CannotRetryError) {
       error = errorFromRetry.originalError
     }
-    logError(error)
     // Check for authentication error
     if (
       error instanceof Error &&
@@ -651,8 +657,24 @@ export async function verifyApiKey(
         '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
       )
     ) {
+      logForDebugging(`API key verification failed: ${errorMessage(error)}`, {
+        level: 'error',
+      })
       logFeatureBad('api_key_verify', 'invalid_key')
       return false
+    }
+    // Connection errors and 4xx responses are expected failures
+    if (
+      error instanceof APIConnectionError ||
+      (error instanceof APIError &&
+        error.status != null &&
+        error.status < 500)
+    ) {
+      logForDebugging(`API key verification failed: ${errorMessage(error)}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error)
     }
     logFeatureBad('api_key_verify', 'network_error')
     throw error
@@ -777,6 +799,9 @@ export type Options = {
   fetchOverride?: ClientOptions['fetch']
   enablePromptCaching?: boolean
   skipCacheWrite?: boolean
+  /** The caller recovers from a prompt-too-long error: it is not reported as
+   * an API error */
+  promptTooLongIsHandled?: boolean
   /**
    * Message a forked context ends at, where the second cache breakpoint goes
    * when enabled (isForkCachePointEnabled)
@@ -1177,38 +1202,6 @@ export function stripExcessMediaItems(
           message: { ...msg.message, content: stripped },
         }
   }) as (UserMessage | AssistantMessage)[]
-}
-
-/**
- * Replaces one image of a user message with a placeholder, for retrying a
- * request the API rejected over that image's dimensions. Returns `messages`
- * unchanged when the position doesn't hold an image.
- */
-function removeOversizedImage(
-  messages: (UserMessage | AssistantMessage)[],
-  position: { messageIdx: number; contentIdx: number },
-): (UserMessage | AssistantMessage)[] {
-  const message = messages[position.messageIdx]
-  if (message?.type !== 'user' || !Array.isArray(message.message.content)) {
-    return messages
-  }
-  const block = message.message.content[position.contentIdx]
-  if (block?.type !== 'image') return messages
-  const stripped = {
-    ...message,
-    message: {
-      ...message.message,
-      content: message.message.content.map((c, i) =>
-        i === position.contentIdx
-          ? {
-              type: 'text' as const,
-              text: '[Image removed: dimensions exceeded the 2000px limit for requests with many images]',
-            }
-          : c,
-      ),
-    },
-  }
-  return messages.map((m, i) => (i === position.messageIdx ? stripped : m))
 }
 
 /**
@@ -2133,6 +2126,11 @@ async function* queryModel(
   >['cache_miss_reason']
   let isFastModeRequest = isFastMode // Keep separate state as it may change if falling back
   let isAdvisorInProgress = false
+  // Media removed to get the request through, noted once it does: the kind and
+  // the API's error message
+  const removedMediaNotices = new Map<UnprocessableMedia['kind'], string>()
+  const MAX_LATEST_MEDIA_REMOVALS = 3
+  const latestMediaRemovals = { value: 0 }
 
   try {
     queryCheckpoint('query_client_creation_start')
@@ -2262,21 +2260,63 @@ async function* queryModel(
             return 'retry:advisor-strip'
           }
           {
-            const imageError = parseImageDimensionError(error)
-            if (imageError) {
-              const stripped = removeOversizedImage(messagesForAPI, imageError)
-              if (stripped !== messagesForAPI) {
-                messagesForAPI = stripped
+            const media = parseUnprocessableMediaError(error)
+            if (media) {
+              const apiErrorMessage =
+                error instanceof Error ? error.message : String(error)
+              if (
+                media.messageIdx !== undefined &&
+                media.contentIdx !== undefined
+              ) {
+                const stripped = removeOversizedImage(
+                  messagesForAPI,
+                  {
+                    messageIdx: media.messageIdx,
+                    contentIdx: media.contentIdx,
+                    kind: media.kind,
+                  },
+                  apiErrorMessage,
+                )
+                if (stripped !== messagesForAPI) {
+                  messagesForAPI = stripped
+                  consumedCacheEdits = null
+                  removedMediaNotices.set(media.kind, apiErrorMessage)
+                  logForDebugging(
+                    `Removed unprocessable ${media.kind} at messages.${media.messageIdx}.content.${media.contentIdx}; retrying.`,
+                    { level: 'warn' },
+                  )
+                  logEvent('tengu_media_block_strip_retry', {
+                    kind: media.kind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                    message_idx: media.messageIdx,
+                    content_idx: media.contentIdx,
+                    targeted: 1,
+                  })
+                  return `retry:media-strip:${media.kind}:${media.messageIdx}.${media.contentIdx}`
+                }
+              }
+              const fallback =
+                latestMediaRemovals.value < MAX_LATEST_MEDIA_REMOVALS
+                  ? removeLatestBase64Blocks(
+                      messagesForAPI,
+                      media.kind,
+                      apiErrorMessage,
+                    )
+                  : undefined
+              if (fallback) {
+                latestMediaRemovals.value++
+                messagesForAPI = fallback.messages
                 consumedCacheEdits = null
+                removedMediaNotices.set(media.kind, apiErrorMessage)
                 logForDebugging(
-                  `Removed oversized image at messages.${imageError.messageIdx}.content.${imageError.contentIdx} (exceeded 2000px many-image limit); retrying.`,
+                  `Removed base64 ${media.kind} blocks from carrier ${fallback.carrierIdx} (API 400 had no usable path); retrying.`,
                   { level: 'warn' },
                 )
-                logEvent('tengu_image_dimension_strip_retry', {
-                  message_idx: imageError.messageIdx,
-                  content_idx: imageError.contentIdx,
+                logEvent('tengu_media_block_strip_retry', {
+                  kind: media.kind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                  targeted: 0,
+                  carrier_idx: fallback.carrierIdx,
                 })
-                return `retry:image-dimension:${imageError.messageIdx}.${imageError.contentIdx}`
+                return `retry:media-strip-latest:${media.kind}:${fallback.carrierIdx}`
               }
             }
           }
@@ -2358,6 +2398,15 @@ async function* queryModel(
       }
     } while (!e.done)
     stream = e.value as Stream<BetaRawMessageStreamEvent>
+    // The request got through: say what was removed, before any reply event
+    for (const [kind, apiErrorMessage] of removedMediaNotices) {
+      yield createAssistantAPIErrorMessage({
+        content: getMediaRemovedErrorMessage(kind),
+        error: 'invalid_request',
+        errorDetails: apiErrorMessage,
+      })
+    }
+    removedMediaNotices.clear()
     // The byte watchdog records chunk arrival times on the response
     const chunkTimes = streamResponse
       ? ((streamResponse as Response & { _chunkTimes?: { lastAt: number } })
@@ -2467,6 +2516,10 @@ async function* queryModel(
             [partialBlock] as BetaContentBlock[],
             tools,
             options.agentId,
+            {
+              requestId: streamRequestId ?? undefined,
+              messageId: partialMessage.id,
+            },
           ),
         },
         requestId: streamRequestId ?? undefined,
@@ -2765,6 +2818,10 @@ async function* queryModel(
                   [contentBlock] as BetaContentBlock[],
                   tools,
                   options.agentId,
+                  {
+                    requestId: streamRequestId ?? undefined,
+                    messageId: partialMessage.id,
+                  },
                 ),
               },
               requestId: streamRequestId ?? undefined,
@@ -2839,7 +2896,6 @@ async function* queryModel(
 
             const refusalMessage = getErrorMessageIfRefusal(
               part.delta.stop_reason,
-              options.model,
               part.delta.stop_details,
               streamRequestId,
             )
@@ -3270,6 +3326,7 @@ async function* queryModel(
             result.content,
             tools,
             options.agentId,
+            { requestId: streamRequestId ?? undefined, messageId: result.id },
           ),
         },
         requestId: streamRequestId ?? undefined,
@@ -3383,6 +3440,7 @@ async function* queryModel(
               result.content,
               tools,
               options.agentId,
+              { requestId: streamRequestId ?? undefined, messageId: result.id },
             ),
           },
           requestId: streamRequestId ?? undefined,
@@ -3462,6 +3520,7 @@ async function* queryModel(
             options.spawnedBySkill,
             options.activeSkill,
           ),
+          promptTooLongIsHandled: options.promptTooLongIsHandled,
         })
 
         yield getAssistantMessageFromErrorWithStatus(error, errorModel, {
@@ -3529,6 +3588,7 @@ async function* queryModel(
           options.spawnedBySkill,
           options.activeSkill,
         ),
+        promptTooLongIsHandled: options.promptTooLongIsHandled,
       })
 
       options.connection?.push({ type: 'failed', error: toError(error) })

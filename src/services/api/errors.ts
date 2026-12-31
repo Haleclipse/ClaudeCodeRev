@@ -125,53 +125,100 @@ export function getPromptTooLongTokenGap(
   return gap > 0 ? gap : undefined
 }
 
+// Lowercased substrings of the API's 400 messages about images / PDFs it
+// could not process
+const UNPROCESSABLE_IMAGE_PHRASES = [
+  'could not process image',
+  'image exceeds',
+  'image dimensions exceed',
+  'image does not match the provided media type',
+  'image cannot be empty',
+  'exceeds api limit',
+  'unable to resize image',
+  'unable to compress image',
+  'image file is empty',
+]
+const UNPROCESSABLE_PDF_PHRASES = [
+  'could not process pdf',
+  'pdf pages',
+  'the pdf specified was not valid',
+  'the pdf specified is password protected',
+  'pdf cannot be empty',
+  'too much media',
+]
+
+/** The media an API error message names, with its position when it gives one */
+export type UnprocessableMedia = {
+  messageIdx?: number
+  contentIdx?: number
+  kind: 'image' | 'document'
+}
+
+export function parseUnprocessableMedia(
+  message: string,
+): UnprocessableMedia | undefined {
+  const match = message.match(
+    /messages[.[](\d+)[\].]+content[.[](\d+)[\].]+(?:tool_result[.[]content[.[]\d+[\].]+)?(image|document|pdf)/,
+  )
+  if (match) {
+    return {
+      messageIdx: Number(match[1]),
+      contentIdx: Number(match[2]),
+      kind: match[3] === 'image' ? 'image' : 'document',
+    }
+  }
+  const lowerMessage = message.toLowerCase()
+  if (UNPROCESSABLE_IMAGE_PHRASES.some(p => lowerMessage.includes(p))) {
+    return { kind: 'image' }
+  }
+  if (UNPROCESSABLE_PDF_PHRASES.some(p => lowerMessage.includes(p))) {
+    return { kind: 'document' }
+  }
+  return
+}
+
+/** parseUnprocessableMedia for a 400 API error; undefined for anything else */
+export function parseUnprocessableMediaError(
+  error: unknown,
+): UnprocessableMedia | undefined {
+  if (!(error instanceof APIError) || error.status !== 400) return
+  return parseUnprocessableMedia(error.message)
+}
+
 /**
- * Is this raw API error text a media-size rejection that stripImagesFromMessages
+ * The media types an API error says to leave out of later requests: both for
+ * a request too large or with too much media, else the one it names
+ */
+export function getRejectedMediaTypes(
+  message: string,
+): Set<string> | undefined {
+  if (
+    message.includes('request_too_large') ||
+    message.toLowerCase().includes('too much media')
+  ) {
+    return new Set(['document', 'image'])
+  }
+  const media = parseUnprocessableMedia(message)
+  return media ? new Set([media.kind]) : undefined
+}
+
+/**
+ * Is this raw API error text a media rejection that stripImagesFromMessages
  * can fix? Reactive compact's summarize retry uses this to decide whether to
  * strip and retry (media error) or bail (anything else).
- *
- * Patterns MUST stay in sync with the getAssistantMessageFromError branches
- * that populate errorDetails (~L523 PDF, ~L560 image, ~L573 many-image, and
- * the 413 branch's "request_too_large: " prefix) and the classifyAPIError
- * branches (~L929-946). The closed loop: errorDetails is
- * only set after those branches already matched these same substrings, so
- * isMediaSizeError(errorDetails) is tautologically true for that path. API
- * wording drift causes graceful degradation (errorDetails stays undefined,
- * caller short-circuits), not a false negative.
  */
 export function isMediaSizeError(raw: string): boolean {
   return (
-    (raw.includes('image exceeds') && raw.includes('maximum')) ||
-    (raw.includes('image dimensions exceed') && raw.includes('many-image')) ||
-    /maximum of \d+ PDF pages/.test(raw) ||
-    raw.includes('request_too_large')
+    raw.includes('request_too_large') ||
+    parseUnprocessableMedia(raw) !== undefined
   )
 }
 
 /**
- * Position (messages.N.content.M.image) named by a 400 "dimensions exceed max
- * allowed size … pixels" error, or undefined for any other error.
- */
-export function parseImageDimensionError(
-  error: unknown,
-): { messageIdx: number; contentIdx: number } | undefined {
-  if (!(error instanceof APIError) || error.status !== 400) return
-  if (!/dimensions exceed max allowed size.*\d+ pixels/.test(error.message)) {
-    return
-  }
-  const match = error.message.match(/messages\.(\d+)\.content\.(\d+)\.image/)
-  if (!match) return
-  return {
-    messageIdx: Number(match[1]),
-    contentIdx: Number(match[2]),
-  }
-}
-
-/**
- * Message-level predicate: is this assistant message a media-size rejection?
+ * Message-level predicate: is this assistant message a media rejection?
  * Parallel to isPromptTooLongMessage. Checks errorDetails (the raw API error
- * string populated by the getAssistantMessageFromError branches at ~L523/560/573)
- * rather than content text, since media errors have per-variant content strings.
+ * string) rather than content text, since media errors have per-variant content
+ * strings.
  */
 export function isMediaSizeErrorMessage(msg: AssistantMessage): boolean {
   return (
@@ -179,6 +226,17 @@ export function isMediaSizeErrorMessage(msg: AssistantMessage): boolean {
     msg.errorDetails !== undefined &&
     isMediaSizeError(msg.errorDetails)
   )
+}
+
+/** The notice for media removed from the conversation */
+export function getMediaRemovedErrorMessage(
+  kind: UnprocessableMedia['kind'],
+): string {
+  const subject = kind === 'document' ? 'a document' : 'an image'
+  const hint = getIsNonInteractiveSession()
+    ? 'Re-read the file with a different approach if you still need it.'
+    : 'Double press esc to edit your message, or re-read the file if you still need it.'
+  return `${API_ERROR_MESSAGE_PREFIX}: ${subject} in the conversation could not be processed and was removed. ${hint}`
 }
 export const CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE = 'Credit balance is too low'
 export const INVALID_API_KEY_ERROR_MESSAGE = 'Not logged in · Please run /login'
@@ -615,6 +673,8 @@ export function getAssistantMessageFromError(
   if (error instanceof ImageSizeError || error instanceof ImageResizeError) {
     return createAssistantAPIErrorMessage({
       content: getImageTooLargeErrorMessage(),
+      error: 'invalid_request',
+      errorDetails: error.message,
     })
   }
 
@@ -738,6 +798,7 @@ export function getAssistantMessageFromError(
     return createAssistantAPIErrorMessage({
       content: getPdfPasswordProtectedErrorMessage(),
       error: 'invalid_request',
+      errorDetails: error.message,
     })
   }
 
@@ -751,6 +812,7 @@ export function getAssistantMessageFromError(
     return createAssistantAPIErrorMessage({
       content: getPdfInvalidErrorMessage(),
       error: 'invalid_request',
+      errorDetails: error.message,
     })
   }
 
@@ -763,6 +825,7 @@ export function getAssistantMessageFromError(
   ) {
     return createAssistantAPIErrorMessage({
       content: getImageTooLargeErrorMessage(),
+      error: 'invalid_request',
       errorDetails: error.message,
     })
   }
@@ -781,6 +844,18 @@ export function getAssistantMessageFromError(
       error: 'invalid_request',
       errorDetails: error.message,
     })
+  }
+
+  // Any other image or PDF the API could not process
+  {
+    const media = parseUnprocessableMediaError(error)
+    if (media && error instanceof Error) {
+      return createAssistantAPIErrorMessage({
+        content: getMediaRemovedErrorMessage(media.kind),
+        error: 'invalid_request',
+        errorDetails: error.message,
+      })
+    }
   }
 
   // Server rejected the afk-mode beta header (plan does not include auto mode)
@@ -1380,7 +1455,6 @@ export type RefusalStopDetails = {
 
 export function getErrorMessageIfRefusal(
   stopReason: BetaStopReason | null,
-  model: string,
   stopDetails?: RefusalStopDetails | null,
   requestId?: string | null,
 ): AssistantMessage | undefined {
@@ -1414,15 +1488,10 @@ export function getErrorMessageIfRefusal(
     ? 'Try rephrasing the request or attempting a different approach.'
     : 'Please double press esc to edit your last message or start a new session for Claude Code to assist with a different task.'
   const baseMessage = policyMessage + suggestion
-
-  const modelSuggestion =
-    model !== 'claude-sonnet-4-20250514'
-      ? ' If you are seeing this refusal repeatedly, try running /model claude-sonnet-4-20250514 to switch models.'
-      : ''
   const requestIdSuffix = requestId ? `\n\nRequest ID: ${requestId}` : ''
 
   const message = createAssistantAPIErrorMessage({
-    content: baseMessage + modelSuggestion + requestIdSuffix,
+    content: baseMessage + requestIdSuffix,
     error: 'invalid_request',
   })
   message.requestId = requestId ?? undefined

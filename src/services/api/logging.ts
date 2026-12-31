@@ -262,6 +262,7 @@ export function logAPIError({
   connectionSummary,
   effort,
   attribution,
+  promptTooLongIsHandled,
 }: {
   error: unknown
   model: string
@@ -288,6 +289,9 @@ export function logAPIError({
   effort?: EffortLevel
   /** Agent, skill and plugin of the request, redacted before it is logged */
   attribution?: MessageAttribution
+  /** The caller recovers from a prompt-too-long error: it is not reported
+   * as an API error */
+  promptTooLongIsHandled?: boolean
 }): void {
   const gateway = detectGateway({
     headers:
@@ -300,6 +304,8 @@ export function logAPIError({
   const status = statusCode !== undefined ? String(statusCode) : undefined
   const errorType = classifyAPIError(error)
   const telemetryQuerySource = normalizeQuerySourceForTelemetry(querySource)
+  const isHandledPromptTooLong =
+    promptTooLongIsHandled && errorType === 'prompt_too_long'
 
   // Log detailed connection error info to debug logs (visible via --debug)
   const connectionDetails = extractConnectionErrorDetails(error)
@@ -311,7 +317,9 @@ export function logAPIError({
     )
   }
 
-  const invocation = consumeInvokingRequestId()
+  const invocation = isHandledPromptTooLong
+    ? undefined
+    : consumeInvokingRequestId()
 
   if (clientRequestId) {
     logForDebugging(
@@ -320,67 +328,69 @@ export function logAPIError({
     )
   }
 
-  logError(error as Error)
-  logEvent('tengu_api_error', {
-    model: model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    error: errStr as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    status:
-      status as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    errorType:
-      errorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    ...(effort && {
-      effort_level:
-        effort as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    messageCount,
-    messageTokens,
-    durationMs,
-    durationMsIncludingRetries,
-    attempt,
-    provider: getAPIProviderForStatsig(),
-    requestId:
-      (requestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) ||
-      undefined,
-    ...(invocation && {
-      invokingRequestId:
-        invocation.invokingRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      invocationKind:
-        invocation.invocationKind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    clientRequestId:
-      (clientRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) ||
-      undefined,
-    didFallBackToNonStreaming,
-    ...(promptCategory && {
-      promptCategory:
-        promptCategory as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    ...(gateway && {
-      gateway:
-        gateway as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    ...(queryTracking && {
-      queryChainId:
-        queryTracking.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      queryDepth: queryTracking.depth,
-    }),
-    ...(telemetryQuerySource && {
-      querySource:
-        telemetryQuerySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    ...(messageClientPlatform && {
-      messageClientPlatform:
-        messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    fastMode,
-    ...(previousRequestId && {
-      previousRequestId:
-        previousRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    ...(connectionSummary && connectionSummary),
-    ...(attribution && getAnalyticsAttribution(querySource, attribution)),
-    ...getAnthropicEnvMetadata(),
-  })
+  if (!isHandledPromptTooLong) {
+    logError(error as Error)
+    logEvent('tengu_api_error', {
+      model: model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      error: errStr as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      status:
+        status as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      errorType:
+        errorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...(effort && {
+        effort_level:
+          effort as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      messageCount,
+      messageTokens,
+      durationMs,
+      durationMsIncludingRetries,
+      attempt,
+      provider: getAPIProviderForStatsig(),
+      requestId:
+        (requestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) ||
+        undefined,
+      ...(invocation && {
+        invokingRequestId:
+          invocation.invokingRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        invocationKind:
+          invocation.invocationKind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      clientRequestId:
+        (clientRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) ||
+        undefined,
+      didFallBackToNonStreaming,
+      ...(promptCategory && {
+        promptCategory:
+          promptCategory as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      ...(gateway && {
+        gateway:
+          gateway as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      ...(queryTracking && {
+        queryChainId:
+          queryTracking.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        queryDepth: queryTracking.depth,
+      }),
+      ...(telemetryQuerySource && {
+        querySource:
+          telemetryQuerySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      ...(messageClientPlatform && {
+        messageClientPlatform:
+          messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      fastMode,
+      ...(previousRequestId && {
+        previousRequestId:
+          previousRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      ...(connectionSummary && connectionSummary),
+      ...(attribution && getAnalyticsAttribution(querySource, attribution)),
+      ...getAnthropicEnvMetadata(),
+    })
+  }
 
   // Log API error event for OTLP
   void logOTelEvent('api_error', {
@@ -420,7 +430,9 @@ export function logAPIError({
   })
 
   // Log first error for teleported sessions (reliability tracking)
-  const teleportInfo = getTeleportedSessionInfo()
+  const teleportInfo = isHandledPromptTooLong
+    ? undefined
+    : getTeleportedSessionInfo()
   if (teleportInfo?.isTeleported && !teleportInfo.hasLoggedFirstMessage) {
     logEvent('tengu_teleport_first_message_error', {
       session_id:

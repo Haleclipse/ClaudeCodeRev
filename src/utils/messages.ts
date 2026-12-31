@@ -36,9 +36,11 @@ import { isAutoMemoryEnabled } from '../memdir/paths.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   getImageTooLargeErrorMessage,
+  getMediaRemovedErrorMessage,
   getPdfInvalidErrorMessage,
   getPdfPasswordProtectedErrorMessage,
   getPdfTooLargeErrorMessage,
+  getRejectedMediaTypes,
   getRequestTooLargeErrorMessage,
 } from '../services/api/errors.js'
 import { type CompactEvent, isCompactEvent } from '../services/api/loopEvents.js'
@@ -2142,6 +2144,18 @@ function sanitizeErrorToolResultContent(
 }
 
 /**
+ * The block types to strip for an API error message that keeps the raw API
+ * error; a JSON error body is left to the text lookup
+ */
+function getStripTargetsFromErrorDetails(
+  msg: AssistantMessage,
+): Set<string> | undefined {
+  if (!msg.errorDetails) return
+  if (msg.errorDetails.startsWith('{')) return
+  return getRejectedMediaTypes(msg.errorDetails)
+}
+
+/**
  * Map from synthetic API error text → block types to strip from the meta user
  * message or tool result message that preceded the error.
  */
@@ -2152,6 +2166,8 @@ function getErrorToBlockTypes(): Record<string, Set<string>> {
     [getPdfInvalidErrorMessage()]: new Set(['document']),
     [getImageTooLargeErrorMessage()]: new Set(['image']),
     [getRequestTooLargeErrorMessage()]: new Set(['document', 'image']),
+    [getMediaRemovedErrorMessage('image')]: new Set(['image']),
+    [getMediaRemovedErrorMessage('document')]: new Set(['document']),
   }
 }
 
@@ -2187,8 +2203,9 @@ export function normalizeMessagesForAPI(
   // REPL inner tool calls) and must never reach the API.
   const reorderedMessages = reorderAttachmentsForAPI(messages, true)
 
-  // Map from error text → which block types to strip from the preceding user message.
-  const errorToBlockTypes = getErrorToBlockTypes()
+  // Map from error text → which block types to strip from the preceding user
+  // message, built on first use
+  let errorToBlockTypes: Record<string, Set<string>> | undefined
 
   // Walk the reordered messages to build a targeted strip map:
   // userMessageUUID → set of block types to strip from that message.
@@ -2199,15 +2216,14 @@ export function normalizeMessagesForAPI(
       continue
     }
     // Determine which error this is
-    const errorText =
-      Array.isArray(msg.message.content) &&
+    const blockTypesToStrip =
+      getStripTargetsFromErrorDetails(msg) ??
+      (Array.isArray(msg.message.content) &&
       msg.message.content[0]?.type === 'text'
-        ? msg.message.content[0].text
-        : undefined
-    if (!errorText) {
-      continue
-    }
-    const blockTypesToStrip = errorToBlockTypes[errorText]
+        ? (errorToBlockTypes ??= getErrorToBlockTypes())[
+            msg.message.content[0].text
+          ]
+        : undefined)
     if (!blockTypesToStrip) {
       continue
     }
@@ -3008,6 +3024,8 @@ export function normalizeContentFromAPI(
   contentBlocks: BetaMessage['content'],
   tools: Tools,
   agentId?: AgentId,
+  // The response the blocks came from, for analytics and error logs
+  source?: { requestId?: string; messageId?: string },
 ): BetaMessage['content'] {
   if (!contentBlocks) {
     return []
@@ -3039,6 +3057,10 @@ export function normalizeContentFromAPI(
             logEvent('tengu_tool_input_json_parse_fail', {
               toolName: sanitizeToolNameForAnalytics(contentBlock.name),
               inputLen: contentBlock.input.length,
+              request_id: (source?.requestId ??
+                'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              messageID: (source?.messageId ??
+                'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             })
             if (process.env.USER_TYPE === 'ant') {
               logForDebugging(
@@ -3072,7 +3094,11 @@ export function normalizeContentFromAPI(
                 agentId,
               )
             } catch (error) {
-              logError(new Error('Error normalizing tool input: ' + error))
+              logError(
+                new Error(
+                  `Error normalizing tool input (requestId=${source?.requestId ?? 'unknown'}, messageId=${source?.messageId ?? 'unknown'}): ${error}`,
+                ),
+              )
             }
           }
         }
@@ -3086,6 +3112,10 @@ export function normalizeContentFromAPI(
         if (contentBlock.text.trim().length === 0) {
           logEvent('tengu_model_whitespace_response', {
             length: contentBlock.text.length,
+            request_id: (source?.requestId ??
+              'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            messageID: (source?.messageId ??
+              'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           })
         }
         // Return the block as-is to preserve exact content for prompt caching.
