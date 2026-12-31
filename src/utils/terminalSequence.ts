@@ -14,8 +14,6 @@ type TerminalWriter = (data: string) => void
 
 type Segment = { kind: 'bel' } | { kind: 'osc'; ps: number; payload: string }
 
-const terminalWriters: TerminalWriter[] = []
-
 // Drop the C0 and C1 control characters and DEL of an OSC payload
 function stripControlCharacters(payload: string): string {
   let result = ''
@@ -90,6 +88,8 @@ export function formatTerminalSequence(sequence: string): string | null {
     )
     .join('')
 }
+
+const terminalWriters: TerminalWriter[] = []
 
 /** Adds a terminal writer on top; null removes them all. */
 export function pushTerminalWriter(writer: TerminalWriter | null): void {

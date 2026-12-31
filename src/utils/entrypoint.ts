@@ -20,13 +20,6 @@ const KNOWN_ENTRYPOINTS = new Set([
   'ssh-remote',
 ])
 
-// Entrypoints whose host injects the session's credentials and environment
-const HOST_MANAGED_ENTRYPOINTS = new Set([
-  'claude-desktop',
-  'claude-desktop-3p',
-  'local-agent',
-])
-
 /** CLAUDE_CODE_ENTRYPOINT, when it is one of the known entrypoints */
 export function getKnownEntrypoint(): string | undefined {
   const entrypoint = process.env.CLAUDE_CODE_ENTRYPOINT
@@ -34,6 +27,13 @@ export function getKnownEntrypoint(): string | undefined {
     ? entrypoint
     : undefined
 }
+
+// Entrypoints whose host injects the session's credentials and environment
+const HOST_MANAGED_ENTRYPOINTS = new Set([
+  'claude-desktop',
+  'claude-desktop-3p',
+  'local-agent',
+])
 
 /** Whether a host such as Claude Desktop manages the session. */
 export function isHostManagedEntrypoint(): boolean {
