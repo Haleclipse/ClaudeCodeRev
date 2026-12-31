@@ -1,6 +1,5 @@
 /**
- * Public entry of the Agent SDK: query(), startup(), the session helpers and
- * the V2 session API.
+ * Public entry of the Agent SDK: query(), startup() and the session helpers.
  */
 
 import type {
@@ -8,8 +7,6 @@ import type {
   Options,
   ResolvedSettings,
   ResolveSettingsOptions,
-  SDKResultMessage,
-  SDKSessionOptions,
   SDKUserMessage,
   SessionKey,
   SessionStore,
@@ -41,7 +38,6 @@ import {
   MAX_PENDING_ENTRIES,
   TranscriptMirrorBatcher,
 } from '../core/TranscriptMirrorBatcher.js'
-import { createSession, resumeSession } from '../core/Session.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import {
   getSessionMessagesFromEntries,
@@ -819,30 +815,6 @@ export async function startup({
     await removed
     throw error
   }
-}
-
-export function unstable_v2_createSession(options: SDKSessionOptions) {
-  return createSession(options)
-}
-
-export function unstable_v2_resumeSession(
-  sessionId: string,
-  options: SDKSessionOptions,
-) {
-  return resumeSession(sessionId, options)
-}
-
-/** One-shot V2 session: send a message and return its result */
-export async function unstable_v2_prompt(
-  message: string,
-  options: SDKSessionOptions,
-): Promise<SDKResultMessage> {
-  await using session = createSession(options)
-  await session.send(message)
-  for await (const event of session.stream()) {
-    if (event.type === 'result') return event
-  }
-  throw new Error('Session ended without result message')
 }
 
 export async function getSessionMessages(

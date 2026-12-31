@@ -39,7 +39,6 @@ export * from './sdk/toolTypes.js'
 
 import type {
   SDKMessage,
-  SDKResultMessage,
   SDKSessionInfo,
   SDKUserMessage,
 } from './sdk/coreTypes.js'
@@ -57,8 +56,6 @@ import type {
   McpSdkServerConfigWithInstance,
   Options,
   Query,
-  SDKSession,
-  SDKSessionOptions,
   SdkMcpToolDefinition,
   SessionMessage,
   SessionMutationOptions,
@@ -127,49 +124,6 @@ export function query(_params: {
 }): Query
 export function query(): Query {
   throw new Error('query is not implemented in the SDK')
-}
-
-/**
- * V2 API - UNSTABLE
- * Create a persistent session for multi-turn conversations.
- * @alpha
- */
-export function unstable_v2_createSession(
-  _options: SDKSessionOptions,
-): SDKSession {
-  throw new Error('unstable_v2_createSession is not implemented in the SDK')
-}
-
-/**
- * V2 API - UNSTABLE
- * Resume an existing session by ID.
- * @alpha
- */
-export function unstable_v2_resumeSession(
-  _sessionId: string,
-  _options: SDKSessionOptions,
-): SDKSession {
-  throw new Error('unstable_v2_resumeSession is not implemented in the SDK')
-}
-
-// @[MODEL LAUNCH]: Update the example model ID in this docstring.
-/**
- * V2 API - UNSTABLE
- * One-shot convenience function for single prompts.
- * @alpha
- *
- * @example
- * ```typescript
- * const result = await unstable_v2_prompt("What files are here?", {
- *   model: 'claude-sonnet-4-6'
- * })
- * ```
- */
-export async function unstable_v2_prompt(
-  _message: string,
-  _options: SDKSessionOptions,
-): Promise<SDKResultMessage> {
-  throw new Error('unstable_v2_prompt is not implemented in the SDK')
 }
 
 /**

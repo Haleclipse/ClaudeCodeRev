@@ -21,8 +21,6 @@ export type {
   Options,
   Query,
   SdkMcpToolDefinition,
-  SDKSession,
-  SDKSessionOptions,
   SessionKey,
   SessionMessage,
   SessionMutationOptions,
