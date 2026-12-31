@@ -378,6 +378,10 @@ export function isCcrMirrorEnabled(): boolean {
   getAutoUploadSessionsSetting()
 }
 
+export function isPreviewHmrEnabled(): boolean {
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_bridge_vivid', false)
+}
+
 /**
  * Set the Remote Control toggle in app state (used when
  * remoteControlAtStartup changes). Turning it off leaves an outbound-only
