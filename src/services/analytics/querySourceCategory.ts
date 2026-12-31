@@ -21,6 +21,15 @@ export function getQuerySourceCategory(
   return 'auxiliary'
 }
 
+/** Whether a query belongs to the main thread; an omitted source does. */
+export function isMainThreadQuerySource(
+  querySource: QuerySource | undefined,
+): boolean {
+  return (
+    querySource === undefined || getQuerySourceCategory(querySource) === 'main'
+  )
+}
+
 /** The part before the colon of a `plugin:name` skill or agent name. */
 export function getPluginNameFromQualifiedName(
   name: string,

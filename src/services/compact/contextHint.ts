@@ -11,6 +11,7 @@ import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs
 import type { QuerySource } from '../../constants/querySource.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import { logFeatureOk } from '../analytics/featureHealth.js'
+import { isMainThreadQuerySource } from '../analytics/querySourceCategory.js'
 import {
   getContextHintTargetTokens,
   getErrorRequestId,
@@ -74,7 +75,9 @@ export async function applyHintEdits(
     querySource,
     { keepRecent: HINT_KEEP_RECENT, persist: persistClearedToolResult },
   )
-  if (!microcompactResult) resetMicrocompactState()
+  if (!microcompactResult && isMainThreadQuerySource(querySource)) {
+    resetMicrocompactState()
+  }
   const resultMessages = (
     microcompactResult ? microcompactResult.messages : messages
   ) as APIMessages
