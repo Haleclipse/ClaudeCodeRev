@@ -21,7 +21,7 @@ import { errorMessage } from '../../utils/errors.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import {
   formatInstallCount,
-  getInstallCounts,
+  getUniqueInstallCounts,
 } from '../../utils/plugins/installCounts.js'
 import {
   isPluginGloballyInstalled,
@@ -367,7 +367,7 @@ export function BrowseMarketplace({
 
         // Fetch install counts and sort by popularity
         try {
-          const counts = await getInstallCounts()
+          const counts = await getUniqueInstallCounts()
           if (cancelled) return
           setInstallCounts(counts)
 
@@ -981,6 +981,7 @@ export function BrowseMarketplace({
         const isSelectedForInstall = selectedForInstall.has(plugin.pluginId)
         const isInstalling = installingPlugins.has(plugin.pluginId)
         const isLast = visibleIndex === visiblePlugins.length - 1
+        const installCount = installCounts?.get(plugin.pluginId)
 
         return (
           <Box
@@ -1008,14 +1009,11 @@ export function BrowseMarketplace({
                   <Text dimColor> [Community Managed]</Text>
                 )}
                 <Annotation when={plugin.isInstalled}>installed</Annotation>
-                {installCounts &&
+                {installCount !== undefined &&
                   selectedMarketplace === OFFICIAL_MARKETPLACE_NAME && (
                     <Text dimColor>
                       {' · '}
-                      {formatInstallCount(
-                        installCounts.get(plugin.pluginId) ?? 0,
-                      )}{' '}
-                      installs
+                      {formatInstallCount(installCount)} installs
                     </Text>
                   )}
               </Text>

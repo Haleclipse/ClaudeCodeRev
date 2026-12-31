@@ -25,7 +25,7 @@ import { errorMessage } from '../../utils/errors.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import {
   formatInstallCount,
-  getInstallCounts,
+  getUniqueInstallCounts,
 } from '../../utils/plugins/installCounts.js'
 import {
   isPluginGloballyInstalled,
@@ -208,7 +208,7 @@ export function DiscoverPlugins({
 
         // Fetch install counts and sort by popularity
         try {
-          const counts = await getInstallCounts()
+          const counts = await getUniqueInstallCounts()
           setInstallCounts(counts)
 
           if (counts) {
@@ -821,6 +821,7 @@ export function DiscoverPlugins({
         const isSelected = selectedIndex === actualIndex
         const isSelectedForInstall = selectedForInstall.has(plugin.pluginId)
         const isInstallingThis = installingPlugins.has(plugin.pluginId)
+        const installCount = installCounts?.get(plugin.pluginId)
         const isLast = visibleIndex === visiblePlugins.length - 1
 
         return (
@@ -846,14 +847,11 @@ export function DiscoverPlugins({
                 {plugin.entry.tags?.includes('community-managed') && (
                   <Text dimColor> [Community Managed]</Text>
                 )}
-                {installCounts &&
+                {installCount !== undefined &&
                   plugin.marketplaceName === OFFICIAL_MARKETPLACE_NAME && (
                     <Text dimColor>
                       {' · '}
-                      {formatInstallCount(
-                        installCounts.get(plugin.pluginId) ?? 0,
-                      )}{' '}
-                      installs
+                      {formatInstallCount(installCount)} installs
                     </Text>
                   )}
               </Text>

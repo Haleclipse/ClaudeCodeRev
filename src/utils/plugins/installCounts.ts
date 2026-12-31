@@ -1,140 +1,114 @@
 /**
  * Plugin install counts data layer
  *
- * This module fetches and caches plugin install counts from the official
- * Claude plugins statistics repository. The cache is refreshed if older
- * than 24 hours.
+ * This module fetches and caches the official plugin catalog, which carries
+ * the per-plugin install counts. The cache is refreshed if older than 24
+ * hours.
  *
- * Cache location: ~/.claude/plugins/install-counts-cache.json
+ * Cache location: ~/.claude/plugins/plugin-catalog-cache.json
  */
 
-import axios from 'axios'
-import { randomBytes } from 'crypto'
-import { readFile, rename, unlink, writeFile } from 'fs/promises'
+import { readFile, unlink } from 'fs/promises'
 import { join } from 'path'
+import { z } from 'zod/v4'
+import { externalHttp } from '../../services/http/externalHttp.js'
+import { atomicWriteFile } from '../atomicWrite.js'
 import { logForDebugging } from '../debug.js'
-import { errorMessage, getErrnoCode } from '../errors.js'
+import { errorMessage, isENOENT } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
+import { lazySchema } from '../lazySchema.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
 import { getPluginsDirectory } from './pluginDirectories.js'
 
-const INSTALL_COUNTS_CACHE_VERSION = 1
-const INSTALL_COUNTS_CACHE_FILENAME = 'install-counts-cache.json'
-const INSTALL_COUNTS_URL =
-  'https://raw.githubusercontent.com/anthropics/claude-plugins-official/refs/heads/stats/stats/plugin-installs.json'
+const PLUGIN_CATALOG_CACHE_VERSION = 1
+const PLUGIN_CATALOG_CACHE_FILENAME = 'plugin-catalog-cache.json'
+const PLUGIN_CATALOG_URL =
+  'https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/plugin-stats/plugin-details.json'
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours in milliseconds
 
+const PluginCatalogEntrySchema = lazySchema(() =>
+  z
+    .object({
+      plugin: z.string(), // "pluginName@marketplace"
+      tokens: z.record(
+        z.string(),
+        z.object({
+          always_on: z.number(),
+          on_invoke: z.number(),
+        }),
+      ),
+      components: z.unknown(),
+      unique_installs: z.number().optional(),
+      marketplace_entry: z.record(z.string(), z.unknown()),
+    })
+    .loose(),
+)
+
+const PluginCatalogSchema = lazySchema(() =>
+  z
+    .object({
+      generated_at: z.string(),
+      installs_generated_at: z.string().optional(),
+      marketplace_sha: z.string(),
+      models: z.array(z.string()),
+      plugins: z.record(z.string(), PluginCatalogEntrySchema()),
+    })
+    .loose(),
+)
+
+const PluginCatalogCacheSchema = lazySchema(() =>
+  z.object({
+    version: z.number(),
+    fetchedAt: z.string(), // ISO timestamp
+    catalog: PluginCatalogSchema(),
+  }),
+)
+
+export type PluginCatalog = z.infer<ReturnType<typeof PluginCatalogSchema>>
+
+type PluginCatalogCache = z.infer<
+  ReturnType<typeof PluginCatalogCacheSchema>
+>
+
 /**
- * Structure of the install counts cache file
+ * Get the path to the plugin catalog cache file
  */
-type InstallCountsCache = {
-  version: number
-  fetchedAt: string // ISO timestamp
-  counts: Array<{
-    plugin: string // "pluginName@marketplace"
-    unique_installs: number
-  }>
+function getPluginCatalogCachePath(): string {
+  return join(getPluginsDirectory(), PLUGIN_CATALOG_CACHE_FILENAME)
 }
 
 /**
- * Expected structure of the GitHub stats response
- */
-type GitHubStatsResponse = {
-  plugins: Array<{
-    plugin: string
-    unique_installs: number
-  }>
-}
-
-/**
- * Get the path to the install counts cache file
- */
-function getInstallCountsCachePath(): string {
-  return join(getPluginsDirectory(), INSTALL_COUNTS_CACHE_FILENAME)
-}
-
-/**
- * Load the install counts cache from disk.
+ * Load the plugin catalog cache from disk.
  * Returns null if the file doesn't exist, is invalid, or is stale (>24h old).
  */
-async function loadInstallCountsCache(): Promise<InstallCountsCache | null> {
-  const cachePath = getInstallCountsCachePath()
-
+async function loadPluginCatalogCache(): Promise<PluginCatalogCache | null> {
   try {
-    const content = await readFile(cachePath, { encoding: 'utf-8' })
-    const parsed = jsonParse(content) as unknown
-
-    // Validate basic structure
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      !('version' in parsed) ||
-      !('fetchedAt' in parsed) ||
-      !('counts' in parsed)
-    ) {
-      logForDebugging('Install counts cache has invalid structure')
+    const content = await readFile(getPluginCatalogCachePath(), {
+      encoding: 'utf-8',
+    })
+    const parsed = PluginCatalogCacheSchema().safeParse(jsonParse(content))
+    if (!parsed.success) {
+      logForDebugging('Plugin catalog cache has invalid structure')
       return null
     }
-
-    const cache = parsed as {
-      version: unknown
-      fetchedAt: unknown
-      counts: unknown
-    }
-
-    // Validate version
-    if (cache.version !== INSTALL_COUNTS_CACHE_VERSION) {
+    const cache = parsed.data
+    if (cache.version !== PLUGIN_CATALOG_CACHE_VERSION) {
       logForDebugging(
-        `Install counts cache version mismatch (got ${cache.version}, expected ${INSTALL_COUNTS_CACHE_VERSION})`,
+        `Plugin catalog cache version mismatch (got ${cache.version}, expected ${PLUGIN_CATALOG_CACHE_VERSION})`,
       )
       return null
     }
-
-    // Validate fetchedAt and counts
-    if (typeof cache.fetchedAt !== 'string' || !Array.isArray(cache.counts)) {
-      logForDebugging('Install counts cache has invalid structure')
-      return null
-    }
-
-    // Validate fetchedAt is a valid date
     const fetchedAt = new Date(cache.fetchedAt).getTime()
-    if (Number.isNaN(fetchedAt)) {
-      logForDebugging('Install counts cache has invalid fetchedAt timestamp')
+    if (Number.isNaN(fetchedAt) || Date.now() - fetchedAt > CACHE_TTL_MS) {
+      logForDebugging('Plugin catalog cache is stale (>24 h old)')
       return null
     }
-
-    // Validate count entries have required fields
-    const validCounts = cache.counts.every(
-      (entry): entry is { plugin: string; unique_installs: number } =>
-        typeof entry === 'object' &&
-        entry !== null &&
-        typeof entry.plugin === 'string' &&
-        typeof entry.unique_installs === 'number',
-    )
-    if (!validCounts) {
-      logForDebugging('Install counts cache has malformed entries')
-      return null
-    }
-
-    // Check if cache is stale (>24 hours old)
-    const now = Date.now()
-    if (now - fetchedAt > CACHE_TTL_MS) {
-      logForDebugging('Install counts cache is stale (>24h old)')
-      return null
-    }
-
-    // Return validated cache
-    return {
-      version: cache.version as number,
-      fetchedAt: cache.fetchedAt,
-      counts: cache.counts,
-    }
+    return cache
   } catch (error) {
-    const code = getErrnoCode(error)
-    if (code !== 'ENOENT') {
+    if (!isENOENT(error)) {
       logForDebugging(
-        `Failed to load install counts cache: ${errorMessage(error)}`,
+        `Failed to load plugin catalog cache: ${errorMessage(error)}`,
       )
     }
     return null
@@ -142,73 +116,59 @@ async function loadInstallCountsCache(): Promise<InstallCountsCache | null> {
 }
 
 /**
- * Save the install counts cache to disk atomically.
- * Uses a temp file + rename pattern to prevent corruption.
+ * Save the plugin catalog cache to disk atomically, and remove the install
+ * counts cache it replaces.
  */
-async function saveInstallCountsCache(
-  cache: InstallCountsCache,
+async function savePluginCatalogCache(
+  cache: PluginCatalogCache,
 ): Promise<void> {
-  const cachePath = getInstallCountsCachePath()
-  const tempPath = `${cachePath}.${randomBytes(8).toString('hex')}.tmp`
-
   try {
-    // Ensure the plugins directory exists
-    const pluginsDir = getPluginsDirectory()
-    await getFsImplementation().mkdir(pluginsDir)
-
-    // Write to temp file
-    const content = jsonStringify(cache, null, 2)
-    await writeFile(tempPath, content, {
-      encoding: 'utf-8',
-      mode: 0o600,
-    })
-
-    // Atomic rename
-    await rename(tempPath, cachePath)
-    logForDebugging('Install counts cache saved successfully')
+    await getFsImplementation().mkdir(getPluginsDirectory())
+    await atomicWriteFile(
+      getPluginCatalogCachePath(),
+      jsonStringify(cache),
+      0o600,
+    )
+    await unlink(
+      join(getPluginsDirectory(), 'install-counts-cache.json'),
+    ).catch(() => {})
   } catch (error) {
     logForDebugging(
-      `Failed to save install counts cache: ${errorMessage(error)}`,
+      `Failed to save plugin catalog cache: ${errorMessage(error)}`,
       { level: 'error' },
     )
-    // Clean up temp file if it exists
-    try {
-      await unlink(tempPath)
-    } catch {
-      // Ignore cleanup errors
-    }
   }
 }
 
 /**
- * Fetch install counts from GitHub stats repository
+ * Fetch the plugin catalog
  */
-async function fetchInstallCountsFromGitHub(): Promise<
-  Array<{ plugin: string; unique_installs: number }>
-> {
-  logForDebugging(`Fetching install counts from ${INSTALL_COUNTS_URL}`)
+async function fetchPluginCatalog(): Promise<PluginCatalog> {
+  logForDebugging(`Fetching plugin catalog from ${PLUGIN_CATALOG_URL}`)
 
   const started = performance.now()
   try {
-    const response = await axios.get<GitHubStatsResponse>(INSTALL_COUNTS_URL, {
+    const response = await externalHttp.get(PLUGIN_CATALOG_URL, {
       timeout: 10000,
+      maxContentLength: 5 * 1024 * 1024,
     })
 
-    if (!response.data?.plugins || !Array.isArray(response.data.plugins)) {
-      throw new Error('Invalid response format from install counts API')
+    const parsed = PluginCatalogSchema().safeParse(response.data)
+    if (!parsed.success) {
+      throw new Error('Invalid response format from plugin catalog')
     }
 
     logPluginFetch(
-      'install_counts',
-      INSTALL_COUNTS_URL,
+      'plugin_catalog',
+      PLUGIN_CATALOG_URL,
       'success',
       performance.now() - started,
     )
-    return response.data.plugins
+    return parsed.data
   } catch (error) {
     logPluginFetch(
-      'install_counts',
-      INSTALL_COUNTS_URL,
+      'plugin_catalog',
+      PLUGIN_CATALOG_URL,
       'failure',
       performance.now() - started,
       classifyFetchError(error),
@@ -218,50 +178,53 @@ async function fetchInstallCountsFromGitHub(): Promise<
 }
 
 /**
- * Get plugin install counts as a Map.
+ * Get the plugin catalog.
  * Uses cached data if available and less than 24 hours old.
- * Returns null on errors so UI can hide counts rather than show misleading zeros.
- *
- * @returns Map of plugin ID (name@marketplace) to install count, or null if unavailable
+ * Returns null on errors.
  */
-export async function getInstallCounts(): Promise<Map<string, number> | null> {
+export async function getInstallCounts(): Promise<PluginCatalog | null> {
   // Try to load from cache first
-  const cache = await loadInstallCountsCache()
+  const cache = await loadPluginCatalogCache()
   if (cache) {
-    logForDebugging('Using cached install counts')
-    logPluginFetch('install_counts', INSTALL_COUNTS_URL, 'cache_hit', 0)
-    const map = new Map<string, number>()
-    for (const entry of cache.counts) {
-      map.set(entry.plugin, entry.unique_installs)
-    }
-    return map
+    logPluginFetch('plugin_catalog', PLUGIN_CATALOG_URL, 'cache_hit', 0)
+    return cache.catalog
   }
 
-  // Cache miss or stale - fetch from GitHub
+  // Cache miss or stale
   try {
-    const counts = await fetchInstallCountsFromGitHub()
-
-    // Save to cache
-    const newCache: InstallCountsCache = {
-      version: INSTALL_COUNTS_CACHE_VERSION,
+    const catalog = await fetchPluginCatalog()
+    await savePluginCatalogCache({
+      version: PLUGIN_CATALOG_CACHE_VERSION,
       fetchedAt: new Date().toISOString(),
-      counts,
-    }
-    await saveInstallCountsCache(newCache)
-
-    // Convert to Map
-    const map = new Map<string, number>()
-    for (const entry of counts) {
-      map.set(entry.plugin, entry.unique_installs)
-    }
-    return map
+      catalog,
+    })
+    return catalog
   } catch (error) {
-    // Log error and return null so UI can hide counts
-    logForDebugging(`Failed to fetch install counts: ${errorMessage(error)}`, {
+    logForDebugging(`Failed to fetch plugin catalog: ${errorMessage(error)}`, {
       level: 'error',
     })
     return null
   }
+}
+
+/**
+ * Install count per plugin ID (name@marketplace), for the catalog entries that
+ * have one. Returns null without a catalog, so UI can hide counts rather than
+ * show misleading zeros.
+ */
+export async function getUniqueInstallCounts(): Promise<Map<
+  string,
+  number
+> | null> {
+  const catalog = await getInstallCounts()
+  if (!catalog) return null
+  const counts = new Map<string, number>()
+  for (const [pluginId, entry] of Object.entries(catalog.plugins)) {
+    if (typeof entry.unique_installs === 'number') {
+      counts.set(pluginId, entry.unique_installs)
+    }
+  }
+  return counts
 }
 
 /**

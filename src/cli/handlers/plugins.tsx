@@ -49,7 +49,7 @@ import { getMainLoopModel } from '../../utils/model/model.js'
 import { shortenHomePath } from '../../utils/path.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import { formatDependencyCountSuffix } from '../../utils/plugins/dependencyResolver.js'
-import { getInstallCounts } from '../../utils/plugins/installCounts.js'
+import { getUniqueInstallCounts } from '../../utils/plugins/installCounts.js'
 import {
   isPluginInstalled,
   loadInstalledPluginsV2,
@@ -650,7 +650,7 @@ export async function pluginListHandler(
       try {
         const [config, installCounts] = await Promise.all([
           loadKnownMarketplacesConfig(),
-          getInstallCounts(),
+          getUniqueInstallCounts(),
         ])
         const { marketplaces } =
           await loadMarketplacesWithGracefulDegradation(config)

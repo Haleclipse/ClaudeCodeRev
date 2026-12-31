@@ -7,7 +7,7 @@
  * user-hosted so we can see the GCS migration take effect and catch future
  * hot-path regressions before GitHub emails us again.
  *
- * Volume: these fire at startup (install-counts 24h-TTL)
+ * Volume: these fire at startup (plugin catalog, 24h-TTL)
  * and on explicit user action (install/update). NOT per-interaction. Similar
  * envelope to tengu_binary_download_*.
  */
@@ -19,7 +19,7 @@ import {
 import { OFFICIAL_MARKETPLACE_NAME } from './officialMarketplace.js'
 
 export type PluginFetchSource =
-  | 'install_counts'
+  | 'plugin_catalog'
   | 'marketplace_clone'
   | 'marketplace_pull'
   | 'marketplace_url'
@@ -88,7 +88,10 @@ export function logPluginFetch(
   logEvent('tengu_plugin_remote_fetch', {
     source: source as SafeString,
     host: (urlOrSpec ? extractHost(urlOrSpec) : 'unknown') as SafeString,
-    is_official: urlOrSpec ? isOfficialRepo(urlOrSpec) : false,
+    // The plugin catalog's address does not name the official repo
+    is_official:
+      source === 'plugin_catalog' ||
+      (urlOrSpec ? isOfficialRepo(urlOrSpec) : false),
     outcome: outcome as SafeString,
     duration_ms: Math.round(durationMs),
     ...(errorKind && { error_kind: errorKind as SafeString }),
@@ -125,7 +128,7 @@ export function classifyFetchError(error: unknown): string {
   if (/403|401|authentication|permission denied/i.test(msg)) return 'auth'
   if (/404|not found|repository not found/i.test(msg)) return 'not_found'
   if (/certificate|SSL|TLS|unable to get local issuer/i.test(msg)) return 'tls'
-  // Schema validation throws "Invalid response format" (install_counts) —
+  // Schema validation throws "Invalid response format" (plugin_catalog) —
   // distinguish from true unknowns so the dashboard can
   // see "server sent garbage" separately.
   if (/Invalid response format|Invalid marketplace schema/i.test(msg)) {
