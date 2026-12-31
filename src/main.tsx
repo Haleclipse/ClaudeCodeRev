@@ -62,7 +62,10 @@ import {
 } from './cli/agentsDispatchArgs.js'
 import { cliError, cliWarn } from './cli/exit.js'
 import { validateSdkUrlHost } from './cli/sdkUrlGuard.js'
-import { resolveFallbackModelOption } from './cli/startupOptions.js'
+import {
+  resolveFallbackModelOption,
+  resolveSystemPromptOptions,
+} from './cli/startupOptions.js'
 import { TREE_CHARS } from './constants/figures.js'
 import { getOauthConfig } from './constants/oauth.js'
 import { getRemoteSessionUrl } from './constants/product.js'
@@ -353,7 +356,6 @@ import {
 import { eagerLoadSettings } from './utils/settings/loadFlagSettings.js'
 import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js'
 import {
-  getPolicyHelperAppendSystemPrompt,
   hasPolicyHelperOutput,
   loadPolicyHelper,
   policyHelperRefreshed,
@@ -2305,7 +2307,7 @@ async function run(): Promise<CommanderCommand> {
       }
 
       // Handle system prompt options
-      let systemPrompt = options.systemPrompt
+      let cliSystemPrompt = options.systemPrompt
       if (options.systemPromptFile) {
         if (options.systemPrompt) {
           return cliError('Error: Cannot use both --system-prompt and --system-prompt-file. Please use only one.')
@@ -2313,7 +2315,7 @@ async function run(): Promise<CommanderCommand> {
 
         try {
           const filePath = resolve(options.systemPromptFile)
-          systemPrompt = readFileSync(filePath, 'utf8')
+          cliSystemPrompt = readFileSync(filePath, 'utf8')
         } catch (error) {
           const code = getErrnoCode(error)
           if (code === 'ENOENT') {
@@ -2324,7 +2326,7 @@ async function run(): Promise<CommanderCommand> {
       }
 
       // Handle append system prompt options
-      let appendSystemPrompt = options.appendSystemPrompt
+      let cliAppendSystemPrompt = options.appendSystemPrompt
       if (options.appendSystemPromptFile) {
         if (options.appendSystemPrompt) {
           return cliError('Error: Cannot use both --append-system-prompt and --append-system-prompt-file. Please use only one.')
@@ -2332,7 +2334,7 @@ async function run(): Promise<CommanderCommand> {
 
         try {
           const filePath = resolve(options.appendSystemPromptFile)
-          appendSystemPrompt = readFileSync(filePath, 'utf8')
+          cliAppendSystemPrompt = readFileSync(filePath, 'utf8')
         } catch (error) {
           const code = getErrnoCode(error)
           if (code === 'ENOENT') {
@@ -2343,12 +2345,14 @@ async function run(): Promise<CommanderCommand> {
       }
 
       // The policyHelper's appendSystemPrompt follows the command line one
-      const helperSystemPrompt = getPolicyHelperAppendSystemPrompt()
-      if (helperSystemPrompt) {
-        appendSystemPrompt = appendSystemPrompt
-          ? `${appendSystemPrompt}\n\n${helperSystemPrompt}`
-          : helperSystemPrompt
-      }
+      let { systemPrompt, appendSystemPrompt } = resolveSystemPromptOptions({
+        cli: {
+          systemPrompt: cliSystemPrompt,
+          appendSystemPrompt: cliAppendSystemPrompt,
+        },
+        env: process.env,
+        settings: getInitialSettings(),
+      })
 
       // Add teammate-specific system prompt addendum for tmux teammates
       if (
