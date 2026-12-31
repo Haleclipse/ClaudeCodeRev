@@ -11,18 +11,6 @@ import type {
   Settings,
 } from '@anthropic-ai/claude-agent-sdk'
 import { resolve } from 'path'
-import {
-  getAllowedSettingSources,
-  getFlagSettingsInline,
-  getFlagSettingsPath,
-  getOriginalCwd,
-  getParentManagedSettings,
-  setAllowedSettingSources,
-  setFlagSettingsInline,
-  setFlagSettingsPath,
-  setOriginalCwd,
-  setParentManagedSettings,
-} from '../../bootstrap/state.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import type { SettingSource } from '../../utils/settings/constants.js'
 import {
@@ -93,38 +81,30 @@ export function filterEscalatingDefaultMode(
 
 /**
  * Loads the settings the CLI would see for `options`, without running the
- * policyHelper. The global state it sets for the read is restored afterwards.
+ * policyHelper. The reads take `options` as their dependencies and leave the
+ * global state alone.
  */
 export async function resolveSettings(
   options: ResolveSettingsOptions = {},
 ): Promise<ResolvedSettings> {
   await ensureMdmSettingsLoaded()
-  const originalCwd = getOriginalCwd()
-  const allowedSettingSources = getAllowedSettingSources()
-  const parentManagedSettings = getParentManagedSettings()
-  const flagSettingsInline = getFlagSettingsInline()
-  const flagSettingsPath = getFlagSettingsPath()
-  try {
-    setOriginalCwd(resolve(options.cwd ?? getFsImplementation().cwd()))
-    setAllowedSettingSources(
-      (options.settingSources ?? DEFAULT_SOURCES).map(
-        name => SOURCE_BY_NAME[name],
-      ),
-    )
-    setParentManagedSettings(
+  const deps: SettingsDeps = {
+    cwd: resolve(options.cwd ?? getFsImplementation().cwd()),
+    allowedSources: (options.settingSources ?? DEFAULT_SOURCES).map(
+      name => SOURCE_BY_NAME[name],
+    ),
+    parentManaged:
       (options.managedSettings as Record<string, unknown>) ?? null,
-    )
-    setFlagSettingsInline(null)
-    setFlagSettingsPath(undefined)
-
-    const deps: SettingsDeps = {
-      mdm: getMdmSettings,
-      hkcu: getHkcuSettings,
-      wslInherits: getWslInheritsWindowsSettings,
-      ...(options.serverManagedSettings !== undefined && {
-        remote: () => options.serverManagedSettings as SettingsJson,
-      }),
-    }
+    flagInline: null,
+    flagPath: undefined,
+    mdm: getMdmSettings,
+    hkcu: getHkcuSettings,
+    wslInherits: getWslInheritsWindowsSettings,
+    ...(options.serverManagedSettings !== undefined && {
+      remote: () => options.serverManagedSettings as SettingsJson,
+    }),
+  }
+  try {
     const { effective, sources } = getSettingsWithSources(deps)
     const policyOrigin = getPolicySettingsOrigin(deps) ?? undefined
     const resolvedSources = sources.map(({ source, settings }) => ({
@@ -133,7 +113,7 @@ export async function resolveSettings(
       path:
         source === 'policySettings'
           ? undefined
-          : getSettingsFilePathForSource(source),
+          : getSettingsFilePathForSource(source, deps),
       ...(source === 'policySettings' && { policyOrigin }),
     }))
     const provenance: Record<string, ProvenanceEntry> = {}
@@ -145,7 +125,7 @@ export async function resolveSettings(
           path:
             source === 'policySettings'
               ? undefined
-              : getSettingsFilePathForSource(source),
+              : getSettingsFilePathForSource(source, deps),
           ...(source === 'policySettings' && { policyOrigin }),
         }
       }
@@ -156,11 +136,6 @@ export async function resolveSettings(
       sources: resolvedSources,
     }
   } finally {
-    setOriginalCwd(originalCwd)
-    setAllowedSettingSources(allowedSettingSources)
-    setParentManagedSettings(parentManagedSettings)
-    setFlagSettingsInline(flagSettingsInline)
-    setFlagSettingsPath(flagSettingsPath)
     resetSettingsCache()
   }
 }
