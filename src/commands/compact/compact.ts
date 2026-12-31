@@ -84,9 +84,13 @@ export const call: LocalCommandCall = async (args, context) => {
       displayText: buildDisplayText(context, result.userDisplayMessage),
     }
   } catch (error) {
-    context.setSDKStatus?.(null, {
-      compactResult: 'failed',
-      compactError: error instanceof Error ? error.message : String(error),
+    context.onCompactEvent?.({
+      type: 'sdk_status',
+      status: null,
+      metadata: {
+        compactResult: 'failed',
+        compactError: error instanceof Error ? error.message : String(error),
+      },
     })
     if (abortController.signal.aborted) {
       throw new Error('Compaction canceled.')
@@ -115,11 +119,11 @@ async function compactViaReactive(
   compactionResult: CompactionResult
   displayText: string
 }> {
-  context.onCompactProgress?.({
-    type: 'hooks_start',
-    hookType: 'pre_compact',
+  context.onCompactEvent?.({
+    type: 'compact_progress',
+    event: { type: 'hooks_start', hookType: 'pre_compact' },
   })
-  context.setSDKStatus?.('compacting')
+  context.onCompactEvent?.({ type: 'sdk_status', status: 'compacting' })
   const startTime = performance.now()
   let compactError: string | undefined
   const preTokens = roughTokenCountEstimationForMessages(messages)
@@ -142,9 +146,12 @@ async function compactViaReactive(
       hookResult.newCustomInstructions,
     )
 
-    context.setStreamMode?.('requesting')
+    context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
     context.resetResponseLength?.()
-    context.onCompactProgress?.({ type: 'compact_start' })
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'compact_start' },
+    })
 
     const outcome = await summarizeForReactiveCompact(
       messages,
@@ -214,9 +221,12 @@ async function compactViaReactive(
       error instanceof Error ? error.message : 'reactive compaction failed'
     throw error
   } finally {
-    context.setStreamMode?.('requesting')
+    context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
     context.resetResponseLength?.()
-    context.onCompactProgress?.({ type: 'compact_end' })
+    context.onCompactEvent?.({
+      type: 'compact_progress',
+      event: { type: 'compact_end' },
+    })
     logCompactionOtelEvent({
       trigger: 'manual',
       success: !compactError,
@@ -225,9 +235,13 @@ async function compactViaReactive(
       postTokens,
       error: compactError,
     })
-    context.setSDKStatus?.(null, {
-      compactResult: compactError ? 'failed' : 'success',
-      ...(compactError && { compactError }),
+    context.onCompactEvent?.({
+      type: 'sdk_status',
+      status: null,
+      metadata: {
+        compactResult: compactError ? 'failed' : 'success',
+        ...(compactError && { compactError }),
+      },
     })
   }
 }
