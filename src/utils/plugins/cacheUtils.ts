@@ -87,7 +87,8 @@ export async function cleanupOrphanedPluginVersionsInBackground(): Promise<void>
   }
   try {
     const installedVersions = getInstalledVersionPaths()
-    if (!installedVersions) return
+    // With no installation recorded, every cached version would look orphaned
+    if (!installedVersions || installedVersions.size === 0) return
 
     const cachePath = getPluginCachePath()
 

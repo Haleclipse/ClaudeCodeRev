@@ -140,6 +140,7 @@ import {
   INLINE_MARKETPLACE_NAME,
   isDirectoryMarketplaceName,
   parsePluginIdentifier,
+  SKILLS_DIR_MARKETPLACE_NAME,
 } from './pluginIdentifier.js'
 import { validatePathWithinBase } from './pluginInstallationHelpers.js'
 import {
@@ -266,6 +267,11 @@ async function isPluginCacheDirPopulated(dirPath: string): Promise<boolean> {
     throw error
   }
   return entries.some(entry => !NON_CONTENT_CACHE_ENTRIES.has(entry))
+}
+
+// A version loaded from the cache is in use: drop its orphan marker
+async function removeOrphanedMarker(versionPath: string): Promise<void> {
+  await rm(join(versionPath, '.orphaned_at'), { force: true }).catch(() => {})
 }
 
 /**
@@ -602,6 +608,7 @@ export async function copyPluginToVersionedCache(
     }
   } else if (await pathExists(cachePath)) {
     if (await isPluginCacheDirPopulated(cachePath)) {
+      await removeOrphanedMarker(cachePath)
       logForDebugging(
         `Plugin ${pluginId} version ${version} already cached at ${cachePath}`,
       )
@@ -1516,7 +1523,7 @@ async function loadPluginMonitors(
     const defaultPath = join(pluginPath, 'monitors', 'monitors.json')
     if (await pathExists(defaultPath)) monitorsPath = defaultPath
   } else if (typeof monitors === 'string') {
-    const resolved = resolvePluginRelativePath(pluginPath, monitors)
+    const resolved = resolveContainedPluginPath(pluginPath, monitors)
     if (resolved === null) {
       errors.push({
         type: 'path-traversal',
@@ -1556,17 +1563,17 @@ async function loadPluginMonitors(
 
 /**
  * Resolve a manifest-relative path inside the plugin root. Returns null when
- * the result escapes the plugin directory (relative path is empty, starts
- * with "..", or is absolute); otherwise the resolved absolute path.
+ * the result escapes the plugin directory (relative path starts with "..", or
+ * is absolute); otherwise the resolved absolute path, the root included.
  */
-function resolvePluginRelativePath(
+export function resolveContainedPluginPath(
   pluginPath: string,
   relPath: string,
 ): string | null {
   const root = resolve(pluginPath)
   const fullPath = resolve(root, relPath)
   const rel = relative(root, fullPath)
-  if (rel === '' || rel.startsWith('..') || resolve(rel) === rel) return null
+  if (rel.startsWith('..') || resolve(rel) === rel) return null
   return fullPath
 }
 
@@ -1607,7 +1614,7 @@ async function validatePluginPaths(
   // Parallelize the async stat checks
   const checks = await Promise.all(
     relPaths.map(async relPath => {
-      const fullPath = resolvePluginRelativePath(pluginPath, relPath)
+      const fullPath = resolveContainedPluginPath(pluginPath, relPath)
       if (fullPath === null) {
         return { relPath, fullPath: null, exists: false, isDirectory: false }
       }
@@ -1704,7 +1711,7 @@ function declaresPathInDirectory(
   }
   const prefix = defaultDir + sep
   return paths.some(relPath => {
-    const fullPath = resolvePluginRelativePath(pluginPath, relPath)
+    const fullPath = resolveContainedPluginPath(pluginPath, relPath)
     return fullPath !== null && (fullPath + sep).startsWith(prefix)
   })
 }
@@ -1810,14 +1817,14 @@ export async function createPluginFromPath(
     ['themes', themesDirExists, 'themes', 'themes'],
   ] as const) {
     let declared: unknown
-    let manifestField: string = key
+    let manifestFields: string[] = [key]
     if (key === 'themes') {
+      declared = manifest.experimental?.themes ?? manifest.themes
+      manifestFields = []
       if (manifest.experimental?.themes) {
-        declared = manifest.experimental.themes
-        manifestField = 'experimental.themes'
-      } else {
-        declared = manifest.themes
+        manifestFields.push('experimental.themes')
       }
+      if (manifest.themes) manifestFields.push('themes')
     } else {
       declared = manifest[key]
     }
@@ -1826,7 +1833,7 @@ export async function createPluginFromPath(
     const defaultDir = join(pluginPath, dirName)
     if (declaresPathInDirectory(declared, pluginPath, defaultDir)) continue
     logForDebugging(
-      `Plugin ${manifest.name}: ${dirName}/ folder exists but is not auto-loaded because plugin.json sets "${manifestField}"`,
+      `Plugin ${manifest.name}: ${dirName}/ folder exists but is not auto-loaded because the manifest sets ${manifestFields.map(field => `"${field}"`).join(' and ')}`,
     )
     warnings.push({
       type: 'folder-shadowed-by-manifest',
@@ -1834,7 +1841,7 @@ export async function createPluginFromPath(
       plugin: manifest.name,
       component,
       folderPath: defaultDir,
-      manifestField,
+      manifestFields,
     })
   }
   if (
@@ -1884,7 +1891,7 @@ export async function createPluginFromPath(
             return { commandName, metadata, kind: 'skip' as const }
           }
           if (metadata.source) {
-            const fullPath = resolvePluginRelativePath(
+            const fullPath = resolveContainedPluginPath(
               pluginPath,
               metadata.source,
             )
@@ -1960,7 +1967,7 @@ export async function createPluginFromPath(
           if (typeof cmdPath !== 'string') {
             return { cmdPath, kind: 'invalid' as const }
           }
-          const fullPath = resolvePluginRelativePath(pluginPath, cmdPath)
+          const fullPath = resolveContainedPluginPath(pluginPath, cmdPath)
           return {
             cmdPath,
             kind: 'path' as const,
@@ -2055,8 +2062,10 @@ export async function createPluginFromPath(
       ? manifest.skills
       : [manifest.skills]
 
-    // Declared paths that are the default skills/ directory are not listed again
+    // Declared paths that are the default skills/ directory are not listed
+    // again; a skills-dir plugin also does not list its own root
     const defaultSkillsPath = resolve(skillsPath)
+    const rootPath = resolve(pluginPath)
     const validPaths = (
       await validatePluginPaths(
         skillPaths,
@@ -2069,10 +2078,25 @@ export async function createPluginFromPath(
         errors,
         true,
       )
-    ).filter(path => resolve(path) !== defaultSkillsPath)
+    ).filter(path => {
+      const resolvedPath = resolve(path)
+      if (resolvedPath === defaultSkillsPath) return false
+      if (
+        marketplace === SKILLS_DIR_MARKETPLACE_NAME &&
+        resolvedPath === rootPath
+      ) {
+        return false
+      }
+      return true
+    })
 
     if (validPaths.length > 0) {
       plugin.skillsPaths = validPaths
+    }
+  } else if (!loadSkillsDir && marketplace !== SKILLS_DIR_MARKETPLACE_NAME) {
+    // A plugin without skills/ can be a single skill: SKILL.md at its root
+    if (await pathExists(join(pluginPath, 'SKILL.md'))) {
+      plugin.skillsPaths = [pluginPath]
     }
   }
 
@@ -2179,7 +2203,7 @@ export async function createPluginFromPath(
     for (const hookSpec of manifestHooksArray) {
       if (typeof hookSpec === 'string') {
         // Path to additional hooks file
-        const hookFilePath = resolvePluginRelativePath(pluginPath, hookSpec)
+        const hookFilePath = resolveContainedPluginPath(pluginPath, hookSpec)
         if (hookFilePath === null) {
           logForDebugging(
             `Hooks file ${hookSpec} specified in manifest but escapes plugin directory for ${manifest.name}`,
@@ -2936,6 +2960,7 @@ async function loadPluginFromMarketplaceEntry(
         )
         pluginPath = zipPath
       } else if (await isPluginCacheDirPopulated(versionedPath)) {
+        await removeOrphanedMarker(versionedPath)
         logForDebugging(
           `Using versioned cached plugin ${entry.name} from ${versionedPath}`,
         )
@@ -3499,7 +3524,12 @@ async function finishLoadingPluginFromPath(
       ).filter(path => resolve(path) !== defaultSkillsPath)
 
       if (validPaths.length > 0) {
-        plugin.skillsPaths = [...(plugin.skillsPaths || []), ...validPaths]
+        // The plugin's own manifest may already list one of them
+        const known = new Set((plugin.skillsPaths || []).map(p => resolve(p)))
+        const added = validPaths.filter(p => !known.has(resolve(p)))
+        if (added.length > 0) {
+          plugin.skillsPaths = [...(plugin.skillsPaths || []), ...added]
+        }
       }
     }
 

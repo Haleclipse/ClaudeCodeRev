@@ -324,18 +324,46 @@ export type PluginError =
     }
 
 /**
- * Something worth fixing in a plugin that still loaded.
+ * Something worth fixing in a plugin that still loaded, or in the plugins that
+ * were not loaded.
  */
-export type PluginWarning = {
-  type: 'folder-shadowed-by-manifest'
-  source: string
-  plugin: string
-  // The default component directory that is not auto-loaded
-  component: string
-  folderPath: string
-  // The plugin.json field that shadows it
-  manifestField: string
-}
+export type PluginWarning =
+  | {
+      type: 'folder-shadowed-by-manifest'
+      source: string
+      plugin: string
+      // The default component directory that is not auto-loaded
+      component: string
+      folderPath: string
+      // The manifest fields that shadow it
+      manifestFields: string[]
+    }
+  | {
+      // Project-scope skills-dir plugins of an untrusted workspace
+      type: 'project-scope-suppressed-untrusted'
+      source: string
+      count: number
+      warning: string
+    }
+  | {
+      // Servers and monitors removed from a project-scope skills-dir plugin
+      type: 'project-scope-server-stripped'
+      source: string
+      plugin: string
+      mcp: string[]
+      lsp: string[]
+      monitors: string[]
+      warning: string
+    }
+  | {
+      type: 'broken-wikilink'
+      source: string
+      raw: string
+      filePath: string
+      line: number
+      reason: string
+      tried: string[]
+    }
 
 export type PluginLoadResult = {
   enabled: LoadedPlugin[]
@@ -453,17 +481,54 @@ export function getPluginErrorMessage(error: PluginError): string {
 /** Display message of a PluginWarning. */
 export function getPluginWarningMessage(warning: PluginWarning): string {
   switch (warning.type) {
-    case 'folder-shadowed-by-manifest':
-      return `Default ${warning.component}/ folder is ignored because plugin.json sets "${warning.manifestField}"`
+    case 'folder-shadowed-by-manifest': {
+      const fields = formatManifestFields(warning.manifestFields)
+      return `Default ${warning.component}/ folder is ignored because the manifest sets ${fields}`
+    }
+    case 'project-scope-suppressed-untrusted':
+    case 'project-scope-server-stripped':
+      return warning.warning
+    case 'broken-wikilink':
+      return `${warning.raw} in ${warning.filePath}:${warning.line} doesn't resolve to a skill`
   }
 }
 
 /** What to do about a PluginWarning. */
 export function getPluginWarningGuidance(warning: PluginWarning): string {
   switch (warning.type) {
-    case 'folder-shadowed-by-manifest':
-      return `Remove "${warning.manifestField}" from plugin.json to auto-load the folder, or add the folder's files to the "${warning.manifestField}" list if you want both`
+    case 'folder-shadowed-by-manifest': {
+      const fields = formatManifestFields(warning.manifestFields)
+      if (warning.manifestFields.length === 1) {
+        return `Remove ${fields} from .claude-plugin/plugin.json (or SKILL.md frontmatter) to auto-load the folder, or add the folder's files to the ${fields} list if you want both`
+      }
+      return `Remove ${fields} from .claude-plugin/plugin.json (or SKILL.md frontmatter) to auto-load the folder`
+    }
+    case 'project-scope-suppressed-untrusted':
+      return 'Accept the trust dialog for this workspace, then run /reload-plugins.'
+    case 'project-scope-server-stripped':
+      return [
+        warning.mcp.length > 0
+          ? 'Move MCP servers to <cwd>/.mcp.json (which goes through per-server approval).'
+          : '',
+        warning.lsp.length > 0
+          ? 'LSP servers from project @skills-dir plugins are not supported until per-server approval ships.'
+          : '',
+        warning.monitors.length > 0
+          ? 'Monitors from project @skills-dir plugins are not supported — install the plugin at user scope instead.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    case 'broken-wikilink':
+      return warning.reason === 'invalid'
+        ? 'Wikilink names may use letters, digits, dash, underscore — rename the link'
+        : `Create one of: ${warning.tried.join(' or ')}, or fix the link spelling`
   }
+}
+
+// Each key quoted, joined with "and"
+function formatManifestFields(fields: string[]): string {
+  return fields.map(field => `"${field}"`).join(' and ')
 }
 
 // Only an empty initializer is visible. A declaration that is dropped from the

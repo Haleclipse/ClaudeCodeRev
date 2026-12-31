@@ -342,12 +342,15 @@ function buildErrorRows(
 
   // --- Notes, one per plugin and none for plugins listed above ---
   for (const warning of warnings) {
-    if (shownPluginNames.has(warning.plugin)) continue
-    shownPluginNames.add(warning.plugin)
+    // A note without a plugin is listed by its source
+    const key = 'plugin' in warning ? warning.plugin : warning.source
+    if (shownPluginNames.has(key)) continue
+    shownPluginNames.add(key)
     const scope =
-      pluginScopes.get(warning.source) ?? pluginScopes.get(warning.plugin)
+      pluginScopes.get(warning.source) ??
+      ('plugin' in warning ? pluginScopes.get(warning.plugin) : undefined)
     rows.push({
-      label: warning.plugin,
+      label: key,
       message: getPluginWarningMessage(warning),
       guidance: getPluginWarningGuidance(warning),
       action: { kind: 'none' },

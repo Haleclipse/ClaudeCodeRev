@@ -514,7 +514,10 @@ export async function pluginListHandler(
         )
         .map(getPluginErrorMessage)
       const pluginNotes = loadWarnings
-        .filter(w => w.source === pluginId || w.plugin === pluginName)
+        .filter(
+          w =>
+            w.source === pluginId || ('plugin' in w && w.plugin === pluginName),
+        )
         .map(getPluginWarningMessage)
 
       for (const installation of installations) {
@@ -564,7 +567,9 @@ export async function pluginListHandler(
         )
         .map(getPluginErrorMessage)
       const pNotes = inlineLoadWarnings
-        .filter(w => w.source === p.source || w.plugin === p.name)
+        .filter(
+          w => w.source === p.source || ('plugin' in w && w.plugin === p.name),
+        )
         .map(getPluginWarningMessage)
       plugins.push({
         id: p.source,
@@ -600,7 +605,9 @@ export async function pluginListHandler(
         .filter(e => isErrorOfPlugin(e, p))
         .map(getPluginErrorMessage)
       const pNotes = skillsDirLoadWarnings
-        .filter(w => w.source === p.source || w.plugin === p.name)
+        .filter(
+          w => w.source === p.source || ('plugin' in w && w.plugin === p.name),
+        )
         .map(getPluginWarningMessage)
       plugins.push({
         id: p.source,
@@ -718,7 +725,7 @@ export async function pluginListHandler(
       e => e.source === pluginId || ('plugin' in e && e.plugin === pluginName),
     )
     const pluginNotes = loadWarnings.filter(
-      w => w.source === pluginId || w.plugin === pluginName,
+      w => w.source === pluginId || ('plugin' in w && w.plugin === pluginName),
     )
 
     for (const installation of installations) {
@@ -755,7 +762,7 @@ export async function pluginListHandler(
         e => e.source === p.source || ('plugin' in e && e.plugin === p.name),
       )
       const pNotes = inlineLoadWarnings.filter(
-        w => w.source === p.source || w.plugin === p.name,
+        w => w.source === p.source || ('plugin' in w && w.plugin === p.name),
       )
       const status =
         pErrors.length > 0
@@ -790,7 +797,7 @@ export async function pluginListHandler(
     for (const p of skillsDirPlugins) {
       const pErrors = skillsDirLoadErrors.filter(e => isErrorOfPlugin(e, p))
       const pNotes = skillsDirLoadWarnings.filter(
-        w => w.source === p.source || w.plugin === p.name,
+        w => w.source === p.source || ('plugin' in w && w.plugin === p.name),
       )
       const status =
         pErrors.length > 0

@@ -2213,7 +2213,9 @@ export function ManagePlugins({
         guidance: getErrorGuidance(e),
       }))
     const noteEntries = pluginWarnings
-      .filter(w => isOfThisPlugin(w.plugin, w.source))
+      .filter(w =>
+        isOfThisPlugin('plugin' in w ? w.plugin : undefined, w.source),
+      )
       .map(w => ({
         message: getPluginWarningMessage(w),
         guidance: getPluginWarningGuidance(w),

@@ -695,7 +695,7 @@ export function PluginErrorsSection({
                 <PluginProblemRow
                   key={i}
                   source={warning.source}
-                  plugin={warning.plugin}
+                  plugin={'plugin' in warning ? warning.plugin : undefined}
                   message={getPluginWarningMessage(warning)}
                 />
               ))}
@@ -755,7 +755,12 @@ export function buildFixPrompt(
     issues.push(`- Plugin setting: ${formatIneffectivePluginDisable(disable)}`)
   }
   for (const warning of pluginWarnings) {
-    const where = [warning.plugin, warning.source].filter(Boolean).join(' @ ')
+    const where = [
+      'plugin' in warning ? warning.plugin : undefined,
+      warning.source,
+    ]
+      .filter(Boolean)
+      .join(' @ ')
     issues.push(
       `- Plugin note${where ? ` (${where})` : ''}: ${getPluginWarningMessage(warning)}`,
     )
