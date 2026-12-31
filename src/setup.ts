@@ -510,3 +510,9 @@ export async function setup(
     // The values will be overwritten when the next session exits.
   }
 }
+
+export function isDesktopEntrypointExempted(
+  _entrypoint: string | undefined,
+): boolean {
+  return false
+}
