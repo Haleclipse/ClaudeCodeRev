@@ -72,21 +72,10 @@ export async function fetchUltrareviewPreflight(): Promise<UltrareviewPreflightR
             'data_residency',
           )
         case 'no-auth':
-          if (
-            res.detail?.startsWith(
-              'Claude Code web sessions require authentication',
-            )
-          ) {
-            return blockedPreflight(
-              'Ultrareview requires a Claude.ai account. Run /login to authenticate.',
-              'no_oauth_token',
-            )
-          }
-          logForDebugging(
-            `fetchUltrareviewPreflight: transient teleport-org auth failure (${res.detail}); failing open`,
+          return blockedPreflight(
+            'Ultrareview requires a Claude.ai account. Run /login to authenticate.',
+            'no_oauth_token',
           )
-          logFeatureSad('api_ultrareview_preflight', 'request_failed')
-          return null
       }
     }
     const parsed = UltrareviewPreflightSchema().safeParse(res.data)

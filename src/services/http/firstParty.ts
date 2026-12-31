@@ -6,9 +6,15 @@
 
 import axios, { type AxiosResponse, type ResponseType } from 'axios'
 import { getOauthConfig } from '../../constants/oauth.js'
+import {
+  checkAndRefreshOAuthTokenIfNeeded,
+  getClaudeAIOAuthTokens,
+} from '../../utils/auth.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { getAuthHeaders, getAuthHeadersAsync } from '../../utils/http.js'
 import { getAPIProvider } from '../../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
+import { getSessionIngressAuthToken } from '../../utils/sessionIngressAuth.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
 
@@ -19,10 +25,16 @@ export type FirstPartyRequestOptions = {
    * Credential to send. By default the getAuthHeaders() result, which must
    * carry no error. 'async' resolves it with getAuthHeadersAsync();
    * 'optional' sends the request even when there is none; 'none' sends no
-   * credential; 'teleport-org' sends the OAuth token and organization headers
-   * and fills in ':orgUUID' in the path.
+   * credential; 'teleport-org' refreshes the OAuth token if needed, sends it
+   * with the organization headers and fills in ':orgUUID' in the path;
+   * 'session-jwt' sends the session ingress token.
    */
-  auth?: 'async' | 'optional' | 'none' | 'teleport-org'
+  auth?: 'async' | 'optional' | 'none' | 'teleport-org' | 'session-jwt'
+  /**
+   * Try an OAuth token refresh before the default getAuthHeaders()
+   * credential; a failed refresh is only logged
+   */
+  refreshOAuth?: boolean
   /** 'api' by default */
   host?: FirstPartyHost
   bypassEssentialTrafficOnly?: boolean
@@ -82,21 +94,32 @@ async function firstPartyRequest<T>(
   let authHeaders: Record<string, string> = {}
   let path = url
   if (options.auth === 'teleport-org') {
-    try {
-      const { accessToken, orgUUID } = await prepareApiRequest()
-      authHeaders = {
-        ...getOAuthHeaders(accessToken),
-        'x-organization-uuid': orgUUID,
-      }
-      path = url.replace(':orgUUID', orgUUID)
-    } catch (error) {
-      return {
-        ok: false,
-        reason: 'no-auth',
-        detail: error instanceof Error ? error.message : String(error),
+    await checkAndRefreshOAuthTokenIfNeeded()
+    if (!getClaudeAIOAuthTokens()?.accessToken) {
+      return { ok: false, reason: 'no-auth', detail: 'No OAuth token in keychain' }
+    }
+    const { accessToken, orgUUID } = await prepareApiRequest()
+    authHeaders = {
+      ...getOAuthHeaders(accessToken),
+      'x-organization-uuid': orgUUID,
+    }
+    path = url.replace(':orgUUID', orgUUID)
+  } else if (options.auth === 'session-jwt') {
+    const token = getSessionIngressAuthToken()
+    if (!token) {
+      return { ok: false, reason: 'no-auth', detail: 'No session access token' }
+    }
+    authHeaders = { Authorization: `Bearer ${token}` }
+  } else if (options.auth !== 'none') {
+    if (options.refreshOAuth) {
+      try {
+        await checkAndRefreshOAuthTokenIfNeeded()
+      } catch (error) {
+        logForDebugging(
+          `firstPartyApi: refreshOAuth failed (${error instanceof Error ? error.message : error}); proceeding with cached token`,
+        )
       }
     }
-  } else if (options.auth !== 'none') {
     const auth =
       options.auth === 'async'
         ? await getAuthHeadersAsync()

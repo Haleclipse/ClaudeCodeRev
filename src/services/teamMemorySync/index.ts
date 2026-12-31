@@ -24,7 +24,6 @@
  *   This avoids module-level mutable state and gives tests natural isolation.
  */
 
-import axios from 'axios'
 import { createHash } from 'crypto'
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises'
 import { join, relative, sep } from 'path'
@@ -32,8 +31,6 @@ import { setTeamMemoryServerStatus } from '../../bootstrap/state.js'
 import {
   CLAUDE_AI_INFERENCE_SCOPE,
   CLAUDE_AI_PROFILE_SCOPE,
-  getOauthConfig,
-  OAUTH_BETA_HEADER,
 } from '../../constants/oauth.js'
 import {
   getTeamMemPath,
@@ -42,21 +39,16 @@ import {
 } from '../../memdir/teamMemPaths.js'
 import { count } from '../../utils/array.js'
 import {
-  checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
   isClaudeAISubscriber,
 } from '../../utils/auth.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { classifyAxiosError, getErrnoCode } from '../../utils/errors.js'
-import {
-  getAPIProvider,
-  isFirstPartyAnthropicBaseUrl,
-} from '../../utils/model/providers.js'
+import { isFirstPartyAnthropicBaseUrl } from '../../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { scan } from '../../utils/redact.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
-import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
 import {
   logFeatureBad,
   logFeatureOk,
@@ -65,6 +57,8 @@ import {
 import { logEvent } from '../analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/metadata.js'
 import { getRetryDelay } from '../api/withRetry.js'
+import { isAxiosError } from '../http/externalHttp.js'
+import { firstPartyApi } from '../http/firstParty.js'
 import {
   type SkippedSecretFile,
   TeamMemoryDataSchema,
@@ -166,9 +160,7 @@ export function hashContent(content: string): string {
  * Check if user is authenticated with first-party OAuth (required for team memory sync).
  */
 function isUsingOAuth(): boolean {
-  if (getAPIProvider() !== 'firstParty' || !isFirstPartyAnthropicBaseUrl()) {
-    return false
-  }
+  if (!isFirstPartyAnthropicBaseUrl()) return false
   if (!isClaudeAISubscriber()) return false
   const tokens = getClaudeAIOAuthTokens()
   return Boolean(
@@ -178,27 +170,10 @@ function isUsingOAuth(): boolean {
   )
 }
 
-function getTeamMemorySyncEndpoint(repoSlug: string): string {
-  const baseUrl =
-    process.env.TEAM_MEMORY_SYNC_URL || getOauthConfig().BASE_API_URL
-  return `${baseUrl}/api/claude_code/team_memory?repo=${encodeURIComponent(repoSlug)}`
-}
-
-function getAuthHeaders(): {
-  headers?: Record<string, string>
-  error?: string
-} {
-  const oauthTokens = getClaudeAIOAuthTokens()
-  if (oauthTokens?.accessToken) {
-    return {
-      headers: {
-        Authorization: `Bearer ${oauthTokens.accessToken}`,
-        'anthropic-beta': OAUTH_BETA_HEADER,
-        'User-Agent': getClaudeCodeUserAgent(),
-      },
-    }
-  }
-  return { error: 'No OAuth token available for team memory sync' }
+// Path of the team memory API; firstPartyApi adds the host
+function getTeamMemorySyncPath(repoSlug: string, view?: string): string {
+  const viewParam = view ? `&view=${view}` : ''
+  return `/api/claude_code/team_memory?repo=${encodeURIComponent(repoSlug)}${viewParam}`
 }
 
 function truncateServerErrorField(value: string): string {
@@ -212,7 +187,7 @@ function truncateServerErrorField(value: string): string {
  * body; empty for non-axios errors.
  */
 function extractServerError(error: unknown): TeamMemoryServerErrorFields {
-  if (!axios.isAxiosError(error)) return {}
+  if (!isAxiosError(error)) return {}
   return parseServerErrorBody(error.response?.data)
 }
 
@@ -249,30 +224,30 @@ async function fetchTeamMemoryOnce(
   etag?: string | null,
 ): Promise<TeamMemorySyncFetchResult> {
   try {
-    await checkAndRefreshOAuthTokenIfNeeded()
-
-    const auth = getAuthHeaders()
-    if (auth.error) {
-      return {
-        success: false,
-        error: auth.error,
-        skipRetry: true,
-        errorType: 'auth',
-      }
-    }
-
-    const headers: Record<string, string> = { ...auth.headers }
+    const headers: Record<string, string> = {}
     if (etag) {
       headers['If-None-Match'] = `"${etag.replaceAll('"', '')}"`
     }
 
-    const endpoint = getTeamMemorySyncEndpoint(repoSlug)
-    const response = await axios.get(endpoint, {
-      headers,
-      timeout: TEAM_MEMORY_SYNC_TIMEOUT_MS,
-      validateStatus: status =>
-        status === 200 || status === 304 || status === 404,
-    })
+    const result = await firstPartyApi.get<any>(
+      getTeamMemorySyncPath(repoSlug),
+      {
+        refreshOAuth: true,
+        headers,
+        timeout: TEAM_MEMORY_SYNC_TIMEOUT_MS,
+        validateStatus: status =>
+          status === 200 || status === 304 || status === 404,
+      },
+    )
+    if (!result.ok) {
+      return {
+        success: false,
+        error: result.reason === 'no-auth' ? result.detail : result.reason,
+        skipRetry: true,
+        errorType: 'auth',
+      }
+    }
+    const response = result.response
 
     if (response.status === 304) {
       logForDebugging('team-memory-sync: not modified (304)', {
@@ -327,7 +302,7 @@ async function fetchTeamMemoryOnce(
     }
   } catch (error) {
     const { kind, status, message } = classifyAxiosError(error)
-    const body = axios.isAxiosError(error)
+    const body = isAxiosError(error)
       ? jsonStringify(error.response?.data ?? '')
       : ''
     if (kind !== 'other') {
@@ -385,18 +360,22 @@ async function fetchTeamMemoryHashes(
   repoSlug: string,
 ): Promise<TeamMemoryHashesResult> {
   try {
-    await checkAndRefreshOAuthTokenIfNeeded()
-    const auth = getAuthHeaders()
-    if (auth.error) {
-      return { success: false, error: auth.error, errorType: 'auth' }
+    const result = await firstPartyApi.get<any>(
+      getTeamMemorySyncPath(repoSlug, 'hashes'),
+      {
+        refreshOAuth: true,
+        timeout: TEAM_MEMORY_SYNC_TIMEOUT_MS,
+        validateStatus: status => status === 200 || status === 404,
+      },
+    )
+    if (!result.ok) {
+      return {
+        success: false,
+        error: result.reason === 'no-auth' ? result.detail : result.reason,
+        errorType: 'auth',
+      }
     }
-
-    const endpoint = getTeamMemorySyncEndpoint(repoSlug) + '&view=hashes'
-    const response = await axios.get(endpoint, {
-      headers: auth.headers,
-      timeout: TEAM_MEMORY_SYNC_TIMEOUT_MS,
-      validateStatus: status => status === 200 || status === 404,
-    })
+    const response = result.response
 
     if (response.status === 404) {
       state.lastKnownChecksum = null
@@ -544,15 +523,7 @@ async function uploadTeamMemory(
   softDeleteKeys: string[],
 ): Promise<TeamMemorySyncUploadResult> {
   try {
-    await checkAndRefreshOAuthTokenIfNeeded()
-
-    const auth = getAuthHeaders()
-    if (auth.error) {
-      return { success: false, error: auth.error, errorType: 'auth' }
-    }
-
     const headers: Record<string, string> = {
-      ...auth.headers,
       'Content-Type': 'application/json',
     }
     if (ifMatchChecksum) {
@@ -565,16 +536,24 @@ async function uploadTeamMemory(
       body.soft_delete_keys = [...softDeleteKeys]
     }
 
-    const endpoint = getTeamMemorySyncEndpoint(repoSlug)
-    const response = await axios.put(
-      endpoint,
+    const result = await firstPartyApi.put<any>(
+      getTeamMemorySyncPath(repoSlug),
       body,
       {
+        refreshOAuth: true,
         headers,
         timeout: TEAM_MEMORY_SYNC_TIMEOUT_MS,
         validateStatus: status => status === 200 || status === 412,
       },
     )
+    if (!result.ok) {
+      return {
+        success: false,
+        error: result.reason === 'no-auth' ? result.detail : result.reason,
+        errorType: 'auth',
+      }
+    }
+    const response = result.response
 
     if (response.status === 412) {
       logForDebugging('team-memory-sync: conflict (412 Precondition Failed)', {
@@ -602,7 +581,7 @@ async function uploadTeamMemory(
       lastModified: response.data?.lastModified,
     }
   } catch (error) {
-    const body = axios.isAxiosError(error)
+    const body = isAxiosError(error)
       ? jsonStringify(error.response?.data ?? '')
       : ''
     logForDebugging(
@@ -623,7 +602,7 @@ async function uploadTeamMemory(
     // RequestTooLargeException includes error_code + extra_details with
     // the effective max_entries (may be GB-tuned per-org). Cache it so
     // the next push trims to the right value.
-    if (httpStatus === 413 && axios.isAxiosError(error)) {
+    if (httpStatus === 413 && isAxiosError(error)) {
       const parsed = TeamMemoryTooManyEntriesSchema().safeParse(
         error.response?.data,
       )

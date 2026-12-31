@@ -43,6 +43,8 @@ import '../analytics/featureHealth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { getRetryDelay } from '../api/withRetry.js'
+// Side-effect import; no visible usage.
+import '../http/firstParty.js'
 import './pluginKeys.js'
 import {
   type SettingsSyncFetchResult,
