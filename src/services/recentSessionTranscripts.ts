@@ -1,15 +1,32 @@
 /**
- * The transcripts that a /feedback report can carry: the tail of this
- * session's JSONL and, for the longer scopes, the other sessions of the same
- * project directory.
+ * What a /feedback report gathers about the session: the tail of this
+ * session's JSONL, for the longer scopes the other sessions of the same project
+ * directory, subagent transcripts, git state and terminal details.
  */
 
 import { readdir, stat } from 'fs/promises'
 import { basename, dirname, join } from 'path'
+import { getOriginalCwd } from '../bootstrap/state.js'
+import { SYNTHETIC_MODEL } from '../constants/messages.js'
+import type { AssistantMessage, Message } from '../types/message.js'
+import { env } from '../utils/env.js'
 import { tailFile } from '../utils/fsOperations.js'
+import { getHead, getIsGit } from '../utils/git.js'
+import {
+  extractTeammateTranscriptsFromTasks,
+  getTranscriptPath,
+} from '../utils/sessionPaths.js'
 
 /** How much session history a feedback report includes */
 export type FeedbackScope = 'session' | 'day' | 'week'
+
+export type BackgroundTasks = {
+  [taskId: string]: {
+    type: string
+    identity?: { agentId: string }
+    messages?: Message[]
+  }
+}
 
 // How far back the other sessions of each scope were modified
 const SCOPE_WINDOW_MS = {
@@ -36,6 +53,59 @@ export async function collectSessionTranscripts({
     loadRecentSessionTranscripts(transcriptPath, scope),
   ])
   return { rawTranscriptJsonl, recentSessionTranscripts }
+}
+
+// Everything a report gathers from disk and the environment: the transcripts,
+// git state, terminal details and the ids of the latest reply
+export async function collectFeedbackContext({
+  messages,
+  backgroundTasks = {},
+  diskSubagentTranscripts,
+  scope = 'session',
+  maxRawTranscriptBytes,
+}: {
+  messages: Message[]
+  backgroundTasks?: BackgroundTasks
+  diskSubagentTranscripts: Promise<{ [agentId: string]: Message[] }>
+  scope?: FeedbackScope
+  maxRawTranscriptBytes?: number
+}) {
+  const transcriptPath = getTranscriptPath()
+  const [diskTranscripts, sessionTranscripts, isGit, head] = await Promise.all([
+    diskSubagentTranscripts,
+    collectSessionTranscripts({
+      transcriptPath,
+      scope,
+      maxRawTranscriptBytes,
+    }),
+    getIsGit(),
+    getHead(),
+  ])
+  const teammateTranscripts =
+    extractTeammateTranscriptsFromTasks(backgroundTasks)
+  const subagentTranscripts = { ...diskTranscripts, ...teammateTranscripts }
+  const teammateIds = new Set(Object.keys(teammateTranscripts))
+  // The IDs of the latest reply that came from the model
+  const lastAssistantMessage = messages.findLast(
+    (message): message is AssistantMessage =>
+      message.type === 'assistant' && message.message.model !== SYNTHETIC_MODEL,
+  )
+
+  return {
+    transcriptPath,
+    rawTranscriptJsonl: sessionTranscripts.rawTranscriptJsonl,
+    recentSessionTranscripts: sessionTranscripts.recentSessionTranscripts,
+    subagentTranscripts,
+    teammateIds,
+    isGit,
+    commitSha: head || null,
+    workingDirectory: getOriginalCwd(),
+    platform: env.platform,
+    terminal: env.terminal,
+    version: MACRO.VERSION,
+    latestAssistantMessageId: lastAssistantMessage?.requestId ?? null,
+    latestAssistantAPIMessageId: lastAssistantMessage?.message.id ?? null,
+  }
 }
 
 // The end of this session's transcript; null without a byte budget

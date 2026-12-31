@@ -13,30 +13,22 @@ import { join } from 'path'
 import {
   getLastAPIRequest,
   getLastCancelledAPIMessageId,
-  getOriginalCwd,
 } from '../bootstrap/state.js'
 import { getOauthConfig } from '../constants/oauth.js'
-import { SYNTHETIC_MODEL } from '../constants/messages.js'
-import type { AssistantMessage, Message } from '../types/message.js'
+import type { Message } from '../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../utils/auth.js'
 import { buildChunkedContentPayload } from '../utils/chunkedJsonPayload.js'
 import { flushDebugLogs, getDebugLogPath } from '../utils/debug.js'
-import { env } from '../utils/env.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from '../utils/envUtils.js'
 import { errorMessage } from '../utils/errors.js'
 import { tailFile } from '../utils/fsOperations.js'
-import { getHead, getIsGit } from '../utils/git.js'
 import { getAuthHeaders, getUserAgent } from '../utils/http.js'
 import { getInMemoryErrors, logError } from '../utils/log.js'
 import { normalizeMessagesForAPI } from '../utils/messages.js'
 import { getAPIProvider } from '../utils/model/providers.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { redact, redactObject } from '../utils/redact.js'
-import {
-  extractTeammateTranscriptsFromTasks,
-  getTranscriptPath,
-  loadAllSubagentTranscriptsFromDisk,
-} from '../utils/sessionStorage.js'
+import { loadAllSubagentTranscriptsFromDisk } from '../utils/sessionStorage.js'
 import {
   logFeatureBad,
   logFeatureOk,
@@ -49,7 +41,8 @@ import {
 } from './analytics/index.js'
 import { isPolicyAllowed } from './policyLimits/index.js'
 import {
-  collectSessionTranscripts,
+  type BackgroundTasks,
+  collectFeedbackContext,
   type FeedbackScope,
 } from './recentSessionTranscripts.js'
 
@@ -66,14 +59,6 @@ export type FeedbackAvailability =
   | { kind: 'post' }
   | { kind: 'disabled'; reason: string }
   | { kind: 'bundle'; cause: 'provider' | 'no_creds'; label: string }
-
-type BackgroundTasks = {
-  [taskId: string]: {
-    type: string
-    identity?: { agentId: string }
-    messages?: Message[]
-  }
-}
 
 type FeedbackData = {
   // latestAssistantMessageId is the message ID from the latest main model call
@@ -215,61 +200,6 @@ async function loadDebugLogTail(): Promise<string | null> {
     return redact(log)
   } catch {
     return null
-  }
-}
-
-// Everything a report gathers from disk and the environment: the transcripts,
-// git state, terminal details and the ids of the latest reply
-async function collectFeedbackContext({
-  messages,
-  backgroundTasks = {},
-  diskSubagentTranscripts,
-  scope = 'session',
-  maxRawTranscriptBytes,
-}: {
-  messages: Message[]
-  backgroundTasks?: BackgroundTasks
-  diskSubagentTranscripts: ReturnType<
-    typeof loadAllSubagentTranscriptsFromDisk
-  >
-  scope?: FeedbackScope
-  maxRawTranscriptBytes?: number
-}) {
-  const transcriptPath = getTranscriptPath()
-  const [diskTranscripts, sessionTranscripts, isGit, head] = await Promise.all([
-    diskSubagentTranscripts,
-    collectSessionTranscripts({
-      transcriptPath,
-      scope,
-      maxRawTranscriptBytes,
-    }),
-    getIsGit(),
-    getHead(),
-  ])
-  const teammateTranscripts =
-    extractTeammateTranscriptsFromTasks(backgroundTasks)
-  const subagentTranscripts = { ...diskTranscripts, ...teammateTranscripts }
-  const teammateIds = new Set(Object.keys(teammateTranscripts))
-  // The IDs of the latest reply that came from the model
-  const lastAssistantMessage = messages.findLast(
-    (message): message is AssistantMessage =>
-      message.type === 'assistant' && message.message.model !== SYNTHETIC_MODEL,
-  )
-
-  return {
-    transcriptPath,
-    rawTranscriptJsonl: sessionTranscripts.rawTranscriptJsonl,
-    recentSessionTranscripts: sessionTranscripts.recentSessionTranscripts,
-    subagentTranscripts,
-    teammateIds,
-    isGit,
-    commitSha: head || null,
-    workingDirectory: getOriginalCwd(),
-    platform: env.platform,
-    terminal: env.terminal,
-    version: MACRO.VERSION,
-    latestAssistantMessageId: lastAssistantMessage?.requestId ?? null,
-    latestAssistantAPIMessageId: lastAssistantMessage?.message.id ?? null,
   }
 }
 
