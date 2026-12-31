@@ -111,7 +111,7 @@ import {
 // Decision reason for a tool the organization caps at ask
 const ORG_ASK_REASON = 'Your organization requires approval for this tool'
 
-const PERMISSION_RULE_SOURCES = [
+export const PERMISSION_RULE_SOURCES = [
   ...SETTING_SOURCES,
   'cliArg',
   'command',
