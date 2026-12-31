@@ -63,6 +63,7 @@ const DATADOG_ALLOWED_EVENTS = new Set([
   'tengu_oauth_token_refresh_completed',
   'tengu_oauth_token_refresh_lock_releasing',
   'tengu_oauth_token_refresh_lock_released',
+  'tengu_ptl_surfaced_to_user',
   'tengu_query_error',
   'tengu_schedule_offer_shown',
   'tengu_sdk_control_roundtrip',

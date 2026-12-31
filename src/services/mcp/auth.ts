@@ -114,7 +114,6 @@ function classifySdkAuthFailure(
 ): MCPOAuthFlowErrorReason {
   if (
     message.includes('dynamic client registration') ||
-    message.includes('saveable for dynamic registration') ||
     (cause instanceof OAuthError &&
       cause.errorCode === 'invalid_client_metadata')
   ) {
@@ -1502,12 +1501,16 @@ export async function performMCPOAuthFlow(
     } else if (msg.includes('SDK auth failed')) {
       reason = classifySdkAuthFailure(msg, cause)
     }
+    // The HTTP status of the fallback ServerError, which has it only in its
+    // message ("HTTP {status}" when the response body was unparseable)
+    const statusMatch = (
+      cause instanceof Error ? cause : error instanceof Error ? error : null
+    )?.message.match(/^HTTP (\d{3})\b/)
+    if (statusMatch) {
+      httpStatus = Number(statusMatch[1])
+    }
     if (cause instanceof OAuthError) {
       oauthErrorCode = cause.errorCode
-      const statusMatch = cause.message.match(/^HTTP (\d{3}):/)
-      if (statusMatch) {
-        httpStatus = Number(statusMatch[1])
-      }
     }
 
     // sdkAuth uses native fetch and throws OAuthError subclasses (InvalidGrantError,
@@ -1515,13 +1518,6 @@ export async function performMCPOAuthFlow(
     // OAuth error code directly from the SDK error instance.
     if (error instanceof OAuthError) {
       oauthErrorCode = error.errorCode
-      // SDK does not attach HTTP status as a property, but the fallback ServerError
-      // embeds it in the message as "HTTP {status}:" when the response body was
-      // unparseable. Best-effort extraction.
-      const statusMatch = error.message.match(/^HTTP (\d{3}):/)
-      if (statusMatch) {
-        httpStatus = Number(statusMatch[1])
-      }
       // If client not found, clear the stored client ID and suggest retry
       if (
         error.errorCode === 'invalid_client' &&

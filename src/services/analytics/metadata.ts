@@ -18,6 +18,7 @@ import { toHeaderStrings } from '../../constants/betas.js'
 import { getModelBetas } from '../../utils/betas.js'
 import { getMainLoopModel } from '../../utils/model/model.js'
 import {
+  getAttacherCaps,
   getSessionId,
   getIsInteractive,
   getKairosActive,
@@ -533,6 +534,8 @@ export type EventMetadata = {
   envContext: EnvContext
   entrypoint?: string
   sessionKind?: string
+  /** For background sessions: '1' while a client is attached, else '0' */
+  hasAttacher?: string
   agentSdkVersion?: string
   isInteractive: string
   clientType: string
@@ -778,6 +781,11 @@ export async function getEventMetadata(
   ])
   const processMetrics = buildProcessMetrics()
   const sessionKind = envSessionKind()
+  const hasAttacher = sessionKind
+    ? getAttacherCaps() !== null
+      ? '1'
+      : '0'
+    : undefined
   const rendererMode = getRendererModeForAnalytics()
 
   const metadata: EventMetadata = {
@@ -790,6 +798,7 @@ export async function getEventMetadata(
       entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
     }),
     ...(sessionKind && { sessionKind }),
+    ...(hasAttacher && { hasAttacher }),
     ...(process.env.CLAUDE_AGENT_SDK_VERSION && {
       agentSdkVersion: process.env.CLAUDE_AGENT_SDK_VERSION,
     }),
@@ -885,6 +894,7 @@ export function to1PEventFormat(
     coachMode,
     observerMode,
     sessionKind,
+    hasAttacher,
     rendererMode,
     subscriptionType,
     parentAgentId,
@@ -1050,6 +1060,7 @@ export function to1PEventFormat(
       ...(coachMode && { coach_mode: coachMode }),
       ...(observerMode && { observer_mode: observerMode }),
       ...(sessionKind && { session_kind: sessionKind }),
+      ...(hasAttacher && { has_attacher: hasAttacher }),
       ...(rendererMode && { renderer_mode: rendererMode }),
       ...(subscriptionType && { subscription_type: subscriptionType }),
       ...(parentAgentId && { parent_agent_id: parentAgentId }),
