@@ -97,6 +97,16 @@ export async function importGithubToken(
   }
 }
 
+/** Returns true when the user has valid Claude OAuth credentials. */
+export async function isSignedIn(): Promise<boolean> {
+  try {
+    await prepareApiRequest()
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * How the organization's GitHub access for Claude Code on the web is currently
  * authorized: `'oauth'` (the GitHub App) or `'cli_import'` (a token imported by
@@ -132,16 +142,6 @@ export async function getExistingGithubAuthSource(): Promise<
       : null
   } catch {
     return null
-  }
-}
-
-/** Returns true when the user has valid Claude OAuth credentials. */
-export async function isSignedIn(): Promise<boolean> {
-  try {
-    await prepareApiRequest()
-    return true
-  } catch {
-    return false
   }
 }
 

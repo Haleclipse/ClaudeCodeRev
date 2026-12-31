@@ -676,19 +676,6 @@ function createKeepAliveTicker(
   }
 }
 
-/** Report the failure of a turn in the session's post-turn summary. */
-export function reportTurnFailed(
-  sessionState: SessionState,
-  detail: string | undefined,
-): void {
-  const summary = {
-    status_category: 'failed' as const,
-    status_detail: detail || 'Run failed',
-    needs_action: '',
-  }
-  sessionState.notifyMetadataChanged({ post_turn_summary: summary })
-}
-
 export async function runHeadless(
   inputPrompt: string | AsyncIterable<string>,
   getAppState: () => AppState,
@@ -6225,6 +6212,19 @@ function reregisterChannelHandlerAfterReconnect(
       })
     },
   )
+}
+
+/** Report the failure of a turn in the session's post-turn summary. */
+export function reportTurnFailed(
+  sessionState: SessionState,
+  detail: string | undefined,
+): void {
+  const summary = {
+    status_category: 'failed' as const,
+    status_detail: detail || 'Run failed',
+    needs_action: '',
+  }
+  sessionState.notifyMetadataChanged({ post_turn_summary: summary })
 }
 
 /**

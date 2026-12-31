@@ -1504,45 +1504,6 @@ type ArchiveTelemetryStatus =
   | 'server_4xx'
   | 'server_5xx'
 
-/** Bring an archived session back before reconnecting to it. */
-async function unarchiveBridgeSession(
-  sessionId: string,
-  baseUrl: string,
-  accessToken: string | undefined,
-  orgUUID: string,
-  timeoutMs: number,
-): Promise<void> {
-  if (!accessToken) return
-  const compatId = toCompatSessionId(sessionId)
-  try {
-    const response = await axios.post(
-      `${baseUrl}/v1/sessions/${compatId}/unarchive`,
-      {},
-      {
-        headers: {
-          ...oauthHeaders(accessToken),
-          'anthropic-beta': 'ccr-byoc-2025-07-29',
-          'x-organization-uuid': orgUUID,
-        },
-        timeout: timeoutMs,
-        validateStatus: () => true,
-      },
-    )
-    logForDebugging(
-      `[remote-bridge] Unarchive ${compatId} status=${response.status}`,
-    )
-    logForDiagnosticsNoPII(
-      'info',
-      response.status < 300 || response.status === 409
-        ? 'bridge_repl_v2_unarchive_ok'
-        : 'bridge_repl_v2_unarchive_failed',
-    )
-  } catch (err) {
-    logForDebugging(`[remote-bridge] Unarchive failed: ${errorMessage(err)}`)
-    logForDiagnosticsNoPII('info', 'bridge_repl_v2_unarchive_failed')
-  }
-}
-
 async function archiveSession(
   sessionId: string,
   baseUrl: string,
@@ -1587,5 +1548,44 @@ async function archiveSession(
     return axios.isAxiosError(err) && err.code === 'ECONNABORTED'
       ? 'timeout'
       : 'error'
+  }
+}
+
+/** Bring an archived session back before reconnecting to it. */
+async function unarchiveBridgeSession(
+  sessionId: string,
+  baseUrl: string,
+  accessToken: string | undefined,
+  orgUUID: string,
+  timeoutMs: number,
+): Promise<void> {
+  if (!accessToken) return
+  const compatId = toCompatSessionId(sessionId)
+  try {
+    const response = await axios.post(
+      `${baseUrl}/v1/sessions/${compatId}/unarchive`,
+      {},
+      {
+        headers: {
+          ...oauthHeaders(accessToken),
+          'anthropic-beta': 'ccr-byoc-2025-07-29',
+          'x-organization-uuid': orgUUID,
+        },
+        timeout: timeoutMs,
+        validateStatus: () => true,
+      },
+    )
+    logForDebugging(
+      `[remote-bridge] Unarchive ${compatId} status=${response.status}`,
+    )
+    logForDiagnosticsNoPII(
+      'info',
+      response.status < 300 || response.status === 409
+        ? 'bridge_repl_v2_unarchive_ok'
+        : 'bridge_repl_v2_unarchive_failed',
+    )
+  } catch (err) {
+    logForDebugging(`[remote-bridge] Unarchive failed: ${errorMessage(err)}`)
+    logForDiagnosticsNoPII('info', 'bridge_repl_v2_unarchive_failed')
   }
 }
