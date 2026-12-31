@@ -11,7 +11,7 @@ import { nodeCache } from '../ink/node-cache.js'
 import Output from '../ink/output.js'
 import renderNodeToOutput, {
   dropSubtreeCache,
-  resetLayoutShifted,
+  createRenderState,
 } from '../ink/render-node-to-output.js'
 import { createScreen, type StylePool } from '../ink/screen.js'
 import {
@@ -234,11 +234,10 @@ function renderContentRows(
   )
   const output = new Output({ width: cols, height, stylePool, screen })
   output.clip({ x1: undefined, x2: undefined, y1: 0, y2: height })
-  resetLayoutShifted()
   // The offscreen pass caches offscreen positions: drop them and put the
   // content node's own entry back.
   const cached = nodeCache.get(content)
-  renderNodeToOutput(content, output, {
+  renderNodeToOutput(content, output, createRenderState(), {
     offsetX: 0,
     offsetY: -start,
     prevScreen: undefined,

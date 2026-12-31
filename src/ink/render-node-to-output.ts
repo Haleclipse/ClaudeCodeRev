@@ -19,92 +19,79 @@ import type { Color } from './styles.js'
 import { widestLine } from './widest-line.js'
 import wrapText from './wrap-text.js'
 
-// Per-frame scratch: set when any node's yoga position/size differs from
-// its cached value, or a child was removed. Read by ink.tsx to decide
-// whether the full-damage sledgehammer (PR #20120) is needed this frame.
-// Applies on both alt-screen and main-screen. Steady-state frames
-// (spinner tick, clock tick, text append into a fixed-height box) don't
-// shift layout → narrow damage bounds → O(changed cells) diff instead of
-// O(rows×cols).
-let layoutShifted = false
-
-export function resetLayoutShifted(): void {
-  layoutShifted = false
-}
-
-export function didLayoutShift(): boolean {
-  return layoutShifted
-}
-
 // DECSTBM scroll optimization hint. When a ScrollBox's scrollTop changes
 // between frames (and nothing else moved), log-update.ts can emit a
 // hardware scroll (DECSTBM + SU/SD) instead of rewriting the whole
 // viewport. top/bottom are 0-indexed inclusive screen rows; delta > 0 =
 // content moved up (scrollTop increased, CSI n S).
 export type ScrollHint = { top: number; bottom: number; delta: number }
-let scrollHint: ScrollHint | null = null
-
-// Rects of position:absolute nodes from the PREVIOUS frame, used by
-// ScrollBox's blit+shift third-pass repair (see usage site). Recorded at
-// three paths — full-render nodeCache.set, node-level blit early-return,
-// blitEscapingAbsoluteDescendants — so clean-overlay consecutive scrolls
-// still have the rect.
-let absoluteRectsPrev: Rectangle[] = []
-let absoluteRectsCur: Rectangle[] = []
-
-export function resetScrollHint(): void {
-  scrollHint = null
-  absoluteRectsPrev = absoluteRectsCur
-  absoluteRectsCur = []
-}
-
-// True while a selection or search-highlight overlay is on screen (set per
-// frame by renderer.ts). While set, the scroll blit+shift fast path is
-// skipped.
-let overlayActive = false
-
-export function setOverlayActive(active: boolean): void {
-  overlayActive = active
-}
-
-export function getScrollHint(): ScrollHint | null {
-  return scrollHint
-}
-
-// The ScrollBox DOM node (if any) with pendingScrollDelta left after this
-// frame's drain. renderer.ts calls markDirty(it) post-render so the NEXT
-// frame's root blit check fails and we descend to continue draining.
-// Without this, after the scrollbox's dirty flag is cleared (line ~721),
-// the next frame blits root and never reaches the scrollbox — drain stalls.
-let scrollDrainNode: DOMElement | null = null
-
-export function resetScrollDrainNode(): void {
-  scrollDrainNode = null
-}
-
-export function getScrollDrainNode(): DOMElement | null {
-  return scrollDrainNode
-}
 
 // Scroll event this frame: how far a ScrollBox's content moved on screen since
 // its last paint (sticky follow, wheel, keyboard, drag auto-scroll or
-// scrollTo), and the viewport bounds. ink.tsx consumes it post-render to
-// translate any active text selection by -delta so the highlight stays
-// anchored to the TEXT (native terminal behavior — the selection moves with
-// the content). The frontFrame screen buffer still holds the old content at
-// that point — captureScrolledRows reads from it before the front/back swap
-// to preserve the text for copy.
+// scrollTo), and the viewport bounds. ink.tsx reads it from the frame
+// post-render to translate any active text selection by -delta so the
+// highlight stays anchored to the TEXT (native terminal behavior — the
+// selection moves with the content). The frontFrame screen buffer still holds
+// the old content at that point — captureScrolledRows reads from it before the
+// front/back swap to preserve the text for copy.
 export type FollowScroll = {
   delta: number
   viewportTop: number
   viewportBottom: number
 }
-let followScroll: FollowScroll | null = null
 
-export function consumeFollowScroll(): FollowScroll | null {
-  const f = followScroll
-  followScroll = null
-  return f
+/** Scroll and layout state of one renderer, rebuilt by every frame */
+export type RenderState = {
+  // True while a selection or search-highlight overlay is on screen (set per
+  // frame by renderer.ts). While set, the scroll blit+shift fast path is
+  // skipped.
+  overlayActive: boolean
+  // Set when any node's yoga position/size differs from its cached value, or
+  // a child was removed. ink.tsx reads it (from the frame) to decide whether
+  // the full-damage sledgehammer (PR #20120) is needed this frame. Applies on
+  // both alt-screen and main-screen. Steady-state frames (spinner tick, clock
+  // tick, text append into a fixed-height box) don't shift layout → narrow
+  // damage bounds → O(changed cells) diff instead of O(rows×cols).
+  layoutShifted: boolean
+  scrollHint: ScrollHint | null
+  // The ScrollBox DOM node (if any) with pendingScrollDelta left after this
+  // frame's drain. renderer.ts calls markDirty(it) post-render so the NEXT
+  // frame's root blit check fails and we descend to continue draining.
+  // Without this, after the scrollbox's dirty flag is cleared (line ~721),
+  // the next frame blits root and never reaches the scrollbox — drain stalls.
+  scrollDrainNode: DOMElement | null
+  followScroll: FollowScroll | null
+  // Rects of position:absolute nodes from the PREVIOUS frame, used by
+  // ScrollBox's blit+shift third-pass repair (see usage site). Recorded at
+  // three paths — full-render nodeCache.set, node-level blit early-return,
+  // blitEscapingAbsoluteDescendants — so clean-overlay consecutive scrolls
+  // still have the rect.
+  absoluteRectsPrev: Rectangle[]
+  absoluteRectsCur: Rectangle[]
+}
+
+export function createRenderState(): RenderState {
+  return {
+    overlayActive: false,
+    layoutShifted: false,
+    scrollHint: null,
+    scrollDrainNode: null,
+    followScroll: null,
+    absoluteRectsPrev: [],
+    absoluteRectsCur: [],
+  }
+}
+
+/** Starts a frame: clears the state, keeping this frame's absolute rects as
+ * the previous ones */
+export function resetRenderState(state: RenderState): void {
+  state.overlayActive = false
+  state.layoutShifted = false
+  state.scrollHint = null
+  state.scrollDrainNode = null
+  state.followScroll = null
+  state.absoluteRectsPrev = state.absoluteRectsCur
+  state.absoluteRectsCur = []
 }
 
 // ── Native terminal drain (iTerm2/Ghostty/etc. — proportional events) ──
@@ -408,6 +395,7 @@ function applyPaddingToText(
 function renderNodeToOutput(
   node: DOMElement,
   output: Output,
+  state: RenderState,
   {
     offsetX = 0,
     offsetY = 0,
@@ -447,7 +435,7 @@ function renderNodeToOutput(
           // the blit check at line ~432 passes and copies EMPTY cells from
           // prevScreen (cleared here) → content vanishes.
           dropSubtreeCache(node)
-          layoutShifted = true
+          state.layoutShifted = true
         }
       }
       return
@@ -490,7 +478,7 @@ function renderNodeToOutput(
       const fh = Math.floor(height)
       output.blit(prevScreen, fx, fy, fw, fh)
       if (node.style.position === 'absolute') {
-        absoluteRectsCur.push(cached)
+        state.absoluteRectsCur.push(cached)
       }
       // Absolute descendants can paint outside this node's layout bounds
       // (e.g. a slash menu with position='absolute' bottom='100%' floats
@@ -498,7 +486,16 @@ function renderNodeToOutput(
       // cells, the blit above only restored this node's own rect — the
       // absolute descendants' cells are lost. Re-blit them from prevScreen
       // so the overlays survive.
-      blitEscapingAbsoluteDescendants(node, output, prevScreen, fx, fy, fw, fh)
+      blitEscapingAbsoluteDescendants(
+        node,
+        output,
+        state,
+        prevScreen,
+        fx,
+        fy,
+        fw,
+        fh,
+      )
       return
     }
 
@@ -512,7 +509,7 @@ function renderNodeToOutput(
         cached.width !== width ||
         cached.height !== height)
     if (positionChanged) {
-      layoutShifted = true
+      state.layoutShifted = true
     }
     if (cached && (node.dirty || positionChanged)) {
       output.clear(
@@ -531,7 +528,7 @@ function renderNodeToOutput(
     const clears = pendingClears.get(node)
     const hasRemovedChild = clears !== undefined
     if (hasRemovedChild) {
-      layoutShifted = true
+      state.layoutShifted = true
       for (const rect of clears) {
         output.clear({
           x: Math.floor(rect.x),
@@ -873,13 +870,15 @@ function renderNodeToOutput(
         // Clamp hitting top/bottom consumes any remainder. Set drainPending
         // only after clamp so a wasted no-op frame isn't scheduled.
         if (scrollTop !== cur) node.pendingScrollDelta = undefined
-        if (node.pendingScrollDelta !== undefined) scrollDrainNode = node
+        if (node.pendingScrollDelta !== undefined) {
+          state.scrollDrainNode = node
+        }
         scrollTop = clamped
         // Taken from the painted scrollTop, after the drain and the clamp
         const renderedDelta = scrollTop - (node.scrollTopRendered ?? scrollTop)
         if (renderedDelta !== 0) {
           const vpTop = node.scrollViewportTop ?? 0
-          followScroll = {
+          state.followScroll = {
             delta: renderedDelta,
             viewportTop: vpTop,
             viewportBottom: vpTop + innerHeight - 1,
@@ -915,9 +914,9 @@ function renderNodeToOutput(
               Math.abs(delta) < innerHeight
             ) {
               hint = { top: regionTop, bottom: regionBottom, delta }
-              scrollHint = hint
+              state.scrollHint = hint
             } else {
-              layoutShifted = true
+              state.layoutShifted = true
             }
           }
           // Fast path: scroll (hint captured) with usable prevScreen.
@@ -953,8 +952,9 @@ function renderNodeToOutput(
           // full path renders a next.screen that doesn't match the DECSTBM
           // shift — emitting DECSTBM leaves stale rows (seen as content
           // bleeding through during scroll-up + streaming). Clear it.
-          const useBlitShift = prevScreen && safeForFastPath && !overlayActive
-          if (hint && !useBlitShift) scrollHint = null
+          const useBlitShift =
+            prevScreen && safeForFastPath && !state.overlayActive
+          if (hint && !useBlitShift) state.scrollHint = null
           if (hint && useBlitShift) {
             const { top, bottom, delta } = hint
             const w = Math.floor(width)
@@ -984,6 +984,7 @@ function renderNodeToOutput(
             renderScrolledChildren(
               content,
               output,
+              state,
               contentX,
               contentY,
               hasRemovedChild,
@@ -1111,7 +1112,7 @@ function renderNodeToOutput(
                     y1: screenY,
                     y2: screenBottom,
                   })
-                  renderNodeToOutput(childElem, output, {
+                  renderNodeToOutput(childElem, output, state, {
                     offsetX: contentX,
                     offsetY: contentY,
                     prevScreen: undefined,
@@ -1129,8 +1130,8 @@ function renderNodeToOutput(
             // pixels sit at (rect.y - delta) — neither edge render nor the
             // overlay's own re-render covers them. Wipe and re-render
             // ScrollBox content so the diff writes correct cells.
-            const spaces = absoluteRectsPrev.length ? ' '.repeat(w) : ''
-            for (const r of absoluteRectsPrev) {
+            const spaces = state.absoluteRectsPrev.length ? ' '.repeat(w) : ''
+            for (const r of state.absoluteRectsPrev) {
               if (r.y >= bottom + 1 || r.y + r.height <= top) continue
               const shiftedTop = Math.max(top, Math.floor(r.y) - delta)
               const shiftedBottom = Math.min(
@@ -1154,6 +1155,7 @@ function renderNodeToOutput(
               renderScrolledChildren(
                 content,
                 output,
+                state,
                 contentX,
                 contentY,
                 hasRemovedChild,
@@ -1197,6 +1199,7 @@ function renderNodeToOutput(
             renderScrolledChildren(
               content,
               output,
+              state,
               contentX,
               contentY,
               hasRemovedChild,
@@ -1243,6 +1246,7 @@ function renderNodeToOutput(
         renderChildren(
           node,
           output,
+          state,
           x,
           y,
           hasRemovedChild,
@@ -1270,6 +1274,7 @@ function renderNodeToOutput(
       renderChildren(
         node,
         output,
+        state,
         x,
         y,
         hasRemovedChild,
@@ -1282,7 +1287,7 @@ function renderNodeToOutput(
     const rect = { x, y, width, height, top: yogaTop }
     nodeCache.set(node, rect)
     if (node.style.position === 'absolute') {
-      absoluteRectsCur.push(rect)
+      state.absoluteRectsCur.push(rect)
     }
     node.dirty = false
   }
@@ -1353,6 +1358,7 @@ function absoluteChildMoved(
 function renderChildren(
   node: DOMElement,
   output: Output,
+  state: RenderState,
   offsetX: number,
   offsetY: number,
   hasRemovedChild: boolean,
@@ -1370,7 +1376,7 @@ function renderChildren(
     // Capture dirty before rendering — renderNodeToOutput clears the flag
     const wasDirty = childElem.dirty
     const isAbsolute = childElem.style.position === 'absolute'
-    renderNodeToOutput(childElem, output, {
+    renderNodeToOutput(childElem, output, state, {
       offsetX,
       offsetY,
       prevScreen:
@@ -1440,6 +1446,7 @@ function siblingSharesY(node: DOMElement, yogaNode: LayoutNode): boolean {
 function blitEscapingAbsoluteDescendants(
   node: DOMElement,
   output: Output,
+  state: RenderState,
   prevScreen: Screen,
   px: number,
   py: number,
@@ -1454,7 +1461,7 @@ function blitEscapingAbsoluteDescendants(
     if (elem.style.position === 'absolute') {
       const cached = nodeCache.get(elem)
       if (cached) {
-        absoluteRectsCur.push(cached)
+        state.absoluteRectsCur.push(cached)
         const cx = Math.floor(cached.x)
         const cy = Math.floor(cached.y)
         const cw = Math.floor(cached.width)
@@ -1467,7 +1474,16 @@ function blitEscapingAbsoluteDescendants(
       }
     }
     // Recurse — absolute descendants can be nested arbitrarily deep
-    blitEscapingAbsoluteDescendants(elem, output, prevScreen, px, py, pw, ph)
+    blitEscapingAbsoluteDescendants(
+      elem,
+      output,
+      state,
+      prevScreen,
+      px,
+      py,
+      pw,
+      ph,
+    )
   }
 }
 
@@ -1480,6 +1496,7 @@ function blitEscapingAbsoluteDescendants(
 function renderScrolledChildren(
   node: DOMElement,
   output: Output,
+  state: RenderState,
   offsetX: number,
   offsetY: number,
   hasRemovedChild: boolean,
@@ -1538,7 +1555,7 @@ function renderScrolledChildren(
       }
     }
     const wasDirty = childElem.dirty
-    renderNodeToOutput(childElem, output, {
+    renderNodeToOutput(childElem, output, state, {
       offsetX,
       offsetY,
       prevScreen: hasRemovedChild || seenDirtyChild ? undefined : prevScreen,

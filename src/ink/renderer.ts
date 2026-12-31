@@ -4,12 +4,8 @@ import type { Frame } from './frame.js'
 import { consumeAbsoluteRemovedFlag } from './node-cache.js'
 import Output from './output.js'
 import renderNodeToOutput, {
-  getScrollDrainNode,
-  getScrollHint,
-  resetLayoutShifted,
-  resetScrollDrainNode,
-  resetScrollHint,
-  setOverlayActive,
+  createRenderState,
+  resetRenderState,
 } from './render-node-to-output.js'
 import { createScreen, type StylePool } from './screen.js'
 
@@ -38,6 +34,8 @@ export default function createRenderer(
   // Reuse Output across frames so charCache (tokenize + grapheme clustering)
   // persists — most lines don't change between renders.
   let output: Output | undefined
+  // Scroll and layout state of this renderer's frames
+  const state = createRenderState()
   return options => {
     const { frontFrame, backFrame, isTTY, terminalWidth, terminalRows } =
       options
@@ -114,10 +112,8 @@ export default function createRenderer(
       output = new Output({ width, height, stylePool, screen })
     }
 
-    resetLayoutShifted()
-    resetScrollHint()
-    resetScrollDrainNode()
-    setOverlayActive(options.overlayActive)
+    resetRenderState(state)
+    state.overlayActive = options.overlayActive
 
     // prevFrameContaminated: selection overlay mutated the returned screen
     // buffer post-render (in ink.tsx), resetFramesForAltScreen() replaced it
@@ -131,7 +127,7 @@ export default function createRenderer(
     // node's pixels. hasRemovedChild only shields direct siblings.
     // Normal-flow removals don't paint cross-subtree and are fine.
     const absoluteRemoved = consumeAbsoluteRemovedFlag()
-    renderNodeToOutput(node, output, {
+    renderNodeToOutput(node, output, state, {
       prevScreen:
         absoluteRemoved || options.prevFrameContaminated
           ? undefined
@@ -144,12 +140,14 @@ export default function createRenderer(
     // root blit would skip the subtree. markDirty walks ancestors so the
     // next frame descends. Done AFTER render so the clear-dirty at the end
     // of renderNodeToOutput doesn't overwrite this.
-    const drainNode = getScrollDrainNode()
+    const drainNode = state.scrollDrainNode
     if (drainNode) markDirty(drainNode)
 
     return {
-      scrollHint: options.altScreen ? getScrollHint() : null,
+      scrollHint: options.altScreen ? state.scrollHint : null,
       scrollDrainPending: drainNode !== null,
+      followScroll: state.followScroll,
+      layoutShifted: state.layoutShifted,
       screen: renderedScreen,
       viewport: {
         width: terminalWidth,

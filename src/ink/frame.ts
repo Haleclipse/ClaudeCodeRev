@@ -1,6 +1,6 @@
 import type { Cursor } from './cursor.js'
 import type { Size } from './layout/geometry.js'
-import type { ScrollHint } from './render-node-to-output.js'
+import type { FollowScroll, ScrollHint } from './render-node-to-output.js'
 import {
   type CharPool,
   createScreen,
@@ -17,6 +17,10 @@ export type Frame = {
   readonly scrollHint?: ScrollHint | null
   /** A ScrollBox has remaining pendingScrollDelta — schedule another frame. */
   readonly scrollDrainPending?: boolean
+  /** How far a ScrollBox's content moved on screen since its last paint. */
+  readonly followScroll?: FollowScroll | null
+  /** Some node moved or resized, or a child was removed. */
+  readonly layoutShifted?: boolean
 }
 
 export function emptyFrame(

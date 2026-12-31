@@ -51,8 +51,7 @@ import reconciler, {
   resetProfileCounters,
 } from './reconciler.js'
 import renderNodeToOutput, {
-  consumeFollowScroll,
-  didLayoutShift,
+  createRenderState,
 } from './render-node-to-output.js'
 import {
   applyPositionedHighlight,
@@ -700,7 +699,7 @@ export default class Ink {
     // only anchor shifts — selection grows toward the mouse as the anchor
     // walks away. After release, both ends are text-anchored and move as a
     // block.
-    const follow = consumeFollowScroll()
+    const follow = frame.followScroll ?? null
     if (
       follow &&
       this.selection.anchor &&
@@ -782,7 +781,7 @@ export default class Ink {
     // (spinner appears → bottom grows → scrollbox shrinks), the
     // cached-clear + clip-and-cull + setCellAt damage union can miss
     // transition cells at the boundary. But that only happens when layout
-    // actually SHIFTS — didLayoutShift() tracks exactly this (any node's
+    // actually SHIFTS — frame.layoutShifted tracks exactly this (any node's
     // cached yoga position/size differs from current, or a child was
     // removed). Steady-state frames (spinner rotate, clock tick, text
     // stream into fixed-height box) don't shift layout, so normal damage
@@ -828,7 +827,7 @@ export default class Ink {
     // cells at sibling boundaries that per-node damage tracking misses.
     // Selection/highlight overlays write via setCellStyleId which doesn't
     // track damage. frameContaminated covers the cleanup frame.
-    if (didLayoutShift() || selActive || hlActive || frameContaminated) {
+    if (frame.layoutShifted || selActive || hlActive || frameContaminated) {
       frame.screen.damage = {
         x: 0,
         y: 0,
@@ -1537,7 +1536,7 @@ export default class Ink {
       stylePool: this.stylePool,
       screen,
     })
-    renderNodeToOutput(el, output, {
+    renderNodeToOutput(el, output, createRenderState(), {
       offsetX: -elLeft,
       offsetY: -elTop,
       prevScreen: undefined,
@@ -2078,19 +2077,29 @@ export default class Ink {
     const originals: Partial<Record<keyof Console, Console[keyof Console]>> = {}
     const toDebug = (...args: unknown[]) =>
       logForDebugging(`console.log: ${format(...args)}`)
-    const toError = (...args: unknown[]) =>
-      logError(new Error(`console.error: ${format(...args)}`))
+    // Only console.error and console.assert are errors; warn and trace are
+    // warning debug logs
+    const toError =
+      (method: 'error' | 'assert') =>
+      (...args: unknown[]) =>
+        logError(new Error(`console.${method}: ${format(...args)}`))
+    const toWarning =
+      (method: 'warn' | 'trace') =>
+      (...args: unknown[]) =>
+        logForDebugging(`console.${method}: ${format(...args)}`, {
+          level: 'warn',
+        })
     for (const m of CONSOLE_STDOUT_METHODS) {
       originals[m] = con[m]
       con[m] = toDebug
     }
     for (const m of CONSOLE_STDERR_METHODS) {
       originals[m] = con[m]
-      con[m] = toError
+      con[m] = m === 'error' ? toError(m) : toWarning(m)
     }
     originals.assert = con.assert
     con.assert = (condition: unknown, ...args: unknown[]) => {
-      if (!condition) toError(...args)
+      if (!condition) toError('assert')(...args)
     }
     return () => Object.assign(con, originals)
   }
