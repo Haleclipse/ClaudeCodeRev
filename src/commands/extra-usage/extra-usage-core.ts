@@ -9,6 +9,7 @@ import { getSubscriptionType } from '../../utils/auth.js'
 import { hasClaudeAiBillingAccess } from '../../utils/billing.js'
 import { openBrowser } from '../../utils/browser.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage, isExpectedNetworkError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 
 type ExtraUsageResult =
@@ -112,8 +113,17 @@ export async function runExtraUsage(
           : 'Request sent to your admin to enable extra usage.',
       }
     } catch (error) {
-      logError(error as Error)
       const serverMessage = getServerErrorMessage(error)
+      if (
+        isExpectedNetworkError(error, e => getServerErrorMessage(e) !== null)
+      ) {
+        logForDebugging(
+          `Admin request rejected: ${serverMessage ?? errorMessage(error)}`,
+          { level: 'error' },
+        )
+      } else {
+        logError(error as Error)
+      }
       if (serverMessage) {
         return { type: 'message', value: serverMessage }
       }

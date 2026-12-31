@@ -5,7 +5,7 @@ import { formatTotalCost } from 'src/cost-tracker.js'
 import { getRemoteSessionHandle } from 'src/remote/remoteSessionHandle.js'
 import { getSubscriptionType, isClaudeAISubscriber } from 'src/utils/auth.js'
 import { formatMinorUnits } from 'src/utils/currency.js'
-import { errorMessage } from 'src/utils/errors.js'
+import { errorMessage, isExpectedNetworkError } from 'src/utils/errors.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stripAnsi } from '../../ink/stripAnsi.js'
 import { Box, Text } from '../../ink.js'
@@ -17,6 +17,7 @@ import {
   type Utilization,
 } from '../../services/api/usage.js'
 import { getRawUtilization } from '../../services/claudeAiLimits.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { formatResetText } from '../../utils/format.js'
 import { logError } from '../../utils/log.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
@@ -223,7 +224,13 @@ function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
       const data = await fetchUtilization()
       setUtilization(data)
     } catch (err) {
-      logError(err as Error)
+      if (isExpectedNetworkError(err)) {
+        logForDebugging(`Failed to load usage data: ${errorMessage(err)}`, {
+          level: 'error',
+        })
+      } else {
+        logError(err as Error)
+      }
       const axiosError = err as {
         response?: { status?: number; data?: unknown }
       }

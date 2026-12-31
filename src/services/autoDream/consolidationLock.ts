@@ -9,6 +9,7 @@ import { join } from 'path'
 import { getOriginalCwd } from '../../bootstrap/state.js'
 import { getAutoMemPath } from '../../memdir/paths.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage } from '../../utils/errors.js'
 import { isProcessRunning } from '../../utils/genericProcessUtils.js'
 import { listCandidates } from '../../utils/listSessionsImpl.js'
 import { getProjectDir } from '../../utils/sessionStorage.js'
@@ -102,7 +103,7 @@ export async function rollbackConsolidationLock(
     await utimes(path, t, t)
   } catch (e: unknown) {
     logForDebugging(
-      `[autoDream] rollback failed: ${(e as Error).message} — next trigger delayed to minHours`,
+      `[autoDream] rollback failed: ${errorMessage(e)} — next trigger delayed to minHours`,
     )
   }
 }
@@ -134,7 +135,7 @@ export async function recordConsolidation(): Promise<void> {
     await writeFile(lockPath(), String(process.pid))
   } catch (e: unknown) {
     logForDebugging(
-      `[autoDream] recordConsolidation write failed: ${(e as Error).message}`,
+      `[autoDream] recordConsolidation write failed: ${errorMessage(e)}`,
     )
   }
 }

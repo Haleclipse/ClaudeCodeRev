@@ -48,6 +48,7 @@ import { openBrowser } from '../../utils/browser.js'
 import { saveGlobalConfig } from '../../utils/config.js'
 import { currencySymbol, formatMinorUnits } from '../../utils/currency.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage, isExpectedNetworkError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 
 type EnabledStep = {
@@ -359,12 +360,24 @@ function ExtraUsageFlow({
         setStep({ s: 'error', msg: 'Unexpected purchase state' })
       }
     } catch (error) {
-      logError(error)
+      const message = getUserFacingErrorMessage(error)
+      if (
+        isExpectedNetworkError(
+          error,
+          e => getUserFacingErrorMessage(e) !== null,
+        )
+      ) {
+        logForDebugging(
+          `Extra usage credit purchase failed: ${message ?? errorMessage(error)}`,
+          { level: 'error' },
+        )
+      } else {
+        logError(error)
+      }
       logEvent('tengu_extra_usage_inline_dialog_buy_result', {
         status:
           'failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
-      const message = getUserFacingErrorMessage(error)
       setStep({
         s: 'error',
         msg: message ? `Purchase failed: ${message}` : 'Purchase failed',
@@ -1356,7 +1369,14 @@ function PurchasePollingView({
       } catch (error) {
         if (cancelled) return
         cancelled = true
-        logError(error)
+        if (isExpectedNetworkError(error)) {
+          logForDebugging(
+            `Purchase status poll failed: ${errorMessage(error)}`,
+            { level: 'error' },
+          )
+        } else {
+          logError(error)
+        }
         fail('Failed to check purchase status')
       }
     }

@@ -46,7 +46,7 @@ import {
 import { saveGlobalConfig } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isRunningOnHomespace } from '../../utils/envUtils.js'
-import { errorMessage } from '../../utils/errors.js'
+import { errorMessage, isExpectedNetworkError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { getAPIProvider } from '../../utils/model/providers.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
@@ -226,7 +226,13 @@ export async function authLogin({
       process.exit(0)
     } catch (err) {
       logFeatureBad('cli_auth_login', 'cli_auth_login_refresh_token_failed')
-      logError(err)
+      if (isExpectedNetworkError(err)) {
+        logForDebugging(`Login from refresh token failed: ${errorMessage(err)}`, {
+          level: 'error',
+        })
+      } else {
+        logError(err)
+      }
       const sslHint = getSSLErrorHint(err)
       process.stderr.write(
         `Login failed: ${errorMessage(err)}\n${sslHint ? sslHint + '\n' : ''}`,
@@ -286,7 +292,13 @@ export async function authLogin({
     process.exit(0)
   } catch (err) {
     logFeatureBad('cli_auth_login', 'cli_auth_login_oauth_flow_failed')
-    logError(err)
+    if (isExpectedNetworkError(err)) {
+      logForDebugging(`OAuth login failed: ${errorMessage(err)}`, {
+        level: 'error',
+      })
+    } else {
+      logError(err)
+    }
     const sslHint = getSSLErrorHint(err)
     process.stderr.write(
       `Login failed: ${errorMessage(err)}\n${sslHint ? sslHint + '\n' : ''}`,

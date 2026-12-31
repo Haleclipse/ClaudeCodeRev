@@ -4,6 +4,8 @@ import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { logEvent } from '../services/analytics/index.js'
 import { getProTrialDurationDays, startProTrial } from '../services/proTrial.js'
+import { logForDebugging } from '../utils/debug.js'
+import { errorMessage, isExpectedNetworkError } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import { WelcomeV2 } from './LogoV2/WelcomeV2.js'
 import { Spinner } from './Spinner.js'
@@ -35,7 +37,14 @@ export function ProTrialStartScreen({ onDone }: Props): React.ReactNode {
             onDone()
           })
           .catch(error => {
-            logError(error)
+            if (isExpectedNetworkError(error)) {
+              logForDebugging(
+                `Failed to start pro trial: ${errorMessage(error)}`,
+                { level: 'error' },
+              )
+            } else {
+              logError(error)
+            }
             logEvent('tengu_pro_trial_start_error', {})
             setStatus('error')
           })
