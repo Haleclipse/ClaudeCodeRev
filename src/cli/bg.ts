@@ -1174,6 +1174,14 @@ const RESPAWN_VALUE_FLAGS = new Set([
   '--thinking-display',
 ])
 
+// Flags that take no value: the argument after one is not theirs
+const RESPAWN_BOOLEAN_FLAGS = new Set([
+  '--dangerously-skip-permissions',
+  '--allow-dangerously-skip-permissions',
+  '--strict-mcp-config',
+  '--dangerously-allow-browser-network-access',
+])
+
 // The prompt of a launch without `--`: the last positional argument that is
 // neither the value of a flag nor the resume target
 function lastPositionalArg(
@@ -1193,9 +1201,10 @@ function lastPositionalArg(
 }
 
 /**
- * The flags of a launch without `--`: values of the flags above stay with
- * them, `--flag=value` is kept whole, and an unknown flag followed by an
- * argument is dropped with it.
+ * The flags of a launch without `--`: values of the value flags above stay with
+ * them, `--flag=value` is kept whole, a boolean flag above is kept without the
+ * argument after it, and an unknown flag followed by an argument is dropped
+ * with it.
  */
 export function flagsWithoutPositional(argv: string[]): string[] {
   const flags: string[] = []
@@ -1214,6 +1223,8 @@ export function flagsWithoutPositional(argv: string[]): string[] {
         flags.push(next)
         i++
       }
+    } else if (RESPAWN_BOOLEAN_FLAGS.has(arg)) {
+      flags.push(arg)
     } else if (nextIsArgument) {
       i++
     } else {
