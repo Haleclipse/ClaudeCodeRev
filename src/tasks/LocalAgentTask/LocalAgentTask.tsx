@@ -30,7 +30,7 @@ import {
 } from '../../utils/abortController.js'
 import { getToolSearchOrReadInfo } from '../../utils/collapseReadSearch.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
-import { getAgentTranscriptPath } from '../../utils/sessionStorage.js'
+import { getAgentTranscriptPath } from '../../utils/sessionPaths.js'
 import {
   evictTaskOutput,
   getTaskOutputPath,

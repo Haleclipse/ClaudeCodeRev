@@ -79,9 +79,11 @@ import { getAgentModel } from '../../utils/model/agent.js'
 import type { ModelAlias } from '../../utils/model/aliases.js'
 import {
   clearAgentTranscriptSubdir,
+  setAgentTranscriptSubdir,
+} from '../../utils/sessionPaths.js'
+import {
   recordForkContextRef,
   recordSidechainTranscript,
-  setAgentTranscriptSubdir,
   writeAgentMetadata,
 } from '../../utils/sessionStorage.js'
 import {
