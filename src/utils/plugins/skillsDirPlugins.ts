@@ -15,20 +15,19 @@ import { CUSTOMIZATION_SURFACES } from '../settings/types.js'
 import { areLocalPluginDirsAllowedByPolicy } from './pluginPolicy.js'
 import './schemas.js'
 
-// Unused here; the empty spreads are gated entries whose contents are not
-// visible
+// Nothing here reads this list
 export const PLUGIN_MANIFEST_COMPONENT_KEYS = [
   'mcpServers',
   'lspServers',
   'agents',
   'outputStyles',
   'themes',
-  ...[],
+  ...[], // Gated; contents not visible.
   'channels',
   'monitors',
   'settings',
   'experimental',
-  ...[],
+  ...[], // Gated; contents not visible.
 ]
 
 export type SkillsDirPluginCandidate = {
