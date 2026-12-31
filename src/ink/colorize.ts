@@ -142,6 +142,28 @@ export const CHALK_CLAMPED_FOR_TMUX = clampChalkLevelForTmux()
 /** The level this process settled on; an attacher's level cannot exceed it */
 const STARTUP_CHALK_LEVEL = chalk.level
 
+/**
+ * Wrap text in SGR 7 / 27 (inverse on / off). The codes are written directly
+ * rather than through chalk, so they are emitted even when chalk's level is 0
+ * (NO_COLOR).
+ */
+export function invertText(text: string): string {
+  return '\x1b[7m' + text + '\x1b[27m'
+}
+
+/**
+ * Lower chalk to the color level an attaching terminal reported, or restore the
+ * level this process started with when the attacher's is not lower.
+ */
+export function setChalkLevelForAttacher(
+  attacherLevel: 0 | 1 | 2 | 3 | undefined,
+): void {
+  chalk.level =
+    attacherLevel !== undefined && attacherLevel < STARTUP_CHALK_LEVEL
+      ? attacherLevel
+      : STARTUP_CHALK_LEVEL
+}
+
 export type ColorType = 'foreground' | 'background'
 
 const RGB_REGEX = /^rgb\(\s?(\d+),\s?(\d+),\s?(\d+)\s?\)$/
@@ -247,28 +269,6 @@ export const colorize = (
   }
 
   return str
-}
-
-/**
- * Wrap text in SGR 7 / 27 (inverse on / off). The codes are written directly
- * rather than through chalk, so they are emitted even when chalk's level is 0
- * (NO_COLOR).
- */
-export function invertText(text: string): string {
-  return '\x1b[7m' + text + '\x1b[27m'
-}
-
-/**
- * Lower chalk to the color level an attaching terminal reported, or restore the
- * level this process started with when the attacher's is not lower.
- */
-export function setChalkLevelForAttacher(
-  attacherLevel: 0 | 1 | 2 | 3 | undefined,
-): void {
-  chalk.level =
-    attacherLevel !== undefined && attacherLevel < STARTUP_CHALK_LEVEL
-      ? attacherLevel
-      : STARTUP_CHALK_LEVEL
 }
 
 /**
