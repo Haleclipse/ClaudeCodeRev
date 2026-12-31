@@ -6,7 +6,6 @@ import { dirname } from "path";
 
 import type {
   ClaudeForChromeContext,
-  PermissionMode,
   PermissionOverrides,
 } from "./types.js";
 
@@ -392,13 +391,6 @@ class McpSocketClient {
 
       return await this.sendRequest(request);
     }
-  }
-
-  public async setPermissionMode(
-    _mode: PermissionMode,
-    _allowedDomains?: string[],
-  ): Promise<void> {
-    // No-op: permission mode is only supported over the bridge (WebSocket) transport
   }
 
   public isConnected(): boolean {

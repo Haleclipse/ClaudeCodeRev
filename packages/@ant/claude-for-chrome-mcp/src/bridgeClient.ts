@@ -26,6 +26,26 @@ import {
   type SocketClient,
 } from "./types.js";
 
+/** A string field of an extension, without control characters, cut to `max`. */
+function sanitizeExtensionField(
+  value: unknown,
+  max: number,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  // eslint-disable-next-line no-control-regex
+  const text = value.replace(/[\r\n\t\u0000-\u001f]/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function toExtensionInfo(ext: ChromeExtensionInfo): ChromeExtensionInfo {
+  return {
+    deviceId: sanitizeExtensionField(ext.deviceId, 64) ?? "",
+    name: sanitizeExtensionField(ext.name, 50),
+    osPlatform: sanitizeExtensionField(ext.osPlatform, 30),
+    connectedAt: typeof ext.connectedAt === "number" ? ext.connectedAt : 0,
+  };
+}
+
 /** Interval between keepalive pings. */
 const PING_INTERVAL_MS = 30_000;
 /** A connection with no pong for this long is dead. */
@@ -76,6 +96,10 @@ export class BridgeClient implements SocketClient {
   private selectedDeviceId: string | undefined;
   /** True after first discovery attempt completes (success or timeout). */
   private discoveryComplete = false;
+  /** Set when several extensions are connected and the user is to pick one. */
+  private multiBrowserPendingSelection = false;
+  /** Device IDs of the last list_extensions response. */
+  private lastKnownExtensionIds: string[] = [];
   /** Shared promise so concurrent callTool invocations join the same discovery. */
   private discoveryPromise: Promise<void> | null = null;
   /** Pending discovery response from bridge. */
@@ -83,6 +107,8 @@ export class BridgeClient implements SocketClient {
     resolve: (extensions: ChromeExtensionInfo[]) => void;
     timeout: NodeJS.Timeout;
   } | null = null;
+  /** The list_extensions request in flight, joined by concurrent callers. */
+  private listExtensionsPromise: Promise<ChromeExtensionInfo[]> | null = null;
   /** The device_id we had selected before a peer_disconnected — for auto-reselect. */
   private previousSelectedDeviceId: string | undefined;
   /** Callbacks waiting for the next peer_connected event. Receives `true` on peer arrival, `false` on abort. */
@@ -97,6 +123,9 @@ export class BridgeClient implements SocketClient {
   private pendingSwitchResolve:
     | ((result: { deviceId: string; name: string } | null) => void)
     | null = null;
+  /** Aborts the pairing prompt that onPairingPrompted was asked to show. */
+  private pairingPromptAbort: AbortController | null = null;
+  private pairingPromptTimeout: NodeJS.Timeout | null = null;
   private keepAliveInterval: NodeJS.Timeout | null = null;
   private lastPongReceived = 0;
 
@@ -183,7 +212,8 @@ export class BridgeClient implements SocketClient {
     if (
       this.discoveryComplete &&
       !this.selectedDeviceId &&
-      !this.pairingInProgress
+      !this.pairingInProgress &&
+      !this.multiBrowserPendingSelection
     ) {
       throw new NoExtensionConnectedError(
         `[${serverName}] No Chrome extension connected after discovery`,
@@ -207,7 +237,7 @@ export class BridgeClient implements SocketClient {
     });
 
     // Per-call overrides (from session context) take priority over
-    // instance values (from set_permission_mode on the singleton).
+    // the instance value (from the initial configuration).
     const effectivePermissionMode =
       permissionOverrides?.permissionMode ?? this.permissionMode;
     const effectiveAllowedDomains =
@@ -227,7 +257,7 @@ export class BridgeClient implements SocketClient {
     }
 
     // Only include permission fields when a value exists.
-    // Priority: per-call override (from session context) > instance value (from set_permission_mode).
+    // Priority: per-call override (from session context) > instance value.
     if (effectivePermissionMode) {
       message.permission_mode = effectivePermissionMode;
     }
@@ -284,26 +314,19 @@ export class BridgeClient implements SocketClient {
     this.notificationHandler = handler;
   }
 
-  public async setPermissionMode(
-    mode: PermissionMode,
-    allowedDomains?: string[],
-  ): Promise<void> {
-    this.permissionMode = mode;
-    this.allowedDomains = allowedDomains;
-  }
-
   // ===========================================================================
   // Extension discovery and selection
   // ===========================================================================
 
   /**
-   * Discover connected extensions and auto-select one, or broadcast a pairing request.
-   * Called lazily on the first tool call.
+   * Discover connected extensions and auto-select one, broadcast a pairing
+   * request, or leave the choice to the user. Called lazily on the first tool
+   * call.
    */
   private async discoverAndSelectExtension(): Promise<void> {
     const { logger, serverName } = this.context;
 
-    this.persistedDeviceId ??= this.context.getPersistedDeviceId?.();
+    this.persistedDeviceId = this.context.getPersistedDeviceId?.();
 
     let extensions = await this.queryBridgeExtensions();
 
@@ -317,7 +340,39 @@ export class BridgeClient implements SocketClient {
       }
     }
 
+    // Only the persisted device may be selected
+    if (this.context.getRequirePairedDevice?.()) {
+      if (!this.persistedDeviceId) {
+        logger.info(
+          `[${serverName}] requirePairedDevice set but no persistedDeviceId; refusing to auto-select`,
+        );
+        this.discoveryComplete = true;
+        return;
+      }
+      const pairedId = this.persistedDeviceId;
+      let paired = extensions.find((e) => e.deviceId === pairedId);
+      if (!paired) {
+        logger.info(
+          `[${serverName}] requirePairedDevice: persisted ${pairedId.slice(0, 8)} not connected (${extensions.length} other(s) visible); waiting`,
+        );
+        if (await this.waitForPeerConnected(PEER_WAIT_TIMEOUT_MS)) {
+          extensions = await this.queryBridgeExtensions();
+          paired = extensions.find((e) => e.deviceId === pairedId);
+        }
+      }
+      this.discoveryComplete = true;
+      if (paired) {
+        this.selectExtension(paired.deviceId);
+      } else {
+        logger.info(
+          `[${serverName}] requirePairedDevice: persisted device never arrived; refusing to auto-select`,
+        );
+      }
+      return;
+    }
+
     this.discoveryComplete = true;
+    if (this.selectedDeviceId) return;
 
     if (extensions.length === 0) {
       // Still nothing — callTool will throw a clear error
@@ -349,18 +404,26 @@ export class BridgeClient implements SocketClient {
       }
     }
 
-    // Multiple extensions, no valid persisted selection: broadcast and fail fast
+    // Multiple extensions, no valid persisted selection: a host that can ask
+    // the user picks one later, otherwise broadcast and fail fast
+    if (this.context.askUserToolName) {
+      this.multiBrowserPendingSelection = true;
+      return;
+    }
     this.broadcastPairingRequest();
     this.pairingInProgress = true;
+    this.firePairingPrompt();
   }
 
   /**
    * Query the bridge for connected extensions. Returns empty array on timeout.
    * Deduplicates by deviceId, keeping the most recent connection — the bridge
    * may report stale duplicates (e.g. after a service worker restart).
+   * Concurrent callers share the request in flight.
    */
-  private async queryBridgeExtensions(): Promise<ChromeExtensionInfo[]> {
-    const raw: ChromeExtensionInfo[] = await new Promise((resolve) => {
+  private queryBridgeExtensions(): Promise<ChromeExtensionInfo[]> {
+    if (this.listExtensionsPromise) return this.listExtensionsPromise;
+    const query = new Promise<ChromeExtensionInfo[]>((resolve) => {
       const timeout = setTimeout(() => {
         this.pendingDiscovery = null;
         resolve([]);
@@ -368,16 +431,45 @@ export class BridgeClient implements SocketClient {
 
       this.pendingDiscovery = { resolve, timeout };
       this.ws?.send(JSON.stringify({ type: "list_extensions" }));
-    });
-
-    const byDeviceId = new Map<string, ChromeExtensionInfo>();
-    for (const ext of raw) {
-      const existing = byDeviceId.get(ext.deviceId);
-      if (!existing || ext.connectedAt > existing.connectedAt) {
-        byDeviceId.set(ext.deviceId, ext);
+    }).then((raw) => {
+      const byDeviceId = new Map<string, ChromeExtensionInfo>();
+      for (const ext of raw) {
+        const existing = byDeviceId.get(ext.deviceId);
+        if (!existing || ext.connectedAt > existing.connectedAt) {
+          byDeviceId.set(ext.deviceId, ext);
+        }
       }
-    }
-    return [...byDeviceId.values()];
+      const extensions = [...byDeviceId.values()].map(toExtensionInfo);
+      this.lastKnownExtensionIds = extensions.map((e) => e.deviceId);
+      return extensions;
+    });
+    this.listExtensionsPromise = query;
+    query.finally(() => {
+      if (this.listExtensionsPromise === query) {
+        this.listExtensionsPromise = null;
+      }
+    });
+    return query;
+  }
+
+  /** The selected extension, or the persisted one when none is selected yet. */
+  public getSelectedDeviceId(): string | undefined {
+    return this.selectedDeviceId ?? this.context.getPersistedDeviceId?.();
+  }
+
+  public hasActiveSelection(): boolean {
+    return this.selectedDeviceId !== undefined;
+  }
+
+  /** Forget the selection so that the next tool call discovers again. */
+  public clearSelection(): void {
+    this.selectedDeviceId = undefined;
+    this.previousSelectedDeviceId = undefined;
+    this.discoveryComplete = false;
+    this.multiBrowserPendingSelection = false;
+    this.lastKnownExtensionIds = [];
+    this.pairingInProgress = false;
+    this.abortPairingPrompt();
   }
 
   /**
@@ -387,9 +479,65 @@ export class BridgeClient implements SocketClient {
     const { logger, serverName } = this.context;
     this.selectedDeviceId = deviceId;
     this.previousSelectedDeviceId = undefined;
+    this.multiBrowserPendingSelection = false;
     logger.info(
       `[${serverName}] Selected Chrome extension: ${deviceId.slice(0, 8)}...`,
     );
+  }
+
+  /** The connected extensions, each marked local or not. */
+  public async listConnectedExtensions(): Promise<
+    Array<ChromeExtensionInfo & { isLocal: boolean }>
+  > {
+    if (!(await this.ensureConnected())) return [];
+    return (await this.queryBridgeExtensions()).map((ext) => ({
+      ...ext,
+      isLocal: this.isLocalExtension(ext),
+    }));
+  }
+
+  /** Select the extension the user picked, without a pairing broadcast. */
+  public selectExtensionById(
+    deviceId: string,
+    name: string,
+    knownDeviceIds?: string[],
+  ): void {
+    this.discoveryComplete = true;
+    this.pairingInProgress = false;
+    this.pendingPairingRequestId = undefined;
+    this.selectExtension(deviceId);
+    this.context.onExtensionPaired?.(
+      deviceId,
+      name,
+      knownDeviceIds ?? this.lastKnownExtensionIds,
+    );
+    if (this.pendingSwitchResolve) {
+      this.pendingSwitchResolve({ deviceId, name });
+    }
+    this.abortPairingPrompt();
+  }
+
+  private firePairingPrompt(): void {
+    this.abortPairingPrompt();
+    if (!this.context.onPairingPrompted) return;
+    const abort = new AbortController();
+    this.pairingPromptAbort = abort;
+    this.pairingPromptTimeout = setTimeout(
+      () => this.abortPairingPrompt(),
+      120_000,
+    );
+    this.context.onPairingPrompted(abort.signal);
+  }
+
+  private abortPairingPrompt(): void {
+    if (this.pairingPromptTimeout) {
+      clearTimeout(this.pairingPromptTimeout);
+      this.pairingPromptTimeout = null;
+    }
+    if (this.pairingPromptAbort) {
+      this.pairingPromptAbort.abort();
+      this.pairingPromptAbort = null;
+    }
   }
 
   /**
@@ -482,6 +630,7 @@ export class BridgeClient implements SocketClient {
         client_type: this.context.clientTypeId,
       }),
     );
+    this.firePairingPrompt();
 
     // Resolve any previous pending switch so the caller doesn't hang forever
     if (this.pendingSwitchResolve) {
@@ -495,6 +644,7 @@ export class BridgeClient implements SocketClient {
           this.pendingPairingRequestId = undefined;
         }
         this.pendingSwitchResolve = null;
+        this.abortPairingPrompt();
         resolve(null);
       }, 120_000);
 
@@ -608,7 +758,14 @@ export class BridgeClient implements SocketClient {
     });
 
     try {
-      this.ws = new WebSocket(wsUrl);
+      const wsOptions = bridgeConfig.getWsOptions?.() ?? bridgeConfig.wsOptions;
+      // Bun's WebSocket takes `proxy` and a `tls` object, which ws does not type
+      this.ws = new WebSocket(
+        wsUrl,
+        (wsOptions
+          ? { ...wsOptions, tls: wsOptions }
+          : undefined) as WebSocket.ClientOptions | undefined,
+      );
     } catch (error) {
       const durationMs = Date.now() - this.connectionStartTime;
       logger.error(
@@ -618,6 +775,7 @@ export class BridgeClient implements SocketClient {
       trackEvent?.("chrome_bridge_connection_failed", {
         duration_ms: durationMs,
         error_type: "websocket_error",
+        error_code: (error as { code?: string } | undefined)?.code,
         reconnect_attempt: this.reconnectAttempts,
       });
       this.connecting = false;
@@ -689,6 +847,7 @@ export class BridgeClient implements SocketClient {
       trackEvent?.("chrome_bridge_connection_failed", {
         duration_ms: durationMs,
         error_type: "websocket_error",
+        error_code: (error as { code?: string }).code,
         reconnect_attempt: this.reconnectAttempts,
       });
       this.connected = false;
@@ -796,6 +955,13 @@ export class BridgeClient implements SocketClient {
               "Chrome extension disconnected mid-call",
             ),
           );
+        } else if (
+          !this.selectedDeviceId &&
+          this.multiBrowserPendingSelection
+        ) {
+          // The list the user was to pick from changed: discover again
+          this.discoveryComplete = false;
+          this.multiBrowserPendingSelection = false;
         }
         break;
       }
@@ -833,17 +999,26 @@ export class BridgeClient implements SocketClient {
 
       case "pairing_response": {
         const requestId = message.request_id as string;
-        const responseDeviceId = message.device_id as string;
-        const responseName = message.name as string;
-        if (
-          this.pendingPairingRequestId === requestId &&
-          responseDeviceId &&
-          responseName
-        ) {
+        if (this.pendingPairingRequestId !== requestId) break;
+        if (message.dismissed === true) {
+          logger.info(
+            `[${serverName}] Pairing prompt dismissed in extension`,
+          );
+          this.abortPairingPrompt();
+          break;
+        }
+        const responseDeviceId = sanitizeExtensionField(message.device_id, 64);
+        const responseName = sanitizeExtensionField(message.name, 50);
+        if (responseDeviceId && responseName) {
           this.pendingPairingRequestId = undefined;
           this.pairingInProgress = false;
           this.selectExtension(responseDeviceId);
-          this.context.onExtensionPaired?.(responseDeviceId, responseName);
+          this.context.onExtensionPaired?.(
+            responseDeviceId,
+            responseName,
+            this.lastKnownExtensionIds,
+          );
+          this.abortPairingPrompt();
           logger.info(
             `[${serverName}] Paired with "${responseName}" (${responseDeviceId.slice(0, 8)})`,
           );
@@ -1243,8 +1418,10 @@ export class BridgeClient implements SocketClient {
     // Clear extension selection state so reconnections start fresh
     this.selectedDeviceId = undefined;
     this.discoveryComplete = false;
+    this.multiBrowserPendingSelection = false;
     this.pendingPairingRequestId = undefined;
     this.pairingInProgress = false;
+    this.abortPairingPrompt();
     if (this.pendingSwitchResolve) {
       this.pendingSwitchResolve(null);
       this.pendingSwitchResolve = null;

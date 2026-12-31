@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
+import { askUserInstruction } from "./browserTools.js";
 import {
   ExtensionDisconnectedMidCallError,
   NoExtensionConnectedError,
@@ -7,11 +8,20 @@ import {
   ToolCallTimeoutError,
 } from "./mcpSocketClient.js";
 import type {
+  ChromeExtensionInfo,
   ClaudeForChromeContext,
-  PermissionMode,
   PermissionOverrides,
   SocketClient,
 } from "./types.js";
+
+/** Socket clients whose choice of browser is settled for this session. */
+const resolvedClients = new WeakMap<SocketClient, boolean>();
+
+/** Forget the settled browser of a client, and its selection. */
+export function clearBrowserResolution(socketClient: SocketClient): void {
+  resolvedClients.delete(socketClient);
+  socketClient.clearSelection?.();
+}
 
 export const handleToolCall = async (
   context: ClaudeForChromeContext,
@@ -20,14 +30,16 @@ export const handleToolCall = async (
   args: Record<string, unknown>,
   permissionOverrides?: PermissionOverrides,
 ): Promise<CallToolResult> => {
-  // Handle permission mode changes locally (not forwarded to extension)
-  if (name === "set_permission_mode") {
-    return handleSetPermissionMode(socketClient, args);
-  }
-
-  // Handle switch_browser outside the normal tool call flow (manages its own connection)
+  // Handle the browser tools outside the normal tool call flow (they manage
+  // their own connection)
   if (name === "switch_browser") {
     return handleSwitchBrowser(context, socketClient);
+  }
+  if (name === "list_connected_browsers") {
+    return handleListConnectedBrowsers(context, socketClient);
+  }
+  if (name === "select_browser") {
+    return handleSelectBrowser(context, socketClient, args);
   }
 
   try {
@@ -38,6 +50,8 @@ export const handleToolCall = async (
     );
 
     if (isConnected) {
+      const choiceNeeded = await requireBrowserChoice(context, socketClient);
+      if (choiceNeeded) return choiceNeeded;
       return await handleToolCallConnected(
         context,
         socketClient,
@@ -217,37 +231,162 @@ function handleToolCallDisconnected(
   };
 }
 
+/** Display name of a browser: cleaned and cut, "Browser N" when empty. */
+function browserName(ext: ChromeExtensionInfo, index: number): string {
+  // eslint-disable-next-line no-control-regex
+  const name = (ext.name ?? "").replace(/[\r\n\t\u0000-\u001f]/g, " ").trim();
+  if (!name) return `Browser ${index + 1}`;
+  return name.length > 50 ? `${name.slice(0, 50)}…` : name;
+}
+
 /**
- * Handle set_permission_mode tool call locally.
- * This is security-sensitive as it controls whether permission prompts are shown.
+ * The gate before a tool call reaches the extension: with more than one browser
+ * connected and none chosen, answer with the list and ask the model to have the
+ * user choose. Returns null when the call may go on.
  */
-async function handleSetPermissionMode(
+async function requireBrowserChoice(
+  context: ClaudeForChromeContext,
+  socketClient: SocketClient,
+): Promise<CallToolResult | null> {
+  if (!socketClient.listConnectedExtensions) {
+    resolvedClients.set(socketClient, true);
+    return null;
+  }
+  if (resolvedClients.get(socketClient) && socketClient.hasActiveSelection?.()) {
+    return null;
+  }
+  resolvedClients.delete(socketClient);
+
+  const extensions = await socketClient.listConnectedExtensions();
+  const deviceIds = extensions.map((e) => e.deviceId);
+  if (extensions.length === 0) return null;
+  if (extensions.length === 1) {
+    resolvedClients.set(socketClient, true);
+    return null;
+  }
+
+  // The selected (or persisted) browser is still there, and no browser has
+  // appeared since it was paired
+  const selectedId = socketClient.getSelectedDeviceId?.();
+  if (selectedId && extensions.some((e) => e.deviceId === selectedId)) {
+    const pairedFrom = context.getPairedFromDeviceIds?.();
+    const newDevice =
+      pairedFrom !== undefined &&
+      pairedFrom.length > 0 &&
+      deviceIds.some((id) => !pairedFrom.includes(id));
+    if (!newDevice) {
+      resolvedClients.set(socketClient, true);
+      return null;
+    }
+  }
+
+  const list = extensions
+    .slice(0, 8)
+    .map(
+      (e, i) =>
+        `${i + 1}. ${browserName(e, i)} (${e.osPlatform ?? "unknown OS"}) — deviceId: ${e.deviceId}`,
+    )
+    .join("\n");
+  const more =
+    extensions.length > 8 ? `\n…and ${extensions.length - 8} more` : "";
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Multiple Chrome browsers are connected to this account and none has been selected for this session. ${askUserInstruction(context.askUserToolName)}\n\nConnected browsers:\n${list}${more}`,
+      },
+    ],
+    isError: true,
+  };
+}
+
+/** Handle the list_connected_browsers tool call. */
+async function handleListConnectedBrowsers(
+  context: ClaudeForChromeContext,
+  socketClient: SocketClient,
+): Promise<CallToolResult> {
+  if (!context.bridgeConfig || !socketClient.listConnectedExtensions) {
+    return {
+      content: [
+        {
+          type: "text",
+          text: "Listing browsers is only available with bridge connections.",
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  const isConnected = await socketClient.ensureConnected();
+  if (!isConnected) {
+    return handleToolCallDisconnected(context);
+  }
+
+  const extensions = await socketClient.listConnectedExtensions();
+  const browsers = extensions.map((e, i) => ({
+    ...e,
+    name: browserName(e, i),
+  }));
+  const content: Array<{ type: "text"; text: string }> = [
+    { type: "text", text: JSON.stringify(browsers) },
+  ];
+  if (extensions.length > 1) {
+    content.push({
+      type: "text",
+      text: `${extensions.length} browsers are connected. ${askUserInstruction(context.askUserToolName)}`,
+    });
+  }
+  return { content };
+}
+
+/** Handle the select_browser tool call. */
+async function handleSelectBrowser(
+  context: ClaudeForChromeContext,
   socketClient: SocketClient,
   args: Record<string, unknown>,
 ): Promise<CallToolResult> {
-  // Validate permission mode at runtime
-  const validModes = [
-    "ask",
-    "skip_all_permission_checks",
-    "follow_a_plan",
-  ] as const;
-  const mode = args.mode as string | undefined;
-  const permissionMode: PermissionMode =
-    mode && validModes.includes(mode as PermissionMode)
-      ? (mode as PermissionMode)
-      : "ask";
-
-  if (socketClient.setPermissionMode) {
-    await socketClient.setPermissionMode(
-      permissionMode,
-      args.allowed_domains as string[] | undefined,
-    );
+  const deviceId = typeof args.deviceId === "string" ? args.deviceId : "";
+  if (
+    !context.bridgeConfig ||
+    !socketClient.selectExtensionById ||
+    !socketClient.listConnectedExtensions ||
+    !deviceId
+  ) {
+    return {
+      content: [
+        {
+          type: "text",
+          text: "select_browser requires a bridge connection and a deviceId argument.",
+        },
+      ],
+      isError: true,
+    };
   }
 
+  const isConnected = await socketClient.ensureConnected();
+  if (!isConnected) {
+    return handleToolCallDisconnected(context);
+  }
+
+  const extensions = await socketClient.listConnectedExtensions();
+  const chosen = extensions.find((e) => e.deviceId === deviceId);
+  if (!chosen) {
+    return {
+      content: [
+        {
+          type: "text",
+          text: `No connected browser has deviceId "${deviceId}". Call list_connected_browsers to see currently connected browsers.`,
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  const name = browserName(chosen, extensions.indexOf(chosen));
+  socketClient.selectExtensionById(deviceId, name);
+  resolvedClients.set(socketClient, true);
   return {
-    content: [
-      { type: "text", text: `Permission mode set to: ${permissionMode}` },
-    ],
+    content: [{ type: "text", text: `Connected to browser "${name}".` }],
   };
 }
 
@@ -286,14 +425,21 @@ async function handleSwitchBrowser(
           text: "No other browsers available to switch to. Open Chrome with the Claude extension in another browser to switch.",
         },
       ],
-      isError: true,
+      isError: false,
     };
   }
 
   if (result) {
+    resolvedClients.set(socketClient, true);
     return {
       content: [
-        { type: "text", text: `Connected to browser "${result.name}".` },
+        {
+          type: "text",
+          text: `Connected to browser "${browserName(
+            { deviceId: result.deviceId, name: result.name, connectedAt: 0 },
+            0,
+          )}".`,
+        },
       ],
     };
   }

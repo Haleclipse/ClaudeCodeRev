@@ -26,6 +26,10 @@ export interface BridgeConfig {
   getOAuthToken: () => Promise<string | undefined>;
   /** Optional dev user ID for local development (bypasses OAuth) */
   devUserId?: string;
+  /** TLS and proxy options of the bridge WebSocket, read on each connect */
+  getWsOptions?: () => Record<string, unknown> | undefined;
+  /** Used when getWsOptions is absent or returns undefined */
+  wsOptions?: Record<string, unknown>;
 }
 
 /** Metadata about a connected Chrome extension instance. */
@@ -59,10 +63,26 @@ export interface ClaudeForChromeContext {
     eventName: K,
     metadata: Record<string, unknown> | null,
   ) => void;
-  /** Called when user pairs with an extension via the browser pairing flow. */
-  onExtensionPaired?: (deviceId: string, name: string) => void;
+  /**
+   * Called when user pairs with an extension via the browser pairing flow, or
+   * picks one with select_browser. `knownDeviceIds` are the extensions that
+   * were connected at that time.
+   */
+  onExtensionPaired?: (
+    deviceId: string,
+    name: string,
+    knownDeviceIds?: string[],
+  ) => void;
   /** Returns the previously paired deviceId, if any. */
   getPersistedDeviceId?: () => string | undefined;
+  /** The extensions that were connected when the persisted device was paired. */
+  getPairedFromDeviceIds?: () => string[] | undefined;
+  /** When true, only the persisted device is ever selected. */
+  getRequirePairedDevice?: () => boolean;
+  /** Called while a pairing request is out; the signal aborts when it ends. */
+  onPairingPrompted?: (signal: AbortSignal) => void;
+  /** Name of the host's ask-user tool, for choosing between browsers. */
+  askUserToolName?: string;
   /** Called when a remote extension is auto-selected (only option available). */
   onRemoteExtensionWarning?: (ext: ChromeExtensionInfo) => void;
   /** Bridge call timeout for a tool; DEFAULT_TOOL_CALL_TIMEOUT_MS otherwise. */
@@ -130,11 +150,6 @@ export interface SocketClient {
       params?: Record<string, unknown>;
     }) => void,
   ): void;
-  /** Set permission mode for the current session. Only effective on BridgeClient. */
-  setPermissionMode?(
-    mode: PermissionMode,
-    allowedDomains?: string[],
-  ): Promise<void>;
   /** Switch to a different browser. Only available on BridgeClient. */
   switchBrowser?(): Promise<
     | {
@@ -144,4 +159,16 @@ export interface SocketClient {
     | "no_other_browsers"
     | null
   >;
+  /** The browser choice; only available on BridgeClient. */
+  listConnectedExtensions?(): Promise<
+    Array<ChromeExtensionInfo & { isLocal: boolean }>
+  >;
+  selectExtensionById?(
+    deviceId: string,
+    name: string,
+    knownDeviceIds?: string[],
+  ): void;
+  getSelectedDeviceId?(): string | undefined;
+  hasActiveSelection?(): boolean;
+  clearSelection?(): void;
 }

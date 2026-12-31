@@ -6,7 +6,11 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import { createBridgeClient } from "./bridgeClient.js";
-import { BROWSER_TOOLS } from "./browserTools.js";
+import {
+  askUserInstruction,
+  BRIDGE_ONLY_TOOL_NAMES,
+  BROWSER_TOOLS,
+} from "./browserTools.js";
 import { createMcpSocketClient } from "./mcpSocketClient.js";
 import { createMcpSocketPool } from "./mcpSocketPool.js";
 import { handleToolCall } from "./toolCalls.js";
@@ -50,14 +54,24 @@ export function createClaudeForChromeMcpServer(
     },
   );
 
+  const chooseInstruction = askUserInstruction(context.askUserToolName);
+
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     if (context.isDisabled?.()) {
       return { tools: [] };
     }
     return {
-      tools: context.bridgeConfig
+      tools: (context.bridgeConfig
         ? BROWSER_TOOLS
-        : BROWSER_TOOLS.filter((t) => t.name !== "switch_browser"),
+        : BROWSER_TOOLS.filter((t) => !BRIDGE_ONLY_TOOL_NAMES.has(t.name))
+      ).map((tool) =>
+        tool.name === "list_connected_browsers"
+          ? {
+              ...tool,
+              description: `${tool.description} ${chooseInstruction}`,
+            }
+          : tool,
+      ),
     };
   });
 

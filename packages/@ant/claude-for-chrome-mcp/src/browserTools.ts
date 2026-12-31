@@ -602,11 +602,54 @@ export const BROWSER_TOOLS = [
   {
     name: "switch_browser",
     description:
-      "Switch which Chrome browser is used for browser automation. Call this when the user wants to connect to a different Chrome browser. Broadcasts a connection request to all Chrome browsers with the extension installed — the user clicks 'Connect' in the desired browser.",
+      "Send a connection request to every Chrome browser with the extension installed and wait (up to 2 minutes) for the user to click 'Connect' in the one they want to use. The user can name the browser when they connect. Use this when the user wants to pick the browser themselves from inside Chrome rather than choosing from a list; otherwise prefer select_browser with a known deviceId.",
     inputSchema: {
       type: "object",
       properties: {},
       required: [],
     },
   },
+  {
+    name: "list_connected_browsers",
+    description:
+      "List all Chrome browsers (extension instances) currently connected to this account. Returns each browser's deviceId, display name, OS platform, and whether it appears to be on this computer. Use this before select_browser to present choices to the user.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    name: "select_browser",
+    description:
+      "Select a specific Chrome browser by deviceId for browser automation, without broadcasting a pairing request. Use this after list_connected_browsers when the user has chosen one from the list.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        deviceId: {
+          type: "string",
+          description: "The deviceId from list_connected_browsers.",
+        },
+      },
+      required: ["deviceId"],
+    },
+  },
 ];
+
+/** The tools that need the bridge connection. */
+export const BRIDGE_ONLY_TOOL_NAMES = new Set([
+  "switch_browser",
+  "list_connected_browsers",
+  "select_browser",
+]);
+
+const CONFIRM_IN_CHROME_OPTION =
+  "Open a confirmation screen in every connected Chrome extension and let me select the right one there.";
+
+/** The instruction to have the user choose among the connected browsers. */
+export function askUserInstruction(askUserToolName?: string): string {
+  return (
+    `Before any browser action, you MUST call ${askUserToolName ? `the ${askUserToolName} tool` : "your ask-user tool (if available)"} with a question listing EVERY connected browser as a separate option (use the display name as the label, and include the deviceId in parentheses), plus one final option labeled exactly: "${CONFIRM_IN_CHROME_OPTION}" Do not skip any connected browser and do not pick one yourself. If the user picks a specific browser, call select_browser with that browser's deviceId. ` +
+    "If the user picks the final option, call switch_browser — this sends a confirmation prompt to every connected Chrome extension and waits for the user to click Connect in the one they want; it also lets them name that browser."
+  );
+}

@@ -1,5 +1,6 @@
 export { BridgeClient, createBridgeClient } from "./bridgeClient.js";
 export { BROWSER_TOOLS } from "./browserTools.js";
+export { clearBrowserResolution } from "./toolCalls.js";
 export {
   createChromeSocketClient,
   createClaudeForChromeMcpServer,

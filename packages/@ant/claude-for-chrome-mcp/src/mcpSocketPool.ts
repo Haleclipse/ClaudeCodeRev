@@ -5,7 +5,6 @@ import {
 import type { McpSocketClient } from "./mcpSocketClient.js";
 import type {
   ClaudeForChromeContext,
-  PermissionMode,
   PermissionOverrides,
 } from "./types.js";
 
@@ -107,16 +106,6 @@ export class McpSocketPool {
       );
     }
     return connected[0]!.callTool(name, args, permissionOverrides);
-  }
-
-  public async setPermissionMode(
-    mode: PermissionMode,
-    allowedDomains?: string[],
-  ): Promise<void> {
-    const connected = this.getConnectedClients();
-    await Promise.all(
-      connected.map((client) => client.setPermissionMode(mode, allowedDomains)),
-    );
   }
 
   public isConnected(): boolean {
