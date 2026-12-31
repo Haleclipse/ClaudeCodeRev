@@ -20,6 +20,8 @@ import { getTools } from '../tools.js'
 import { createAbortController } from '../utils/abortController.js'
 import { NOOP_AGENT_LIFECYCLE } from '../utils/agentLifecycle.js'
 import { NOOP_SET_CLASSIFIER_APPROVALS } from '../utils/classifierApprovals.js'
+import { logForDebugging } from '../utils/debug.js'
+import { AbortError, ShellError } from '../utils/errors.js'
 import { createFileStateCacheWithSizeLimit } from '../utils/fileStateCache.js'
 import { NOOP_SESSION_HOOKS_REGISTRY } from '../utils/hooks/noopSessionHooksRegistry.js'
 import { logError } from '../utils/log.js'
@@ -155,16 +157,18 @@ export function createMCPServer(debug: boolean, verbose: boolean): Server {
       // TODO: validate input types with zod
       try {
         if (!tool.isEnabled()) {
-          throw new Error(`Tool ${name} is not enabled`)
+          const message = `Tool ${name} is not enabled`
+          logForDebugging(`MCP server: ${message}`, { level: 'error' })
+          return { isError: true, content: [{ type: 'text', text: message }] }
         }
         const validationResult = await tool.validateInput?.(
           (args as never) ?? {},
           toolUseContext,
         )
         if (validationResult && !validationResult.result) {
-          throw new Error(
-            `Tool ${name} input is invalid: ${validationResult.message}`,
-          )
+          const message = `Tool ${name} input is invalid: ${validationResult.message}`
+          logForDebugging(`MCP server: ${message}`, { level: 'error' })
+          return { isError: true, content: [{ type: 'text', text: message }] }
         }
         const finalResult = await tool.call(
           (args ?? {}) as never,
@@ -187,11 +191,17 @@ export function createMCPServer(debug: boolean, verbose: boolean): Server {
           ],
         }
       } catch (error) {
-        logError(error)
-
         const parts =
           error instanceof Error ? getErrorParts(error) : [String(error)]
         const errorText = parts.filter(Boolean).join('\n').trim() || 'Error'
+        // An abort or a failed shell command is an expected tool outcome
+        if (error instanceof AbortError || error instanceof ShellError) {
+          logForDebugging(`MCP server tool call '${name}' failed: ${errorText}`, {
+            level: 'error',
+          })
+        } else {
+          logError(error)
+        }
 
         return {
           isError: true,
