@@ -154,6 +154,7 @@ const workflowTaskModule = feature('WORKFLOW_SCRIPTS')
   ? (require('src/tasks/LocalWorkflowTask/LocalWorkflowTask.js') as typeof import('src/tasks/LocalWorkflowTask/LocalWorkflowTask.js'))
   : null
 const killWorkflowTask = workflowTaskModule?.killWorkflowTask ?? null
+const pauseWorkflowTask = workflowTaskModule?.pauseWorkflowTask ?? null
 const skipWorkflowAgent = workflowTaskModule?.skipWorkflowAgent ?? null
 const retryWorkflowAgent = workflowTaskModule?.retryWorkflowAgent ?? null
 // Relative path, not `src/...` path-mapping — Bun's DCE can statically
@@ -598,6 +599,11 @@ export function BackgroundTasksDialog({
             onKill={
               task.status === 'running' && killWorkflowTask
                 ? () => killWorkflowTask(task.id, taskRegistry)
+                : undefined
+            }
+            onPause={
+              task.status === 'running' && pauseWorkflowTask
+                ? () => pauseWorkflowTask(task.id, taskRegistry)
                 : undefined
             }
             onSkipAgent={

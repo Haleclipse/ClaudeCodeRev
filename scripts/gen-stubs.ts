@@ -906,6 +906,7 @@ export type SSHSessionManager = { create(host: string, port: number): Promise<un
 // --- task types ---
 known('tasks/LocalWorkflowTask/LocalWorkflowTask.ts', `
 export type LocalWorkflowTaskState = { status: 'pending' | 'running' | 'completed' | 'failed'; workflowName?: string }
+export declare const pauseWorkflowTask: ((taskId: string, taskRegistry: import('../../utils/task/framework.js').TaskRegistry) => void) | undefined
 `)
 known('tasks/MonitorMcpTask/MonitorMcpTask.ts', `
 export type MonitorMcpTaskState = { status: 'pending' | 'running' | 'completed' | 'failed'; serverName?: string }

@@ -94,6 +94,10 @@ export function setupVscodeSdkMcp(sdkClients: MCPServerConnection[]): void {
         'tengu_brick_follow',
         false,
       ),
+      tengu_vellum_siding: getFeatureValue_CACHED_MAY_BE_STALE(
+        'tengu_vellum_siding',
+        false,
+      ),
     }
     // Tri-state: 'enabled' | 'disabled' | 'opt-in' (unknown → 'opt-in', the
     // same default as permissionSetup).
