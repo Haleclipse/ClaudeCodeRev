@@ -643,6 +643,8 @@ export type Tool<
     serverInfoName?: string
     toolName: string
     execution?: ToolExecution
+    /** The `role` of the server's config. */
+    role?: 'comms'
     /** Organization cap on a claude.ai connector tool's permission. */
     effectiveMaxPermission?: 'allow' | 'ask' | 'blocked'
   }

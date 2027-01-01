@@ -110,6 +110,16 @@ export const ThinkingConfigSchema = lazySchema(() =>
 // MCP Server Config Types (serializable only)
 // ============================================================================
 
+const McpServerRoleSchema = lazySchema(() =>
+  z
+    .literal('comms')
+    .optional()
+    .catch(undefined)
+    .describe(
+      "@internal Coordinator-mode role for this MCP server. 'comms' marks the server the coordinator uses to address the user; the coordinator tool filter lets comms-roled servers' tools through. Claude Code extension to .mcp.json \u2014 host-side config, not part of the MCP wire protocol. Coordinator mode is feature-gated for ant builds only; this field is a no-op in external builds.",
+    ),
+)
+
 export const McpStdioServerConfigSchema = lazySchema(() =>
   z.object({
     type: z.literal('stdio').optional(), // Optional for backwards compatibility
@@ -122,6 +132,7 @@ export const McpStdioServerConfigSchema = lazySchema(() =>
       .describe(
         'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.',
       ),
+    role: McpServerRoleSchema(),
   }),
 )
 
@@ -148,6 +159,7 @@ export const McpSSEServerConfigSchema = lazySchema(() =>
       .describe(
         'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.',
       ),
+    role: McpServerRoleSchema(),
   }),
 )
 
@@ -163,6 +175,7 @@ export const McpHttpServerConfigSchema = lazySchema(() =>
       .describe(
         'When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.',
       ),
+    role: McpServerRoleSchema(),
   }),
 )
 

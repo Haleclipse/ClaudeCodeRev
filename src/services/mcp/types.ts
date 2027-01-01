@@ -27,6 +27,11 @@ export const TransportSchema = lazySchema(() =>
 )
 export type Transport = z.infer<ReturnType<typeof TransportSchema>>
 
+// A server's role; any other value is dropped
+const McpServerRoleSchema = lazySchema(() =>
+  z.literal('comms').optional().catch(undefined),
+)
+
 export const McpStdioServerConfigSchema = lazySchema(() =>
   z.object({
     type: z.literal('stdio').optional(), // Optional for backwards compatibility
@@ -34,6 +39,7 @@ export const McpStdioServerConfigSchema = lazySchema(() =>
     args: z.array(z.string()).default([]),
     env: z.record(z.string(), z.string()).optional(),
     alwaysLoad: z.boolean().optional(),
+    role: McpServerRoleSchema(),
   }),
 )
 
@@ -67,6 +73,7 @@ export const McpSSEServerConfigSchema = lazySchema(() =>
     headersHelper: z.string().optional(),
     oauth: McpOAuthConfigSchema().optional(),
     alwaysLoad: z.boolean().optional(),
+    role: McpServerRoleSchema(),
   }),
 )
 
@@ -78,6 +85,7 @@ export const McpSSEIDEServerConfigSchema = lazySchema(() =>
     ideName: z.string(),
     ideRunningInWindows: z.boolean().optional(),
     alwaysLoad: z.boolean().optional(),
+    role: McpServerRoleSchema(),
   }),
 )
 
@@ -90,6 +98,7 @@ export const McpWebSocketIDEServerConfigSchema = lazySchema(() =>
     authToken: z.string().optional(),
     ideRunningInWindows: z.boolean().optional(),
     alwaysLoad: z.boolean().optional(),
+    role: McpServerRoleSchema(),
   }),
 )
 
@@ -101,6 +110,7 @@ export const McpHTTPServerConfigSchema = lazySchema(() =>
     headersHelper: z.string().optional(),
     oauth: McpOAuthConfigSchema().optional(),
     alwaysLoad: z.boolean().optional(),
+    role: McpServerRoleSchema(),
   }),
 )
 
@@ -111,6 +121,7 @@ export const McpWebSocketServerConfigSchema = lazySchema(() =>
     headers: z.record(z.string(), z.string()).optional(),
     headersHelper: z.string().optional(),
     alwaysLoad: z.boolean().optional(),
+    role: McpServerRoleSchema(),
   }),
 )
 

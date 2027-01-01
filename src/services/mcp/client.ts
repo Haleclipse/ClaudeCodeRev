@@ -2237,6 +2237,7 @@ export const fetchToolsForClient = memoizeWithLRU(
               serverInfoName: client.serverInfo?.name,
               toolName: tool.name,
               execution: tool.execution,
+              role: 'role' in client.config ? client.config.role : undefined,
               effectiveMaxPermission: toolPermissions?.[tool.name],
             },
             isMcp: true,
