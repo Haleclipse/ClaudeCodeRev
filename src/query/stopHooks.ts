@@ -134,9 +134,8 @@ export async function* handleStopHooksForYield(
 
   const hookStartTime = Date.now()
   try {
-    const appState = toolUseContext.getAppState()
     const generator = executeStopHooks(
-      appState.toolPermissionContext.mode,
+      toolUseContext.getToolPermissionContext().mode,
       toolUseContext.abortController.signal,
       undefined,
       stopHookActive,
