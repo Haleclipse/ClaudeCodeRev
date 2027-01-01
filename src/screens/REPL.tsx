@@ -7459,15 +7459,16 @@ export function REPL({
                         )
 
                         const appState = context.getAppState()
+                        const toolPermissionContext =
+                          context.getToolPermissionContext()
                         const defaultSysPrompt = await getSystemPrompt(
                           context.options.tools,
                           getRuntimeMainLoopModel({
-                            permissionMode:
-                              appState.toolPermissionContext.mode,
+                            permissionMode: toolPermissionContext.mode,
                             mainLoopModel: context.options.mainLoopModel,
                           }),
                           Array.from(
-                            appState.toolPermissionContext.additionalWorkingDirectories.keys(),
+                            toolPermissionContext.additionalWorkingDirectories.keys(),
                           ),
                         )
                         const systemPrompt = buildEffectiveSystemPrompt({
