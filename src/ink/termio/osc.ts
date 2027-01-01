@@ -6,6 +6,7 @@ import { Buffer } from 'buffer'
 import { getAttacherCaps } from '../../bootstrap/state.js'
 import { env } from '../../utils/env.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
+import { getPlatform } from '../../utils/platform.js'
 import { BEL, ESC, ESC_TYPE, SEP } from './ansi.js'
 import type { Action, Color, TabStatusAction } from './types.js'
 
@@ -182,6 +183,9 @@ let linuxCopy: 'wl-copy' | 'xclip' | 'xsel' | null | undefined
 // PowerShell script for the Windows copy: reads the text from stdin as UTF-8
 const WINDOWS_CLIPBOARD_SCRIPT =
   '[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())'
+// PowerShell script that prints the clipboard as UTF-8
+const WINDOWS_CLIPBOARD_READ_SCRIPT =
+  '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw'
 
 /**
  * Shell out to a native clipboard utility as a safety net for OSC 52.
@@ -245,6 +249,50 @@ function copyNative(text: string): void {
       )
       return
     }
+  }
+}
+
+/**
+ * Read the system clipboard with a native utility. Returns an empty string
+ * when it cannot be read, and always over SSH.
+ */
+export async function readNativeClipboard(): Promise<string> {
+  if (process.env.SSH_CONNECTION) return ''
+  const opts = { useCwd: false, timeout: 2000 }
+  switch (getPlatform()) {
+    case 'macos': {
+      const result = await execFileNoThrow('pbpaste', [], opts)
+      return result.code === 0 ? result.stdout : ''
+    }
+    case 'windows':
+    case 'wsl': {
+      const result = await execFileNoThrow(
+        getPlatform() === 'wsl' ? 'powershell.exe' : 'powershell',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          WINDOWS_CLIPBOARD_READ_SCRIPT,
+        ],
+        opts,
+      )
+      return result.code === 0
+        ? result.stdout.replace(/\r\n/g, '\n').replace(/\n$/, '')
+        : ''
+    }
+    case 'linux': {
+      for (const [command, args] of [
+        ['wl-paste', ['--no-newline']],
+        ['xclip', ['-selection', 'clipboard', '-o']],
+        ['xsel', ['--clipboard', '--output']],
+      ] as const) {
+        const result = await execFileNoThrow(command, [...args], opts)
+        if (result.code === 0) return result.stdout
+      }
+      return ''
+    }
+    default:
+      return ''
   }
 }
 

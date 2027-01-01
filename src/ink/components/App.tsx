@@ -6,6 +6,7 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 import { reportRenderError } from '../../utils/errorFingerprint.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { logError } from '../../utils/log.js'
+import { getPlatform } from '../../utils/platform.js'
 import { safeSetRawMode } from '../../utils/setRawMode.js'
 import { EventEmitter } from '../events/emitter.js'
 import { TerminalFocusEvent } from '../events/terminal-focus-event.js'
@@ -25,6 +26,7 @@ import type { DOMElement } from '../dom.js'
 import type { FocusManager } from '../focus.js'
 import reconciler from '../reconciler.js'
 import {
+  clearSelection,
   finishSelection,
   hasSelection,
   type SelectionState,
@@ -62,6 +64,7 @@ import {
   HIDE_CURSOR,
   SHOW_CURSOR,
 } from '../termio/dec.js'
+import { readNativeClipboard } from '../termio/osc.js'
 import AppContext from './AppContext.js'
 import { ClockProvider } from './ClockContext.js'
 import CursorDeclarationContext, {
@@ -782,6 +785,22 @@ export function handleMouseEvent(app: App, m: ParsedMouse): void {
     if (baseButton !== 0) {
       // Non-left press breaks the multi-click chain.
       app.clickCount = 0
+      // Right click on Windows and WSL: drop the selection, else paste the
+      // system clipboard
+      if (
+        baseButton === 2 &&
+        (m.button & 0x20) === 0 &&
+        (getPlatform() === 'windows' || getPlatform() === 'wsl')
+      ) {
+        if (hasSelection(sel)) {
+          clearSelection(sel)
+          app.props.onSelectionChange()
+        } else {
+          void readNativeClipboard().then(text => {
+            if (text) app.props.dispatchPasteEvent(text)
+          })
+        }
+      }
       return
     }
     if ((m.button & 0x20) !== 0) {
