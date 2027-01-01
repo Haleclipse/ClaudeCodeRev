@@ -957,6 +957,7 @@ export declare type McpHttpServerConfig = {
      * When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.
      */
     alwaysLoad?: boolean;
+
 };
 
 export declare type McpSdkServerConfig = {
@@ -1062,6 +1063,7 @@ export declare type McpSSEServerConfig = {
      * When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.
      */
     alwaysLoad?: boolean;
+
 };
 
 export declare type McpStdioServerConfig = {
@@ -1073,6 +1075,7 @@ export declare type McpStdioServerConfig = {
      * When true, all tools from this server are always included in the prompt and never deferred behind tool search. Equivalent to setting defer_loading: false on the API. Default: tools are deferred when tool search is enabled. As a side effect this also blocks startup until the server is connected (capped at the standard 5s connect timeout) even though MCP startup is otherwise non-blocking by default, since the tools must be present when the turn-1 prompt is built.
      */
     alwaysLoad?: boolean;
+
 };
 
 /**
@@ -3569,7 +3572,7 @@ export declare type SDKTaskUpdatedMessage = {
      * Wire-safe subset of TaskState fields that changed. Excludes abortController, messages, result. Clients merge into their local task map.
      */
     patch: {
-        status?: 'pending' | 'running' | 'completed' | 'failed' | 'killed';
+        status?: 'pending' | 'running' | 'completed' | 'failed' | 'killed' | 'paused';
         description?: string;
         end_time?: number;
         total_paused_ms?: number;
@@ -4274,6 +4277,10 @@ export declare interface Settings {
          * Which ref new worktrees branch from. 'fresh' (default) branches from origin/<default-branch> for a clean tree. 'head' branches from your current local HEAD so unpushed commits and feature-branch state are present. Applies to --worktree, EnterWorktree, and agent isolation.
          */
         baseRef?: 'fresh' | 'head';
+        /**
+         * Isolation mode for background sessions in this repo. 'worktree' (default) blocks Edit/Write in the main checkout until EnterWorktree is called. 'none' lets background jobs edit the working copy directly.
+         */
+        bgIsolation?: 'worktree' | 'none';
     };
     /**
      * Disable all hooks and statusLine execution
