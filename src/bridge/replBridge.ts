@@ -36,6 +36,8 @@ export type ReplBridgeHandle = {
   subscribeSlackThread(channel: string, threadTs: string): Promise<boolean>
   unsubscribeSlackThread(channel: string, threadTs: string): Promise<boolean>
   teardown(opts?: { skipArchive?: boolean }): Promise<void>
+  /** Archive the remote session of this handle. */
+  archive?(): Promise<void>
 }
 
 export type BridgeState = 'ready' | 'connected' | 'reconnecting' | 'failed'

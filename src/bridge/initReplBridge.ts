@@ -138,6 +138,12 @@ export type InitBridgeOptions = {
   outboundOnly?: boolean
   tags?: string[]
   /**
+   * The remote session to reattach to, and the sequence number to resume from.
+   * `CLAUDE_BRIDGE_REATTACH_SESSION` comes first.
+   */
+  reattachSessionId?: string
+  reattachSequenceNum?: number
+  /**
    * Mirror the local transcript into the remote session as CCR v2 internal
    * events (see isPersistentRemoteSessionEnabled). Only takes effect on a v2
    * transport.
@@ -167,6 +173,8 @@ export async function initReplBridge(
     initialName,
     outboundOnly,
     tags,
+    reattachSessionId: requestedReattachSessionId,
+    reattachSequenceNum: requestedReattachSequenceNum,
     enableSessionPersistence,
   } = options ?? {}
 
@@ -218,17 +226,20 @@ export async function initReplBridge(
   }
 
   // Set by /update so that the relaunched process reattaches to the same
-  // remote session. Consumed here. Without it, the remote session recorded for
-  // this session in the transcript is reattached.
-  let reattachSessionId = process.env.CLAUDE_BRIDGE_REATTACH_SESSION
+  // remote session. Consumed here. Next comes the session the caller passes in,
+  // then the remote session recorded for this session in the transcript.
+  const envReattachSessionId = process.env.CLAUDE_BRIDGE_REATTACH_SESSION
+  let reattachSessionId = envReattachSessionId ?? requestedReattachSessionId
   const reattachSeq = process.env.CLAUDE_BRIDGE_REATTACH_SEQ
-  if (reattachSessionId) {
+  if (envReattachSessionId) {
     delete process.env.CLAUDE_BRIDGE_REATTACH_SESSION
     delete process.env.CLAUDE_BRIDGE_REATTACH_SEQ
   }
-  let reattachSequenceNum = reattachSeq
-    ? Number.parseInt(reattachSeq, 10) || undefined
-    : undefined
+  let reattachSequenceNum = envReattachSessionId
+    ? reattachSeq
+      ? Number.parseInt(reattachSeq, 10) || undefined
+      : undefined
+    : requestedReattachSequenceNum
   if (!reattachSessionId) {
     const recorded = getCurrentSessionBridge()
     if (recorded) {

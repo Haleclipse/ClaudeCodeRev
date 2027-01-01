@@ -1367,6 +1367,15 @@ export async function initEnvLessBridgeCore(
       )
     },
     teardown,
+    async archive() {
+      await archiveSession(
+        sessionId,
+        baseUrl,
+        getAccessToken(),
+        orgUUID,
+        cfg.teardown_archive_timeout_ms,
+      )
+    },
     [Symbol.asyncDispose]() {
       return handle.teardown()
     },
