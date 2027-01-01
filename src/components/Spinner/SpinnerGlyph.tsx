@@ -86,11 +86,8 @@ export function SpinnerGlyph({
     const bold = thinkingIntensity >= 0.5
 
     if (baseRGB && warningRGB) {
-      const interpolated = interpolateColor(
-        baseRGB,
-        warningRGB,
-        thinkingIntensity,
-      )
+      const amount = thinkingIntensity
+      const interpolated = interpolateColor(baseRGB, warningRGB, amount)
       return (
         <Box flexWrap="wrap" height={1} width={2}>
           <Text bold={bold} color={toRGBColor(interpolated)}>
