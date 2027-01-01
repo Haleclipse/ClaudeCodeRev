@@ -453,8 +453,8 @@ export async function launchUltraplan(opts: {
    * Called once teleportToRemote resolves with a session URL, and again when
    * the remote plan first reaches plan_ready. Callers that have setMessages
    * (REPL) append this as a transcript message so the URL is visible without
-   * opening the ↓ detail view. ExitPlanModePermissionRequest has no
-   * transcript access and enqueues it as a task notification.
+   * opening the ↓ detail view. The plan approval dialog has no transcript
+   * access and enqueues it as a task notification.
    */
   onStatusMessage?: (msg: string) => void
 }): Promise<string> {

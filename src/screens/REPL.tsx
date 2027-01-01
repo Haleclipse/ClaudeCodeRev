@@ -3246,13 +3246,12 @@ export function REPL({
   useEffect(() => {
     if (!isLoading) return
 
-    const isPaused = hasOpenDialog
     const now = Date.now()
 
-    if (isPaused && pauseStartTimeRef.current === null) {
+    if (hasOpenDialog && pauseStartTimeRef.current === null) {
       // Just entered pause state - record the exact moment
       pauseStartTimeRef.current = now
-    } else if (!isPaused && pauseStartTimeRef.current !== null) {
+    } else if (!hasOpenDialog && pauseStartTimeRef.current !== null) {
       // Just exited pause state - accumulate paused time immediately
       totalPausedMsRef.current += now - pauseStartTimeRef.current
       pauseStartTimeRef.current = null

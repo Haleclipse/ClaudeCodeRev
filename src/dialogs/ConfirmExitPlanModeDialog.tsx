@@ -1,7 +1,6 @@
 /**
  * The plan approval dialog of the dialog channel
- * (`permission_exit_plan_mode_v2`), shown in the modal slot; its content
- * matches ExitPlanModePermissionRequest.
+ * (`permission_exit_plan_mode_v2`), shown in the modal slot.
  */
 import { feature } from 'bun:bundle'
 import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'

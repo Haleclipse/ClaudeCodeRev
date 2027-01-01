@@ -999,6 +999,7 @@ export function useReplBridge(
         })
       }
       if (handleRef.current) {
+        const handle = handleRef.current
         const turnedOff =
           !store.getState().replBridgeEnabled && !autoDisabled
         const persistentSession =
@@ -1022,16 +1023,16 @@ export function useReplBridge(
           } else {
             saveBridgeSession(
               sessionId,
-              handleRef.current.bridgeSessionId,
-              handleRef.current.getLastSequenceNum(),
+              handle.bridgeSessionId,
+              handle.getLastSequenceNum(),
               transcriptPath,
             )
           }
         }
         logForDebugging(
-          `[bridge:repl] Hook cleanup: starting teardown for session=${handleRef.current.bridgeSessionId}${skipArchive ? ' (skipArchive)' : ''}`,
+          `[bridge:repl] Hook cleanup: starting teardown for session=${handle.bridgeSessionId}${skipArchive ? ' (skipArchive)' : ''}`,
         )
-        teardownPromiseRef.current = handleRef.current.teardown({ skipArchive })
+        teardownPromiseRef.current = handle.teardown({ skipArchive })
         handleRef.current = null
         setReplBridgeHandle(null)
       }

@@ -722,7 +722,7 @@ export function transitionPermissionMode(
 
 /**
  * Switch the permission mode after checking that the target mode is allowed,
- * then re-check queued permission prompts against it.
+ * then have open permission dialogs re-check against it.
  */
 export function setPermissionModeWithGuards(
   mode: PermissionMode,

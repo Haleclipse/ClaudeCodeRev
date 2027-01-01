@@ -2444,7 +2444,7 @@ function PromptInput({
     // Set the mode via setAppState directly because setToolPermissionContext
     // intentionally preserves the existing mode (to prevent coordinator mode
     // corruption from workers). Then call setToolPermissionContext to trigger
-    // recheck of queued permission prompts.
+    // recheck of open permission dialogs.
     setAppState(prev => ({
       ...prev,
       toolPermissionContext: {

@@ -209,10 +209,9 @@ type DialogPermissionParams = Omit<
  * each with the dialog for its kind; without the channel nothing is asked. The
  * tools that have no dialog of their own get the generic prompt.
  *
- * Runs permission hooks, the remote relays and the bash classifier check
- * asynchronously in the background, racing them against user interaction. Uses
- * a resolve-once guard and `userInteracted` flag to prevent multiple
- * resolutions.
+ * Runs permission hooks and the remote relays asynchronously in the
+ * background, racing them against user interaction. Uses a resolve-once guard
+ * to prevent multiple resolutions.
  *
  * This function does NOT return a Promise -- it sets up callbacks that
  * eventually call `resolve()` to resolve the outer promise owned by
@@ -222,14 +221,7 @@ function dispatchInteractivePermission(
   params: DialogPermissionParams,
   resolve: (decision: PermissionDecision) => void,
 ): void {
-  const {
-    ctx,
-    description,
-    result,
-    awaitAutomatedChecksBeforeDialog,
-    bridgeCallbacks,
-    channelCallbacks,
-  } = params
+  const { ctx, description, result, awaitAutomatedChecksBeforeDialog } = params
 
   const { resolve: resolveOnce, isResolved, claim } = createResolveOnce(resolve)
   const resolver = { resolve: resolveOnce, isResolved, claim }
