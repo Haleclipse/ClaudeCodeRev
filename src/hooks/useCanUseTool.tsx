@@ -7,7 +7,6 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
-import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import {
   type AutoModeDenial,
   useAutoModeDenials,
@@ -39,10 +38,7 @@ import { jsonStringify } from '../utils/slowOperations.js'
 import { handleCoordinatorPermission } from './toolPermission/handlers/coordinatorHandler.js'
 import { dispatchInteractivePermission } from './toolPermission/handlers/dialogPermissionHandler.js'
 import { handleSwarmWorkerPermission } from './toolPermission/handlers/swarmWorkerHandler.js'
-import {
-  createPermissionContext,
-  createPermissionQueueOps,
-} from './toolPermission/PermissionContext.js'
+import { createPermissionContext } from './toolPermission/PermissionContext.js'
 import { logPermissionDecision } from './toolPermission/permissionLogging.js'
 
 export type CanUseToolFn<
@@ -68,9 +64,6 @@ function denialInputKey(
 }
 
 function useCanUseTool(
-  setToolUseConfirmQueue: React.Dispatch<
-    React.SetStateAction<ToolUseConfirm[]>
-  >,
   setToolPermissionContext: (context: ToolPermissionContext) => void,
 ): CanUseToolFn {
   const clock = useClock()
@@ -104,7 +97,6 @@ function useCanUseTool(
           assistantMessage,
           toolUseID,
           setToolPermissionContext,
-          createPermissionQueueOps(setToolUseConfirmQueue),
         )
 
         if (ctx.resolveIfAborted(resolve)) return
@@ -165,10 +157,12 @@ function useCanUseTool(
             }
 
             const appState = toolUseContext.getAppState()
+            const toolPermissionContext =
+              toolUseContext.getToolPermissionContext()
             const description = await tool.description(input as never, {
               isNonInteractiveSession:
                 toolUseContext.options.isNonInteractiveSession,
-              toolPermissionContext: appState.toolPermissionContext,
+              toolPermissionContext,
               tools: toolUseContext.options.tools,
             })
 
@@ -221,8 +215,7 @@ function useCanUseTool(
                 // For coordinator workers, await automated checks before showing dialog.
                 // Background workers should only interrupt the user when automated checks can't decide.
                 if (
-                  appState.toolPermissionContext
-                    .awaitAutomatedChecksBeforeDialog
+                  toolPermissionContext.awaitAutomatedChecksBeforeDialog
                 ) {
                   const coordinatorDecision = await handleCoordinatorPermission(
                     {
@@ -235,7 +228,7 @@ function useCanUseTool(
                         : {}),
                       updatedInput: result.updatedInput,
                       suggestions: result.suggestions,
-                      permissionMode: appState.toolPermissionContext.mode,
+                      permissionMode: toolPermissionContext.mode,
                     },
                   )
                   if (coordinatorDecision) {
@@ -274,8 +267,7 @@ function useCanUseTool(
                   feature('BASH_CLASSIFIER') &&
                   result.pendingClassifierCheck &&
                   tool.name === BASH_TOOL_NAME &&
-                  !appState.toolPermissionContext
-                    .awaitAutomatedChecksBeforeDialog
+                  !toolPermissionContext.awaitAutomatedChecksBeforeDialog
                 ) {
                   const speculativePromise = peekSpeculativeClassifierCheck(
                     (input as { command: string }).command,
@@ -347,8 +339,7 @@ function useCanUseTool(
                     description,
                     result,
                     awaitAutomatedChecksBeforeDialog:
-                      appState.toolPermissionContext
-                        .awaitAutomatedChecksBeforeDialog,
+                      toolPermissionContext.awaitAutomatedChecksBeforeDialog,
                     bridgeCallbacks: feature('BRIDGE_MODE')
                       ? appState.replBridgePermissionCallbacks
                       : undefined,
@@ -400,7 +391,6 @@ function useCanUseTool(
       return decision
     },
     [
-      setToolUseConfirmQueue,
       setToolPermissionContext,
       recordDenial,
       getDenials,

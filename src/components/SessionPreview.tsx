@@ -83,7 +83,6 @@ export function SessionPreview({
         commands={[]}
         verbose={true}
         toolJSX={null}
-        toolUseConfirmQueue={[]}
         inProgressToolUseIDs={new Set()}
         isMessageSelectorVisible={false}
         conversationId={conversationId}

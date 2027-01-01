@@ -62,14 +62,11 @@ type Props = {
   scrollable: ReactNode
   /** Content pinned to the bottom (spinner, prompt, permissions) */
   bottom: ReactNode
-  /** Content rendered inside the ScrollBox after messages — user can scroll
-   *  up to see context while it's showing (used by PermissionRequest). */
-  overlay?: ReactNode
   /** Slash-command dialog content. Rendered in an absolute-positioned
    *  bottom-anchored pane (▔ divider, paddingX=2) that paints over the
    *  ScrollBox AND bottom slot. Provides ModalContext so Pane/Dialog inside
    *  skip their own frame. In the inline viewport it is drawn over the bottom
-   *  of the screen; otherwise inline after overlay. */
+   *  of the screen; otherwise inline after the bottom content. */
   modal?: ReactNode
   /** Ref to the box that scrolls the modal content: the pane's own, or that
    *  of a scroll-owning descendant such as Tabs, which gets the ref through
@@ -318,7 +315,6 @@ export function computeUnseenDivider(
 export function FullscreenLayout({
   scrollable,
   bottom,
-  overlay,
   modal,
   modalScrollRef,
   scrollRef,
@@ -399,14 +395,6 @@ export function FullscreenLayout({
   }, [])
 
   if (isFullscreenEnvEnabled()) {
-    // Overlay renders BELOW messages inside the same ScrollBox — user can
-    // scroll up to see prior context while a permission dialog is showing.
-    // The ScrollBox never unmounts across overlay transitions, so scroll
-    // position is preserved without save/restore. stickyScroll auto-scrolls
-    // to the appended overlay when it mounts (if user was already at
-    // bottom); REPL re-pins on the overlay appear/dismiss transition for
-    // the case where sticky was broken. Tall dialogs (FileEdit diffs) still
-    // get PgUp/PgDn/wheel — same scrollRef drives the same ScrollBox.
     // Three sticky states: null (at bottom), {text,scrollTo} (scrolled up,
     // header shows), 'clicked' (just clicked header — hide it so the
     // content ❯ takes row 0). padCollapsed covers the latter two: once
@@ -417,9 +405,8 @@ export function FullscreenLayout({
     // header comes back (viewportTop 0→1, a single 1-row shift —
     // acceptable since user explicitly scrolled).
     const sticky = hideSticky ? null : stickyPrompt
-    const headerPrompt =
-      sticky != null && sticky !== 'clicked' && overlay == null ? sticky : null
-    const padCollapsed = sticky != null && overlay == null
+    const headerPrompt = sticky != null && sticky !== 'clicked' ? sticky : null
+    const padCollapsed = sticky != null
     return (
       <PromptOverlayProvider>
         <Box flexGrow={1} flexDirection="column" overflow="hidden">
@@ -441,9 +428,8 @@ export function FullscreenLayout({
               {scrollable}
               <WheelSpeedPreview />
             </ScrollChromeContext>
-            {overlay}
           </ScrollBox>
-          {!hidePill && pillVisible && overlay == null && (
+          {!hidePill && pillVisible && (
             <NewMessagesPill count={newMessageCount} onClick={onPillClick} />
           )}
           {/* Gated; contents not visible. */}
@@ -523,8 +509,8 @@ export function FullscreenLayout({
   }
 
   if (isInlineViewportEnabled()) {
-    // Main-screen variant of the layout above: the overlay is pinned with the
-    // bottom content and the modal is drawn over the bottom of the screen.
+    // Main-screen variant of the layout above: the modal is drawn over the
+    // bottom of the screen.
     return (
       <PromptOverlayProvider>
         <InlineViewport
@@ -534,14 +520,6 @@ export function FullscreenLayout({
               {scrollable}
               <WheelSpeedPreview />
             </ScrollChromeContext>
-          }
-          pushUp={
-            overlay != null ? (
-              <Box flexDirection="column" flexShrink={0}>
-                <Text color="permission">{'▔'.repeat(columns)}</Text>
-                {overlay}
-              </Box>
-            ) : null
           }
           bottom={
             <>
@@ -575,7 +553,6 @@ export function FullscreenLayout({
     <>
       {scrollable}
       {bottom}
-      {overlay}
       {modal}
     </>
   )

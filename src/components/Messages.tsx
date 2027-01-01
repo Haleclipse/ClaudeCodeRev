@@ -81,7 +81,6 @@ import { hasContentAfterIndex, MessageRow } from './MessageRow.js'
 import { AssistantThinkingMessage } from './messages/AssistantThinkingMessage.js'
 import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.js'
 import { OffscreenFreeze } from './OffscreenFreeze.js'
-import type { ToolUseConfirm } from './permissions/PermissionRequest.js'
 import { StatusNotices } from './StatusNotices.js'
 import { InVirtualListContext } from './messageActions.js'
 import { isToolErrorTruncated } from './toolErrorTruncation.js'
@@ -321,7 +320,6 @@ type Props = {
     shouldHidePromptInput: boolean
     shouldContinueAnimation?: true
   } | null
-  toolUseConfirmQueue: ToolUseConfirm[]
   inProgressToolUseIDs: Set<string>
   isMessageSelectorVisible: boolean
   conversationId: string
@@ -470,7 +468,6 @@ const MessagesImpl = ({
   commands,
   verbose,
   toolJSX,
-  toolUseConfirmQueue,
   inProgressToolUseIDs,
   isMessageSelectorVisible,
   conversationId,
@@ -918,7 +915,6 @@ const MessagesImpl = ({
 
   const canAnimate =
     (!toolJSX || !!toolJSX.shouldContinueAnimation) &&
-    !toolUseConfirmQueue.length &&
     !isMessageSelectorVisible
 
   const hasToolsInProgress = inProgressToolUseIDs.size > 0

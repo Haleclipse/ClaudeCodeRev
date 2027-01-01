@@ -5,7 +5,6 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
-import type { ToolUseConfirm } from '../../components/permissions/PermissionRequest.js'
 import type {
   ToolPermissionContext,
   Tool as ToolType,
@@ -66,14 +65,6 @@ type PermissionRejectionSource =
   | { type: 'user_abort' }
   | { type: 'user_reject'; hasFeedback: boolean }
 
-// Generic interface for permission queue operations, decoupled from React.
-// In the REPL, these are backed by React state.
-type PermissionQueueOps = {
-  push(item: ToolUseConfirm): void
-  remove(toolUseID: string): void
-  update(toolUseID: string, patch: Partial<ToolUseConfirm>): void
-}
-
 type ResolveOnce<T> = {
   resolve(value: T): void
   isResolved(): boolean
@@ -114,7 +105,6 @@ function createPermissionContext(
   assistantMessage: AssistantMessage,
   toolUseID: string,
   setToolPermissionContext: (context: ToolPermissionContext) => void,
-  queueOps?: PermissionQueueOps,
 ) {
   const messageId = assistantMessage.message.id
   const ctx = {
@@ -153,9 +143,11 @@ function createPermissionContext(
     persistPermissions(updates: PermissionUpdate[]) {
       if (updates.length === 0) return false
       persistPermissionUpdates(updates)
-      const appState = toolUseContext.getAppState()
       setToolPermissionContext(
-        applyPermissionUpdates(appState.toolPermissionContext, updates),
+        applyPermissionUpdates(
+          toolUseContext.getToolPermissionContext(),
+          updates,
+        ),
       )
       return updates.some(update => supportsPersistence(update.destination))
     },
@@ -271,10 +263,6 @@ function createPermissionContext(
                 return ruleOverride
               }
               if (ruleOverride?.behavior === 'ask') {
-                this.updateQueueItem({
-                  input: finalInput,
-                  permissionResult: ruleOverride,
-                })
                 return { reprompted: ruleOverride, finalInput }
               }
             }
@@ -380,27 +368,17 @@ function createPermissionContext(
         decisionReason: { type: 'hook', hookName: 'PermissionRequest' },
       })
     },
-    pushToQueue(item: ToolUseConfirm) {
-      queueOps?.push(item)
-    },
-    removeFromQueue() {
-      queueOps?.remove(toolUseID)
-    },
-    updateQueueItem(patch: Partial<ToolUseConfirm>) {
-      queueOps?.update(toolUseID, patch)
-    },
   }
   return Object.freeze(ctx)
 }
 
 type PermissionContext = ReturnType<typeof createPermissionContext>
 
-/**
- * Create a PermissionQueueOps backed by a React state setter.
- * This is the bridge between React's `setToolUseConfirmQueue` and the
- * generic queue interface used by PermissionContext.
- */
-function getPendingActionLabel(item: ToolUseConfirm): PendingAction {
+/** The action shown for a tool use that is waiting for the user. */
+function getPendingActionLabel(item: {
+  tool: ToolType
+  input: Record<string, unknown>
+}): PendingAction {
   const input = item.input as Record<string, unknown> | undefined
   if (item.tool.name === ASK_USER_QUESTION_TOOL_NAME) {
     const asked: unknown[] = Array.isArray(input?.questions)
@@ -463,60 +441,10 @@ function truncateActionDetail(text: string): string {
   return flat.length > 120 ? flat.slice(0, 119) + '…' : flat
 }
 
-/**
- * Wrap the permission queue setter so every update broadcasts the action
- * label of the queue head via needsInputSignal.
- */
-function withPendingActionSignal(
-  setToolUseConfirmQueue: React.Dispatch<
-    React.SetStateAction<ToolUseConfirm[]>
-  >,
-): React.Dispatch<React.SetStateAction<ToolUseConfirm[]>> {
-  return action => {
-    setToolUseConfirmQueue(queue => {
-      const next = typeof action === 'function' ? action(queue) : action
-      const head = next[0]
-      needsInputSignal.emit(head ? getPendingActionLabel(head) : null)
-      return next
-    })
-  }
-}
-
-function createPermissionQueueOps(
-  setToolUseConfirmQueue: React.Dispatch<
-    React.SetStateAction<ToolUseConfirm[]>
-  >,
-): PermissionQueueOps {
-  return {
-    push(item: ToolUseConfirm) {
-      setToolUseConfirmQueue(queue => [...queue, item])
-    },
-    remove(toolUseID: string) {
-      setToolUseConfirmQueue(queue =>
-        queue.filter(item => item.toolUseID !== toolUseID),
-      )
-    },
-    update(toolUseID: string, patch: Partial<ToolUseConfirm>) {
-      setToolUseConfirmQueue(queue =>
-        queue.map(item =>
-          item.toolUseID === toolUseID ? { ...item, ...patch } : item,
-        ),
-      )
-    },
-  }
-}
-
-export {
-  createPermissionContext,
-  createPermissionQueueOps,
-  createResolveOnce,
-  getPendingActionLabel,
-  withPendingActionSignal,
-}
+export { createPermissionContext, createResolveOnce, getPendingActionLabel }
 export type {
   PermissionContext,
   PermissionApprovalSource,
-  PermissionQueueOps,
   PermissionRejectionSource,
   ResolveOnce,
 }

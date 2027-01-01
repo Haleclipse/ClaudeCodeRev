@@ -30,7 +30,6 @@ import {
   hasAutoModeOptIn,
 } from '../settings/settings.js'
 import { isScrubEnabled } from '../subprocessEnv.js'
-import { getLeaderToolUseConfirmQueue } from '../swarm/leaderPermissionBridge.js'
 import type { PermissionMode } from './PermissionMode.js'
 import { applyPermissionRulesToPermissionContext } from './permissions.js'
 import { loadAllPermissionRulesFromDisk } from './permissionsLoader.js'
@@ -764,12 +763,6 @@ export function setPermissionModeWithGuards(
     return { ...transitionPermissionMode(prev.mode, mode, prev), mode }
   })
   setImmediate(() => {
-    getLeaderToolUseConfirmQueue()?.(currentQueue => {
-      currentQueue.forEach(item => {
-        void item.recheckPermission()
-      })
-      return currentQueue
-    })
     permissionModeChangedSignal.emit()
   })
   return { ok: true, mode }

@@ -128,11 +128,8 @@ import {
   appendMessageToLocalAgent,
   type LocalAgentTaskState,
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
-import { withPendingActionSignal } from '../hooks/toolPermission/PermissionContext.js'
 import { permissionModeChangedSignal } from '../hooks/toolPermission/handlers/permissionModeSignal.js'
 import {
-  registerLeaderToolUseConfirmQueue,
-  unregisterLeaderToolUseConfirmQueue,
   registerLeaderSetToolPermissionContext,
   unregisterLeaderSetToolPermissionContext,
 } from '../utils/swarm/leaderPermissionBridge.js'
@@ -158,10 +155,6 @@ import {
   messagesAfterAreOnlySynthetic,
 } from '../components/MessageSelector.js'
 import { useIdeLogging } from '../hooks/useIdeLogging.js'
-import {
-  PermissionRequest,
-  type ToolUseConfirm,
-} from '../components/permissions/PermissionRequest.js'
 import { ManagedSettingsSecurityDialog } from '../components/ManagedSettingsSecurityDialog/ManagedSettingsSecurityDialog.js'
 import { useManagedSettingsSecurityPrompt } from '../components/ManagedSettingsSecurityDialog/useManagedSettingsSecurityPrompt.js'
 import { ElicitationDialog } from '../components/mcp/ElicitationDialog.js'
@@ -1716,18 +1709,6 @@ export function REPL({
     () => createRequestDialog(dialogBusRef.current),
     [],
   )
-  const [toolUseConfirmQueue, setToolUseConfirmQueueState] = useState<
-    ToolUseConfirm[]
-  >([])
-  const setToolUseConfirmQueue = useMemo(
-    () => withPendingActionSignal(setToolUseConfirmQueueState),
-    [setToolUseConfirmQueueState],
-  )
-  // Sticky footer JSX registered by permission request components (currently
-  // only ExitPlanModePermissionRequest). Renders in FullscreenLayout's `bottom`
-  // slot so response options stay visible while the user scrolls a long plan.
-  const [permissionStickyFooter, setPermissionStickyFooter] =
-    useState<React.ReactNode | null>(null)
   const [sandboxPermissionRequestQueue, setSandboxPermissionRequestQueue] =
     useState<
       Array<{
@@ -1789,10 +1770,10 @@ export function REPL({
   const agentTitle = mainThreadAgentDefinition?.agentType
   const terminalTitle =
     sessionTitle ?? aiTitle ?? agentTitle ?? haikuTitle ?? 'Claude Code'
+  // Any open dialog of the dialog channel counts as waiting for the user
+  const hasOpenDialog = useHasOpenDialog()
   const isWaitingForApproval =
-    toolUseConfirmQueue.length > 0 ||
-    pendingWorkerRequest ||
-    pendingSandboxRequest
+    hasOpenDialog || pendingWorkerRequest || pendingSandboxRequest
   // Local-jsx commands (like /plugin, /config) show user-facing dialogs that
   // wait for input. Require jsx != null — if the flag is stuck true but jsx
   // is null, treat as not-showing so TextInput focus and queue processor
@@ -1830,8 +1811,8 @@ export function REPL({
   const waitingFor =
     sessionStatus !== 'waiting'
       ? undefined
-      : toolUseConfirmQueue.length > 0
-        ? `approve ${toolUseConfirmQueue[0]!.tool.name}`
+      : hasOpenDialog
+        ? 'permission prompt'
         : pendingWorkerRequest
           ? 'worker request'
           : pendingSandboxRequest
@@ -1877,13 +1858,6 @@ export function REPL({
     titleDisabled || !showStatusInTerminalTab ? null : sessionStatus,
     postTurnStatusDetail,
   )
-
-  // Register the leader's setToolUseConfirmQueue, for the queued-item recheck
-  // after a permission mode change
-  useEffect(() => {
-    registerLeaderToolUseConfirmQueue(setToolUseConfirmQueue)
-    return () => unregisterLeaderToolUseConfirmQueue()
-  }, [setToolUseConfirmQueue])
 
   const [messages, rawSetMessages] = useState<MessageType[]>(
     initialMessages ?? [],
@@ -2015,9 +1989,8 @@ export function REPL({
     [dividerIndex, messages.length],
   )
   // Re-pin scroll to bottom and clear the unseen-messages baseline. Called
-  // on any user-driven return-to-live action (submit, type-into-empty,
-  // overlay appear/dismiss). With autoScrollEnabled off, only force = true
-  // re-pins (the tool-permission overlay appear/dismiss).
+  // on any user-driven return-to-live action (submit, type-into-empty). With
+  // autoScrollEnabled off, only force = true re-pins.
   const repinScroll = useCallback(
     (force = false, reason = '?') => {
       if (!force && !getConfigSetting('autoScrollEnabled', true).value) return
@@ -2645,7 +2618,7 @@ export function REPL({
 
   const showSpinner =
     (!toolJSX || toolJSX.showSpinner === true) &&
-    toolUseConfirmQueue.length === 0 &&
+    !hasOpenDialog &&
     // Show spinner during input processing, API call, while teammates are running,
     // or while pending task notifications are queued (prevents spinner bounce between consecutive notifications)
     (isLoading ||
@@ -2665,7 +2638,7 @@ export function REPL({
   // Check if any permission or ask question prompt is currently visible
   // This is used to prevent the survey from opening while prompts are active
   const hasActivePrompt =
-    toolUseConfirmQueue.length > 0 ||
+    hasOpenDialog ||
     sandboxPermissionRequestQueue.length > 0 ||
     elicitation.queue.length > 0 ||
     workerSandboxPermissions.queue.length > 0 ||
@@ -2677,13 +2650,7 @@ export function REPL({
     workerSandboxHost: workerSandboxPermissions.queue[0]?.host,
   })
   // A background session can have its question answered by a reply from outside
-  useBgAskUserQuestionReply(
-    toolUseConfirmQueue[0],
-    useCallback(
-      () => setToolUseConfirmQueue(([, ...tail]) => tail),
-      [setToolUseConfirmQueue],
-    ),
-  )
+  useBgAskUserQuestionReply()
 
   // Memory write survey: keep or undo a write to auto memory
   const memoryWriteSurvey = useMemoryWriteSurvey({
@@ -3154,7 +3121,6 @@ export function REPL({
   function getFocusedInputDialog():
     | 'message-selector'
     | 'sandbox-permission'
-    | 'tool-permission'
     | 'worker-sandbox-permission'
     | 'elicitation'
     | 'managed-settings-security'
@@ -3186,8 +3152,6 @@ export function REPL({
     const allowDialogsWithAnimation =
       !toolJSX || toolJSX.shouldContinueAnimation
 
-    if (allowDialogsWithAnimation && toolUseConfirmQueue[0])
-      return 'tool-permission'
     // Worker sandbox permission prompts (network access) from swarm workers
     if (allowDialogsWithAnimation && workerSandboxPermissions.queue[0])
       return 'worker-sandbox-permission'
@@ -3259,8 +3223,6 @@ export function REPL({
   }
 
   const focusedInputDialog = getFocusedInputDialog()
-  // The prompt is hidden while a dialog of the dialog channel is open
-  const hasOpenDialog = useHasOpenDialog()
   // A dialog with the modal layout is shown in the modal slot
   const isModalDialogOpen = useTopDialogLayout() === 'modal'
 
@@ -3268,7 +3230,7 @@ export function REPL({
   const hasSuppressedDialogs =
     isPromptInputActive &&
     (sandboxPermissionRequestQueue[0] ||
-      toolUseConfirmQueue[0] ||
+      hasOpenDialog ||
       workerSandboxPermissions.queue[0] ||
       elicitation.queue[0] ||
       managedSettingsSecurityPrompt ||
@@ -3277,13 +3239,13 @@ export function REPL({
   // Keep ref in sync so timer callbacks can read the current value
   focusedInputDialogRef.current = focusedInputDialog
 
-  // Immediately capture pause/resume when focusedInputDialog changes
+  // Immediately capture pause/resume when a dialog opens or closes
   // This ensures accurate timing even under high system load, rather than
   // relying on the 100ms polling interval to detect state changes
   useEffect(() => {
     if (!isLoading) return
 
-    const isPaused = focusedInputDialog === 'tool-permission'
+    const isPaused = hasOpenDialog
     const now = Date.now()
 
     if (isPaused && pauseStartTimeRef.current === null) {
@@ -3294,41 +3256,9 @@ export function REPL({
       totalPausedMsRef.current += now - pauseStartTimeRef.current
       pauseStartTimeRef.current = null
     }
-  }, [focusedInputDialog, isLoading])
+  }, [hasOpenDialog, isLoading])
 
-  // Re-pin scroll to bottom whenever the permission overlay appears or
-  // dismisses. Overlay now renders below messages inside the same
-  // ScrollBox (no remount), so we need an explicit scrollToBottom for:
-  //  - appear: user may have been scrolled up (sticky broken) — the
-  //    dialog is blocking and must be visible
-  //  - dismiss: user may have scrolled up to read context during the
-  //    overlay, and onScroll was suppressed so the pill state is stale
-  // useLayoutEffect so the re-pin commits before the Ink frame renders —
-  // no 1-frame flash of the wrong scroll position.
-  // A user who was scrolled up when the overlay appeared is returned to
-  // that position on dismiss instead of being re-pinned.
-  const prevDialogRef = useRef(focusedInputDialog)
-  const scrollTopBeforeDialogRef = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    const was = prevDialogRef.current === 'tool-permission'
-    const now = focusedInputDialog === 'tool-permission'
-    prevDialogRef.current = focusedInputDialog
-    if (was === now) return
-    const scrollBox = scrollRef.current
-    if (now) {
-      scrollTopBeforeDialogRef.current =
-        scrollBox && !scrollBox.isSticky() ? scrollBox.getScrollTop() : null
-      repinScroll(true, 'permissionDialogAppear')
-    } else if (scrollTopBeforeDialogRef.current !== null) {
-      scrollBox?.scrollTo(scrollTopBeforeDialogRef.current)
-      userScrolledAwayRef.current = true
-      scrollTopBeforeDialogRef.current = null
-    } else {
-      repinScroll(true, 'permissionDialogDismiss')
-    }
-  }, [focusedInputDialog, repinScroll])
-
-  // Same re-pin when tool JSX appears or goes away.
+  // Re-pin scroll to bottom when tool JSX appears or goes away.
   const hasToolJSX = toolJSX?.jsx != null
   const prevHasToolJSXRef = useRef(hasToolJSX)
   useLayoutEffect(() => {
@@ -3377,11 +3307,7 @@ export function REPL({
     }
 
     const reason = source === 'remote' ? 'remote-cancel' : 'user-cancel'
-    if (focusedInputDialog === 'tool-permission') {
-      // Tool use confirm handles the abort signal itself
-      toolUseConfirmQueue[0]?.onAbort()
-      setToolUseConfirmQueue([])
-    } else if (activeRemote.isRemoteMode) {
+    if (activeRemote.isRemoteMode) {
       // Remote mode: send interrupt signal to CCR
       activeRemote.cancelRequest()
     } else {
@@ -3421,7 +3347,6 @@ export function REPL({
 
   // CancelRequestHandler props - rendered inside KeybindingSetup
   const cancelRequestProps = {
-    setToolUseConfirmQueue,
     onCancel,
     getConnectionSummary: () => apiConnectionStatusRef.current?.summary(),
     getInFlightMessageId: () => inFlightMessageIdRef.current as string,
@@ -3658,23 +3583,13 @@ export function REPL({
         },
       }))
 
-      // When permission context changes, recheck all queued items
-      // This handles the case where approving item1 with "don't ask again"
-      // should auto-approve other queued items that now match the updated rules
-      setImmediate(setToolUseConfirmQueue => {
-        // Use setToolUseConfirmQueue callback to get current queue state
-        // instead of capturing it in the closure, to avoid stale closure issues
-        setToolUseConfirmQueue(currentQueue => {
-          currentQueue.forEach(item => {
-            void item.recheckPermission()
-          })
-          return currentQueue
-        })
-        // Open permission dialogs recheck too
+      // Open permission dialogs recheck when the permission context changes, so
+      // that one the updated rules now allow resolves on its own
+      setImmediate(() => {
         permissionModeChangedSignal.emit()
-      }, setToolUseConfirmQueue)
+      })
     },
-    [setAppState, setToolUseConfirmQueue],
+    [setAppState],
   )
 
   // Register the leader's setToolPermissionContext for in-process teammates
@@ -3683,10 +3598,7 @@ export function REPL({
     return () => unregisterLeaderSetToolPermissionContext()
   }, [setToolPermissionContext])
 
-  const canUseTool = useCanUseTool(
-    setToolUseConfirmQueue,
-    setToolPermissionContext,
-  )
+  const canUseTool = useCanUseTool(setToolPermissionContext)
 
   // Compute tools fresh from store.getState() rather than the closure-
   // captured `tools`. useManageMCPConnections populates appState.mcp
@@ -4987,7 +4899,10 @@ export function REPL({
               // Restore stashed prompt after local-jsx command completes.
               // The normal stash restoration path (below) is skipped because
               // local-jsx commands return early from onSubmit.
-              if (stashedPrompt !== undefined) {
+              if (
+                stashedPrompt !== undefined &&
+                inputValueRef.current.trim() === ''
+              ) {
                 setInputValue(stashedPrompt.text)
                 helpers.setCursorOffset(stashedPrompt.cursorOffset)
                 setPastedContents(stashedPrompt.pastedContents)
@@ -5293,7 +5208,12 @@ export function REPL({
       //   the visible input.
       // - Loading (queued): handlePromptSubmit enqueued + cleared input, then
       //   returned quickly. Restoring now places the stash back after the clear.
-      if ((isSlashCommand || isLoading) && stashedPrompt !== undefined) {
+      // Text typed in the meantime is kept: nothing is restored over it.
+      if (
+        (isSlashCommand || isLoading) &&
+        stashedPrompt !== undefined &&
+        inputValueRef.current.trim() === ''
+      ) {
         setInputValue(stashedPrompt.text)
         helpers.setCursorOffset(stashedPrompt.cursorOffset)
         setPastedContents(stashedPrompt.pastedContents)
@@ -6567,7 +6487,6 @@ export function REPL({
         commands={commands}
         verbose={true}
         toolJSX={null}
-        toolUseConfirmQueue={[]}
         inProgressToolUseIDs={inProgressToolUseIDs}
         isMessageSelectorVisible={false}
         conversationId={conversationId}
@@ -6751,30 +6670,6 @@ export function REPL({
     ? (viewedAgentTask.messages ?? [])
     : messages
 
-  const toolPermissionOverlay =
-    focusedInputDialog === 'tool-permission' ? (
-      <>
-        <PromptInputBanner />
-        <PermissionRequest
-          key={toolUseConfirmQueue[0]?.toolUseID}
-          onDone={() => setToolUseConfirmQueue(([_, ...tail]) => tail)}
-          onReject={handleQueuedCommandOnCancel}
-          toolUseConfirm={toolUseConfirmQueue[0]!}
-          toolUseContext={getToolUseContext(
-            messages,
-            messages,
-            abortController ?? createAbortController(),
-            mainLoopModel,
-          )}
-          verbose={verbose}
-          workerBadge={toolUseConfirmQueue[0]?.workerBadge}
-          setStickyFooter={
-            isFullscreenEnvEnabled() ? setPermissionStickyFooter : undefined
-          }
-        />
-      </>
-    ) : null
-
   // In fullscreen, ALL local-jsx slash commands float in the modal slot —
   // FullscreenLayout wraps them in an absolute-positioned bottom-anchored
   // pane (▔ divider, ModalContext). Pane/Dialog inside detect the context
@@ -6823,16 +6718,9 @@ export function REPL({
       <ScrollKeybindingHandler
         scrollRef={scrollsModal ? modalScrollRef : scrollRef}
         isActive={
-          isFullscreenEnvEnabled() &&
-          (isModalShown ||
-            !focusedInputDialog ||
-            focusedInputDialog === 'tool-permission')
+          isFullscreenEnvEnabled() && (isModalShown || !focusedInputDialog)
         }
-        onScroll={
-          isModalShown || toolPermissionOverlay || viewedAgentTask
-            ? undefined
-            : composedOnScroll
-        }
+        onScroll={isModalShown || viewedAgentTask ? undefined : composedOnScroll}
       />
       <CancelRequestHandler {...cancelRequestProps} />
       <MCPConnectionManager
@@ -6842,7 +6730,6 @@ export function REPL({
       >
         <FullscreenLayout
           scrollRef={scrollRef}
-          overlay={toolPermissionOverlay}
           modal={modalContent}
           modalScrollRef={modalScrollRef}
           dividerYRef={dividerYRef}
@@ -6884,7 +6771,6 @@ export function REPL({
                 commands={commands}
                 verbose={verbose}
                 toolJSX={toolJSX}
-                toolUseConfirmQueue={toolUseConfirmQueue}
                 inProgressToolUseIDs={
                   viewedTeammateTask
                     ? (viewedTeammateTask.inProgressToolUseIDs ?? new Set())
@@ -6972,10 +6858,9 @@ export function REPL({
           bottom={
             <Box flexDirection="row" width="100%" alignItems="flex-end">
               <Box flexDirection="column" flexGrow={1}>
-                {((focusedInputDialog &&
-                  focusedInputDialog !== 'tool-permission') ||
-                  toolJSX?.shouldHidePromptInput) && <PromptInputBanner />}
-                {permissionStickyFooter}
+                {(focusedInputDialog || toolJSX?.shouldHidePromptInput) && (
+                  <PromptInputBanner />
+                )}
                 {/* Immediate local-jsx commands (/btw, /sandbox, /assistant,
                   /issue) render here, NOT inside scrollable. They stay mounted
                   while the main conversation streams behind them, so ScrollBox

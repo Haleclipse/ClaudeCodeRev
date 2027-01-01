@@ -1,9 +1,8 @@
 /**
  * Interactive permission dispatch: every tool is asked through the dialog
- * channel. The confirm queue branch at the end is not reached.
+ * channel.
  */
 import { feature } from 'bun:bundle'
-import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -47,27 +46,18 @@ import { webFetchPermissionDialog } from '../../../dialogs/webFetchPermissionKin
 import type { Tool } from '../../../Tool.js'
 import { AskUserQuestionTool } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import { BashTool } from '../../../tools/BashTool/BashTool.js'
-import { executeAsyncClassifierCheck } from '../../../tools/BashTool/bashPermissions.js'
 import { parseSedEditCommand } from '../../../tools/BashTool/sedEditParser.js'
-import { BASH_TOOL_NAME } from '../../../tools/BashTool/toolName.js'
 import { EnterPlanModeTool } from '../../../tools/EnterPlanModeTool/EnterPlanModeTool.js'
 import { ExitPlanModeV2Tool } from '../../../tools/ExitPlanModeTool/ExitPlanModeV2Tool.js'
 import { PowerShellTool } from '../../../tools/PowerShellTool/PowerShellTool.js'
 import { SkillTool } from '../../../tools/SkillTool/SkillTool.js'
 import { WebFetchTool } from '../../../tools/WebFetchTool/WebFetchTool.js'
-import {
-  clearClassifierChecking,
-  setClassifierApproval,
-  setClassifierChecking,
-  setYoloClassifierApproval,
-} from '../../../utils/classifierApprovals.js'
 import { env } from '../../../utils/env.js'
 import { errorMessage } from '../../../utils/errors.js'
 import type {
   PermissionAskDecision,
   PermissionDecision,
 } from '../../../utils/permissions/PermissionResult.js'
-import type { PermissionUpdate } from '../../../utils/permissions/PermissionUpdateSchema.js'
 import { hasPermissionsToUseTool } from '../../../utils/permissions/permissions.js'
 import { SandboxManager } from '../../../utils/sandbox/sandbox-adapter.js'
 import { logUnaryEvent } from '../../../utils/unaryLogging.js'
@@ -217,9 +207,7 @@ type DialogPermissionParams = Omit<
  *
  * Every tool is asked through the dialog channel (toolUseContext.requestDialog),
  * each with the dialog for its kind; without the channel nothing is asked. The
- * confirm queue push at the end, with the callbacks onAbort, onAllow, onReject,
- * recheckPermission and onUserInteraction, is only for ExitPlanMode, which has
- * its own dialog above.
+ * tools that have no dialog of their own get the generic prompt.
  *
  * Runs permission hooks, the remote relays and the bash classifier check
  * asynchronously in the background, racing them against user interaction. Uses
@@ -378,312 +366,18 @@ function dispatchInteractivePermission(
     })
     return
   }
-  if (ctx.tool !== ExitPlanModeV2Tool) {
-    handleDialogPermission(params, resolver, {
-      dialog: permissionPromptDialog,
-      buildDescriptor: ({ input, permissionResult }) =>
-        buildPermissionPromptPayload({
-          tool: ctx.tool,
-          input,
-          description,
-          toolUseID: ctx.toolUseID,
-          permissionResult,
-          assistantMessage: ctx.assistantMessage,
-          theme: 'dark',
-        }),
-    })
-    return
-  }
-
-  const permissionPromptStartTimeMs = Date.now()
-  const displayInput = result.updatedInput ?? ctx.input
-  // Replaced when a PermissionRequest hook rewrote the input and an ask rule
-  // matched it, keeping the dialog open.
-  let decisionReason = result.decisionReason
-  let currentInput = displayInput
-
-  const { notifyBridgeAndTeardown } = handleInteractivePermission({
-    ctx,
-    description,
-    result,
-    displayInput,
-    permissionPromptStartTimeMs,
-    awaitAutomatedChecksBeforeDialog,
-    bridgeCallbacks,
-    channelCallbacks,
-    claim,
-    isResolved,
-    onWin(decision) {
-      ctx.removeFromQueue()
-      resolveOnce(decision)
-    },
-    onReprompt(input, reason) {
-      decisionReason = reason
-      currentInput = input
-    },
-  })
-
-  ctx.pushToQueue({
-    assistantMessage: ctx.assistantMessage,
-    tool: ctx.tool,
-    description,
-    input: displayInput,
-    toolUseContext: ctx.toolUseContext,
-    toolUseID: ctx.toolUseID,
-    permissionResult: result,
-    permissionPromptStartTimeMs,
-    onUserInteraction() {},
-    onAbort() {
-      if (!claim()) return
-      notifyBridgeAndTeardown({ behavior: 'deny', message: 'User aborted' })
-      ctx.logCancelled()
-      ctx.logDecision(
-        { decision: 'reject', source: { type: 'user_abort' } },
-        { permissionPromptStartTimeMs, input: currentInput },
-      )
-      resolveOnce(ctx.cancelAndAbort(undefined, true))
-    },
-    onAllow(
-      updatedInput,
-      permissionUpdates: PermissionUpdate[],
-      feedback?: string,
-      contentBlocks?: ContentBlockParam[],
-    ) {
-      if (!claim()) return // atomic check-and-mark
-
-      notifyBridgeAndTeardown({
-        behavior: 'allow',
-        updatedInput,
-        updatedPermissions: permissionUpdates,
-      })
-
-      resolveOnce(
-        ctx.handleUserAllow(
-          updatedInput,
-          permissionUpdates,
-          feedback,
-          permissionPromptStartTimeMs,
-          contentBlocks,
-          decisionReason,
-        ),
-      )
-    },
-    onReject(feedback?: string, contentBlocks?: ContentBlockParam[]) {
-      if (!claim()) return
-
-      notifyBridgeAndTeardown({
-        behavior: 'deny',
-        message: feedback ?? 'User denied permission',
-      })
-
-      ctx.logDecision(
-        {
-          decision: 'reject',
-          source: { type: 'user_reject', hasFeedback: !!feedback },
-        },
-        { permissionPromptStartTimeMs, input: currentInput },
-      )
-      resolveOnce(ctx.cancelAndAbort(feedback, undefined, contentBlocks))
-    },
-    async recheckPermission() {
-      if (isResolved()) return
-      const freshResult = await hasPermissionsToUseTool(
-        ctx.tool,
-        ctx.input,
-        ctx.toolUseContext,
-        ctx.assistantMessage,
-        ctx.toolUseID,
-      )
-      if (freshResult.behavior === 'allow') {
-        // claim() (atomic check-and-mark), not isResolved() — the async
-        // hasPermissionsToUseTool call above opens a window where CCR
-        // could have responded in flight. Matches onAllow/onReject/hook
-        // paths. cancelRequest tells CCR to dismiss its prompt — without
-        // it, the web UI shows a stale prompt for a tool that's already
-        // executing (particularly visible when recheck is triggered by
-        // a CCR-initiated mode switch, the very case this callback exists
-        // for after useReplBridge started calling it).
-        if (!claim()) return
-        notifyBridgeAndTeardown()
-        ctx.removeFromQueue()
-        ctx.logDecision({ decision: 'accept', source: 'config' })
-        resolveOnce(ctx.buildAllow(freshResult.updatedInput ?? ctx.input))
-      }
-    },
-  })
-
-  // Execute bash classifier check asynchronously (if applicable)
-  if (
-    feature('BASH_CLASSIFIER') &&
-    result.pendingClassifierCheck &&
-    ctx.tool.name === BASH_TOOL_NAME &&
-    !awaitAutomatedChecksBeforeDialog
-  ) {
-    startQueuedClassifierCheck(
-      params,
-      result,
-      { isResolved, claim, resolve: resolveOnce },
-      notifyBridgeAndTeardown,
-      permissionPromptStartTimeMs,
-      () => currentInput !== displayInput,
-    )
-  }
-}
-
-// The bash classifier races the queued prompt until the user interacts with it
-// or a hook reprompts with a rewritten input. Its indicator and the grace period
-// are kept here
-function startQueuedClassifierCheck(
-  params: DialogPermissionParams,
-  result: PermissionAskDecision,
-  resolver: ResolveOnce<PermissionDecision>,
-  notifyBridgeAndTeardown: () => void,
-  permissionPromptStartTimeMs: number,
-  isReprompted: () => boolean,
-): void {
-  // Only this classifier path looks at the terminal focus
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getTerminalFocused } =
-    require('../../../ink/terminal-focus-state.js') as typeof import('../../../ink/terminal-focus-state.js')
-  const { ctx } = params
-  const { resolve: resolveOnce, isResolved, claim } = resolver
-  const { setClassifierApprovals } = ctx.toolUseContext
-  let userInteracted = false
-  let checkmarkTransitionTimer: ReturnType<typeof setTimeout> | undefined
-  // Hoisted so onDismissCheckmark can also remove the abort listener — not
-  // just the timer callback.
-  let checkmarkAbortHandler: (() => void) | undefined
-
-  function clearClassifierIndicator(): void {
-    ctx.updateQueueItem({ classifierCheckInProgress: false })
-  }
-
-  ctx.updateQueueItem({
-    classifierCheckInProgress: true,
-    onUserInteraction() {
-      // Called when user starts interacting with the permission dialog
-      // (e.g., arrow keys, tab, typing feedback)
-      // Hide the classifier indicator since auto-approve is no longer possible
-      //
-      // Grace period: ignore interactions in the first 200ms to prevent
-      // accidental keypresses from canceling the classifier prematurely
-      const GRACE_PERIOD_MS = 200
-      if (Date.now() - permissionPromptStartTimeMs < GRACE_PERIOD_MS) {
-        return
-      }
-      userInteracted = true
-      clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-      clearClassifierIndicator()
-    },
-    onDismissCheckmark() {
-      if (checkmarkTransitionTimer) {
-        clearTimeout(checkmarkTransitionTimer)
-        checkmarkTransitionTimer = undefined
-        if (checkmarkAbortHandler) {
-          ctx.toolUseContext.abortController.signal.removeEventListener(
-            'abort',
-            checkmarkAbortHandler,
-          )
-          checkmarkAbortHandler = undefined
-        }
-        ctx.removeFromQueue()
-      }
-    },
-  })
-
-  // UI indicator for "classifier running" — set here (not in
-  // toolExecution.ts) so commands that auto-allow via prefix rules
-  // don't flash the indicator for a split second before allow returns.
-  setClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-  void executeAsyncClassifierCheck(
-    result.pendingClassifierCheck!,
-    ctx.toolUseContext.abortController.signal,
-    ctx.toolUseContext.options.isNonInteractiveSession,
-    {
-      shouldContinue: () =>
-        !isResolved() && !userInteracted && !isReprompted(),
-      onComplete: () => {
-        clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-        clearClassifierIndicator()
-      },
-      onAllow: decisionReason => {
-        if (!claim()) return
-        notifyBridgeAndTeardown()
-        clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-
-        const matchedRule =
-          decisionReason.type === 'classifier'
-            ? (decisionReason.reason.match(
-                /^Allowed by prompt rule: "(.+)"$/,
-              )?.[1] ?? decisionReason.reason)
-            : undefined
-
-        // Mark the queue item as auto-approved
-        if (feature('TRANSCRIPT_CLASSIFIER')) {
-          ctx.updateQueueItem({
-            classifierCheckInProgress: false,
-            classifierAutoApproved: true,
-            classifierMatchedRule: matchedRule,
-          })
-        }
-
-        if (
-          feature('TRANSCRIPT_CLASSIFIER') &&
-          decisionReason.type === 'classifier'
-        ) {
-          if (decisionReason.classifier === 'auto-mode') {
-            setYoloClassifierApproval(
-              setClassifierApprovals,
-              ctx.toolUseID,
-              decisionReason.reason,
-            )
-          } else if (matchedRule) {
-            setClassifierApproval(
-              setClassifierApprovals,
-              ctx.toolUseID,
-              matchedRule,
-            )
-          }
-        }
-
-        ctx.logDecision(
-          { decision: 'accept', source: { type: 'classifier' } },
-          { permissionPromptStartTimeMs },
-        )
-        resolveOnce(ctx.buildAllow(ctx.input, { decisionReason }))
-
-        // Remove the queue item after 3s if the terminal is focused, 1s if not
-        const signal = ctx.toolUseContext.abortController.signal
-        checkmarkAbortHandler = () => {
-          if (checkmarkTransitionTimer) {
-            clearTimeout(checkmarkTransitionTimer)
-            checkmarkTransitionTimer = undefined
-            // Sibling Bash error can fire this (StreamingToolExecutor
-            // cascades via siblingAbortController) — must drop the
-            // queue item or it blocks the next one.
-            ctx.removeFromQueue()
-          }
-        }
-        const checkmarkMs = getTerminalFocused() ? 3000 : 1000
-        checkmarkTransitionTimer = setTimeout(() => {
-          checkmarkTransitionTimer = undefined
-          if (checkmarkAbortHandler) {
-            signal.removeEventListener('abort', checkmarkAbortHandler)
-            checkmarkAbortHandler = undefined
-          }
-          ctx.removeFromQueue()
-        }, checkmarkMs)
-        signal.addEventListener('abort', checkmarkAbortHandler, {
-          once: true,
-        })
-      },
-    },
-  ).catch(error => {
-    // Log classifier API errors for debugging but don't propagate them as interruptions
-    // These errors can be network failures, rate limits, or model issues - not user cancellations
-    logForDebugging(`Async classifier check failed: ${errorMessage(error)}`, {
-      level: 'error',
-    })
+  handleDialogPermission(params, resolver, {
+    dialog: permissionPromptDialog,
+    buildDescriptor: ({ input, permissionResult }) =>
+      buildPermissionPromptPayload({
+        tool: ctx.tool,
+        input,
+        description,
+        toolUseID: ctx.toolUseID,
+        permissionResult,
+        assistantMessage: ctx.assistantMessage,
+        theme: 'dark',
+      }),
   })
 }
 
@@ -846,7 +540,7 @@ function handleDialogPermission<Payload>(
     })
     logShownOnce()
     needsInputSignal.emit(
-      getPendingActionLabel({ tool: ctx.tool, input: displayInput } as never),
+      getPendingActionLabel({ tool: ctx.tool, input: displayInput }),
     )
     void requestDialog(route.dialog, payload, {
       signal: controller.signal,

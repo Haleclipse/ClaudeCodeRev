@@ -54,7 +54,7 @@ type InteractivePermissionParams = {
 /**
  * The part of the interactive permission flow that races the local prompt: the
  * bridge (claude.ai) and channel relays, and the PermissionRequest hooks. The
- * local prompt is in the caller (confirm queue or dialog channel).
+ * local prompt is in the caller (the dialog channel).
  *
  * Every answer goes through claim(), so whichever side comes first wins.
  *
@@ -135,9 +135,6 @@ function handleInteractivePermission(
           signal.removeEventListener('abort', bridgeUnsubscribe)
         }
         clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-        if (feature('BASH_CLASSIFIER')) {
-          ctx.updateQueueItem({ classifierCheckInProgress: false })
-        }
         channelUnsubscribe?.()
 
         if (response.behavior === 'allow') {
@@ -248,9 +245,6 @@ function handleInteractivePermission(
           logFeatureOk('permission_channel_relay')
           channelUnsubscribe?.() // both: map delete + listener remove
           clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-          if (feature('BASH_CLASSIFIER')) {
-            ctx.updateQueueItem({ classifierCheckInProgress: false })
-          }
           // Bridge is the other remote — tell it we're done.
           if (bridgeCallbacks && bridgeRequestId) {
             bridgeCallbacks.cancelRequest(bridgeRequestId)
@@ -297,9 +291,8 @@ function handleInteractivePermission(
     // If hook returns a decision before user responds, apply it
     void (async () => {
       if (isResolved()) return
-      const currentAppState = ctx.toolUseContext.getAppState()
       const hookDecision = await ctx.runHooks(
-        currentAppState.toolPermissionContext.mode,
+        ctx.toolUseContext.getToolPermissionContext().mode,
         result.suggestions,
         result.updatedInput,
         permissionPromptStartTimeMs,
@@ -307,9 +300,6 @@ function handleInteractivePermission(
       if (hookDecision && 'reprompted' in hookDecision) {
         if (isResolved()) return
         clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
-        if (feature('BASH_CLASSIFIER')) {
-          ctx.updateQueueItem({ classifierCheckInProgress: false })
-        }
         if (bridgeCallbacks && bridgeRequestId) {
           bridgeCallbacks.cancelRequest(bridgeRequestId)
           bridgeRequestId = undefined

@@ -105,7 +105,6 @@ import {
   saveBridgeSession,
 } from '../utils/sessionStorage.js'
 import { parseSlashCommand } from '../utils/slashCommandParsing.js'
-import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
 import { permissionModeChangedSignal } from './toolPermission/handlers/permissionModeSignal.js'
 
 /** How long after a failure before replBridgeEnabled is auto-cleared (stops retries). */
@@ -1185,14 +1184,8 @@ function handleSetPermissionMode(
       toolPermissionContext: { ...next, mode },
     }
   })
-  // Recheck queued permission prompts now that mode changed.
+  // Open permission dialogs recheck now that the mode changed.
   setImmediate(() => {
-    getLeaderToolUseConfirmQueue()?.(currentQueue => {
-      currentQueue.forEach(item => {
-        void item.recheckPermission()
-      })
-      return currentQueue
-    })
     permissionModeChangedSignal.emit()
   })
   return { ok: true }
