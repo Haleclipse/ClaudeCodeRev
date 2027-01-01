@@ -34,6 +34,7 @@ import {
   intersectVersionRanges,
 } from '../../utils/plugins/dependencyResolver.js'
 import {
+  getGitCommitSha,
   loadInstalledPluginsFromDisk,
   loadInstalledPluginsV2,
   markPluginManuallyInstalled,
@@ -1441,6 +1442,7 @@ async function performPluginUpdate({
       // Failed to load - will use other version sources
     }
     manifestVersion = pluginManifest?.version
+    gitCommitSha = (await getGitCommitSha(sourcePath)) ?? undefined
 
     // Calculate version from plugin source path
     newVersion = await calculatePluginVersion(
