@@ -9,6 +9,7 @@
  * - outputLimits are in outputLimits.ts
  */
 
+import { containsAnyPlaceholder } from '../bash/ast.js'
 import { getPlatform } from '../platform.js'
 import { textBefore } from '../stringUtils.js'
 
@@ -990,6 +991,10 @@ function ghIsDangerousCallback(_rawCommand: string, args: string[]): boolean {
       value = token.slice(eqIdx + 1)
       if (!value) continue
     }
+    // SECURITY: a value with a placeholder in it is known only at runtime
+    if (containsAnyPlaceholder(value)) {
+      return true
+    }
     // Skip values that are clearly not repo specs (no `/` at all, or pure numbers)
     if (
       !value.includes('/') &&
@@ -1967,7 +1972,11 @@ export function validateFlags(
         }
       }
     } else {
-      // Non-flag argument (like revision specs, file paths, etc.) - this is allowed
+      // Non-flag argument (like revision specs, file paths, etc.) - this is
+      // allowed unless it has a placeholder for a runtime value in it
+      if (containsAnyPlaceholder(token)) {
+        return false
+      }
       i++
     }
   }

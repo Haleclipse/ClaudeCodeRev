@@ -1616,6 +1616,19 @@ function walkCommand(
       case 'arithmetic_expansion': {
         const arg = walkArgument(child, innerCommands, varScope)
         if (typeof arg !== 'string') return arg
+        // SECURITY: an argument that starts like an option and has a
+        // placeholder in it is an option whose text is decided at runtime.
+        if (
+          /^--?[\nA-Za-z0-9_]/.test(arg) &&
+          containsAnyPlaceholder(arg)
+        ) {
+          return {
+            kind: 'too-complex',
+            reason:
+              'Argument starting with `-` contains runtime-determined content',
+            nodeType: child.type,
+          }
+        }
         argv.push(arg)
         break
       }
@@ -2026,8 +2039,19 @@ function walkString(
           // to avoid NEWLINE_HASH_RE false positives on `## Summary`. A
           // single-line body (like `/etc/passwd`) MUST go into argv so
           // downstream path validation sees the real target.
+          // SECURITY: dropping a multi-line body would also drop what it
+          // starts with, so one that makes the argument start like an option
+          // is too-complex instead.
           const trimmed = heredocBody.replace(/\n+$/, '')
           if (trimmed.includes('\n')) {
+            if (/^--?[A-Za-z0-9]/.test(result + trimmed)) {
+              return {
+                kind: 'too-complex',
+                reason:
+                  'cat-heredoc body would make the argument start with option syntax',
+                nodeType: 'command_substitution',
+              }
+            }
             // Keep a newline in the value so it can never pass as a path.
             result += '\n' + CMDSUB_PLACEHOLDER
             sawLiteralContent = true
