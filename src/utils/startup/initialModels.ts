@@ -7,6 +7,7 @@ import {
   setMainLoopModelOverride,
 } from '../../bootstrap/state.js'
 import { resolveInitialModels } from '../../cli/startupOptions.js'
+import { setRespawnFlag } from '../../jobs/state.js'
 import { logFeatureOk } from '../../services/analytics/featureHealth.js'
 import { getSettings_DEPRECATED } from '../settings/settings.js'
 
@@ -26,6 +27,7 @@ export function applyInitialModels(input: {
     })
   setMainLoopModelOverride(effectiveModel)
   setInitialMainLoopModel(initialMainLoopModel)
+  void setRespawnFlag('--model', ['-m'], initialMainLoopModel)
   logFeatureOk('startup_resolve_model')
   return { effectiveModel, initialMainLoopModel, resolvedInitialModel }
 }

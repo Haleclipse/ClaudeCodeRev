@@ -16,6 +16,7 @@ import {
   saveGlobalConfig,
 } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
+import { isEffortLevel } from '../utils/effort.js'
 import { toError } from '../utils/errors.js'
 import { applyConfigEnvironmentVariables } from '../utils/managedEnv.js'
 import { getDefaultMainLoopModel } from '../utils/model/model.js'
@@ -186,6 +187,12 @@ export function onChangeAppState(
       effort_level:
         newState.effortValue == null ? null : String(newState.effortValue),
     })
+    const effort = newState.effortValue
+    if (effort === undefined) {
+      void setRespawnFlag('--effort', [], null)
+    } else if (isEffortLevel(String(effort))) {
+      void setRespawnFlag('--effort', [], String(effort))
+    }
   }
 
   // expandedView → persist as showExpandedTodos + showSpinnerTree for backwards compat

@@ -404,7 +404,8 @@ export async function setJobColor(
 
 /**
  * Replace `flag` (or one of its `aliases`) and its value in this job's respawn
- * flags with `flag value`; a `null` value only removes them.
+ * flags with `flag value`; a `null` value only removes them. Only a background
+ * session writes them.
  */
 export async function setRespawnFlag(
   flag: string,
@@ -412,7 +413,7 @@ export async function setRespawnFlag(
   value: string | null,
 ): Promise<void> {
   const dir = process.env.CLAUDE_JOB_DIR
-  if (!dir) return
+  if (!dir || process.env.CLAUDE_CODE_SESSION_KIND !== 'bg') return
   invalidateJobState(dir)
   const job = await readJobState(dir)
   if (!job?.respawnFlags) return
@@ -447,13 +448,16 @@ export async function setRespawnFlag(
   })
 }
 
-/** Append `flag value` to this job's respawn flags unless that pair is there. */
+/**
+ * Append `flag value` to this job's respawn flags unless that pair is there.
+ * Only a background session writes them.
+ */
 export async function addRespawnFlag(
   flag: string,
   value: string,
 ): Promise<void> {
   const dir = process.env.CLAUDE_JOB_DIR
-  if (!dir) return
+  if (!dir || process.env.CLAUDE_CODE_SESSION_KIND !== 'bg') return
   invalidateJobState(dir)
   const job = await readJobState(dir)
   if (!job?.respawnFlags) return

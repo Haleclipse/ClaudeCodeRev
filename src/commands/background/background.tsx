@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   getMainLoopModelOverride,
   getOriginalCwd,
+  getReplConfigArgv,
   getSessionId,
 } from '../../bootstrap/state.js'
 import { formatBgHints, spawnBgSession } from '../../cli/bg.js'
@@ -60,9 +61,9 @@ export type BackgroundSeed = {
 }
 
 /**
- * Fork the conversation into a background session. With `prompt` null the
- * fork only resumes; otherwise it runs the prompt, or "continue". A worktree
- * this session created is handed over.
+ * Fork the conversation into a background session. With a non-empty `prompt`
+ * the fork runs it; otherwise it only resumes. The startup arguments saved in
+ * bootstrap state go with it. A worktree this session created is handed over.
  */
 export async function spawnBackgroundFork(
   seed: BackgroundSeed,
@@ -88,12 +89,13 @@ export async function spawnBackgroundFork(
       ...(sessionFile !== null
         ? ['--resume', sessionFile, '--fork-session']
         : []),
+      ...getReplConfigArgv(),
       ...(model ? ['--model', model] : []),
       ...(effortLevel ? ['--effort', effortLevel] : []),
       ...(permissionMode !== 'default'
         ? ['--permission-mode', permissionMode]
         : []),
-      ...(prompt === null ? [] : ['--', prompt || 'continue']),
+      ...(prompt ? ['--', prompt] : []),
     ],
     sessionId,
     'repl',
