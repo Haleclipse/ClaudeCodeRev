@@ -1374,13 +1374,12 @@ async function* queryLoop(
       return { reason: 'model_error', error }
     }
 
-    if (
-      assistantMessages.some(assistantMessage =>
-        assistantMessage.message.content.some(
-          block => block.type === 'text' && matchesBreakSuggestion(block.text),
-        ),
-      )
-    ) {
+    const suggestsBreak = assistantMessages.some(assistantMessage =>
+      assistantMessage.message.content.some(
+        block => block.type === 'text' && matchesBreakSuggestion(block.text),
+      ),
+    )
+    if (suggestsBreak) {
       logEvent('tengu_model_response_keyword_detected', {
         is_suggests_break: true,
         queryChainId: queryChainIdForAnalytics,

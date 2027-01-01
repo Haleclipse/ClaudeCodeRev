@@ -903,7 +903,8 @@ export async function compactConversation(
         context.agentId,
       )
     }
-    if (isMainThreadQuerySource(recompactionInfo?.querySource)) {
+    const isMainThread = isMainThreadQuerySource(recompactionInfo?.querySource)
+    if (isMainThread) {
       markPostCompaction()
 
       // Re-append session metadata (custom title, tag) so it stays within
