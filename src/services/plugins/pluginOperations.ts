@@ -26,11 +26,14 @@ import {
   markPluginVersionOrphaned,
 } from '../../utils/plugins/cacheUtils.js'
 import {
+  findDependencyClosure,
   findDependentsWithConstraints,
   findReverseDependents,
+  findTransitiveDependents,
   formatNoMatchingTag,
   formatRangeConflict,
   formatReverseDependentsSuffix,
+  getEnabledPluginIdsForScope,
   intersectVersionRanges,
 } from '../../utils/plugins/dependencyResolver.js'
 import {
@@ -806,14 +809,15 @@ export async function uninstallPluginOp(
  * @param enabled true to enable, false to disable
  * @param scope Optional scope. If not provided, auto-detects the most specific
  *   scope where the plugin is mentioned in settings.
- * @param _options `bypassDependentsBlock` is not read
+ * @param options `bypassDependentsBlock` disables a plugin that enabled
+ *   plugins still depend on
  * @returns Result indicating success/failure
  */
 export async function setPluginEnabledOp(
   plugin: string,
   enabled: boolean,
   scope?: InstallableScope,
-  _options?: { bypassDependentsBlock?: boolean },
+  options?: { bypassDependentsBlock?: boolean },
 ): Promise<PluginOperationResult> {
   const operation = enabled ? 'enable' : 'disable'
   const { marketplace } = parsePluginIdentifier(plugin)
@@ -1008,7 +1012,8 @@ export async function setPluginEnabledOp(
   }
 
   // On disable: capture reverse dependents from the PRE-disable snapshot,
-  // before we write settings and clear the memoized plugin cache.
+  // before we write settings and clear the memoized plugin cache. Refuse
+  // while enabled plugins still depend on this one.
   let reverseDependents: string[] | undefined
   if (!enabled) {
     const { enabled: loadedEnabled, disabled } = await loadAllPlugins()
@@ -1017,11 +1022,72 @@ export async function setPluginEnabledOp(
       ...disabled,
     ])
     if (rdeps.length > 0) reverseDependents = rdeps
+    if (rdeps.length > 0 && !options?.bypassDependentsBlock) {
+      const { name } = parsePluginIdentifier(pluginId)
+      const disableChain = [
+        ...findTransitiveDependents(pluginId, [...loadedEnabled, ...disabled]),
+        pluginId,
+      ]
+        .map(id => `claude plugin disable ${id}`)
+        .join(' && ')
+      return {
+        success: false,
+        message: `${name} is still required by ${rdeps.join(', ')}. Disable ${plural(rdeps.length, 'that plugin', 'those plugins')} first, or disable everything together: ${disableChain}`,
+        reverseDependents: rdeps,
+      }
+    }
+  }
+
+  // ── Dependencies to enable along with the plugin ──
+  let alsoEnabled: string[] = []
+  if (enabled) {
+    const { enabled: loadedEnabled, disabled } = await loadAllPlugins()
+    const { closure, missing } = findDependencyClosure(pluginId, [
+      ...loadedEnabled,
+      ...disabled,
+    ])
+    if (missing.length > 0) {
+      const { name } = parsePluginIdentifier(pluginId)
+      const installChain = missing
+        .map(id => `claude plugin install ${id}`)
+        .join(' && ')
+      return {
+        success: false,
+        message: `${name} depends on ${missing.join(', ')}, which ${plural(missing.length, 'is', 'are')} not installed. Install ${plural(missing.length, 'it', 'them')} first: ${installChain}`,
+      }
+    }
+    const blocked = closure.filter(id => isPluginBlockedByPolicy(id))
+    if (blocked.length > 0) {
+      const { name } = parsePluginIdentifier(pluginId)
+      return {
+        success: false,
+        message: `${name} depends on ${blocked.join(', ')}, which ${plural(blocked.length, 'is', 'are')} blocked by your organization's plugin policy. Ask an admin to allow ${plural(blocked.length, 'it', 'them')}.`,
+      }
+    }
+    const overridden = closure.filter(id =>
+      VALID_INSTALLABLE_SCOPES.some(other => {
+        if (SCOPE_PRECEDENCE[other] <= SCOPE_PRECEDENCE[resolvedScope]) {
+          return false
+        }
+        return (
+          getSettingsForSource(scopeToSettingSource(other))?.enabledPlugins?.[
+            id
+          ] === false
+        )
+      }),
+    )
+    if (overridden.length > 0) {
+      const { name } = parsePluginIdentifier(pluginId)
+      return {
+        success: false,
+        message: `${name} depends on ${overridden.join(', ')}, which ${plural(overridden.length, 'is', 'are')} disabled at a higher-precedence scope. Enable ${plural(overridden.length, 'it', 'them')} there, or use --scope to write to that scope.`,
+      }
+    }
+    const enabledAtScope = getEnabledPluginIdsForScope(settingSource)
+    alsoEnabled = closure.filter(id => !enabledAtScope.has(id))
   }
 
   // ── ACTION: write settings ──
-  // Dependencies to enable along with the plugin; nothing fills the list
-  const alsoEnabled: string[] = []
   const enabledPlugins = {
     ...getSettingsForSource(settingSource)?.enabledPlugins,
     [pluginId]: enabled,

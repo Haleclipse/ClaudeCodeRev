@@ -533,6 +533,36 @@ export function findReverseDependents(
 }
 
 /**
+ * The enabled plugins that depend on `pluginId`, directly or through another of
+ * them. A dependent is listed after the plugins that depend on it.
+ */
+export function findTransitiveDependents(
+  pluginId: PluginId,
+  plugins: readonly LoadedPlugin[],
+): PluginId[] {
+  const visited = new Set([pluginId])
+  const ordered: PluginId[] = []
+  const sourcesByName = new Map<string, PluginId[]>()
+  for (const plugin of plugins) {
+    const sources = sourcesByName.get(plugin.name) ?? []
+    sources.push(plugin.source)
+    sourcesByName.set(plugin.name, sources)
+  }
+  const visit = (id: PluginId): void => {
+    for (const name of findReverseDependents(id, plugins)) {
+      for (const source of sourcesByName.get(name) ?? [name]) {
+        if (visited.has(source)) continue
+        visited.add(source)
+        visit(source)
+        ordered.push(source)
+      }
+    }
+  }
+  visit(pluginId)
+  return ordered
+}
+
+/**
  * Build the set of plugin IDs currently enabled at a given settings scope.
  * Used by install-time resolution to skip already-enabled deps and avoid
  * surprise settings writes.
@@ -675,4 +705,50 @@ export function formatReverseDependentsSuffix(
 ): string {
   if (!rdeps || rdeps.length === 0) return ''
   return ` — warning: required by ${rdeps.join(', ')}`
+}
+
+/**
+ * The plugins `pluginId` needs, directly or through its dependencies
+ * (`closure`, breadth first), and the dependency ids no loaded plugin matches
+ * (`missing`). A dependency matches a plugin by source; one without a
+ * marketplace also matches by name.
+ */
+export function findDependencyClosure(
+  pluginId: PluginId,
+  plugins: readonly LoadedPlugin[],
+): { closure: PluginId[]; missing: PluginId[] } {
+  const bySource = new Map(plugins.map(p => [p.source, p]))
+  const byName = new Map(plugins.map(p => [p.name, p]))
+  const lookup = (id: string): LoadedPlugin | undefined => {
+    const plugin = bySource.get(id)
+    if (plugin) return plugin
+    return id.includes('@') ? undefined : byName.get(id)
+  }
+  const closure: PluginId[] = []
+  const missing: PluginId[] = []
+  const seen = new Set([pluginId])
+  const queue = (lookup(pluginId)?.manifest.dependencies ?? []).map(id => ({
+    id,
+    declaringId: pluginId,
+  }))
+  while (queue.length > 0) {
+    const next = queue.shift()
+    if (!next) break
+    const qualified = qualifyDependency(next.id, next.declaringId)
+    const plugin = lookup(qualified)
+    if (!plugin) {
+      if (!seen.has(qualified)) {
+        seen.add(qualified)
+        missing.push(qualified)
+      }
+      continue
+    }
+    if (seen.has(plugin.source)) continue
+    seen.add(plugin.source)
+    closure.push(plugin.source)
+    for (const id of plugin.manifest.dependencies ?? []) {
+      queue.push({ id, declaringId: plugin.source })
+    }
+  }
+  return { closure, missing }
 }

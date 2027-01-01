@@ -1312,10 +1312,12 @@ export function ManagePlugins({
           newPending.delete(pluginId)
           void (async () => {
             try {
-              if (currentPending === 'will-disable') {
-                await enablePluginOp(pluginId)
-              } else {
-                await disablePluginOp(pluginId)
+              const result =
+                currentPending === 'will-disable'
+                  ? await enablePluginOp(pluginId)
+                  : await disablePluginOp(pluginId)
+              if (!result.success) {
+                setProcessError(result.message)
               }
               clearAllCaches()
             } catch (err) {
