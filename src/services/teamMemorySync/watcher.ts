@@ -137,7 +137,10 @@ async function executePush(): Promise<void> {
           .map(s => s.mountName),
       )
       const result = await syncMultiStore(multiStoreState)
-      if (!Object.values(result.pushes).some(push => !push.success)) {
+      const pushFailed = Object.values(result.pushes).some(
+        push => !push.success,
+      )
+      if (!pushFailed) {
         hasPendingChanges = false
       }
       for (const store of stores) {
@@ -154,10 +157,9 @@ async function executePush(): Promise<void> {
           })
         }
       }
-      if (
-        stores.length > 0 &&
-        stores.every(s => s.suppressedReason !== null)
-      ) {
+      const allSuppressed =
+        stores.length > 0 && stores.every(s => s.suppressedReason !== null)
+      if (allSuppressed) {
         suppressPush(stores[0]!.suppressedReason!, {
           multistore: true,
           stores: stores.length,
