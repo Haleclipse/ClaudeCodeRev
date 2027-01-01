@@ -512,6 +512,7 @@ import {
   type SetAppState,
   getCommandQueue,
   getMainThreadQueueLength,
+  messageQueue,
   removeByFilter,
 } from '../utils/messageQueueManager.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
@@ -3642,6 +3643,7 @@ export function REPL({
 
       return {
         abortController,
+        messageQueue,
         options: {
           commands,
           tools: computeTools(),
@@ -3727,11 +3729,6 @@ export function REPL({
             if (updated === prev.attribution) return prev
             return { ...prev, attribution: updated }
           })
-        },
-        applyHintClears(ids, clearedContent) {
-          setMessages(prev =>
-            applyClearedToolResults(prev, ids, clearedContent),
-          )
         },
         openMessageSelector: () => {
           if (!disabled) {
@@ -4020,6 +4017,15 @@ export function REPL({
           setConversationId(newConversationId)
           resetTerminalTitle()
         },
+        onHintClears: event => {
+          setMessages(prev =>
+            applyClearedToolResults(
+              prev,
+              new Set(event.ids),
+              new Map(Object.entries(event.contentById)),
+            ),
+          )
+        },
         onStreamingThinking: setStreamingThinking,
         onApiMetrics,
         onStreamingText,
@@ -4038,6 +4044,7 @@ export function REPL({
       onCompactEvent,
       setConversationId,
       resetTerminalTitle,
+      setMessages,
     ],
   )
 
