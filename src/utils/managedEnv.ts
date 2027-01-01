@@ -14,6 +14,7 @@ import {
   getSettings_DEPRECATED,
   getSettingsForSource,
 } from './settings/settings.js'
+import { setSettingsColorEnv } from './subprocessEnv.js'
 
 /**
  * `claude ssh` remote: ANTHROPIC_UNIX_SOCKET routes auth through a -R forwarded
@@ -82,13 +83,32 @@ function withoutCcdSpawnEnvKeys(
 }
 
 /**
+ * NO_COLOR / FORCE_COLOR collected from settings env objects. They are not
+ * written to process.env; subprocessEnv() adds them to child environments.
+ */
+let collectedColorEnv: Record<string, string> = {}
+
+function takeColorEnv(
+  env: Record<string, string> | undefined,
+): Record<string, string> {
+  if (!env) return {}
+  const { NO_COLOR, FORCE_COLOR, ...rest } = env
+  if (NO_COLOR !== undefined) collectedColorEnv.NO_COLOR = NO_COLOR
+  if (FORCE_COLOR !== undefined) collectedColorEnv.FORCE_COLOR = FORCE_COLOR
+  return rest
+}
+
+/**
  * Compose the strip filters applied to every settings-sourced env object.
+ * NO_COLOR / FORCE_COLOR are set aside for subprocesses (see takeColorEnv).
  */
 function filterSettingsEnv(
   env: Record<string, string> | undefined,
 ): Record<string, string> {
-  return withoutCcdSpawnEnvKeys(
-    withoutHostManagedProviderVars(withoutSSHTunnelVars(env)),
+  return takeColorEnv(
+    withoutCcdSpawnEnvKeys(
+      withoutHostManagedProviderVars(withoutSSHTunnelVars(env)),
+    ),
   )
 }
 
@@ -122,6 +142,8 @@ const TRUSTED_SETTING_SOURCES = [
  * For project-scoped sources (projectSettings, localSettings), only safe env vars
  * from the SAFE_ENV_VARS allowlist are applied. These are applied after trust is
  * fully established via applyConfigEnvironmentVariables().
+ * NO_COLOR / FORCE_COLOR are taken from every filtered object, the merged
+ * settings included, whatever the allowlist says, and passed to subprocessEnv().
  */
 export function applySafeConfigEnvironmentVariables(): void {
   // Capture the host's spawn-env keys before any settings.env is applied (once).
@@ -130,6 +152,8 @@ export function applySafeConfigEnvironmentVariables(): void {
       ? new Set(Object.keys(process.env))
       : null
   }
+
+  collectedColorEnv = {}
 
   // Global config (~/.claude.json) is user-controlled. Under a host-managed
   // entrypoint, filterSettingsEnv strips keys that were in the spawn env
@@ -176,6 +200,7 @@ export function applySafeConfigEnvironmentVariables(): void {
       process.env[key] = value
     }
   }
+  setSettingsColorEnv(collectedColorEnv)
 }
 
 /**
@@ -186,9 +211,13 @@ export function applySafeConfigEnvironmentVariables(): void {
  * dangerous environment variables such as LD_PRELOAD, PATH, etc.
  */
 export function applyConfigEnvironmentVariables(): void {
+  collectedColorEnv = {}
+
   Object.assign(process.env, filterSettingsEnv(getGlobalConfig().env))
 
   Object.assign(process.env, filterSettingsEnv(getSettings_DEPRECATED()?.env))
+
+  setSettingsColorEnv(collectedColorEnv)
 
   // Clear caches so agents are rebuilt with the new env vars
   clearCACertsCache()

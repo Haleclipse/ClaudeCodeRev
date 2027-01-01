@@ -328,6 +328,9 @@ const GHA_SUBPROCESS_SCRUB = [
  * automatically when `allowed_non_write_users` is configured — the flag that
  * exposes a workflow to untrusted content (prompt injection surface).
  *
+ * NO_COLOR / FORCE_COLOR from settings env (see setSettingsColorEnv) override
+ * the inherited values; the proxy and toolchain variables are spread after them.
+ *
  * The OAuth token, subscription info, login snapshot path, background-session
  * markers and every OTEL_* variable are dropped whether or not scrubbing is on.
  */
@@ -354,9 +357,17 @@ export function egressGatewayEnv(): Record<string, string> {
   return _getEgressGatewayEnv?.() ?? {}
 }
 
+// NO_COLOR / FORCE_COLOR from settings env, added to subprocess environments
+let settingsColorEnv: Record<string, string> = {}
+
+export function setSettingsColorEnv(env: Record<string, string>): void {
+  settingsColorEnv = env
+}
+
 export function subprocessEnv(): NodeJS.ProcessEnv {
   const proxyEnv = egressGatewayEnv()
   const hasProxyEnv = Object.keys(proxyEnv).length > 0
+  const hasColorEnv = Object.keys(settingsColorEnv).length > 0
   // Remote environments also pass the proxy on in each toolchain's own terms.
   const toolchainEnv = isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
     ? getToolchainProxyEnv(
@@ -390,11 +401,17 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
     !scrub &&
     !hasSessionEnv &&
     !hasAuthEnv &&
-    !hasOtelEnv
+    !hasOtelEnv &&
+    !hasColorEnv
   ) {
     return process.env
   }
-  const env = { ...process.env, ...proxyEnv, ...toolchainEnv }
+  const env = {
+    ...process.env,
+    ...settingsColorEnv,
+    ...proxyEnv,
+    ...toolchainEnv,
+  }
   delete env.CLAUDE_CODE_OAUTH_TOKEN
   delete env.CLAUDE_CODE_SUBSCRIPTION_TYPE
   delete env.CLAUDE_CODE_RATE_LIMIT_TIER
