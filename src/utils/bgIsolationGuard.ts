@@ -1,19 +1,31 @@
 /**
  * Keeps a background session's main thread from editing the shared checkout:
  * the file editing tools reject such a path in validateInput. Subagent calls
- * pass.
+ * pass, and `worktree.bgIsolation: "none"` turns the check off.
  */
 import { sep } from 'path'
 import { ENTER_WORKTREE_TOOL_NAME } from '../tools/EnterWorktreeTool/constants.js'
 import { getCwd } from './cwd.js'
-import { findCanonicalGitRoot, findGitRoot } from './git.js'
+import { findGitRoot, isLinkedWorktree } from './git.js'
+import { getInitialSettings } from './settings/settings.js'
 import { getCurrentWorktreeSession } from './worktreeSession.js'
+
+/**
+ * The background isolation mode: CLAUDE_BG_ISOLATION when it is `worktree` or
+ * `none`, otherwise the `worktree.bgIsolation` setting.
+ */
+export function getBgIsolationMode(): 'worktree' | 'none' | undefined {
+  const value = process.env.CLAUDE_BG_ISOLATION
+  if (value === 'worktree' || value === 'none') return value
+  return getInitialSettings().worktree?.bgIsolation
+}
 
 /**
  * Why `filePath` (already expanded) may not be edited, or null when it may.
  * Once the session is in a worktree only the pre-worktree directory is
  * off limits; before that, a git checkout at the working directory is,
- * unless it is a linked worktree (its canonical root differs).
+ * unless it is a linked worktree (its canonical root differs) or the isolation
+ * mode is `none`.
  */
 export function checkBgIsolation(
   filePath: string,
@@ -29,11 +41,11 @@ export function checkBgIsolation(
         ? `This session is now isolated in ${worktree.worktreePath}. Edit the worktree copy of this file instead of the shared-checkout path.`
         : null
     }
+    if (getBgIsolationMode() === 'none') return null
     const cwd = getCwd()
     if (!filePath.startsWith(cwd + sep)) return null
-    const gitRoot = findGitRoot(cwd)
-    if (!gitRoot || findCanonicalGitRoot(cwd) !== gitRoot) return null
-    return `This background session hasn't isolated its changes yet. Call ${ENTER_WORKTREE_TOOL_NAME} first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path.`
+    if (!findGitRoot(cwd) || isLinkedWorktree(cwd)) return null
+    return `This background session hasn't isolated its changes yet. Call ${ENTER_WORKTREE_TOOL_NAME} first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path. (To disable this guard for this repo, set \`"worktree": {"bgIsolation": "none"}\` in .claude/settings.json.)`
   }
   return null
 }

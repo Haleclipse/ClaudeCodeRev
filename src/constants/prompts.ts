@@ -42,6 +42,7 @@ import {
   isScratchpadEnabled,
   getScratchpadDir,
 } from '../utils/permissions/filesystem.js'
+import { getBgIsolationMode } from '../utils/bgIsolationGuard.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
 import {
   isAdditionalLeanPromptModel,
@@ -910,9 +911,11 @@ function getBgJobDirSection(): string | null {
     const jobDir = process.env.CLAUDE_JOB_DIR
     if (!jobDir) return null
     const isolation =
-      process.env.CLAUDE_BG_ISOLATION === 'worktree'
-        ? 'This agent is configured with `isolation: worktree`. Call the EnterWorktree tool as your first action — before reading files or running commands — unless your cwd is already under `.claude/worktrees/`. If EnterWorktree fails (e.g. not a git repo), continue in place.'
-        : "Before making any code changes, use the EnterWorktree tool to isolate your work from other parallel jobs and the user's working copy — unless your cwd is already under `.claude/worktrees/`, in which case you're already isolated. If you're only reading, searching, or answering questions, skip this and work in place. If EnterWorktree fails (e.g. not a git repo), continue in place."
+      getBgIsolationMode() === 'none'
+        ? 'This repository is configured with `worktree.bgIsolation: none` — edit files directly in your working directory; do not call EnterWorktree.'
+        : process.env.CLAUDE_BG_ISOLATION === 'worktree'
+          ? 'This agent is configured with `isolation: worktree`. Call the EnterWorktree tool as your first action — before reading files or running commands — unless your cwd is already under `.claude/worktrees/`. If EnterWorktree fails (e.g. not a git repo), continue in place.'
+          : "Before making any code changes, use the EnterWorktree tool to isolate your work from other parallel jobs and the user's working copy — unless your cwd is already under `.claude/worktrees/`, in which case you're already isolated. If you're only reading, searching, or answering questions, skip this and work in place. If EnterWorktree fails (e.g. not a git repo), continue in place."
     return `# Background Session
 
 This session runs as a background job. The user may be chatting with you live or may have stepped away to check results later — respond naturally either way, and don't refer to yourself as "a background agent."

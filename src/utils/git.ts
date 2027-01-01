@@ -118,6 +118,15 @@ function createFindGitRoot(): {
 }
 
 /**
+ * Whether `startPath` is in a linked worktree: it has a git root and the
+ * canonical root differs from it.
+ */
+export function isLinkedWorktree(startPath: string): boolean {
+  const gitRoot = findGitRoot(startPath)
+  return gitRoot !== null && findCanonicalGitRoot(startPath) !== gitRoot
+}
+
+/**
  * Name of the linked worktree that `cwd` is in — the basename of its git dir
  * when that dir sits under `.../worktrees/` — or null otherwise.
  */

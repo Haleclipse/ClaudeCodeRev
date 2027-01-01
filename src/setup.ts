@@ -38,7 +38,11 @@ import { env } from './utils/env.js'
 import { envDynamic } from './utils/envDynamic.js'
 import { isBareMode, isEnvTruthy } from './utils/envUtils.js'
 import { errorMessage } from './utils/errors.js'
-import { findCanonicalGitRoot, findGitRoot, getIsGit } from './utils/git.js'
+import {
+  findCanonicalGitRoot,
+  getIsGit,
+  isLinkedWorktree,
+} from './utils/git.js'
 import { initializeFileChangedWatcher } from './utils/hooks/fileChangedWatcher.js'
 import {
   captureHooksConfigSnapshot,
@@ -233,7 +237,7 @@ export async function setup(
       }
 
       // If we're inside a worktree, switch to the main repo for worktree creation
-      if (mainRepoRoot !== (findGitRoot(getCwd()) ?? getCwd())) {
+      if (isLinkedWorktree(getCwd())) {
         logForDiagnosticsNoPII('info', 'worktree_resolved_to_main_repo')
         process.chdir(mainRepoRoot)
         setCwd(mainRepoRoot)

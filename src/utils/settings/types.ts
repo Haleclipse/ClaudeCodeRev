@@ -523,6 +523,13 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
             .describe(
               "Which ref new worktrees branch from. 'fresh' (default) branches from origin/<default-branch> for a clean tree. 'head' branches from your current local HEAD so unpushed commits and feature-branch state are present. Applies to --worktree, EnterWorktree, and agent isolation.",
             ),
+          bgIsolation: z
+            .enum(['worktree', 'none'])
+            .optional()
+            .catch(undefined)
+            .describe(
+              "Isolation mode for background sessions in this repo. 'worktree' (default) blocks Edit/Write in the main checkout until EnterWorktree is called. 'none' lets background jobs edit the working copy directly.",
+            ),
         })
         .optional()
         .describe('Git worktree configuration for --worktree flag.'),
