@@ -4,8 +4,7 @@
  * Must be rendered inside KeybindingSetup to have access to the keybinding context.
  * This component renders nothing - it just registers the cancel keybinding handler.
  */
-import { feature } from 'bun:bundle'
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import {
@@ -17,13 +16,15 @@ import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
 import { getSupportedEffortLevel } from 'src/utils/effort.js'
 import { getMainLoopModel } from 'src/utils/model/model.js'
 import { spinnerStore } from '../components/Spinner/spinnerStore.js'
-import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import { useNotifications } from '../context/notifications.js'
 import { useIsOverlayActive } from '../context/overlayContext.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
-import { cancelAllPendingLoopSessionCrons } from '../utils/loopWakeup.js'
+import {
+  cancelAllPendingLoopSessionCrons,
+  hasPendingLoopWakeup,
+} from '../utils/loopWakeup.js'
 import type { Screen } from '../screens/REPL.js'
 import type { ConnectionSummary } from '../services/api/connectionStatus.js'
 import { exitTeammateView } from '../state/teammateViewHelpers.js'
@@ -43,9 +44,6 @@ import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
 const KILL_AGENTS_CONFIRM_WINDOW_MS = 3000
 
 type CancelRequestHandlerProps = {
-  setToolUseConfirmQueue: (
-    f: (toolUseConfirmQueue: ToolUseConfirm[]) => ToolUseConfirm[],
-  ) => void
   onCancel: () => void
   onAgentsKilled: () => void
   isMessageSelectorVisible: boolean
@@ -79,7 +77,6 @@ type CancelRequestHandlerProps = {
  */
 export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   const {
-    setToolUseConfirmQueue,
     onCancel,
     onAgentsKilled,
     isMessageSelectorVisible,
@@ -103,6 +100,10 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   const lastKillAgentsPressRef = useRef<number>(0)
   const viewSelectionMode = useAppState(s => s.viewSelectionMode)
   const effortValue = useAppState(s => s.effortValue)
+  // Only a re-render trigger: cancelling wakeups changes nothing else that
+  // this component reads through state
+  const [, setCancelledWakeupRuns] = useState(0)
+  const hasPendingWakeup = hasPendingLoopWakeup()
 
   const handleCancel = useCallback(() => {
     const effortLevel = getSupportedEffortLevel(getMainLoopModel(), effortValue)
@@ -123,6 +124,11 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
       ...(getConnectionSummary?.() ?? {}),
     }
 
+    // Any cancel also drops the pending /loop wakeups.
+    if (cancelAllPendingLoopSessionCrons() > 0) {
+      setCancelledWakeupRuns(runs => runs + 1)
+    }
+
     // Priority 1: If there's an active task running, cancel it first
     // This takes precedence over queue management so users can always interrupt Claude
     if (
@@ -130,11 +136,6 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
       isExternalLoading
     ) {
       logEvent('tengu_cancel', cancelProps)
-      setToolUseConfirmQueue(() => [])
-      // Aborting the turn also cancels any pending /loop wakeup.
-      if (feature('LOOP_DYNAMIC')) {
-        cancelAllPendingLoopSessionCrons()
-      }
       onCancel()
       return
     }
@@ -149,13 +150,11 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
 
     // Fallback: nothing to cancel or pop (shouldn't reach here if isActive is correct)
     logEvent('tengu_cancel', cancelProps)
-    setToolUseConfirmQueue(() => [])
     onCancel()
   }, [
     abortSignal,
     isExternalLoading,
     popCommandFromQueue,
-    setToolUseConfirmQueue,
     onCancel,
     getConnectionSummary,
     getInFlightMessageId,
@@ -190,7 +189,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   // viewing a teammate
   const isEscapeActive =
     isContextActive &&
-    (canCancelRunningTask || hasQueuedCommands) &&
+    (canCancelRunningTask || hasQueuedCommands || hasPendingWakeup) &&
     !isInSpecialModeWithEmptyInput &&
     !isVimEditing &&
     !isViewingTeammate
@@ -201,7 +200,10 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   // handler and double-press-to-exit from ever seeing the keypress.
   const isCtrlCActive =
     isContextActive &&
-    (canCancelRunningTask || hasQueuedCommands || isViewingTeammate)
+    (canCancelRunningTask ||
+      hasQueuedCommands ||
+      hasPendingWakeup ||
+      isViewingTeammate)
 
   useKeybinding('chat:cancel', handleCancel, {
     context: 'Chat',
@@ -244,7 +246,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
       killAllAgentsAndNotify()
       exitTeammateView(setAppState)
     }
-    if (canCancelRunningTask || hasQueuedCommands) {
+    if (canCancelRunningTask || hasQueuedCommands || hasPendingWakeup) {
       handleCancel()
     }
   }, [
@@ -253,6 +255,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     setAppState,
     canCancelRunningTask,
     hasQueuedCommands,
+    hasPendingWakeup,
     handleCancel,
   ])
 

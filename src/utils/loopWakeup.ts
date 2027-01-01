@@ -167,6 +167,11 @@ function removePendingLoopWakeups(prompt: string): void {
   removeSessionCronTasks(ids)
 }
 
+/** Whether a /loop wakeup is scheduled in this session. */
+export function hasPendingLoopWakeup(): boolean {
+  return getSessionCronTasks().some(t => t.kind === 'loop')
+}
+
 /**
  * Cancel every pending /loop wakeup and drop the chain records for their
  * prompts. Returns the number of wakeups cancelled.
