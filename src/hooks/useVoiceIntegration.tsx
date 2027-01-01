@@ -74,11 +74,11 @@ const WARMUP_THRESHOLD = 2
 // transcript just inserted.
 const DOUBLE_TAP_SUBMIT_MS = 300
 
-// Match a KeyboardEvent against a ParsedKeystroke. Replaces the legacy
-// matchesKeystroke(input, Key, ...) path which assumed useInput's raw
-// `input` arg — KeyboardEvent.key holds normalized names (e.g. 'space',
-// 'f9') that getKeyName() didn't handle, so modifier combos and f-keys
-// silently failed to match after the onKeyDown migration (#23524).
+// Match a KeyboardEvent against a ParsedKeystroke. Replaces a legacy
+// (input, Key) matching path which assumed useInput's raw `input` arg —
+// KeyboardEvent.key holds normalized names (e.g. 'space', 'f9') that it
+// didn't handle, so modifier combos and f-keys silently failed to match
+// after the onKeyDown migration (#23524).
 function matchesKeyboardEvent(
   e: KeyboardEvent,
   target: ParsedKeystroke,

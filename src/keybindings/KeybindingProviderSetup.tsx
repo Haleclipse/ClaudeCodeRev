@@ -23,7 +23,7 @@ import { count } from '../utils/array.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import { plural } from '../utils/stringUtils.js'
-import { eventToInput } from './eventToInput.js'
+import { eventToInput, type KeystrokeEvent } from './eventToInput.js'
 import {
   createKeyHandlerRegistry,
   KeybindingProvider,
@@ -309,9 +309,16 @@ export function ChordInterceptor({
   preDispatchRef: React.RefObject<Set<PreDispatchHandler>>
   children?: React.ReactNode
 }): React.ReactNode {
-  // Resolves one key or wheel event; `stop` consumes it
+  // Resolves one key or wheel event; `stop` consumes it. Chords resolve the
+  // event, pre-dispatch handlers see its (input, key) pair
   const dispatchKey = useCallback(
-    (input: string, key: Key, sequence: string, stop: () => void) => {
+    (
+      event: KeystrokeEvent,
+      input: string,
+      key: Key,
+      sequence: string,
+      stop: () => void,
+    ) => {
       // Build context list from registered handlers + activeContexts + Global
       // This ensures we can resolve chords for all contexts that have handlers
       const registry = handlerRegistryRef.current
@@ -334,8 +341,7 @@ export function ChordInterceptor({
 
       // Check if this keystroke is part of a chord sequence
       const result = resolveKeyWithChordState(
-        input,
-        key,
+        event,
         contexts,
         bindings,
         pendingChordRef.current,
@@ -421,8 +427,7 @@ export function ChordInterceptor({
           let action = actionByContext.get(registration.context)
           if (action === undefined) {
             const resolved = resolveKeyWithChordState(
-              input,
-              key,
+              event,
               [...activeContexts, registration.context, 'Global'],
               bindings,
               null,
@@ -453,13 +458,21 @@ export function ChordInterceptor({
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       const { input, key } = eventToInput(event)
-      dispatchKey(input, key, event.sequence, () => consume(event))
+      dispatchKey(event, input, key, event.sequence, () => consume(event))
     },
     [dispatchKey],
   )
 
   const handleWheel = useCallback(
     (event: WheelEvent) => {
+      const stroke: KeystrokeEvent = {
+        name: event.deltaY < 0 ? 'wheelup' : 'wheeldown',
+        key: '',
+        ctrl: event.ctrl,
+        shift: event.shift,
+        meta: event.meta,
+        superKey: false,
+      }
       const key: Key = {
         upArrow: false,
         downArrow: false,
@@ -481,7 +494,7 @@ export function ChordInterceptor({
         meta: event.meta,
         super: false,
       }
-      dispatchKey('', key, '', () => consume(event))
+      dispatchKey(stroke, '', key, '', () => consume(event))
     },
     [dispatchKey],
   )

@@ -7,6 +7,7 @@ import React, {
 } from 'react'
 import type { Key } from '../ink.js'
 import { createSignal } from '../utils/signal.js'
+import { inputToEvent } from './eventToInput.js'
 import {
   type ChordResolveResult,
   getBindingDisplayText,
@@ -164,8 +165,7 @@ export function KeybindingProvider({
       // before React re-renders with the updated pendingChord state
       resolve: (input, key, contexts) =>
         resolveKeyWithChordState(
-          input,
-          key,
+          inputToEvent(input, key),
           contexts,
           bindings,
           pendingChordRef.current,
