@@ -895,11 +895,13 @@ function rowActions(
           job.id,
         )
         let removed = false,
-          keptWorktree: string | undefined
+          keptWorktree: string | undefined,
+          keptReason
         try {
           const result = await deleteJob(job.id, { force: true })
           removed = result.removed
           keptWorktree = result.keptWorktree
+          keptReason = result.keptReason
           if (!removed) {
             throw new Error(result.error ?? 'worker may still be running')
           }
@@ -918,7 +920,7 @@ function rowActions(
           })
         }
         if (keptWorktree) {
-          return `Worktree is on a different branch — kept at ${keptWorktree}`
+          return `Worktree ${keptReason === 'branch_mismatch' ? 'is on a different branch' : 'could not be removed'} — kept at ${keptWorktree}`
         }
       },
     },
@@ -5328,6 +5330,15 @@ export async function mountFleetView(
     if (fullscreen) process.stdout.write(enterAltScreenSequence())
     currentRoot = await createRoot({ exitOnCtrlC: false })
     logForDebugging('[PERF:bg-remount-start]')
+    // On Windows, resume and pause stdin once more before the exit handler goes
+    if (
+      getPlatform() === 'windows' &&
+      'resume' in process.stdin &&
+      'pause' in process.stdin
+    ) {
+      process.stdin.resume()
+      process.stdin.pause()
+    }
     removeExitHandler()
   }
 }
