@@ -74,10 +74,11 @@ export async function fetchReferralRedemptions(
  * Prechecks for if user can access guest passes feature
  */
 function shouldCheckForPasses(): boolean {
+  const subscriptionType = getSubscriptionType()
   return !!(
     getOauthAccountInfo()?.organizationUuid &&
     isClaudeAISubscriber() &&
-    getSubscriptionType() === 'max'
+    (subscriptionType === 'max' || subscriptionType === 'pro')
   )
 }
 
