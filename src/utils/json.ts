@@ -43,6 +43,18 @@ function parseJSONUncached(json: string, shouldLogError: boolean): CachedParse {
 
 const parseJSONCached = memoizeWithLRU(parseJSONUncached, json => json, 50)
 
+/**
+ * Trim the text, drop a leading ```lang fence and a trailing ``` fence, and
+ * trim again.
+ */
+export function stripCodeFence(text: string): string {
+  return text
+    .trim()
+    .replace(/^```[a-zA-Z]*\s*/, '')
+    .replace(/\s*```$/, '')
+    .trim()
+}
+
 // Important: memoized for performance (LRU-bounded to 50 entries, small inputs only).
 export const safeParseJSON = Object.assign(
   function safeParseJSON(
@@ -58,18 +70,6 @@ export const safeParseJSON = Object.assign(
   },
   { cache: parseJSONCached.cache },
 )
-
-/**
- * Trim the text, drop a leading ```lang fence and a trailing ``` fence, and
- * trim again.
- */
-export function stripCodeFence(text: string): string {
-  return text
-    .trim()
-    .replace(/^```[a-zA-Z]*\s*/, '')
-    .replace(/\s*```$/, '')
-    .trim()
-}
 
 /**
  * Safely parse JSON with comments (jsonc).
