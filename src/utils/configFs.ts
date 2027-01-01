@@ -68,7 +68,8 @@ export class ConfigFs {
   async listEntries(
     path: string,
   ): Promise<{ name: string; isDirectory: boolean; isFile: boolean }[]> {
-    return (await readdir(path, { withFileTypes: true })).map(entry => ({
+    const entries = await readdir(path, { withFileTypes: true })
+    return entries.map(entry => ({
       name: entry.name,
       isDirectory: entry.isDirectory(),
       isFile: entry.isFile(),
