@@ -100,14 +100,11 @@ import {
 } from './messages.js'
 import { sanitizePath } from './path.js'
 import {
-  clearAgentTranscriptSubdir,
-  extractTeammateTranscriptsFromTasks,
   getAgentTranscriptPath,
   getProjectDir,
   getProjectsDir,
   getTranscriptPath,
   listSubagentIdsFromDisk,
-  setAgentTranscriptSubdir,
 } from './sessionPaths.js'
 import {
   extractJsonStringField,
@@ -129,18 +126,6 @@ import {
 import { replaceLoneSurrogatesInPlace } from './stringUtils.js'
 import type { ContentReplacementRecord } from './toolResultStorage.js'
 import { validateUuid } from './uuid.js'
-
-// Re-exported for the modules that import these from here
-export {
-  clearAgentTranscriptSubdir,
-  extractTeammateTranscriptsFromTasks,
-  getAgentTranscriptPath,
-  getProjectDir,
-  getProjectsDir,
-  getTranscriptPath,
-  listSubagentIdsFromDisk,
-  setAgentTranscriptSubdir,
-}
 
 // Cache MACRO.VERSION at module level to work around bun --define bug in async contexts
 // See: https://github.com/oven-sh/bun/issues/26168
