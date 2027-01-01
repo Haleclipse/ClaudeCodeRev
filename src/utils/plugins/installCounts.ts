@@ -27,18 +27,35 @@ const PLUGIN_CATALOG_URL =
   'https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/plugin-stats/plugin-details.json'
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours in milliseconds
 
+// Token or character counts: carried every turn / added when invoked
+const CountsSchema = lazySchema(() =>
+  z.object({
+    always_on: z.number(),
+    on_invoke: z.number(),
+  }),
+)
+
+const PluginComponentSchema = lazySchema(() =>
+  z
+    .object({
+      name: z.string(),
+      chars: CountsSchema().optional(),
+    })
+    .loose(),
+)
+
 const PluginCatalogEntrySchema = lazySchema(() =>
   z
     .object({
       plugin: z.string(), // "pluginName@marketplace"
-      tokens: z.record(
-        z.string(),
-        z.object({
-          always_on: z.number(),
-          on_invoke: z.number(),
-        }),
-      ),
-      components: z.unknown(),
+      tokens: z.record(z.string(), CountsSchema()),
+      components: z
+        .object({
+          commands: z.array(PluginComponentSchema()),
+          agents: z.array(PluginComponentSchema()),
+          skills: z.array(PluginComponentSchema()),
+        })
+        .loose(),
       unique_installs: z.number().optional(),
       marketplace_entry: z.record(z.string(), z.unknown()),
     })
@@ -177,34 +194,42 @@ async function fetchPluginCatalog(): Promise<PluginCatalog> {
   }
 }
 
+// The catalog of this process; a failed fetch clears it
+let catalogPromise: Promise<PluginCatalog | null> | undefined
+
 /**
  * Get the plugin catalog.
- * Uses cached data if available and less than 24 hours old.
+ * Uses cached data if available and less than 24 hours old. A catalog read
+ * once is kept for the rest of the process.
  * Returns null on errors.
  */
-export async function getInstallCounts(): Promise<PluginCatalog | null> {
-  // Try to load from cache first
-  const cache = await loadPluginCatalogCache()
-  if (cache) {
-    logPluginFetch('plugin_catalog', PLUGIN_CATALOG_URL, 'cache_hit', 0)
-    return cache.catalog
-  }
+export function getInstallCounts(): Promise<PluginCatalog | null> {
+  return (catalogPromise ??= (async () => {
+    // Try to load from cache first
+    const cache = await loadPluginCatalogCache()
+    if (cache) {
+      logPluginFetch('plugin_catalog', PLUGIN_CATALOG_URL, 'cache_hit', 0)
+      return cache.catalog
+    }
 
-  // Cache miss or stale
-  try {
-    const catalog = await fetchPluginCatalog()
-    await savePluginCatalogCache({
-      version: INSTALL_COUNTS_CACHE_VERSION,
-      fetchedAt: new Date().toISOString(),
-      catalog,
-    })
-    return catalog
-  } catch (error) {
-    logForDebugging(`Failed to fetch plugin catalog: ${errorMessage(error)}`, {
-      level: 'error',
-    })
-    return null
-  }
+    // Cache miss or stale
+    try {
+      const catalog = await fetchPluginCatalog()
+      await savePluginCatalogCache({
+        version: INSTALL_COUNTS_CACHE_VERSION,
+        fetchedAt: new Date().toISOString(),
+        catalog,
+      })
+      return catalog
+    } catch (error) {
+      logForDebugging(
+        `Failed to fetch plugin catalog: ${errorMessage(error)}`,
+        { level: 'error' },
+      )
+      catalogPromise = undefined
+      return null
+    }
+  })())
 }
 
 /**
@@ -225,6 +250,53 @@ export async function getUniqueInstallCounts(): Promise<Map<
     }
   }
   return counts
+}
+
+async function getPluginCatalogEntry(pluginId: string) {
+  return (await getInstallCounts())?.plugins[pluginId]
+}
+
+export type PluginContextCost = {
+  alwaysOn: number
+  onInvoke: number
+  isEstimate: boolean
+}
+
+/**
+ * The context a plugin costs with `model`: the token counts of the catalog
+ * entry, or else an estimate from the character counts of its commands, agents
+ * and skills. Null when the catalog has no entry for the plugin.
+ */
+export async function getPluginContextCost(
+  pluginId: string,
+  model: string,
+): Promise<PluginContextCost | null> {
+  const entry = await getPluginCatalogEntry(pluginId)
+  if (!entry) return null
+  const tokens = entry.tokens[model]
+  if (tokens) {
+    return {
+      alwaysOn: tokens.always_on,
+      onInvoke: tokens.on_invoke,
+      isEstimate: false,
+    }
+  }
+  const components = [
+    ...entry.components.commands,
+    ...entry.components.agents,
+    ...entry.components.skills,
+  ]
+  let alwaysOnChars = 0
+  let onInvokeChars = 0
+  for (const component of components) {
+    alwaysOnChars += component.chars?.always_on ?? 0
+    onInvokeChars += component.chars?.on_invoke ?? 0
+  }
+  return {
+    alwaysOn: Math.round(alwaysOnChars / CHARS_PER_TOKEN),
+    onInvoke: Math.round(onInvokeChars / CHARS_PER_TOKEN),
+    isEstimate: true,
+  }
 }
 
 /**
@@ -254,3 +326,7 @@ export function formatInstallCount(count: number): string {
     ? `${formatted.slice(0, -2)}M`
     : `${formatted}M`
 }
+
+/** Per-turn tokens from which the plugin details view highlights the cost. */
+export const HIGH_ALWAYS_ON_TOKENS = 2000
+const CHARS_PER_TOKEN = 3

@@ -18,6 +18,11 @@ import { count } from '../../utils/array.js'
 import { openBrowser } from '../../utils/browser.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
+import { formatTokenEstimate } from '../../utils/format.js'
+import {
+  getCanonicalName,
+  getMainLoopModel,
+} from '../../utils/model/model.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import {
   isPluginGloballyInstalled,
@@ -38,7 +43,10 @@ import { installMissingDependenciesForPlugin } from '../../utils/plugins/missing
 import { OFFICIAL_MARKETPLACE_NAME } from '../../utils/plugins/officialMarketplace.js'
 import {
   formatInstallCount,
+  getPluginContextCost,
   getUniqueInstallCounts,
+  HIGH_ALWAYS_ON_TOKENS,
+  type PluginContextCost,
 } from '../../utils/plugins/installCounts.js'
 import { getPluginDisplayName } from '../../utils/plugins/pluginDisplayName.js'
 import { installPluginFromMarketplace } from '../../utils/plugins/pluginInstallationHelpers.js'
@@ -889,6 +897,8 @@ export function BrowseMarketplace({
             )}
         </Box>
 
+        <PluginContextCostSection pluginId={selectedPlugin.pluginId} />
+
         <PluginTrustWarning />
 
         {/* Error message */}
@@ -1051,6 +1061,48 @@ export function BrowseMarketplace({
       )}
 
       <PluginSelectionKeyHint hasSelection={selectedForInstall.size > 0} />
+    </Box>
+  )
+}
+
+// The "Context cost" block of the plugin details view, shown once the catalog
+// has an entry for the plugin
+function PluginContextCostSection({
+  pluginId,
+}: {
+  pluginId: string
+}): React.ReactNode {
+  const [cost, setCost] = useState<PluginContextCost | null>(null)
+
+  useEffect(() => {
+    setCost(null)
+    let cancelled = false
+    getPluginContextCost(pluginId, getCanonicalName(getMainLoopModel()))
+      .then(result => {
+        if (!cancelled) setCost(result)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [pluginId])
+
+  if (cost === null) return null
+
+  const isHigh = cost.alwaysOn >= HIGH_ALWAYS_ON_TOKENS
+
+  return (
+    <Box flexDirection="column" marginBottom={1}>
+      <Text bold>
+        Context cost
+        {cost.isEstimate && <Text dimColor> (estimated)</Text>}:
+      </Text>
+      <Text color={isHigh ? 'warning' : undefined} dimColor={!isHigh}>
+        · Every turn: {formatTokenEstimate(cost.alwaysOn)} tokens
+      </Text>
+      <Text dimColor>
+        · When invoked: {formatTokenEstimate(cost.onInvoke)} tokens
+      </Text>
     </Box>
   )
 }
