@@ -58,7 +58,7 @@ export async function call(
   args?: string,
 ): Promise<React.ReactNode> {
   const directoryPath = (args ?? '').trim()
-  const appState = context.getAppState()
+  const toolPermissionContext = context.getToolPermissionContext()
 
   // Helper to handle adding a directory (shared by both with-path and no-path cases)
   const handleAddDirectory = async (path: string, remember = false) => {
@@ -113,7 +113,7 @@ export async function call(
   if (!directoryPath) {
     return (
       <AddWorkspaceDirectory
-        permissionContext={appState.toolPermissionContext}
+        permissionContext={toolPermissionContext}
         onAddDirectory={handleAddDirectory}
         onCancel={() => {
           onDone('Did not add a working directory.')
@@ -124,7 +124,7 @@ export async function call(
 
   const result = await validateDirectoryForWorkspace(
     directoryPath,
-    appState.toolPermissionContext,
+    toolPermissionContext,
   )
 
   if (result.resultType !== 'success') {
@@ -142,7 +142,7 @@ export async function call(
   return (
     <AddWorkspaceDirectory
       directoryPath={result.absolutePath}
-      permissionContext={appState.toolPermissionContext}
+      permissionContext={toolPermissionContext}
       onAddDirectory={handleAddDirectory}
       onCancel={() => {
         onDone(

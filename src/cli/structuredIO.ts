@@ -1114,8 +1114,7 @@ async function executePermissionRequestHooksForSDK(
   toolUseContext: ToolUseContext,
   suggestions: PermissionUpdate[] | undefined,
 ): Promise<PermissionDecision | undefined> {
-  const appState = toolUseContext.getAppState()
-  const permissionMode = appState.toolPermissionContext.mode
+  const permissionMode = toolUseContext.getToolPermissionContext().mode
 
   // Iterate directly over the generator instead of using `all`
   const hookGenerator = executePermissionRequestHooks(

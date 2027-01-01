@@ -281,7 +281,7 @@ async function getCacheSharingParams(
     context.options.tools,
     context.options.mainLoopModel,
     Array.from(
-      appState.toolPermissionContext.additionalWorkingDirectories.keys(),
+      context.getToolPermissionContext().additionalWorkingDirectories.keys(),
     ),
   )
   const systemPrompt = buildEffectiveSystemPrompt({

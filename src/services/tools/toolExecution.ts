@@ -937,10 +937,9 @@ async function checkPermissionsAndCallTool(
     parsedInput.data &&
     'command' in parsedInput.data
   ) {
-    const appState = toolUseContext.getAppState()
     startSpeculativeClassifierCheck(
       (parsedInput.data as BashToolInput).command,
-      appState.toolPermissionContext,
+      toolUseContext.getToolPermissionContext(),
       toolUseContext.abortController.signal,
       toolUseContext.options.isNonInteractiveSession,
     )
@@ -1045,7 +1044,6 @@ async function checkPermissionsAndCallTool(
           'pre_tool_hook_duration_ms',
           Date.now() - preToolHookStart,
         )
-        const appState = toolUseContext.getAppState()
         // Deferring pauses the session at this tool call so an external
         // process can resume it with `-p --resume`. That only makes sense when
         // the session ends after this turn (print mode).
@@ -1080,7 +1078,7 @@ async function checkPermissionsAndCallTool(
             toolInput: processedInput,
             hookName: result.hookName,
             hookEvent: 'PreToolUse',
-            permissionMode: appState.toolPermissionContext.mode,
+            permissionMode: toolUseContext.getToolPermissionContext().mode,
           }),
         })
         return resultingMessages

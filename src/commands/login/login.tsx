@@ -67,13 +67,13 @@ export async function runPostLoginHooks(
   resetBypassPermissionsCheck()
   const appState = context.getAppState()
   void checkAndDisableBypassPermissionsIfNeeded(
-    appState.toolPermissionContext,
+    context.getToolPermissionContext(),
     context.setToolPermissionContext,
   )
   if (feature('TRANSCRIPT_CLASSIFIER')) {
     resetAutoModeGateCheck()
     void checkAndDisableAutoModeIfNeeded(
-      appState.toolPermissionContext,
+      context.getToolPermissionContext(),
       context.setAppState,
       appState.fastMode,
     )

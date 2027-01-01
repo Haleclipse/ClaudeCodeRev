@@ -195,8 +195,10 @@ export async function tryReactiveCompact(params: {
     precomputed: precomputed !== undefined,
   })
 
-  const appState = toolUseContext.getAppState()
-  void logPermissionContextForAnts(appState.toolPermissionContext, 'summary')
+  void logPermissionContextForAnts(
+    toolUseContext.getToolPermissionContext(),
+    'summary',
+  )
 
   const startTime = params.userWaitStartedAt ?? performance.now()
   const { hookResult, summarize } = precomputed

@@ -50,8 +50,7 @@ export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
 ): AsyncGenerator<PostToolUseHooksResult<Output>> {
   const postToolStartTime = Date.now()
   try {
-    const appState = toolUseContext.getAppState()
-    const permissionMode = appState.toolPermissionContext.mode
+    const permissionMode = toolUseContext.getToolPermissionContext().mode
 
     for await (const result of executePostToolHooks(
       tool.name,
@@ -211,8 +210,7 @@ export async function* runPostToolUseFailureHooks<Input extends AnyObject>(
 > {
   const postToolStartTime = Date.now()
   try {
-    const appState = toolUseContext.getAppState()
-    const permissionMode = appState.toolPermissionContext.mode
+    const permissionMode = toolUseContext.getToolPermissionContext().mode
 
     for await (const result of executePostToolUseFailureHooks(
       tool.name,
@@ -485,14 +483,12 @@ export async function* runPreToolUseHooks(
   let deferHookName: string | undefined
   let denied = false
   try {
-    const appState = toolUseContext.getAppState()
-
     for await (const result of executePreToolHooks(
       tool.name,
       toolUseID,
       processedInput,
       toolUseContext,
-      appState.toolPermissionContext.mode,
+      toolUseContext.getToolPermissionContext().mode,
       toolUseContext.abortController.signal,
     )) {
       try {

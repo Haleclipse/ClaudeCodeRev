@@ -8,8 +8,7 @@ export async function call(
   onDone: LocalJSXCommandOnDone,
   context: ToolUseContext,
 ): Promise<React.ReactNode> {
-  const appState = context.getAppState()
-  const permissionContext = appState.toolPermissionContext
+  const permissionContext = context.getToolPermissionContext()
   const tools = getTools(permissionContext)
 
   return (

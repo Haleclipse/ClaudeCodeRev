@@ -28,7 +28,7 @@ export async function call(
         appState.mainLoopModel ??
         getDefaultMainLoopModelSetting(),
     )
-    const { message } = showCurrentEffort(appState.effortValue, model)
+    const { message } = showCurrentEffort(context.getEffortValue(), model)
     return { type: 'text', value: message }
   }
   if (!arg) {

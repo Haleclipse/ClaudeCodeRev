@@ -565,7 +565,10 @@ export async function compactConversation(
     preCompactTokenCount = tokenCountWithEstimation(messages)
 
     const appState = context.getAppState()
-    void logPermissionContextForAnts(appState.toolPermissionContext, 'summary')
+    void logPermissionContextForAnts(
+      context.getToolPermissionContext(),
+      'summary',
+    )
 
     context.onCompactEvent?.({
       type: 'compact_progress',
@@ -1857,8 +1860,7 @@ export function createSkillAttachmentIfNeeded(
 export async function createPlanModeAttachmentIfNeeded(
   context: ToolUseContext,
 ): Promise<AttachmentMessage | null> {
-  const appState = context.getAppState()
-  if (appState.toolPermissionContext.mode !== 'plan') {
+  if (context.getToolPermissionContext().mode !== 'plan') {
     return null
   }
 
