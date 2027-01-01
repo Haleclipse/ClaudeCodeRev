@@ -32,7 +32,7 @@ import {
 import type { PastedContent } from '../utils/config.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
-import { errorMessage } from '../utils/errors.js'
+import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import {
   canonicalizePath,
@@ -163,6 +163,8 @@ export type DispatchDefaults = {
   permissionMode?: string
   model?: string
   effort?: string
+  // `--allow-dangerously-skip-permissions`: bypass is available, not the mode
+  allowBypass?: boolean
 }
 
 // The defaults as CLI arguments
@@ -174,6 +176,7 @@ function dispatchDefaultArgs(defaults: DispatchDefaults | undefined): string[] {
     ...(defaults.permissionMode && defaults.permissionMode !== 'default'
       ? ['--permission-mode', defaults.permissionMode]
       : []),
+    ...(defaults.allowBypass ? ['--allow-dangerously-skip-permissions'] : []),
   ]
 }
 
@@ -242,7 +245,10 @@ export async function dispatchFleetViewJob(
   } catch (error) {
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
     invalidateJobState(jobDir)
-    logFeatureBad('fleet_view_dispatch', 'state_write_failed')
+    logFeatureBad('fleet_view_dispatch', 'state_write_failed', {
+      errno: (getErrnoCode(error) ??
+        'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
     return {
       ok: false,
       error: `Couldn't create the job — ${errorMessage(error)}`,
