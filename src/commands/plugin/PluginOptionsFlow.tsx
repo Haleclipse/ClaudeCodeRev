@@ -19,6 +19,7 @@ import {
   getUnconfiguredChannels,
   type UnconfiguredChannel,
 } from '../../utils/plugins/mcpPluginIntegration.js'
+import { getPluginDisplayName } from '../../utils/plugins/pluginDisplayName.js'
 import { loadAllPlugins } from '../../utils/plugins/pluginLoader.js'
 import {
   getUnconfiguredOptions,
@@ -87,7 +88,7 @@ export function PluginOptionsFlow({
     if (Object.keys(unconfigured).length > 0) {
       result.push({
         key: 'top-level',
-        title: `Configure ${plugin.name}`,
+        title: `Configure ${getPluginDisplayName(plugin)}`,
         subtitle: 'Plugin options',
         schema: unconfigured,
         load: () => loadPluginOptions(pluginId),
@@ -102,7 +103,7 @@ export function PluginOptionsFlow({
       result.push({
         key: `channel:${channel.server}`,
         title: `Configure ${channel.displayName}`,
-        subtitle: `Plugin: ${plugin.name}`,
+        subtitle: `Plugin: ${getPluginDisplayName(plugin)}`,
         schema: channel.configSchema,
         load: () =>
           loadMcpServerUserConfig(pluginId, channel.server) ?? undefined,

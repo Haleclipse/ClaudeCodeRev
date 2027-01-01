@@ -21,6 +21,7 @@ import {
   validateUserConfig,
 } from './mcpbHandler.js'
 import { getPluginDataDir } from './pluginDirectories.js'
+import { toNonBlankString } from './pluginDisplayName.js'
 import {
   fillOptionalUserConfigDefaults,
   getPluginStorageId,
@@ -311,7 +312,7 @@ export function getUnconfiguredChannels(
     if (!validation.valid) {
       unconfigured.push({
         server: channel.server,
-        displayName: channel.displayName ?? channel.server,
+        displayName: toNonBlankString(channel.displayName) ?? channel.server,
         configSchema: channel.userConfig,
       })
     }

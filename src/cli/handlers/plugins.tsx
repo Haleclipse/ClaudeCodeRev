@@ -66,6 +66,7 @@ import {
   removeMarketplaceSource,
   saveMarketplaceToSettings,
 } from '../../utils/plugins/marketplaceManager.js'
+import { getPluginDisplayName } from '../../utils/plugins/pluginDisplayName.js'
 import { loadPluginMcpServers } from '../../utils/plugins/mcpPluginIntegration.js'
 import { resolveMissingDependencies } from '../../utils/plugins/missingDependencies.js'
 import { parseMarketplaceInput } from '../../utils/plugins/parseMarketplaceInput.js'
@@ -1632,7 +1633,10 @@ export async function pluginDetailsHandler(
   }
 
   const lines: string[] = []
-  lines.push(`${loaded.name} ${loaded.manifest.version ?? ''}`.trimEnd())
+  const displayName = getPluginDisplayName(loaded)
+  const title =
+    displayName === loaded.name ? loaded.name : `${displayName} (${loaded.name})`
+  lines.push(`${title} ${loaded.manifest.version ?? ''}`.trimEnd())
   if (loaded.manifest.description) {
     lines.push(`  ${loaded.manifest.description}`)
   }

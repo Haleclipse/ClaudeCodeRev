@@ -42,6 +42,7 @@ import {
   formatInstallCount,
   getUniqueInstallCounts,
 } from '../../utils/plugins/installCounts.js'
+import { getPluginDisplayName } from '../../utils/plugins/pluginDisplayName.js'
 import { installPluginFromMarketplace } from '../../utils/plugins/pluginInstallationHelpers.js'
 import { isPluginBlockedByPolicy } from '../../utils/plugins/pluginPolicy.js'
 import { plural } from '../../utils/stringUtils.js'
@@ -136,6 +137,7 @@ export function DiscoverPlugins({
     return availablePlugins.filter(
       plugin =>
         plugin.entry.name.toLowerCase().includes(lowerQuery) ||
+        plugin.entry.displayName?.toLowerCase().includes(lowerQuery) ||
         plugin.entry.description?.toLowerCase().includes(lowerQuery) ||
         plugin.marketplaceName.toLowerCase().includes(lowerQuery),
     )
@@ -625,12 +627,12 @@ export function DiscoverPlugins({
           switch (outcome) {
             case 'configured':
               finish(
-                `✓ Installed and configured ${plugin.name}${depNote}. Run /reload-plugins to apply.`,
+                `✓ Installed and configured ${getPluginDisplayName(plugin)}${depNote}. Run /reload-plugins to apply.`,
               )
               break
             case 'skipped':
               finish(
-                `✓ Installed ${plugin.name}${depNote}. Run /reload-plugins to apply.`,
+                `✓ Installed ${getPluginDisplayName(plugin)}${depNote}. Run /reload-plugins to apply.`,
               )
               break
             case 'error':
@@ -666,7 +668,7 @@ export function DiscoverPlugins({
         </Box>
 
         <Box flexDirection="column" marginBottom={1}>
-          <Text bold>{selectedPlugin.entry.name}</Text>
+          <Text bold>{getPluginDisplayName(selectedPlugin.entry)}</Text>
           <Text dimColor>from {selectedPlugin.marketplaceName}</Text>
           {selectedPlugin.entry.version && (
             <Text dimColor>Version: {selectedPlugin.entry.version}</Text>
@@ -842,7 +844,7 @@ export function DiscoverPlugins({
                   : isSelectedForInstall
                     ? figures.radioOn
                     : figures.radioOff}{' '}
-                {plugin.entry.name}
+                {getPluginDisplayName(plugin.entry)}
                 <Text dimColor> · {plugin.marketplaceName}</Text>
                 {plugin.entry.tags?.includes('community-managed') && (
                   <Text dimColor> [Community Managed]</Text>

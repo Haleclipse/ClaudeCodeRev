@@ -64,6 +64,10 @@ export function buildUnifiedRows(
       .filter(
         item =>
           item.name.toLowerCase().includes(lowerQuery) ||
+          ('displayName' in item &&
+            (item.displayName as string | undefined)
+              ?.toLowerCase()
+              .includes(lowerQuery)) ||
           ('description' in item &&
             item.description?.toLowerCase().includes(lowerQuery)),
       )

@@ -19,6 +19,7 @@ import {
   getMarketplace,
   loadKnownMarketplacesConfig,
 } from './marketplaceManager.js'
+import { getPluginDisplayName } from './pluginDisplayName.js'
 import { isSourceAllowedByPolicy } from './pluginPolicy.js'
 import {
   ALLOWED_OFFICIAL_MARKETPLACE_NAMES,
@@ -301,7 +302,7 @@ export async function getMatchingLspPlugins(
   // Convert to recommendations
   return pluginsWithBinary.map(({ info, pluginId }) => ({
     pluginId,
-    pluginName: info.entry.name,
+    pluginName: getPluginDisplayName(info.entry),
     marketplaceName: info.marketplaceName,
     description: info.entry.description,
     isOfficial: info.isOfficial,

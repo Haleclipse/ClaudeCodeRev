@@ -334,6 +334,12 @@ const PluginManifestMetadataSchema = lazySchema(() =>
       .describe(
         'Unique identifier for the plugin, used for namespacing (prefer kebab-case)',
       ),
+    displayName: z
+      .string()
+      .optional()
+      .describe(
+        'Human-readable name shown in UI (e.g., "GitHub Utils"). Falls back to `name` when omitted. Unlike `name`, may contain spaces and any casing; not used for namespacing or lookup.',
+      ),
     version: z
       .string()
       .optional()
@@ -1441,6 +1447,56 @@ export function isLocalMarketplaceSource(
   return source.source === 'file' || source.source === 'directory'
 }
 
+// What makes a marketplace plugin relevant to the current work
+export const PluginRelevanceSignalsSchema = lazySchema(() =>
+  z.object({
+    cli: z
+      .array(z.string().max(64))
+      .max(10)
+      .optional()
+      .describe(
+        'First command tokens (e.g. ["stripe"]) — exact match against commands run this session.',
+      ),
+    filePath: z
+      .string()
+      .max(256)
+      .optional()
+      .describe(
+        'RegExp source matched (case-insensitive) against file paths read this session, or present in cwd at session start.',
+      ),
+    manifestDeps: z
+      .array(
+        z.object({
+          file: z.string().max(256),
+          pattern: z.string().max(256),
+        }),
+      )
+      .max(10)
+      .optional()
+      .describe(
+        'Dependency declared in a package manifest. Each {file, pattern} is a pair of RegExp sources: ' +
+          '`file` matches the manifest filename (package.json, go.mod, requirements.txt, …); ' +
+          '`pattern` matches the dependency declaration inside that file. Evaluated against files read this session, or present in cwd at session start.',
+      ),
+  }),
+)
+
+export const PluginRelevanceSchema = lazySchema(() =>
+  z.object({
+    topic: z
+      .string()
+      .max(64)
+      .optional()
+      .describe(
+        'What the user is working with when this plugin is relevant — fills "Working with {topic}?". ' +
+          'Often the product name (e.g. "Stripe"); use a domain (e.g. "design") when the plugin name does not read naturally as a topic. Defaults to the plugin name with each hyphen-segment capitalized.',
+      ),
+    signals: PluginRelevanceSignalsSchema()
+      .optional()
+      .describe('Matchers that determine when the plugin is relevant.'),
+  }),
+)
+
 /**
  * Schema for individual plugin entries in a marketplace
  *
@@ -1482,6 +1538,20 @@ export const PluginMarketplaceEntrySchema = lazySchema(() =>
         .default(true)
         .describe(
           'Require the plugin manifest to be present in the plugin folder. If false, the marketplace entry provides the manifest.',
+        ),
+      // A value that is not an object is treated as absent
+      relevance: z
+        .preprocess(
+          value =>
+            typeof value === 'object' &&
+            value !== null &&
+            !Array.isArray(value)
+              ? value
+              : undefined,
+          PluginRelevanceSchema().optional(),
+        )
+        .describe(
+          `Declares when this plugin is relevant to the user's work. Consumed by the spinner tip ("Working with {topic}?"), session-start auto-suggest, and marketplace browse ranking.`,
         ),
     }),
 )

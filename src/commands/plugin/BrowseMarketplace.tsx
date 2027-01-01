@@ -40,6 +40,7 @@ import {
   formatInstallCount,
   getUniqueInstallCounts,
 } from '../../utils/plugins/installCounts.js'
+import { getPluginDisplayName } from '../../utils/plugins/pluginDisplayName.js'
 import { installPluginFromMarketplace } from '../../utils/plugins/pluginInstallationHelpers.js'
 import { isPluginBlockedByPolicy } from '../../utils/plugins/pluginPolicy.js'
 import { plural } from '../../utils/stringUtils.js'
@@ -676,12 +677,12 @@ export function BrowseMarketplace({
           switch (outcome) {
             case 'configured':
               finish(
-                `✓ Installed and configured ${plugin.name}${depNote}. Run /reload-plugins to apply.`,
+                `✓ Installed and configured ${getPluginDisplayName(plugin)}${depNote}. Run /reload-plugins to apply.`,
               )
               break
             case 'skipped':
               finish(
-                `✓ Installed ${plugin.name}${depNote}. Run /reload-plugins to apply.`,
+                `✓ Installed ${getPluginDisplayName(plugin)}${depNote}. Run /reload-plugins to apply.`,
               )
               break
             case 'error':
@@ -809,7 +810,7 @@ export function BrowseMarketplace({
 
         {/* Plugin metadata */}
         <Box flexDirection="column" marginBottom={1}>
-          <Text bold>{selectedPlugin.entry.name}</Text>
+          <Text bold>{getPluginDisplayName(selectedPlugin.entry)}</Text>
           {selectedPlugin.entry.version && (
             <Text dimColor>Version: {selectedPlugin.entry.version}</Text>
           )}
@@ -1001,7 +1002,7 @@ export function BrowseMarketplace({
                     : isSelectedForInstall
                       ? figures.radioOn
                       : figures.radioOff}{' '}
-                {plugin.entry.name}
+                {getPluginDisplayName(plugin.entry)}
                 {plugin.entry.category && (
                   <Text dimColor> [{plugin.entry.category}]</Text>
                 )}

@@ -25,6 +25,7 @@ import { getGlobalConfig, saveGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { isPluginInstalled } from './installedPluginsManager.js'
 import { getPluginById } from './marketplaceManager.js'
+import { getPluginDisplayName } from './pluginDisplayName.js'
 import {
   isOfficialMarketplaceName,
   parsePluginIdentifier,
@@ -128,7 +129,7 @@ export async function resolvePluginHint(
 
   return {
     pluginId,
-    pluginName: pluginData.entry.name,
+    pluginName: getPluginDisplayName(pluginData.entry),
     marketplaceName: marketplace ?? '',
     pluginDescription: pluginData.entry.description,
     sourceCommand: hint.sourceCommand,

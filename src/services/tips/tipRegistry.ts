@@ -51,7 +51,10 @@ import {
 } from '../../utils/model/providers.js'
 import { getPlatform } from '../../utils/platform.js'
 import { isPluginInstalled } from '../../utils/plugins/installedPluginsManager.js'
-import { loadKnownMarketplacesConfigSafe } from '../../utils/plugins/marketplaceManager.js'
+import {
+  getMarketplaceCacheOnly,
+  loadKnownMarketplacesConfigSafe,
+} from '../../utils/plugins/marketplaceManager.js'
 import { OFFICIAL_MARKETPLACE_NAME } from '../../utils/plugins/officialMarketplace.js'
 import {
   getCurrentSessionAgentColor,
@@ -145,6 +148,85 @@ async function isMarketplacePluginRelevant(
     }
   }
   return false
+}
+
+// Built once per process
+let _marketplaceRelevanceTipsCache: Tip[] | undefined
+
+/**
+ * One tip per official marketplace plugin whose `relevance.signals` name what
+ * to look for in the session, except those the built-in tips already cover.
+ */
+async function getMarketplaceRelevanceTips(): Promise<Tip[]> {
+  if (_marketplaceRelevanceTipsCache !== undefined) {
+    return _marketplaceRelevanceTipsCache
+  }
+  if (!(await isOfficialMarketplaceInstalled())) {
+    _marketplaceRelevanceTipsCache = []
+    return _marketplaceRelevanceTipsCache
+  }
+  const marketplace = await getMarketplaceCacheOnly(
+    OFFICIAL_MARKETPLACE_NAME,
+  ).catch(() => null)
+  if (!marketplace) {
+    _marketplaceRelevanceTipsCache = []
+    return _marketplaceRelevanceTipsCache
+  }
+  const tips: Tip[] = []
+  for (const plugin of marketplace.plugins) {
+    const relevance = plugin.relevance
+    if (
+      !relevance?.signals ||
+      (!relevance.signals.cli?.length &&
+        !relevance.signals.filePath &&
+        !relevance.signals.manifestDeps?.length)
+    ) {
+      continue
+    }
+    let filePath: RegExp | undefined
+    let manifestDep: { file: RegExp; pattern: RegExp }[] | undefined
+    try {
+      if (relevance.signals.filePath) {
+        filePath = new RegExp(relevance.signals.filePath, 'i')
+      }
+      if (relevance.signals.manifestDeps?.length) {
+        manifestDep = relevance.signals.manifestDeps.map(dep => ({
+          file: new RegExp(dep.file, 'i'),
+          pattern: new RegExp(dep.pattern),
+        }))
+      }
+    } catch (error) {
+      logForDebugging(
+        `Skipping marketplace tip for "${plugin.name}": invalid RegExp in relevance.signals: ${error}`,
+        { level: 'warn' },
+      )
+      continue
+    }
+    if (externalTips.some(tip => tip.id === `${plugin.name}-plugin`)) continue
+    const signals = { cli: relevance.signals.cli, filePath, manifestDep }
+    const topic =
+      relevance.topic ??
+      plugin.name
+        .split('-')
+        .map(part =>
+          part ? part.charAt(0).toUpperCase() + part.slice(1) : part,
+        )
+        .join('-')
+    tips.push({
+      id: `marketplace-plugin:${plugin.name}`,
+      providerAgnostic: true,
+      cooldownSessions: 3,
+      content: async context => {
+        const highlight = color('suggestion', context.theme)
+        return `Working with ${topic}? Install the ${plugin.name} plugin:
+${highlight(`/plugin install ${plugin.name}@${OFFICIAL_MARKETPLACE_NAME}`)}`
+      },
+      isRelevant: async context =>
+        isMarketplacePluginRelevant(plugin.name, context, signals),
+    })
+  }
+  _marketplaceRelevanceTipsCache = tips
+  return _marketplaceRelevanceTipsCache
 }
 
 async function hasUserDefined(kind: 'skills' | 'agents'): Promise<boolean> {
@@ -897,7 +979,11 @@ export async function getRelevantTips(context?: TipContext): Promise<Tip[]> {
   }
 
   // Otherwise, filter built-in tips as before and combine with custom
-  const builtInTips = [...externalTips, ...internalOnlyTips]
+  const builtInTips = [
+    ...externalTips,
+    ...internalOnlyTips,
+    ...(await getMarketplaceRelevanceTips()),
+  ]
   const isThirdParty =
     getAPIProvider() !== 'firstParty' || !isFirstPartyAnthropicBaseUrl()
   const tips = isThirdParty

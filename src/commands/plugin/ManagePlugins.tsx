@@ -81,6 +81,10 @@ import {
   pluginDataDirPath,
 } from '../../utils/plugins/pluginDirectories.js'
 import {
+  getPluginDisplayName,
+  toNonBlankString,
+} from '../../utils/plugins/pluginDisplayName.js'
+import {
   getFlaggedPlugins,
   markFlaggedPluginsSeen,
   removeFlaggedPlugin,
@@ -556,6 +560,7 @@ export function ManagePlugins({
           id: pluginId,
           name: state.plugin.name,
           description: state.plugin.manifest.description,
+          displayName: state.plugin.manifest.displayName,
           marketplace: state.marketplace,
           scope: originalScope,
           isEnabled,
@@ -1250,7 +1255,7 @@ export function ManagePlugins({
         reverseDependents && reverseDependents.length > 0
           ? ` · required by ${reverseDependents.join(', ')}`
           : ''
-      const message = `✓ ${operationName} ${selectedPlugin.plugin.name}${depWarn}. Run /reload-plugins to apply.`
+      const message = `✓ ${operationName} ${getPluginDisplayName(selectedPlugin.plugin)}${depWarn}. Run /reload-plugins to apply.`
       setResult(message)
 
       await onManageComplete()
@@ -1776,7 +1781,7 @@ export function ManagePlugins({
         }
         clearAllCaches()
         setResult(
-          `✓ Disabled ${selectedPlugin.plugin.name} in .claude/settings.local.json. Run /reload-plugins to apply.`,
+          `✓ Disabled ${getPluginDisplayName(selectedPlugin.plugin)} in .claude/settings.local.json. Run /reload-plugins to apply.`,
         )
         void onManageComplete()
         setParentViewState({ type: 'menu' })
@@ -1937,12 +1942,12 @@ export function ManagePlugins({
           switch (outcome) {
             case 'configured':
               finish(
-                `✓ Enabled and configured ${selectedPlugin.plugin.name}. Run /reload-plugins to apply.`,
+                `✓ Enabled and configured ${getPluginDisplayName(selectedPlugin.plugin)}. Run /reload-plugins to apply.`,
               )
               break
             case 'skipped':
               finish(
-                `✓ Enabled ${selectedPlugin.plugin.name}. Run /reload-plugins to apply.`,
+                `✓ Enabled ${getPluginDisplayName(selectedPlugin.plugin)}. Run /reload-plugins to apply.`,
               )
               break
             case 'error':
@@ -1963,7 +1968,7 @@ export function ManagePlugins({
     const pluginId = selectedPluginId!
     return (
       <PluginOptionsDialog
-        title={`Configure ${selectedPlugin.plugin.name}`}
+        title={`Configure ${getPluginDisplayName(selectedPlugin.plugin)}`}
         subtitle="Plugin options"
         configSchema={viewState.schema}
         initialValues={loadPluginOptions(pluginId)}
@@ -2048,8 +2053,8 @@ export function ManagePlugins({
 
     return (
       <PluginOptionsDialog
-        title={`Configure ${configNeeded.manifest.name}`}
-        subtitle={`Plugin: ${selectedPlugin.plugin.name}`}
+        title={`Configure ${toNonBlankString(configNeeded.manifest.display_name) ?? configNeeded.manifest.name}`}
+        subtitle={`Plugin: ${getPluginDisplayName(selectedPlugin.plugin)}`}
         configSchema={configNeeded.configSchema}
         initialValues={configNeeded.existingConfig}
         onSave={handleSave}
@@ -2115,7 +2120,7 @@ export function ManagePlugins({
     return (
       <Box flexDirection="column">
         <Text bold color="warning">
-          {selectedPlugin.plugin.name} is enabled in .claude/settings.json
+          {getPluginDisplayName(selectedPlugin.plugin)} is enabled in .claude/settings.json
           (shared with your team)
         </Text>
         <Box marginTop={1} flexDirection="column">
@@ -2168,7 +2173,7 @@ export function ManagePlugins({
         onKeyDown={handleDataCleanupKeyDown}
       >
         <Text bold>
-          {selectedPlugin.plugin.name} has {viewState.size.human} of persistent
+          {getPluginDisplayName(selectedPlugin.plugin)} has {viewState.size.human} of persistent
           data
         </Text>
         <Box marginTop={1} flexDirection="column">
@@ -2251,7 +2256,7 @@ export function ManagePlugins({
       <Box flexDirection="column">
         <Box>
           <Text bold>
-            {selectedPlugin.plugin.name} @ {selectedPlugin.marketplace}
+            {getPluginDisplayName(selectedPlugin.plugin)} @ {selectedPlugin.marketplace}
           </Text>
         </Box>
 

@@ -202,6 +202,7 @@ import {
   getPluginSkills,
   clearPluginSkillsCache,
 } from './utils/plugins/loadPluginCommands.js'
+import { getPluginDisplayName } from './utils/plugins/pluginDisplayName.js'
 import memoize from 'lodash-es/memoize.js'
 import { isUsing3PServices, isClaudeAISubscriber } from './utils/auth.js'
 import {
@@ -1022,9 +1023,9 @@ export function formatDescriptionWithSource(cmd: Command): string {
   }
 
   if (cmd.source === 'plugin') {
-    const pluginName = cmd.pluginInfo?.pluginManifest.name
-    if (pluginName) {
-      return `(${pluginName}) ${cmd.description}`
+    const pluginManifest = cmd.pluginInfo?.pluginManifest
+    if (pluginManifest) {
+      return `(${getPluginDisplayName(pluginManifest)}) ${cmd.description}`
     }
     return `${cmd.description} (plugin)`
   }

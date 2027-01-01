@@ -11,6 +11,8 @@ import {
   PluginManifestSchema,
   PluginMarketplaceEntrySchema,
   PluginMarketplaceSchema,
+  PluginRelevanceSchema,
+  PluginRelevanceSignalsSchema,
 } from './schemas.js'
 // Side-effect import; no visible usage.
 import './unusedPluginSkillModule.js'
@@ -29,6 +31,7 @@ const MARKETPLACE_ONLY_MANIFEST_FIELDS = new Set([
   'tags',
   'strict',
   'id',
+  'relevance',
 ])
 
 /** Components declared under `experimental` rather than at the top level. */
@@ -51,6 +54,15 @@ export type ValidationError = {
 export type ValidationWarning = {
   path: string
   message: string
+}
+
+function isValidRegExp(source: string): boolean {
+  try {
+    new RegExp(source)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -433,10 +445,65 @@ export async function validateMarketplaceManifest(
   // schema with .strict() here. Note .strict() on the outer object does NOT
   // propagate into z.array() elements, so we also override the plugins array
   // with strict entries to catch typos inside individual plugin entries too.
+  // `relevance` is held to its limits here: at load time an invalid one turns
+  // the whole entry into a placeholder.
   const strictMarketplaceSchema = PluginMarketplaceSchema()
     .extend({
       plugins: z.array(
         PluginMarketplaceEntrySchema()
+          .extend({
+            relevance: PluginRelevanceSchema()
+              .extend({
+                topic: z.string().min(1).max(64).optional(),
+                signals: PluginRelevanceSignalsSchema()
+                  .extend({
+                    cli: z
+                      .array(z.string().min(1).max(64))
+                      .max(10)
+                      .optional(),
+                    filePath: z
+                      .string()
+                      .min(1)
+                      .max(256)
+                      .refine(isValidRegExp, 'must be a valid regular expression')
+                      .optional(),
+                    manifestDeps: z
+                      .array(
+                        z.object({
+                          file: z
+                            .string()
+                            .min(1)
+                            .max(256)
+                            .refine(
+                              isValidRegExp,
+                              'must be a valid regular expression',
+                            ),
+                          pattern: z
+                            .string()
+                            .min(1)
+                            .max(256)
+                            .refine(
+                              isValidRegExp,
+                              'must be a valid regular expression',
+                            ),
+                        }),
+                      )
+                      .min(1)
+                      .max(10)
+                      .optional(),
+                  })
+                  .strict()
+                  .refine(
+                    signals =>
+                      (signals.cli?.length ?? 0) > 0 ||
+                      !!signals.filePath ||
+                      (signals.manifestDeps?.length ?? 0) > 0,
+                    'must declare at least one signal (cli, filePath, or manifestDeps)',
+                  ),
+              })
+              .strict()
+              .optional(),
+          })
           .strict()
           .refine(
             p =>
