@@ -568,7 +568,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       const currentDenialState =
         context.localDenialTracking ?? appState.denialTracking
       if (
-        appState.toolPermissionContext.mode === 'auto' &&
+        context.getToolPermissionContext().mode === 'auto' &&
         currentDenialState &&
         currentDenialState.consecutiveDenials > 0
       ) {
@@ -583,8 +583,9 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
   // This is done at the end so it can't be bypassed by early returns
   if (result.behavior === 'ask') {
     const appState = context.getAppState()
+    const toolPermissionContext = context.getToolPermissionContext()
 
-    if (appState.toolPermissionContext.mode === 'dontAsk') {
+    if (toolPermissionContext.mode === 'dontAsk') {
       return {
         behavior: 'deny',
         decisionReason: {
@@ -598,8 +599,8 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
     // Check this BEFORE shouldAvoidPermissionPrompts so classifiers work in headless mode
     if (
       feature('TRANSCRIPT_CLASSIFIER') &&
-      (appState.toolPermissionContext.mode === 'auto' ||
-        (appState.toolPermissionContext.mode === 'plan' &&
+      (toolPermissionContext.mode === 'auto' ||
+        (toolPermissionContext.mode === 'plan' &&
           (autoModeStateModule?.isAutoModeActive() ?? false)))
     ) {
       // Non-classifier-approvable safetyCheck decisions stay immune to ALL
@@ -631,7 +632,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         isOrgAsk ||
         isPlanModeAsk
       ) {
-        if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
+        if (toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
             behavior: 'deny',
             message: result.message,
@@ -693,7 +694,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         tool.name === POWERSHELL_TOOL_NAME &&
         !feature('POWERSHELL_AUTO_MODE')
       ) {
-        if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
+        if (toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
             behavior: 'deny',
             message: 'PowerShell tool requires interactive approval',
@@ -828,7 +829,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
           context.messages,
           action,
           context.options.tools,
-          appState.toolPermissionContext,
+          context.getToolPermissionContext(),
           context.abortController.signal,
         )
       } finally {
@@ -970,7 +971,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
               },
             }
           }
-          if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
+          if (toolPermissionContext.shouldAvoidPermissionPrompts) {
             // Permanent condition (transcript only grows) — deny-retry-deny
             // wastes tokens without ever hitting the denial-limit abort.
             throw new AbortError(
@@ -1049,7 +1050,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         // its reason in the prompt.
         const denialLimitResult = handleDenialLimitExceeded(
           newDenialState,
-          appState,
           classifierResult.reason,
           assistantMessage,
           tool,
@@ -1089,13 +1089,14 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
     // When permission prompts should be avoided (e.g., background/headless agents),
     // run PermissionRequest hooks first to give them a chance to allow/deny.
     // Only auto-deny if no hook provides a decision.
-    if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
+    const latestPermissionContext = context.getToolPermissionContext()
+    if (latestPermissionContext.shouldAvoidPermissionPrompts) {
       const hookDecision = await runPermissionRequestHooksForHeadlessAgent(
         tool,
         input,
         toolUseID,
         context,
-        appState.toolPermissionContext.mode,
+        latestPermissionContext.mode,
         result.suggestions,
       )
       if (hookDecision) {
@@ -1143,9 +1144,6 @@ function persistDenialState(
  */
 function handleDenialLimitExceeded(
   denialState: DenialTrackingState,
-  appState: {
-    toolPermissionContext: { shouldAvoidPermissionPrompts?: boolean }
-  },
   classifierReason: string,
   assistantMessage: AssistantMessage,
   tool: Tool,
@@ -1157,7 +1155,8 @@ function handleDenialLimitExceeded(
   }
 
   const hitTotalLimit = denialState.totalDenials >= DENIAL_LIMITS.maxTotal
-  const isHeadless = appState.toolPermissionContext.shouldAvoidPermissionPrompts
+  const isHeadless =
+    context.getToolPermissionContext().shouldAvoidPermissionPrompts
   // Capture counts before persistDenialState, which may mutate denialState
   // in-place via Object.assign for subagents with localDenialTracking.
   const totalCount = denialState.totalDenials
@@ -1263,10 +1262,10 @@ export async function checkRuleBasedPermissions(
   input: { [key: string]: unknown },
   context: ToolUseContext,
 ): Promise<PermissionAskDecision | PermissionDenyDecision | null> {
-  const appState = context.getAppState()
+  const toolPermissionContext = context.getToolPermissionContext()
 
   // 1a. Entire tool is denied by rule
-  const denyRule = getDenyRuleForTool(appState.toolPermissionContext, tool)
+  const denyRule = getDenyRuleForTool(toolPermissionContext, tool)
   if (denyRule) {
     return {
       behavior: 'deny',
@@ -1279,7 +1278,7 @@ export async function checkRuleBasedPermissions(
   }
 
   // 1b. Entire tool has an ask rule
-  const askRule = getAskRuleForTool(appState.toolPermissionContext, tool)
+  const askRule = getAskRuleForTool(toolPermissionContext, tool)
   if (askRule) {
     const canSandboxAutoAllow =
       tool.name === BASH_TOOL_NAME &&
@@ -1366,11 +1365,9 @@ async function hasPermissionsToUseToolInner(
     throw new AbortError()
   }
 
-  let appState = context.getAppState()
-
   // 1. Check if the tool is denied
   // 1a. Entire tool is denied
-  const denyRule = getDenyRuleForTool(appState.toolPermissionContext, tool)
+  const denyRule = getDenyRuleForTool(context.getToolPermissionContext(), tool)
   if (denyRule) {
     return {
       behavior: 'deny',
@@ -1383,7 +1380,7 @@ async function hasPermissionsToUseToolInner(
   }
 
   // 1b. Check if the entire tool should always ask for permission
-  const askRule = getAskRuleForTool(appState.toolPermissionContext, tool)
+  const askRule = getAskRuleForTool(context.getToolPermissionContext(), tool)
   if (askRule) {
     // When autoAllowBashIfSandboxed is on, sandboxed commands skip the ask rule and
     // auto-allow via Bash's checkPermissions. Commands that won't be sandboxed (excluded
@@ -1461,15 +1458,15 @@ async function hasPermissionsToUseToolInner(
     }
   }
 
-  // IMPORTANT: Call getAppState() to get the latest value
-  appState = context.getAppState()
+  // Read the context again: it may have changed while checkPermissions ran
+  const bypassContext = context.getToolPermissionContext()
   // Check if permissions should be bypassed:
   // - Direct bypassPermissions mode
   // - Plan mode when the user originally started with bypass mode (isBypassPermissionsModeAvailable)
   const shouldBypassPermissions =
-    appState.toolPermissionContext.mode === 'bypassPermissions' ||
-    (appState.toolPermissionContext.mode === 'plan' &&
-      appState.toolPermissionContext.isBypassPermissionsModeAvailable)
+    bypassContext.mode === 'bypassPermissions' ||
+    (bypassContext.mode === 'plan' &&
+      bypassContext.isBypassPermissionsModeAvailable)
   // In bypass mode only dangerous rm / rmdir safety checks still prompt
   const dangerousRemovalReason =
     shouldBypassPermissions && toolPermissionResult?.behavior === 'ask'
@@ -1504,14 +1501,14 @@ async function hasPermissionsToUseToolInner(
       updatedInput: getUpdatedInputOrFallback(toolPermissionResult, input),
       decisionReason: {
         type: 'mode',
-        mode: appState.toolPermissionContext.mode,
+        mode: context.getToolPermissionContext().mode,
       },
     }
   }
 
   // 2b. Entire tool is allowed
   const alwaysAllowedRule = toolAlwaysAllowedRule(
-    appState.toolPermissionContext,
+    context.getToolPermissionContext(),
     tool,
   )
   if (alwaysAllowedRule) {
