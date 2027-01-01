@@ -738,11 +738,11 @@ export class SSETransport implements Transport {
     this.onEventCallback = callback
   }
 
-  /** Events for which the filter returns true are not passed to onData. */
   setOnDiagnostic(callback: (message: string) => void): void {
     this.onDiagnostic = callback
   }
 
+  /** Events for which the filter returns true are not passed to onData. */
   setEventFilter(filter: (event: StreamClientEvent) => boolean): void {
     this.eventFilter = filter
   }
