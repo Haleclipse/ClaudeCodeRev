@@ -238,7 +238,9 @@ export function clearStreamAccumulatorForMessage(
   }
 }
 
-type RequestResult = { ok: true } | { ok: false; retryAfterMs?: number }
+type RequestResult =
+  | { ok: true }
+  | { ok: false; retryAfterMs?: number; reason?: string }
 
 type WorkerEvent = {
   payload: EventPayload
@@ -331,6 +333,9 @@ export class CCRClient {
    */
   private readonly getAuthHeaders: () => Record<string, string>
 
+  // Receives human-readable lines about the worker's failures
+  private readonly onDiagnostic?: (message: string) => void
+
   constructor(
     transport: SSETransport,
     sessionUrl: URL,
@@ -344,6 +349,7 @@ export class CCRClient {
        * daemon). Required for concurrent multi-session callers.
        */
       getAuthHeaders?: () => Record<string, string>
+      onDiagnostic?: (message: string) => void
     },
   ) {
     this.onEpochMismatch =
@@ -356,6 +362,7 @@ export class CCRClient {
       opts?.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
     this.heartbeatJitterFraction = opts?.heartbeatJitterFraction ?? 0
     this.getAuthHeaders = opts?.getAuthHeaders ?? getSessionIngressAuthHeaders
+    this.onDiagnostic = opts?.onDiagnostic
     // Session URL: https://host/v1/code/sessions/{id}
     if (sessionUrl.protocol !== 'http:' && sessionUrl.protocol !== 'https:') {
       throw new Error(
@@ -498,7 +505,9 @@ export class CCRClient {
     const restoredPromise = this.getWorkerState()
 
     let result: RequestResult = { ok: false }
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    const reasonsSeen = new Set<string>()
+    const maxAttempts = 3
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       result = await this.request(
         'put',
         '/worker',
@@ -515,7 +524,11 @@ export class CCRClient {
         'PUT worker (init)',
       )
       if (result.ok || this.closed) break
-      if (attempt < 3) {
+      if (result.reason) reasonsSeen.add(result.reason)
+      this.onDiagnostic?.(
+        `PUT /worker failed (${result.reason ?? 'unknown'}) attempt=${attempt}/${maxAttempts}, ${Math.round((Date.now() - startMs) / 1000)}s elapsed`,
+      )
+      if (attempt < maxAttempts) {
         const delay =
           Math.min(500 * 2 ** (attempt - 1), 30_000) + Math.random() * 500
         await sleep(delay)
@@ -528,6 +541,9 @@ export class CCRClient {
       // fires instead of the success path.
       if (!this.closed) {
         logForDiagnosticsNoPII('error', 'cli_worker_init_put_retries_exhausted')
+        this.onDiagnostic?.(
+          `PUT /worker retries exhausted: ${maxAttempts} attempts over ${Math.round((Date.now() - startMs) / 1000)}s, errors=[${[...reasonsSeen].join(',') || 'unknown'}]`,
+        )
       }
       throw new CCRInitError('worker_register_failed')
     }
@@ -600,7 +616,8 @@ export class CCRClient {
     { timeout = 10_000 }: { timeout?: number } = {},
   ): Promise<RequestResult> {
     const authHeaders = this.getAuthHeaders()
-    if (Object.keys(authHeaders).length === 0) return { ok: false }
+    if (Object.keys(authHeaders).length === 0)
+      return { ok: false, reason: 'no_auth_headers' }
 
     const fullUrl = `${this.sessionBaseUrl}${path}`
     try {
@@ -635,6 +652,9 @@ export class CCRClient {
             { level: 'error' },
           )
           logForDiagnosticsNoPII('error', 'cli_worker_session_not_found')
+          this.onDiagnostic?.(
+            `${this.consecutiveNotFound} consecutive 404s on ${path} — session gone, exiting`,
+          )
           this.onEpochMismatch()
         }
       }
@@ -650,6 +670,9 @@ export class CCRClient {
             { level: 'error' },
           )
           logForDiagnosticsNoPII('error', 'cli_worker_token_expired_no_refresh')
+          this.onDiagnostic?.(
+            `session_token expired (exp=${new Date(exp * 1000).toISOString()}) — no refresh delivered, exiting`,
+          )
           this.onEpochMismatch()
         }
         // Token looks valid but server says 401 — possible server-side
@@ -661,6 +684,9 @@ export class CCRClient {
             { level: 'error' },
           )
           logForDiagnosticsNoPII('error', 'cli_worker_auth_failures_exhausted')
+          this.onDiagnostic?.(
+            `${this.consecutiveAuthFailures} consecutive auth failures (HTTP ${response.status}) with valid-looking token — exiting`,
+          )
           this.onEpochMismatch()
         }
       }
@@ -676,10 +702,14 @@ export class CCRClient {
         const raw = response.headers.get('retry-after')
         const seconds = raw ? parseInt(raw, 10) : NaN
         if (!isNaN(seconds) && seconds >= 0) {
-          return { ok: false, retryAfterMs: seconds * 1000 }
+          return {
+            ok: false,
+            retryAfterMs: seconds * 1000,
+            reason: `http_${response.status}`,
+          }
         }
       }
-      return { ok: false }
+      return { ok: false, reason: `http_${response.status}` }
     } catch (error) {
       logForDebugging(`CCRClient: ${label} failed: ${errorMessage(error)}`, {
         level: 'warn',
@@ -689,7 +719,7 @@ export class CCRClient {
         path,
         error_code: getRequestErrorCode(error),
       })
-      return { ok: false }
+      return { ok: false, reason: `fetch_failed:${getRequestErrorCode(error)}` }
     }
   }
 
@@ -738,6 +768,9 @@ export class CCRClient {
       level: 'error',
     })
     logForDiagnosticsNoPII('error', 'cli_worker_epoch_mismatch')
+    this.onDiagnostic?.(
+      `worker epoch mismatch (409), epoch=${this.workerEpoch} — superseded by a newer worker, exiting`,
+    )
     this.onEpochMismatch()
   }
 

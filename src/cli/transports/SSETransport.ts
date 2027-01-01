@@ -165,6 +165,8 @@ export class SSETransport implements Transport {
   private onCloseCallback?: (closeCode?: number) => void
   private onEventCallback?: (event: StreamClientEvent) => void
   private eventFilter?: (event: StreamClientEvent) => boolean
+  // Receives human-readable lines about connecting and reconnecting
+  private onDiagnostic?: (message: string) => void
   private headers: Record<string, string>
   private sessionId?: string
   private refreshHeaders?: () => Record<string, string>
@@ -179,6 +181,8 @@ export class SSETransport implements Transport {
   private reconnectAttempts = 0
   private reconnectStartTime: number | null = null
   private reconnectTimer: NodeJS.Timeout | null = null
+  // Kinds of failure since the last successful connection
+  private connectErrorsSeen = new Set<string>()
 
   // Liveness detection
   private livenessTimer: NodeJS.Timeout | null = null
@@ -287,6 +291,11 @@ export class SSETransport implements Transport {
         logForDiagnosticsNoPII('error', 'cli_sse_connect_http_error', {
           status: response.status,
         })
+        this.connectErrorsSeen.add(`http_${response.status}`)
+        this.diagConnectFailure(
+          `HTTP ${response.status}${isPermanent ? ' (permanent)' : ''}`,
+          connectStartTime,
+        )
 
         if (isPermanent) {
           this.state = 'closed'
@@ -300,6 +309,8 @@ export class SSETransport implements Transport {
 
       if (!response.body) {
         logForDebugging('SSETransport: No response body')
+        this.connectErrorsSeen.add('no_response_body')
+        this.diagConnectFailure('no response body', connectStartTime)
         this.handleConnectionError()
         return
       }
@@ -310,7 +321,21 @@ export class SSETransport implements Transport {
       logForDiagnosticsNoPII('info', 'cli_sse_connect_connected', {
         duration_ms: connectDuration,
       })
+      if (this.reconnectAttempts > 0) {
+        const downtime = this.reconnectStartTime
+          ? Math.round((Date.now() - this.reconnectStartTime) / 1000)
+          : 0
+        this.onDiagnostic?.(
+          `SSE reconnected after ${this.reconnectAttempts} attempt(s), ${downtime}s downtime` +
+            (this.connectErrorsSeen.size > 0
+              ? `, errors=[${[...this.connectErrorsSeen].join(',')}]`
+              : ''),
+        )
+      } else {
+        this.onDiagnostic?.(`SSE connected in ${connectDuration}ms`)
+      }
 
+      this.connectErrorsSeen.clear()
       this.state = 'connected'
       this.reconnectAttempts = 0
       this.reconnectStartTime = null
@@ -329,8 +354,28 @@ export class SSETransport implements Transport {
         { level: 'error' },
       )
       logForDiagnosticsNoPII('error', 'cli_sse_connect_error')
+      this.connectErrorsSeen.add('fetch_failed')
+      this.diagConnectFailure(errorMessage(error), connectStartTime)
       this.handleConnectionError()
     }
+  }
+
+  // Report a failed connection attempt: the first three, then every tenth
+  private diagConnectFailure(reason: string, connectStartTime: number): void {
+    if (!this.onDiagnostic) return
+    const attempt = this.reconnectAttempts + 1
+    if (attempt > 3 && attempt % 10 !== 0) return
+    const took = Date.now() - connectStartTime
+    const reconnecting = this.reconnectStartTime
+      ? `, ${Math.round((Date.now() - this.reconnectStartTime) / 1000)}s reconnecting`
+      : ''
+    const errors =
+      this.connectErrorsSeen.size > 1
+        ? `, errors=[${[...this.connectErrorsSeen].join(',')}]`
+        : ''
+    this.onDiagnostic(
+      `SSE connect failed (${reason}) attempt=${attempt} took=${took}ms${reconnecting}${errors}`,
+    )
   }
 
   /**
@@ -424,6 +469,10 @@ export class SSETransport implements Transport {
     // Stream ended — reconnect unless we're closing
     if (this.state !== 'closing' && this.state !== 'closed') {
       logForDebugging('SSETransport: Stream ended, reconnecting')
+      if (this.state === 'connected') {
+        this.connectErrorsSeen.add('stream_ended')
+        this.onDiagnostic?.('SSE stream ended by server, reconnecting')
+      }
       this.handleConnectionError()
     }
   }
@@ -555,6 +604,10 @@ export class SSETransport implements Transport {
       level: 'error',
     })
     logForDiagnosticsNoPII('error', 'cli_sse_liveness_timeout')
+    this.connectErrorsSeen.add('liveness_timeout')
+    this.onDiagnostic?.(
+      `SSE liveness timeout — no frame in ${LIVENESS_TIMEOUT_MS / 1000}s, reconnecting`,
+    )
     this.abortController?.abort()
     this.handleConnectionError()
   }
@@ -686,6 +739,10 @@ export class SSETransport implements Transport {
   }
 
   /** Events for which the filter returns true are not passed to onData. */
+  setOnDiagnostic(callback: (message: string) => void): void {
+    this.onDiagnostic = callback
+  }
+
   setEventFilter(filter: (event: StreamClientEvent) => boolean): void {
     this.eventFilter = filter
   }

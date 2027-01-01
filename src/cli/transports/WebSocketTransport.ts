@@ -75,6 +75,8 @@ export class WebSocketTransport implements Transport {
   protected onData?: (data: string) => void
   private onCloseCallback?: (closeCode?: number) => void
   private onConnectCallback?: () => void
+  // Receives human-readable lines about connecting and reconnecting
+  private onDiagnostic?: (message: string) => void
   private headers: Record<string, string>
   private sessionId?: string
   private autoReconnect: boolean
@@ -85,6 +87,8 @@ export class WebSocketTransport implements Transport {
   private reconnectStartTime: number | null = null
   private reconnectTimer: NodeJS.Timeout | null = null
   private lastReconnectAttemptTime: number | null = null
+  // Kinds of failure since the last successful connection
+  private connectErrorsSeen = new Set<string>()
   // Wall-clock of last WS data-frame activity (inbound message or outbound
   // ws.send). Used to compute idle time at close — the signal for diagnosing
   // proxy idle-timeout RSTs (e.g. Cloudflare 5-min). Excludes ping/pong
@@ -233,6 +237,21 @@ export class WebSocketTransport implements Transport {
       })
     }
 
+    if (this.reconnectAttempts > 0) {
+      const downtime = this.reconnectStartTime
+        ? Math.round((Date.now() - this.reconnectStartTime) / 1000)
+        : 0
+      this.onDiagnostic?.(
+        `WS reconnected after ${this.reconnectAttempts} attempt(s), ${downtime}s downtime` +
+          (this.connectErrorsSeen.size > 0
+            ? `, errors=[${[...this.connectErrorsSeen].join(',')}]`
+            : ''),
+      )
+    } else {
+      this.onDiagnostic?.(`WS connected in ${connectDuration}ms`)
+    }
+
+    this.connectErrorsSeen.clear()
     this.reconnectAttempts = 0
     this.reconnectStartTime = null
     this.lastReconnectAttemptTime = null
@@ -315,6 +334,7 @@ export class WebSocketTransport implements Transport {
         (closeCode != null ? ` (code ${closeCode})` : ''),
     )
     logForDiagnosticsNoPII('info', 'cli_websocket_disconnected')
+    if (closeCode != null) this.connectErrorsSeen.add(`ws_${closeCode}`)
     if (this.isBridge) {
       // Fire on every close — including intermediate ones during a reconnect
       // storm (those never surface to the onCloseCallback consumer). For the
@@ -364,6 +384,9 @@ export class WebSocketTransport implements Transport {
       logForDiagnosticsNoPII('error', 'cli_websocket_permanent_close', {
         closeCode,
       })
+      this.onDiagnostic?.(
+        `WS permanent close (code ${closeCode}), not reconnecting`,
+      )
       this.state = 'closed'
       this.onCloseCallback?.(closeCode)
       return
@@ -438,6 +461,12 @@ export class WebSocketTransport implements Transport {
       logForDiagnosticsNoPII('error', 'cli_websocket_reconnect_attempt', {
         reconnectAttempts: this.reconnectAttempts,
       })
+      this.onDiagnostic?.(
+        `WS reconnect (${closeCode != null ? `code ${closeCode}` : 'no code'}) attempt=${this.reconnectAttempts} ${Math.round(elapsed / 1000)}s elapsed, retry in ${Math.round(delay)}ms` +
+          (this.connectErrorsSeen.size > 1
+            ? `, errors=[${[...this.connectErrorsSeen].join(',')}]`
+            : ''),
+      )
       if (this.isBridge) {
         logEvent('tengu_ws_transport_reconnecting', {
           attempt: this.reconnectAttempts,
@@ -459,6 +488,9 @@ export class WebSocketTransport implements Transport {
         reconnectAttempts: this.reconnectAttempts,
         elapsedMs: elapsed,
       })
+      this.onDiagnostic?.(
+        `WS reconnection budget exhausted: ${this.reconnectAttempts} attempts over ${Math.round(elapsed / 1000)}s, errors=[${[...this.connectErrorsSeen].join(',') || 'none'}], last code=${closeCode ?? 'none'}`,
+      )
       this.state = 'closed'
 
       // Notify close callback
@@ -570,6 +602,10 @@ export class WebSocketTransport implements Transport {
 
   setOnClose(callback: (closeCode?: number) => void): void {
     this.onCloseCallback = callback
+  }
+
+  setOnDiagnostic(callback: (message: string) => void): void {
+    this.onDiagnostic = callback
   }
 
   getStateLabel(): string {
