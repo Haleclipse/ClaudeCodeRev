@@ -21,13 +21,14 @@ export type FleetDispatchDefaults = {
   permissionMode?: PermissionMode
   model?: string
   effort?: string
+  allowBypass?: boolean
 }
 
 /**
- * Normalize the `claude agents` dispatch defaults. bypassPermissions is dropped
- * until the dangerous mode confirmation was accepted, auto until auto mode was
- * opted into, and an effort that is not a level is ignored. Undefined when
- * nothing is left.
+ * Normalize the `claude agents` dispatch defaults. bypassPermissions and
+ * allowBypass are dropped until the dangerous mode confirmation was accepted,
+ * auto until auto mode was opted into, and an effort that is not a level is
+ * ignored. Undefined when nothing is left.
  */
 export function normalizeDispatchDefaults(
   dispatchDefaults: DispatchDefaults | undefined,
@@ -44,16 +45,24 @@ export function normalizeDispatchDefaults(
       (mode === 'auto' && !hasAutoModeOptIn())
         ? undefined
         : mode,
+    allowBypass =
+      dispatchDefaults.allowBypass && acceptedBypass ? true : undefined,
     lowered = dispatchDefaults.effort?.toLowerCase(),
     effort = lowered && isEffortLevel(lowered) ? lowered : undefined
   if (
     !(permissionMode && permissionMode !== 'default') &&
     !dispatchDefaults.model &&
-    !effort
+    !effort &&
+    !allowBypass
   ) {
     return
   }
-  return { permissionMode, model: dispatchDefaults.model, effort }
+  return {
+    permissionMode,
+    model: dispatchDefaults.model,
+    effort,
+    allowBypass,
+  }
 }
 
 /** The dispatch defaults shown in the agents view. */
@@ -62,15 +71,21 @@ export function FleetDispatchDefaultsByline({
 }: {
   defaults: FleetDispatchDefaults
 }): React.ReactNode {
-  const { permissionMode, model, effort } = defaults
+  const { permissionMode, model, effort, allowBypass } = defaults
   const showMode = permissionMode && permissionMode !== 'default'
-  if (!showMode && !model && !effort) return null
+  const showBypassAvailable = allowBypass && !showMode
+  if (!showMode && !model && !effort && !showBypassAvailable) return null
   return (
     <Byline>
       {showMode && (
         <Text color={getModeColor(permissionMode)}>
           {permissionModeSymbol(permissionMode)}{' '}
           {permissionModeTitle(permissionMode).toLowerCase()}
+        </Text>
+      )}
+      {showBypassAvailable && (
+        <Text color={getModeColor('bypassPermissions')}>
+          {permissionModeSymbol('bypassPermissions')} bypass available
         </Text>
       )}
       {model && <Text dimColor>{model}</Text>}

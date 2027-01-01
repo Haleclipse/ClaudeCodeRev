@@ -76,9 +76,11 @@ function isOnlyDebugArgs(args: string[]): boolean {
 }
 
 /**
- * Take the dispatch defaults out of the `claude agents` arguments: the flags
- * that skip permissions (both mean bypassPermissions), `--permission-mode`,
- * `--model` and `--effort`, with `=value` or the next argument.
+ * Take the dispatch defaults out of the `claude agents` arguments:
+ * `--dangerously-skip-permissions` (means bypassPermissions),
+ * `--allow-dangerously-skip-permissions` (only allowBypass),
+ * `--permission-mode`, `--model` and `--effort`, with `=value` or the next
+ * argument.
  */
 function extractDispatchDefaults(args: string[]): {
   dispatchDefaults:
@@ -86,6 +88,7 @@ function extractDispatchDefaults(args: string[]): {
         permissionMode: string | undefined
         model: string | undefined
         effort: string | undefined
+        allowBypass: boolean | undefined
       }
     | undefined
   rest: string[]
@@ -93,6 +96,7 @@ function extractDispatchDefaults(args: string[]): {
   let permissionMode: string | undefined
   let model: string | undefined
   let effort: string | undefined
+  let allowBypass: boolean | undefined
   const rest: string[] = []
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
@@ -100,11 +104,10 @@ function extractDispatchDefaults(args: string[]): {
     const [name, value] =
       eq > 0 ? [arg.slice(0, eq), arg.slice(eq + 1)] : [arg, undefined]
     const hasValue = value !== undefined || i + 1 < args.length
-    if (
-      name === '--dangerously-skip-permissions' ||
-      name === '--allow-dangerously-skip-permissions'
-    ) {
+    if (name === '--dangerously-skip-permissions') {
       permissionMode = 'bypassPermissions'
+    } else if (name === '--allow-dangerously-skip-permissions') {
+      allowBypass = true
     } else if (name === '--permission-mode' && hasValue) {
       permissionMode = value ?? args[++i]
     } else if (name === '--model' && hasValue) {
@@ -117,8 +120,8 @@ function extractDispatchDefaults(args: string[]): {
   }
   return {
     dispatchDefaults:
-      permissionMode || model || effort
-        ? { permissionMode, model, effort }
+      permissionMode || model || effort || allowBypass
+        ? { permissionMode, model, effort, allowBypass }
         : undefined,
     rest,
   }

@@ -57,6 +57,7 @@ import { createSortedHelpConfig } from 'src/cli/commanderHelp.js'
 import { registerMcpCommands } from 'src/cli/mcpCommand.js'
 import { registerPluginCommands } from 'src/cli/pluginCommand.js'
 import {
+  parseAgentsDispatchArgs,
   resolveAgentsDispatchPaths,
   serializeAgentsDispatchArgs,
 } from './cli/agentsDispatchArgs.js'
@@ -450,6 +451,7 @@ import {
   type ChannelEntry,
   getInitialMainLoopModel,
   getIsNonInteractiveSession,
+  getInlinePlugins,
   getIsRemoteMode,
   getSdkBetas,
   getSessionId,
@@ -467,6 +469,7 @@ import {
   setOriginalCwd,
   setProjectRoot,
   setQuestionPreviewFormat,
+  setReplConfigArgv,
   setSdkBetas,
   setSessionBypassPermissionsMode,
   setSessionPersistenceDisabled,
@@ -2301,10 +2304,9 @@ async function run(): Promise<CommanderCommand> {
       // Get isNonInteractiveSession from state (was set before init())
       const isNonInteractiveSession = getIsNonInteractiveSession()
 
-      // Validate that fallback model is different from main model
-      if (fallbackModel && options.model && fallbackModel === options.model) {
-        return cliError('Error: Fallback model cannot be the same as the main model. Please specify a different model for --fallback-model.')
-      }
+      // A fallback model that repeats --model is dropped
+      const fallbackModelArg =
+        fallbackModel === options.model ? undefined : fallbackModel
 
       // Handle system prompt options
       let cliSystemPrompt = options.systemPrompt
@@ -2582,6 +2584,29 @@ async function run(): Promise<CommanderCommand> {
 
       // Extract strict MCP config flag
       const strictMcpConfig = options.strictMcpConfig || false
+
+      // The startup arguments that /bg passes on to the forked session
+      setReplConfigArgv([
+        ...serializeAgentsDispatchArgs(
+          resolveAgentsDispatchPaths(
+            {
+              settings:
+                typeof options.settings === 'string'
+                  ? options.settings
+                  : undefined,
+              pluginDir: getInlinePlugins(),
+              addDir,
+              mcpConfig,
+              strictMcpConfig,
+            },
+            resolve,
+          ),
+        ),
+        ...(fallbackModelArg ? ['--fallback-model', fallbackModelArg] : []),
+        ...(allowDangerouslySkipPermissions
+          ? ['--allow-dangerously-skip-permissions']
+          : []),
+      ])
 
       // Check if enterprise MCP configuration exists. When it does, only allow dynamic MCP
       // configs that contain special server types (sdk)
@@ -3073,7 +3098,7 @@ async function run(): Promise<CommanderCommand> {
       const userSpecifiedModel =
         options.model === 'default' ? getDefaultMainLoopModel() : options.model
       const userSpecifiedFallbackModel = resolveFallbackModelOption({
-        cli: { fallbackModel },
+        cli: { fallbackModel: fallbackModelArg },
         env: process.env,
         settings: {},
       })
@@ -5946,6 +5971,7 @@ async function run(): Promise<CommanderCommand> {
   program
     .command('agents')
     .description('Manage background agents')
+    .allowExcessArguments(false)
     .option(
       '--setting-sources <sources>',
       'Comma-separated list of setting sources to load (user, project, local).',
@@ -5955,12 +5981,36 @@ async function run(): Promise<CommanderCommand> {
       'Show only background sessions started under <path>',
     )
     .option(
+      '--add-dir <directory>',
+      'Additional directory to allow tool access to in dispatched sessions (repeatable)',
+    )
+    .option(
+      '--plugin-dir <path>',
+      'Load plugins from specified directory for the agent view and dispatched sessions (repeatable)',
+    )
+    .option(
+      '--settings <file-or-json>',
+      'Settings file or JSON string to apply to the agent view and dispatched sessions',
+    )
+    .option(
+      '--mcp-config <config>',
+      'MCP server configuration to apply to dispatched sessions (repeatable)',
+    )
+    .option(
+      '--strict-mcp-config',
+      'Only use MCP servers from --mcp-config in dispatched sessions',
+    )
+    .option(
       '--permission-mode <mode>',
       'Default permission mode for sessions dispatched from agent view',
     )
     .option(
       '--dangerously-skip-permissions',
       'Alias for --permission-mode bypassPermissions',
+    )
+    .option(
+      '--allow-dangerously-skip-permissions',
+      'Make bypass-permissions mode available to dispatched sessions without defaulting to it',
     )
     .option(
       '--model <model>',
@@ -5982,31 +6032,13 @@ async function run(): Promise<CommanderCommand> {
             import('./screens/FleetView.js'),
             import('./ink.js'),
           ])
-          // The dispatch options are declared on the root command
-          const rootOption = (name: string): unknown =>
-            program.getOptionValue(name)
-          const rootList = (name: string): string[] => {
-            const value = rootOption(name)
-            return Array.isArray(value)
-              ? value.filter((item): item is string => typeof item === 'string')
-              : []
-          }
-          const settings = rootOption('settings')
+          // Parsed again from the command line, which keeps repeated values
+          const { config } = parseAgentsDispatchArgs(process.argv.slice(2))
           const root = await createRoot({ exitOnCtrlC: false })
           await mountFleetView(root, {
             cwdFilter: options.cwd,
             dispatchExtraArgs: serializeAgentsDispatchArgs(
-              resolveAgentsDispatchPaths(
-                {
-                  settings:
-                    typeof settings === 'string' ? settings : undefined,
-                  pluginDir: rootList('pluginDir'),
-                  addDir: rootList('addDir'),
-                  mcpConfig: rootList('mcpConfig'),
-                  strictMcpConfig: rootOption('strictMcpConfig') === true,
-                },
-                resolve,
-              ),
+              resolveAgentsDispatchPaths(config, resolve),
             ),
             dispatchDefaults: {
               permissionMode: options.dangerouslySkipPermissions
@@ -6014,6 +6046,7 @@ async function run(): Promise<CommanderCommand> {
                 : options.permissionMode,
               model: options.model,
               effort: options.effort,
+              allowBypass: options.allowDangerouslySkipPermissions,
             },
           })
           await gracefulShutdown(0, 'other', { suppressResumeHint: true })
