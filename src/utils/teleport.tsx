@@ -748,7 +748,7 @@ export type RemoteSessionSource =
   | 'remote'
   | 'autofix_pr'
 
-export function logCcrSessionLink(
+function logCcrSessionLink(
   sessionId: string,
   source: RemoteSessionSource | undefined,
 ): void {
