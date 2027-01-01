@@ -34,7 +34,9 @@ import {
 } from 'src/utils/model/model.js'
 import { getModelStrings } from 'src/utils/model/modelStrings.js'
 import {
+  API_PROVIDER_DISPLAY_NAMES,
   getAPIProvider,
+  isFirstPartyAnthropicBaseUrl,
   isFirstPartyLikeProvider,
 } from 'src/utils/model/providers.js'
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
@@ -226,6 +228,25 @@ export function isMediaSizeErrorMessage(msg: AssistantMessage): boolean {
     msg.errorDetails !== undefined &&
     isMediaSizeError(msg.errorDetails)
   )
+}
+
+/**
+ * The closing sentence of a server-side error: where to look if it persists,
+ * which is whoever serves the requests.
+ */
+function getServerErrorHint(): string {
+  const provider = getAPIProvider()
+  if (provider === 'firstParty') {
+    if (isFirstPartyAnthropicBaseUrl()) {
+      return ` If it persists, check ${STATUS_PAGE_HOST}.`
+    }
+    const baseUrl = process.env.ANTHROPIC_BASE_URL ?? ''
+    return ` If it persists, check your inference gateway (${URL.parse(baseUrl)?.host || baseUrl}).`
+  }
+  if (provider === 'anthropicAws') {
+    return ` If it persists, check ${STATUS_PAGE_HOST}.`
+  }
+  return ` If it persists, check your ${API_PROVIDER_DISPLAY_NAMES[provider]} service status.`
 }
 
 export const CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE = 'Credit balance is too low'
@@ -753,9 +774,7 @@ export function getAssistantMessageFromError(
     const label = shouldProcess
       ? 'Server is temporarily limiting requests (not your usage limit)'
       : 'Request rejected (429)'
-    const hint = isFirstPartyLikeProvider()
-      ? `this may be a temporary capacity issue — check ${STATUS_PAGE_HOST}`
-      : 'this may be a temporary capacity issue'
+    const hint = `this may be a temporary capacity issue.${getServerErrorHint()}`
     return createAssistantAPIErrorMessage({
       content: `${API_ERROR_MESSAGE_PREFIX}: ${label} · ${detail || hint}`,
       error: 'rate_limit',
@@ -1135,9 +1154,7 @@ export function getAssistantMessageFromError(
     })
   }
 
-  const statusSuffix = isFirstPartyLikeProvider()
-    ? ` If it persists, check ${STATUS_PAGE_HOST}.`
-    : ''
+  const statusSuffix = getServerErrorHint()
   if (
     error instanceof Error &&
     error.message.includes(REPEATED_529_ERROR_MESSAGE)
