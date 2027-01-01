@@ -399,6 +399,8 @@ export interface HookResult {
   outcome: 'success' | 'blocking' | 'non_blocking_error' | 'cancelled'
   preventContinuation?: boolean
   stopReason?: string
+  /** A stop hook judged its condition to be unachievable in this session */
+  impossible?: boolean
   permissionBehavior?: 'ask' | 'deny' | 'allow' | 'passthrough' | 'defer'
   hookPermissionDecisionReason?: string
   additionalContext?: string
@@ -421,6 +423,8 @@ export type AggregatedHookResult = {
   suppressOriginalPrompt?: boolean
   preventContinuation?: boolean
   stopReason?: string
+  /** The prompt hook judged its condition to be unachievable */
+  impossible?: boolean
   /** The prompt hook behind a blocking error or message, for the stop hooks */
   hook?: PromptHook
   hookPermissionDecisionReason?: string
@@ -3307,10 +3311,15 @@ export async function* executeHooks({
     }
 
     // Handle different result types
-    // A prompt hook's results carry the hook and its reason
+    // A prompt hook's results carry the hook, its reason and whether it
+    // judged the condition unachievable
     const promptHookFields =
       result.hook?.type === 'prompt'
-        ? { hook: result.hook, stopReason: result.stopReason }
+        ? {
+            hook: result.hook,
+            stopReason: result.stopReason,
+            impossible: result.impossible,
+          }
         : {}
     if (result.blockingError) {
       yield {

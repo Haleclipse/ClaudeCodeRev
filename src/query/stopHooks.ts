@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { getSessionId, getTotalOutputTokens } from '../bootstrap/state.js'
+import { getGoalHooks } from '../utils/sessionGoal.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { isExtractModeActive } from '../memdir/paths.js'
 import {
@@ -10,7 +11,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
-import { hasRunningAgentTasks } from '../Task.js'
+import { hasRunningAgentTasks, hasRunningShellTasks } from '../Task.js'
 import {
   type ToolStateEvent,
   type ToolUseContext,
@@ -462,13 +463,35 @@ export async function* handleStopHooks(
   // A second injected message, carried along with briefReminder
   let followUpReminder: Message | null = null
   let handlerFailed = false
+  // The goal hook taken out of this turn's Stop hooks, added back when done
+  let deferredGoalHook: PromptHook | undefined
 
   try {
     const blockingErrors: Message[] = []
     if (briefReminder) blockingErrors.push(briefReminder)
     if (followUpReminder) blockingErrors.push(followUpReminder)
     const appState = toolUseContext.getAppState()
-    const permissionMode = appState.toolPermissionContext.mode
+    const permissionMode = toolUseContext.getToolPermissionContext().mode
+    const activeGoal = appState.activeGoal
+    if (activeGoal) {
+      const tasks = toolUseContext.taskRegistry.all()
+      // The goal is not evaluated while background work is still running
+      if (hasRunningAgentTasks(tasks) || hasRunningShellTasks(tasks)) {
+        deferredGoalHook = getGoalHooks(appState, getSessionId()).find(
+          hook => hook.prompt === activeGoal.condition,
+        )
+        if (deferredGoalHook) {
+          toolUseContext.sessionHooksRegistry.remove(
+            getSessionId(),
+            'Stop',
+            deferredGoalHook,
+          )
+          logForDebugging(
+            '[goal] evaluation deferred \u2014 background work still running',
+          )
+        }
+      }
+    }
     // The hook itself when it is one of the session's Stop hooks
     const findSessionStopHook = (hook?: PromptHook) => {
       if (!hook) return
@@ -560,22 +583,43 @@ export async function* handleStopHooks(
                     durationMs = Date.now() - goal.setAt,
                     tokens = getTotalOutputTokens() - goal.tokensAtStart
                   yield { type: 'active_goal', value: undefined }
-                  yield createAttachmentMessage({
-                    type: 'goal_status',
-                    met: true,
-                    condition: passedHook.prompt,
-                    reason: result.stopReason,
-                    iterations,
-                    durationMs,
-                    tokens,
-                  })
-                  logEvent('tengu_goal_achieved', {
-                    promptLength: passedHook.prompt.length,
-                    iterations,
-                    durationMs,
-                    tokens,
-                  })
-                  logFeatureOk('goal_met')
+                  if (result.impossible) {
+                    yield createAttachmentMessage({
+                      type: 'goal_status',
+                      met: false,
+                      failed: true,
+                      condition: passedHook.prompt,
+                      reason: result.stopReason,
+                      iterations,
+                      durationMs,
+                      tokens,
+                    })
+                    logEvent('tengu_goal_failed', {
+                      promptLength: passedHook.prompt.length,
+                      reasonLength: result.stopReason?.length ?? 0,
+                      iterations,
+                      durationMs,
+                      tokens,
+                    })
+                    logFeatureBad('goal_met', 'impossible')
+                  } else {
+                    yield createAttachmentMessage({
+                      type: 'goal_status',
+                      met: true,
+                      condition: passedHook.prompt,
+                      reason: result.stopReason,
+                      iterations,
+                      durationMs,
+                      tokens,
+                    })
+                    logEvent('tengu_goal_achieved', {
+                      promptLength: passedHook.prompt.length,
+                      iterations,
+                      durationMs,
+                      tokens,
+                    })
+                    logFeatureOk('goal_met')
+                  }
                 }
               }
             }
@@ -849,6 +893,14 @@ export async function* handleStopHooks(
       preventContinuation: false,
     }
   } finally {
+    if (deferredGoalHook) {
+      toolUseContext.sessionHooksRegistry.add(
+        getSessionId(),
+        'Stop',
+        '',
+        deferredGoalHook,
+      )
+    }
     if (handlerFailed) {
       logFeatureBad('hook_stop_handler', 'hook_stop_handler_failed')
     } else {

@@ -8,7 +8,7 @@ import { getGoalUnavailableReason } from './sessionGoal.js'
 
 /**
  * The condition of the latest goal marker in the transcript, unless that marker
- * says the goal was met or cleared.
+ * says the goal was met, cleared or judged unachievable.
  */
 export function findGoalToRestore(
   messages: Message[] | undefined,
@@ -22,7 +22,7 @@ export function findGoalToRestore(
     ) {
       continue
     }
-    return message.attachment.met
+    return message.attachment.met || message.attachment.failed
       ? null
       : (message.attachment.condition as string)
   }

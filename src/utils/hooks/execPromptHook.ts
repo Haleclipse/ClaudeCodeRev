@@ -85,8 +85,11 @@ export async function execPromptHook(
 Your response must be a JSON object with one of these shapes:
 - {"ok": true, "reason": "<quote evidence from the transcript that satisfies the condition>"}
 - {"ok": false, "reason": "<quote what is missing or what blocks the condition>"}
+- {"ok": false, "impossible": true, "reason": "<explain why the condition can never be satisfied>"}
 
-Always include a "reason" field, quoting specific text from the transcript whenever possible. If the transcript does not contain clear evidence that the condition is satisfied, return {"ok": false, "reason": "insufficient evidence in transcript"}.`
+Always include a "reason" field, quoting specific text from the transcript whenever possible. If the transcript does not contain clear evidence that the condition is satisfied, return {"ok": false, "reason": "insufficient evidence in transcript"}.
+
+Only use {"ok": false, "impossible": true} when the condition is genuinely unachievable in this session \u2014 for example: the condition is self-contradictory, it depends on a resource or capability that is unavailable, or the assistant has explicitly tried, exhausted reasonable approaches, and stated it cannot be done. Apply your own judgment when deciding this \u2014 the assistant claiming the goal is impossible is evidence, not proof; independently confirm the condition is genuinely unachievable rather than deferring to the assistant's self-assessment. Do not use it just because the goal has not been reached yet or because progress is slow. When in doubt, return {"ok": false} without "impossible".`
       const hookSystemPrompt = `You are evaluating a hook condition in Claude Code. Judge whether the user-provided condition is met.
 
 Your response must be a JSON object with one of these shapes:
@@ -104,8 +107,7 @@ Always include a "reason" field.`
         signal: combinedSignal,
         options: {
           async getToolPermissionContext() {
-            const appState = toolUseContext.getAppState()
-            return appState.toolPermissionContext
+            return toolUseContext.getToolPermissionContext()
           },
           model: evaluatorModel,
           toolChoice: undefined,
@@ -122,6 +124,7 @@ Always include a "reason" field.`
               properties: {
                 ok: { type: 'boolean' },
                 reason: { type: 'string' },
+                impossible: { type: 'boolean' },
               },
               required: ['ok', 'reason'],
               additionalProperties: false,
@@ -204,6 +207,25 @@ Always include a "reason" field.`
 
       // Failed to meet condition
       if (!parsed.data.ok) {
+        // A stop condition that can never be met lets the turn end
+        if (parsed.data.impossible === true && isStopHook) {
+          logForDebugging(
+            `Hooks: Prompt hook condition judged impossible: ${parsed.data.reason}`,
+          )
+          return {
+            hook,
+            outcome: 'success',
+            impossible: true,
+            stopReason: parsed.data.reason,
+            message: createAttachmentMessage({
+              type: 'hook_success',
+              hookName,
+              toolUseID: effectiveToolUseID,
+              hookEvent,
+              content: '',
+            }),
+          }
+        }
         logForDebugging(
           `Hooks: Prompt hook condition was not met: ${parsed.data.reason}`,
         )

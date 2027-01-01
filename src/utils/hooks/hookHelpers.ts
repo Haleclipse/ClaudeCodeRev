@@ -20,6 +20,12 @@ export const hookResponseSchema = lazySchema(() =>
       .string()
       .describe('Reason, if the condition was not met')
       .optional(),
+    impossible: z
+      .boolean()
+      .describe(
+        'Whether the condition can never be satisfied (only meaningful when ok is false)',
+      )
+      .optional(),
   }),
 )
 

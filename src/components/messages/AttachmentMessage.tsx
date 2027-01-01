@@ -457,10 +457,11 @@ export function AttachmentMessage({
       )
     case 'goal_status': {
       if (attachment.sentinel) return null
-      // An achieved goal also tells how long, how many turns and how many
-      // tokens it took, as far as the attachment records them
+      const failed = attachment.failed === true
+      // An achieved or unachievable goal also tells how long, how many turns
+      // and how many tokens it took, as far as the attachment records them
       const stats: string[] = []
-      if (attachment.met) {
+      if (attachment.met || failed) {
         if (attachment.durationMs !== undefined) {
           stats.push(
             formatDuration(attachment.durationMs, {
@@ -482,13 +483,20 @@ export function AttachmentMessage({
         <Box flexDirection="column" marginTop={1}>
           <Text>
             <StatusIcon
-              status={attachment.met ? 'success' : 'pending'}
+              status={
+                failed ? 'error' : attachment.met ? 'success' : 'pending'
+              }
               withSpace
             />
-            <Text dimColor={!attachment.met}>
-              {attachment.met
-                ? 'Goal achieved'
-                : 'Goal not yet met… continuing'}
+            <Text
+              color={failed ? 'error' : undefined}
+              dimColor={!attachment.met && !failed}
+            >
+              {failed
+                ? 'Goal could not be achieved'
+                : attachment.met
+                  ? 'Goal achieved'
+                  : 'Goal not yet met… continuing'}
             </Text>
             {summary ? <Text dimColor>{summary}</Text> : null}
             {!verbose ? (
@@ -498,6 +506,13 @@ export function AttachmentMessage({
               </Text>
             ) : null}
           </Text>
+          {failed && attachment.reason ? (
+            <Box paddingLeft={2}>
+              <Text dimColor wrap="wrap">
+                {attachment.reason}
+              </Text>
+            </Box>
+          ) : null}
           {verbose ? (
             <Box paddingLeft={2}>
               <Text dimColor wrap="wrap">
@@ -505,7 +520,7 @@ export function AttachmentMessage({
               </Text>
             </Box>
           ) : null}
-          {verbose && attachment.reason ? (
+          {verbose && !failed && attachment.reason ? (
             <Box paddingLeft={2}>
               <Text dimColor wrap="wrap">
                 Reason: {attachment.reason}
