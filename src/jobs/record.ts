@@ -33,6 +33,10 @@ import { isSameProcessStart } from '../utils/genericProcessUtils.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { logError } from '../utils/log.js'
 import { redact } from '../utils/redact.js'
+import {
+  canonicalizePath,
+  getProjectDir,
+} from '../utils/sessionStoragePortable.js'
 import { sleep } from '../utils/sleep.js'
 import { truncate } from '../utils/truncate.js'
 import { listAllLiveSessions, sendToUdsSocket } from '../utils/udsClient.js'
@@ -569,11 +573,12 @@ export async function attachToJob(
 }
 
 /**
- * End the job, remove its worktree and delete its directory. Nothing is removed
- * unless the worker is confirmed gone. A worktree with uncommitted changes is
- * kept and returned as `keptWorktree` unless `force` is set; one that git has on
- * another branch than the job's is left in place and returned too.
- * `keptReason` says which of the two it was.
+ * End the job, remove its worktree and delete its transcripts and directory.
+ * Nothing is removed unless the worker is confirmed gone. A worktree with
+ * uncommitted changes is kept and returned as `keptWorktree` unless `force` is
+ * set; one that git has on another branch than the job's is left in place and
+ * returned too, and so is one that could not be removed. `keptReason` says
+ * which of these it was.
  */
 export async function deleteJob(
   short: string,
@@ -582,7 +587,7 @@ export async function deleteJob(
   removed: boolean
   error?: string
   keptWorktree?: string
-  keptReason?: 'dirty' | 'branch_mismatch'
+  keptReason?: 'dirty' | 'branch_mismatch' | 'remove_failed'
 }> {
   const state = await readJobState(getJobDir(short))
   const stopped = await stopJob(short, state ?? undefined).catch(error => ({
@@ -598,11 +603,12 @@ export async function deleteJob(
     return { removed: false, error: stopped.error }
   }
   let keptWorktree: string | undefined
-  let keptReason: 'dirty' | 'branch_mismatch' | undefined
+  let keptReason: 'dirty' | 'branch_mismatch' | 'remove_failed' | undefined
   // The health code for a kept worktree
   let keptCode:
     | 'worktree_kept_dirty'
     | 'worktree_kept_branch_mismatch'
+    | 'worktree_kept_remove_failed'
     | undefined
   if (state?.worktreePath) {
     const { dirty, gitError } = options.force
@@ -646,15 +652,27 @@ export async function deleteJob(
           `deleteJob: ${state.worktreePath} is on branch ${registered.worktreeBranch ?? '(detached)'}, expected ${state.worktreeBranch} — not ours to remove`,
           { level: 'warn' },
         )
-      } else {
-        await removeAgentWorktree(
+      } else if (
+        !(await removeAgentWorktree(
           state.worktreePath,
           state.worktreeBranch,
           gitRoot,
           state.worktreeHookBased,
           options.force ? 'job_delete_force' : 'job_delete',
-        ).catch(() => {})
+        ).catch(() => false))
+      ) {
+        keptWorktree = state.worktreePath
+        keptReason = 'remove_failed'
+        keptCode = 'worktree_kept_remove_failed'
       }
+    }
+  }
+  if (state) {
+    const projectDir = getProjectDir(await canonicalizePath(state.cwd))
+    for (const id of new Set(
+      [state.sessionId, state.resumeSessionId].filter(Boolean),
+    )) {
+      await rm(join(projectDir, `${id}.jsonl`), { force: true }).catch(() => {})
     }
   }
   await rm(getJobDir(short), { recursive: true, force: true }).catch(() => {})
