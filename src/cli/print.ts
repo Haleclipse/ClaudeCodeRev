@@ -822,6 +822,21 @@ export async function runHeadless(
 
   // Streaming (stream-json / SDK) input, as opposed to a single -p prompt
   setHasStreamingInput(typeof inputPrompt !== 'string')
+
+  // An SDK URL session outside Remote Control traces its startup on stderr
+  const startupStartedAt = Date.now()
+  let lastStartupPhase: string | undefined
+  const traceStartup =
+    Boolean(options.sdkUrl) &&
+    process.env.CLAUDE_CODE_ENVIRONMENT_KIND !== 'bridge'
+  function logStartupPhase(phase: string, detail?: string): void {
+    if (!traceStartup) return
+    lastStartupPhase = phase
+    process.stderr.write(
+      `SDKStartup: phase=${phase} t=${Math.round((Date.now() - startupStartedAt) / 100) / 10}s${detail ? ` ${detail}` : ''}\n`,
+    )
+  }
+  logStartupPhase('connecting_transport')
   const structuredIO = getStructuredIO(inputPrompt, options)
 
   // SDK hosts that can refresh OAuth tokens: 401s without a local refresh
@@ -1154,6 +1169,7 @@ export async function runHeadless(
   }
 
   headlessProfilerCheckpoint('after_loadInitialMessages')
+  logStartupPhase('transcript_hydrated', `messages=${initialMessages.length}`)
 
   // Ensure model strings are initialized before generating model options.
   // For Bedrock users, this waits for the profile fetch to get correct region strings.
@@ -1170,8 +1186,11 @@ export async function runHeadless(
   const needsFullArray = options.outputFormat === 'json' && options.verbose
   const messages: SDKMessage[] = []
   let lastMessage: SDKMessage | undefined
+  let messagesDrained = 0
+  let sawSystemInit = false
 
   headlessProfilerCheckpoint('before_runHeadlessStreaming')
+  logStartupPhase('starting_query_loop')
   for await (const message of runHeadlessStreaming(
     structuredIO,
     appState.mcp.clients,
@@ -1188,6 +1207,18 @@ export async function runHeadless(
     turnInterruptionState,
     deferredToolUse,
   )) {
+    messagesDrained++
+    if (messagesDrained === 1) {
+      logStartupPhase('first_message_drained', `type=${message.type}`)
+    }
+    if (
+      !sawSystemInit &&
+      message.type === 'system' &&
+      message.subtype === 'init'
+    ) {
+      sawSystemInit = true
+      logStartupPhase('system_init_emitted')
+    }
     if (options.outputFormat === 'stream-json' && options.verbose) {
       await structuredIO.write(message)
     }
@@ -1279,6 +1310,21 @@ export async function runHeadless(
   const transportClosedPermanently =
     structuredIO instanceof RemoteIO &&
     structuredIO.permanentCloseCode !== undefined
+  if (traceStartup && lastMessage?.type !== 'result') {
+    let reason: string
+    if (transportClosedPermanently) {
+      reason = 'transport closed permanently'
+    } else if (messagesDrained === 0) {
+      reason = 'zero messages drained — input stream ended before any output'
+    } else if (!sawSystemInit) {
+      reason = 'input stream ended before system/init was emitted'
+    } else {
+      reason = 'input stream ended without a result message'
+    }
+    process.stderr.write(
+      `SDKStartup: exiting without result: ${reason} (last_phase=${lastStartupPhase}, drained=${messagesDrained}, exit=${transportClosedPermanently ? 1 : 0})\n`,
+    )
+  }
   gracefulShutdownSync(
     (lastMessage?.type === 'result' && lastMessage?.is_error) ||
       transportClosedPermanently
