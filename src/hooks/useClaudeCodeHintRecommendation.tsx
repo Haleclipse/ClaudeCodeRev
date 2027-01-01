@@ -28,6 +28,7 @@ import {
   type PluginHintRecommendation,
   resolvePluginHint,
 } from '../utils/plugins/hintRecommendation.js'
+import { parsePluginIdentifier } from '../utils/plugins/pluginIdentifier.js'
 import { installPluginFromMarketplace } from '../utils/plugins/pluginInstallationHelpers.js'
 import {
   installPluginAndNotify,
@@ -77,8 +78,8 @@ export function useClaudeCodeHintRecommendation(): UseClaudeCodeHintRecommendati
       // rendered. Auto-dismiss reaches this via onResponse('no').
       markHintPluginShown(recommendation.pluginId)
       logEvent('tengu_plugin_hint_response', {
-        _PROTO_plugin_name:
-          recommendation.pluginName as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+        _PROTO_plugin_name: parsePluginIdentifier(recommendation.pluginId)
+          .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
         _PROTO_marketplace_name:
           recommendation.marketplaceName as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
         response:

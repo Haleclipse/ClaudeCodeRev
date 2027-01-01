@@ -24,8 +24,12 @@ export function renderFeedbackComponent(
       messages?: Message[]
     }
   } = {},
-  mode: 'post' | 'bundle' = 'post',
 ): React.ReactNode {
+  const availability = getFeedbackAvailability()
+  if (availability.kind === 'disabled') {
+    onDone(availability.reason)
+    return null
+  }
   return (
     <Feedback
       abortSignal={abortSignal}
@@ -33,7 +37,7 @@ export function renderFeedbackComponent(
       initialDescription={initialDescription}
       onDone={onDone}
       backgroundTasks={backgroundTasks}
-      mode={mode}
+      mode={availability.kind}
     />
   )
 }
@@ -43,18 +47,10 @@ export async function call(
   context: LocalJSXCommandContext,
   args?: string,
 ): Promise<React.ReactNode> {
-  const availability = getFeedbackAvailability()
-  if (availability.kind === 'disabled') {
-    onDone(availability.reason)
-    return null
-  }
-  const initialDescription = args || ''
   return renderFeedbackComponent(
     onDone,
     context.abortController.signal,
     context.messages,
-    initialDescription,
-    {},
-    availability.kind,
+    args || '',
   )
 }

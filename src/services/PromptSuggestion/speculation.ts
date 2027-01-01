@@ -539,9 +539,8 @@ export async function startSpeculation(
 
         // Check permission mode BEFORE allowing file edits
         if (isWriteTool) {
-          const appState = context.toolUseContext.getAppState()
           const { mode, isBypassPermissionsModeAvailable } =
-            appState.toolPermissionContext
+            context.toolUseContext.getToolPermissionContext()
 
           const canAutoAcceptEdits =
             mode === 'acceptEdits' ||
