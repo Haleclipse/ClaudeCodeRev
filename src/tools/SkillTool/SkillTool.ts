@@ -1,6 +1,5 @@
 import { feature } from 'bun:bundle'
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
-import uniqBy from 'lodash-es/uniqBy.js'
 import { dirname } from 'path'
 import { getProjectRoot } from 'src/bootstrap/state.js'
 import {
@@ -103,6 +102,24 @@ import {
 } from './UI.js'
 
 /**
+ * One command per name, keeping the first one found, except that one with
+ * disableModelInvocation gives way to a later one of the same name without it.
+ */
+function dedupeCommandsByName(commands: Command[]): Command[] {
+  const byName = new Map<string, Command>()
+  for (const command of commands) {
+    const existing = byName.get(command.name)
+    if (
+      existing === undefined ||
+      (existing.disableModelInvocation && !command.disableModelInvocation)
+    ) {
+      byName.set(command.name, command)
+    }
+  }
+  return [...byName.values()]
+}
+
+/**
  * Gets all commands including MCP skills/prompts from AppState.
  * SkillTool needs this because getCommands() only returns local/bundled skills.
  */
@@ -116,10 +133,9 @@ async function getAllCommands(context: ToolUseContext): Promise<Command[]> {
     .mcp.commands.filter(
       cmd => cmd.type === 'prompt' && cmd.loadedFrom === 'mcp',
     )
-  if (mcpSkills.length === 0) return getCommands(getProjectRoot())
   const localCommands = await getCommands(getProjectRoot())
   return filterShadowedFallbackSkills(
-    uniqBy([...localCommands, ...mcpSkills], 'name'),
+    dedupeCommandsByName([...localCommands, ...mcpSkills]),
   )
 }
 
