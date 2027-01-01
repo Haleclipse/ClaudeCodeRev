@@ -896,8 +896,10 @@ function processHookJSONOutput({
  * `args` (exec form), by spawning the command directly.
  *
  * Shell resolution: hook.shell → getDefaultShell(). PowerShell hooks spawn pwsh
- * with -NoProfile -NonInteractive -Command and skip bash-specific prep
- * (POSIX path conversion, .sh auto-prepend, CLAUDE_CODE_SHELL_PREFIX).
+ * with -NoProfile -NonInteractive, -ExecutionPolicy Bypass unless
+ * CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY is set, and -Command, and
+ * skip bash-specific prep (POSIX path conversion, .sh auto-prepend,
+ * CLAUDE_CODE_SHELL_PREFIX).
  * Exec form skips the same prep and involves no shell.
  * See docs/design/ps-shell-selection.md §5.1.
  */
@@ -1184,10 +1186,9 @@ async function execCommandHook(
   //   Bash: spawn(cmd, [], { shell: <gitBashPath | true> }) — the shell
   //   option makes Node pass the whole string to the shell for parsing.
   //
-  //   PowerShell: spawn(pwshPath, ['-NoProfile', '-NonInteractive',
-  //   '-Command', cmd]) — explicit argv, no shell option. -NoProfile
-  //   skips user profile scripts (faster, deterministic).
-  //   -NonInteractive fails fast instead of prompting.
+  //   PowerShell: spawn(pwshPath, buildPowerShellArgs(cmd)) — explicit argv,
+  //   no shell option. -NoProfile skips user profile scripts (faster,
+  //   deterministic). -NonInteractive fails fast instead of prompting.
   //
   // findGitBashPath() returns null when Git Bash is not installed; bash hooks
   // then throw. PowerShell hooks never call it.
