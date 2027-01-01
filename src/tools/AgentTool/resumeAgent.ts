@@ -16,6 +16,7 @@ import {
   getAgentContext,
   runWithAgentContext,
 } from '../../utils/agentContext.js'
+import { filterAgentMcpTools } from '../../utils/agentToolFilter.js'
 import { runWithCwdScope } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
@@ -174,7 +175,7 @@ export async function resumeAgentBackground({
     ? toolUseContext.options.tools
     : assembleToolPool(
         workerPermissionContext,
-        latestAppState.mcp.tools.concat(parentMcpTools),
+        filterAgentMcpTools(latestAppState.mcp.tools.concat(parentMcpTools)),
         {
           skipReplFilter: true,
           skillTools: latestAppState.skillTools,

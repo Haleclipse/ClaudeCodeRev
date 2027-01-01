@@ -60,6 +60,7 @@ import {
   runWithAgentContext,
 } from '../../utils/agentContext.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
+import { filterAgentMcpTools } from '../../utils/agentToolFilter.js'
 import { getCwd, runWithCwdScope } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
@@ -928,7 +929,7 @@ export const AgentTool = buildTool({
     const latestAppState = toolUseContext.getAppState()
     const workerTools = assembleToolPool(
       workerPermissionContext,
-      latestAppState.mcp.tools.concat(parentMcpTools),
+      filterAgentMcpTools(latestAppState.mcp.tools.concat(parentMcpTools)),
       { skipReplFilter: true, skillTools: latestAppState.skillTools },
     )
 
