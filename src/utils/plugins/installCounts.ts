@@ -204,7 +204,7 @@ let catalogPromise: Promise<PluginCatalog | null> | undefined
  * Returns null on errors.
  */
 export function getInstallCounts(): Promise<PluginCatalog | null> {
-  return (catalogPromise ??= (async () => {
+  catalogPromise ??= (async () => {
     // Try to load from cache first
     const cache = await loadPluginCatalogCache()
     if (cache) {
@@ -229,7 +229,8 @@ export function getInstallCounts(): Promise<PluginCatalog | null> {
       catalogPromise = undefined
       return null
     }
-  })())
+  })()
+  return catalogPromise
 }
 
 /**

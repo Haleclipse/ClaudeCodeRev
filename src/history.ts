@@ -4,9 +4,9 @@ import {
   logFeatureOk,
   logFeatureSad,
 } from './services/analytics/featureHealth.js'
+import { getConfigFs } from './utils/configFs.js'
 import { registerCleanup } from './utils/cleanupRegistry.js'
 import type { HistoryEntry, PastedContent } from './utils/config.js'
-import { getConfigFs } from './utils/configFs.js'
 import { logForDebugging } from './utils/debug.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './utils/envUtils.js'
 import { getErrnoCode } from './utils/errors.js'

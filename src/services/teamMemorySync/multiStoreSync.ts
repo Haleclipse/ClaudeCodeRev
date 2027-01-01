@@ -31,22 +31,6 @@ import {
 
 const MAX_FILE_SIZE_BYTES = 102_400
 const SYNC_CONCURRENCY = 6
-const SYNCED_EXTENSIONS = ['.md', '.txt', '.json', '.jsonl']
-// The push result of a store that does not push this round
-const SKIPPED_PUSH_RESULT: MultiStorePushResult = {
-  success: true,
-  filesWritten: 0,
-  filesDeleted: 0,
-  conflicts: 0,
-  secretsSkipped: 0,
-}
-// The pull result of a suppressed store
-const SKIPPED_PULL_RESULT: MultiStorePullResult = {
-  success: true,
-  entriesListed: 0,
-  filesWritten: 0,
-  filesDeleted: 0,
-}
 
 export type MultiStoreEntry = {
   backend: MemoryServiceBackend
@@ -106,6 +90,8 @@ export function createMultiStoreState(
     })),
   }
 }
+
+const SYNCED_EXTENSIONS = ['.md', '.txt', '.json', '.jsonl']
 
 // Visible files with one of the synced extensions
 function isSyncedFile(name: string): boolean {
@@ -351,6 +337,15 @@ async function pullStore(
   }
 }
 
+// The push result of a store that does not push this round
+const SKIPPED_PUSH_RESULT: MultiStorePushResult = {
+  success: true,
+  filesWritten: 0,
+  filesDeleted: 0,
+  conflicts: 0,
+  secretsSkipped: 0,
+}
+
 /**
  * Sends the local changes of a writable mount that has been pulled: updates and
  * creates for files that differ from the last seen hash, deletes for memories
@@ -469,6 +464,14 @@ export async function pushStore(
     permanent,
     error: failure,
   }
+}
+
+// The pull result of a suppressed store
+const SKIPPED_PULL_RESULT: MultiStorePullResult = {
+  success: true,
+  entriesListed: 0,
+  filesWritten: 0,
+  filesDeleted: 0,
 }
 
 /** One round: pull every store, then push every store. */

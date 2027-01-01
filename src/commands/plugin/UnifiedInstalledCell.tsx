@@ -77,7 +77,7 @@ export function UnifiedInstalledCell({
     return (
       <ListItem isFocused={isSelected} styled={false}>
         <Text>
-          <Text color={isSelected ? 'suggestion' : undefined}>{getPluginDisplayName(item)}</Text>
+          <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
           <Text dimColor={!isSelected}>
             {' '}
             <Badge color="userMessageBackground" textColor="text">
@@ -99,7 +99,7 @@ export function UnifiedInstalledCell({
     return (
       <ListItem isFocused={isSelected} styled={false}>
         <Text>
-          <Text color={isSelected ? 'suggestion' : undefined}>{getPluginDisplayName(item)}</Text>
+          <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
           <Text dimColor={!isSelected}>
             {' '}
             <Badge color="userMessageBackground" textColor="text">
@@ -148,7 +148,7 @@ export function UnifiedInstalledCell({
       <ListItem isFocused={isSelected} styled={false}>
         <Text>
           <Text dimColor={!isSelected}>└ </Text>
-          <Text color={isSelected ? 'suggestion' : undefined}>{getPluginDisplayName(item)}</Text>
+          <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
           <Text dimColor={!isSelected}>
             {' '}
             <Badge color="userMessageBackground" textColor="text">
@@ -165,7 +165,7 @@ export function UnifiedInstalledCell({
   return (
     <ListItem isFocused={isSelected} styled={false}>
       <Text>
-        <Text color={isSelected ? 'suggestion' : undefined}>{getPluginDisplayName(item)}</Text>
+        <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
         <Text dimColor={!isSelected}>
           {' '}
           <Badge color="userMessageBackground" textColor="text">

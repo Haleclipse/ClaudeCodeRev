@@ -37,7 +37,6 @@ import {
   intersectVersionRanges,
 } from '../../utils/plugins/dependencyResolver.js'
 import {
-  getGitCommitSha,
   loadInstalledPluginsFromDisk,
   loadInstalledPluginsV2,
   markPluginManuallyInstalled,
@@ -86,6 +85,7 @@ import {
 import { getPluginEditableScopes } from '../../utils/plugins/pluginStartupCheck.js'
 import {
   calculatePluginVersion,
+  getGitCommitSha,
   getGitUrlForPluginSource,
   type ResolvedVersionTag,
   resolveVersionRange,

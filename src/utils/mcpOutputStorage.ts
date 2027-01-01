@@ -5,9 +5,9 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import type { MCPResultType } from '../services/mcp/client.js'
+import { getConfigFs } from './configFs.js'
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
 import { getDefaultFileReadingLimits } from '../tools/FileReadTool/limits.js'
-import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { toError } from './errors.js'
 import { formatFileSize } from './format.js'

@@ -202,26 +202,27 @@ async function executePush(): Promise<void> {
             { level: 'warn' },
           )
         }
-        const reason =
+        suppressPush(
           result.serverErrorCode ??
-          (result.httpStatus !== undefined
-            ? `http_${result.httpStatus}`
-            : (result.errorType ?? 'unknown'))
-        suppressPush(reason, {
-          ...(result.httpStatus && { status: result.httpStatus }),
-          ...(result.serverMessage !== undefined && {
-            server_message:
-              result.serverMessage as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          }),
-          ...(result.serverErrorCode !== undefined && {
-            server_error_code:
-              result.serverErrorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          }),
-          ...(result.serverErrorType !== undefined && {
-            server_error_type:
-              result.serverErrorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          }),
-        })
+            (result.httpStatus !== undefined
+              ? `http_${result.httpStatus}`
+              : (result.errorType ?? 'unknown')),
+          {
+            ...(result.httpStatus && { status: result.httpStatus }),
+            ...(result.serverMessage !== undefined && {
+              server_message:
+                result.serverMessage as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            }),
+            ...(result.serverErrorCode !== undefined && {
+              server_error_code:
+                result.serverErrorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            }),
+            ...(result.serverErrorType !== undefined && {
+              server_error_type:
+                result.serverErrorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            }),
+          },
+        )
       }
     }
   } catch (e) {
