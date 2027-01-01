@@ -2352,16 +2352,15 @@ export const getApiKeyFromConfigOrMacOSKeychainAsync = memoizeAsync(
       } else {
         const storageServiceName = getMacOsKeychainStorageServiceName()
         try {
-          const result = (
-            await execFileNoThrow('security', [
-              'find-generic-password',
-              '-a',
-              getUsername(),
-              '-w',
-              '-s',
-              storageServiceName,
-            ])
-          ).stdout.trim()
+          const securityOutput = await execFileNoThrow('security', [
+            'find-generic-password',
+            '-a',
+            getUsername(),
+            '-w',
+            '-s',
+            storageServiceName,
+          ])
+          const result = securityOutput.stdout.trim()
           if (result) {
             return { key: result, source: '/login managed key' }
           }
