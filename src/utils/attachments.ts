@@ -706,6 +706,8 @@ export type Attachment =
   | {
       type: 'goal_status'
       met: boolean
+      /** The condition was judged unachievable, which ends the goal */
+      failed?: boolean
       /** Marks a goal being set or cleared, not an evaluation of it */
       sentinel?: boolean
       condition: string
