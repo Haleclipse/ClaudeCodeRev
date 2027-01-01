@@ -21,7 +21,7 @@ import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
 import { getPluginsDirectory } from './pluginDirectories.js'
 
-const PLUGIN_CATALOG_CACHE_VERSION = 1
+const INSTALL_COUNTS_CACHE_VERSION = 1
 const PLUGIN_CATALOG_CACHE_FILENAME = 'plugin-catalog-cache.json'
 const PLUGIN_CATALOG_URL =
   'https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/plugin-stats/plugin-details.json'
@@ -74,7 +74,7 @@ type PluginCatalogCache = z.infer<
 /**
  * Get the path to the plugin catalog cache file
  */
-function getPluginCatalogCachePath(): string {
+function getInstallCountsCachePath(): string {
   return join(getPluginsDirectory(), PLUGIN_CATALOG_CACHE_FILENAME)
 }
 
@@ -84,7 +84,7 @@ function getPluginCatalogCachePath(): string {
  */
 async function loadPluginCatalogCache(): Promise<PluginCatalogCache | null> {
   try {
-    const content = await readFile(getPluginCatalogCachePath(), {
+    const content = await readFile(getInstallCountsCachePath(), {
       encoding: 'utf-8',
     })
     const parsed = PluginCatalogCacheSchema().safeParse(jsonParse(content))
@@ -93,9 +93,9 @@ async function loadPluginCatalogCache(): Promise<PluginCatalogCache | null> {
       return null
     }
     const cache = parsed.data
-    if (cache.version !== PLUGIN_CATALOG_CACHE_VERSION) {
+    if (cache.version !== INSTALL_COUNTS_CACHE_VERSION) {
       logForDebugging(
-        `Plugin catalog cache version mismatch (got ${cache.version}, expected ${PLUGIN_CATALOG_CACHE_VERSION})`,
+        `Plugin catalog cache version mismatch (got ${cache.version}, expected ${INSTALL_COUNTS_CACHE_VERSION})`,
       )
       return null
     }
@@ -125,7 +125,7 @@ async function savePluginCatalogCache(
   try {
     await getFsImplementation().mkdir(getPluginsDirectory())
     await atomicWriteFile(
-      getPluginCatalogCachePath(),
+      getInstallCountsCachePath(),
       jsonStringify(cache),
       0o600,
     )
@@ -194,7 +194,7 @@ export async function getInstallCounts(): Promise<PluginCatalog | null> {
   try {
     const catalog = await fetchPluginCatalog()
     await savePluginCatalogCache({
-      version: PLUGIN_CATALOG_CACHE_VERSION,
+      version: INSTALL_COUNTS_CACHE_VERSION,
       fetchedAt: new Date().toISOString(),
       catalog,
     })
