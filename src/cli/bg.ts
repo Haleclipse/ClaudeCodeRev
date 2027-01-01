@@ -52,7 +52,7 @@ import { eagerParseCliFlag } from '../utils/cliArgs.js'
 import { getGlobalConfig } from '../utils/config.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
-import { errorMessage } from '../utils/errors.js'
+import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
 import { peekForStdinData } from '../utils/process.js'
 import {
@@ -179,7 +179,7 @@ export async function spawnBgSession(
     return {
       ok: false,
       error: `Couldn't start the session — ${errorMessage(error)}`,
-      reason: 'spawn_failed',
+      reason: `spawn_failed_${getErrnoCode(error) ?? 'unknown'}`,
     }
   }
 }
@@ -1036,10 +1036,15 @@ export async function rmHandler(id: string | undefined): Promise<void> {
   })
   if (keptWorktree) logFeatureSad('cli_bg_rm', 'kept_worktree')
   else logFeatureOk('cli_bg_rm')
+  const keptReasonTexts = {
+    dirty: 'has uncommitted changes',
+    branch_mismatch: 'is on a different branch',
+    remove_failed: 'could not be removed',
+  }
   process.stdout.write(
     `removed ${short}` +
       (keptWorktree
-        ? `\n  worktree ${keptReason === 'branch_mismatch' ? 'is on a different branch' : 'has uncommitted changes'} — kept at ${keptWorktree}`
+        ? `\n  worktree ${keptReasonTexts[keptReason ?? 'remove_failed']} — kept at ${keptWorktree}`
         : state?.worktreePath
           ? `\n  worktree: ${state.worktreePath}`
           : '') +
