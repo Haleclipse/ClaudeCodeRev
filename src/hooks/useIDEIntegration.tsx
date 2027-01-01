@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { getIsRemoteMode } from '../bootstrap/state.js'
 import type { ScopedMcpServerConfig } from '../services/mcp/types.js'
 import { createAbortController } from '../utils/abortController.js'
+import { isBgSession } from '../utils/concurrentSessions.js'
 import { getGlobalConfig } from '../utils/config.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
 import type { DetectedIDEInfo } from '../utils/ide.js'
@@ -34,6 +35,8 @@ export function useIDEIntegration({
 }: UseIDEIntegrationProps): void {
   useEffect(() => {
     if (getIsRemoteMode()) return
+    // A background session sets up the IDE only to install an extension
+    if (isBgSession() && !ideToInstallExtension) return
 
     function addIde(ide: DetectedIDEInfo | null) {
       if (!ide) {
