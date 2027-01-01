@@ -19,6 +19,7 @@ import { openBrowser } from '../utils/browser.js'
 import { logForDebugging } from '../utils/debug.js'
 import { env } from '../utils/env.js'
 import { isAbortError } from '../utils/errors.js'
+import type { FileStateCache } from '../utils/fileStateCache.js'
 import { type GitRepoState, getGitState, getIsGit } from '../utils/git.js'
 import { logError } from '../utils/log.js'
 import { redact } from '../utils/redact.js'
@@ -32,6 +33,8 @@ import { Dialog } from './design-system/Dialog.js'
 import { ErrorText } from './design-system/ErrorText.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { StatusIcon } from './design-system/StatusIcon.js'
+// Side-effect import; no visible usage.
+import './feedbackDeps.js'
 import TextInput from './TextInput.js'
 
 // This value was determined experimentally by testing the URL length limit
@@ -54,7 +57,9 @@ type Props = {
     }
   }
   /** 'bundle': write a local archive instead of uploading the report */
-  mode?: 'post' | 'bundle'
+  mode?: 'post' | 'bundle' | 'share'
+  // Read only by the gated node below the done step
+  readFileState?: FileStateCache
 }
 
 type Step = 'userInput' | 'scope' | 'consent' | 'submitting' | 'done'
@@ -72,6 +77,39 @@ const SCOPE_OPTIONS: { label: string; value: FeedbackScope }[] = [
   { label: 'This session + the last 7 days', value: 'week' },
 ]
 
+// The consent and submitting wording of each mode
+const MODE_TEXT: Record<
+  NonNullable<Props['mode']>,
+  {
+    consentAction: string
+    consentIntro: string
+    consentFooter: string
+    submitting: string
+  }
+> = {
+  post: {
+    consentAction: 'submit',
+    consentIntro: 'This report will include:',
+    consentFooter:
+      'We may use these to debug related issues and improve Claude Code.',
+    submitting: 'Submitting report…',
+  },
+  bundle: {
+    consentAction: 'save',
+    consentIntro: 'An archive will be saved to disk containing:',
+    consentFooter:
+      'Nothing leaves this machine until you send the bundle file. Secrets (API keys, tokens, credentials) are redacted before writing.',
+    submitting: 'Saving bundle…',
+  },
+  share: {
+    consentAction: 'share',
+    consentIntro: 'This shared conversation will include:',
+    consentFooter:
+      'A shareable link will be created so you can post the conversation for debugging and support.',
+    submitting: 'Uploading share…',
+  },
+}
+
 export function Feedback({
   abortSignal,
   messages,
@@ -79,6 +117,7 @@ export function Feedback({
   onDone,
   backgroundTasks = {},
   mode = 'post',
+  readFileState,
 }: Props): React.ReactNode {
   const [step, setStep] = useState<Step>('userInput')
   const [cursorOffset, setCursorOffset] = useState(0)
@@ -195,6 +234,15 @@ export function Feedback({
     onDone('Feedback / bug report cancelled', { display: 'system' })
   }, [onDone])
 
+  // Referenced only by the gated node below the done step
+  const finish = () => {
+    setStep('done')
+  }
+  const failWith = (message: string) => {
+    setError(message)
+    setStep('userInput')
+  }
+
   // During text input, use Settings context where only Escape (not 'n') triggers confirm:no.
   // This allows typing 'n' in the text field while still supporting Escape to cancel.
   useKeybinding('confirm:no', handleCancel, {
@@ -211,6 +259,7 @@ export function Feedback({
     // Allow any key press to close the dialog when done or when there's an error
     if (step === 'done') {
       e.preventDefault()
+      if (mode === 'share') return
       if (!skipGitHub && e.key === 'return' && title) {
         // Open GitHub issue URL when Enter is pressed
         const issueUrl = createGitHubIssueUrl(
@@ -248,7 +297,7 @@ export function Feedback({
     if (step === 'consent') {
       if (e.key === 'left') {
         e.preventDefault()
-        setStep('scope')
+        setStep(mode === 'share' ? 'userInput' : 'scope')
         return
       }
       if (e.key === 'return' || e.key === ' ') {
@@ -268,7 +317,11 @@ export function Feedback({
       <Dialog
         title="Submit Feedback / Bug Report"
         onCancel={handleCancel}
-        isCancelActive={step !== 'userInput' && !isFinished}
+        isCancelActive={
+          step !== 'userInput' &&
+          !isFinished &&
+          !(mode === 'share' && step === 'submitting')
+        }
         hideInputGuide={step === 'submitting' || step === 'done'}
         inputGuide={
           step === 'userInput' ? (
@@ -295,7 +348,7 @@ export function Feedback({
             <Byline>
               <KeyboardShortcutHint
                 chord="enter"
-                action={mode === 'bundle' ? 'save' : 'submit'}
+                action={MODE_TEXT[mode].consentAction}
               />
               <KeyboardShortcutHint chord="left" action="change" />
               <ConfigurableShortcutHint
@@ -323,7 +376,7 @@ export function Feedback({
               columns={textInputColumns}
               onSubmit={() => {
                 setError(null)
-                setStep('scope')
+                setStep(mode === 'share' ? 'consent' : 'scope')
               }}
               onExitMessage={() =>
                 onDone('Feedback cancelled', { display: 'system' })
@@ -360,11 +413,7 @@ export function Feedback({
 
         {step === 'consent' && (
           <Box flexDirection="column">
-            <Text>
-              {mode === 'bundle'
-                ? 'An archive will be saved to disk containing:'
-                : 'This report will include:'}
-            </Text>
+            <Text>{MODE_TEXT[mode].consentIntro}</Text>
             <Box marginLeft={2} flexDirection="column">
               <Text>
                 - Your feedback / bug description:{' '}
@@ -376,7 +425,7 @@ export function Feedback({
                   {env.platform}, {env.terminal}, v{MACRO.VERSION}
                 </Text>
               </Text>
-              {envInfo.gitState && (
+              {mode !== 'share' && envInfo.gitState && (
                 <Text>
                   - Git repo metadata:{' '}
                   <Text dimColor>
@@ -394,14 +443,16 @@ export function Feedback({
               )}
               <Text>
                 - Session transcript:{' '}
-                <Text dimColor>{SCOPE_DESCRIPTIONS[scope]}</Text>
+                <Text dimColor>
+                  {mode === 'share'
+                    ? SCOPE_DESCRIPTIONS.session
+                    : SCOPE_DESCRIPTIONS[scope]}
+                </Text>
               </Text>
             </Box>
             <Box marginTop={1}>
               <Text wrap="wrap" dimColor>
-                {mode === 'bundle'
-                  ? 'Nothing leaves this machine until you send the bundle file. Secrets (API keys, tokens, credentials) are redacted before writing.'
-                  : "We will use your feedback to debug related issues or to improve Claude Code's functionality (eg. to reduce the risk of bugs occurring in the future)."}
+                {MODE_TEXT[mode].consentFooter}
               </Text>
             </Box>
           </Box>
@@ -409,9 +460,7 @@ export function Feedback({
 
         {step === 'submitting' && (
           <Box flexDirection="row" gap={1}>
-            <Text>
-              {mode === 'bundle' ? 'Saving bundle…' : 'Submitting report…'}
-            </Text>
+            <Text>{MODE_TEXT[mode].submitting}</Text>
           </Box>
         )}
 
@@ -497,6 +546,24 @@ export function Feedback({
               </Box>
             </Box>
           ))}
+
+        {/* Gated; contents not visible. The node only keeps the values and
+            the two callbacks the bundle's cache takes for it */}
+        {(false as any) ? (
+          <ink-box
+            values={[
+              backgroundTasks,
+              description,
+              messages,
+              mode,
+              onDone,
+              readFileState,
+              step,
+            ]}
+            onFinish={finish}
+            onFail={failWith}
+          />
+        ) : null}
       </Dialog>
     </Box>
   )
