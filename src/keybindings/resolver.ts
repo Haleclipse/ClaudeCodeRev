@@ -1,10 +1,9 @@
-import type { Key } from '../ink.js'
 import {
   isMacosOptionChar,
   MACOS_OPTION_META_CHARS,
 } from '../utils/keyboardShortcuts.js'
 import { getPlatform } from '../utils/platform.js'
-import { getKeyName, matchesBinding } from './match.js'
+import type { KeystrokeEvent } from './eventToInput.js'
 import { chordToString } from './parser.js'
 import type {
   Chord,
@@ -13,10 +12,24 @@ import type {
   ParsedKeystroke,
 } from './types.js'
 
-export type ResolveResult =
-  | { type: 'match'; action: string }
-  | { type: 'none' }
-  | { type: 'unbound' }
+/** Key event names → the key names bindings are written with */
+const KEY_NAMES: Record<string, string> = {
+  escape: 'escape',
+  return: 'enter',
+  tab: 'tab',
+  backspace: 'backspace',
+  delete: 'delete',
+  up: 'up',
+  down: 'down',
+  left: 'left',
+  right: 'right',
+  pageup: 'pageup',
+  pagedown: 'pagedown',
+  wheelup: 'wheelup',
+  wheeldown: 'wheeldown',
+  home: 'home',
+  end: 'end',
+}
 
 export type ChordResolveResult =
   | { type: 'match'; action: string }
@@ -24,47 +37,6 @@ export type ChordResolveResult =
   | { type: 'unbound' }
   | { type: 'chord_started'; pending: ParsedKeystroke[] }
   | { type: 'chord_cancelled' }
-
-/**
- * Resolve a key input to an action.
- * Pure function - no state, no side effects, just matching logic.
- *
- * @param input - The character input from Ink
- * @param key - The Key object from Ink with modifier flags
- * @param activeContexts - Array of currently active contexts (e.g., ['Chat', 'Global'])
- * @param bindings - All parsed bindings to search through
- * @returns The resolution result
- */
-export function resolveKey(
-  input: string,
-  key: Key,
-  activeContexts: KeybindingContextName[],
-  bindings: ParsedBinding[],
-): ResolveResult {
-  // Find matching bindings (last one wins for user overrides)
-  let match: ParsedBinding | undefined
-  const ctxSet = new Set(activeContexts)
-
-  for (const binding of bindings) {
-    // Phase 1: Only single-keystroke bindings
-    if (binding.chord.length !== 1) continue
-    if (!ctxSet.has(binding.context)) continue
-
-    if (matchesBinding(input, key, binding)) {
-      match = binding
-    }
-  }
-
-  if (!match) {
-    return { type: 'none' }
-  }
-
-  if (match.action === null) {
-    return { type: 'unbound' }
-  }
-
-  return { type: 'match', action: match.action }
-}
 
 /**
  * The chord that triggers `action` in `context`: the last binding for it whose
@@ -147,48 +119,48 @@ export function getBindingDisplayText(
 }
 
 /**
- * Build a ParsedKeystroke from Ink's input/key.
+ * Build a ParsedKeystroke from a key event.
  */
-function buildKeystroke(input: string, key: Key): ParsedKeystroke | null {
+function buildKeystroke(event: KeystrokeEvent): ParsedKeystroke | null {
+  // The key named "enter" is read as a line feed
+  let input = event.name === 'enter' ? '\n' : event.key
+  let meta = event.meta
   // macOS without "Option as Meta": Option+T arrives as a character
   if (
     getPlatform() === 'macos' &&
-    !key.meta &&
-    !key.ctrl &&
+    !event.meta &&
+    !event.ctrl &&
     isMacosOptionChar(input)
   ) {
     input = MACOS_OPTION_META_CHARS[input]
-    key = { ...key, meta: true }
+    meta = true
   }
-  const keyName = getKeyName(input, key)
+  const keyName =
+    KEY_NAMES[event.name] ?? (input.length === 1 ? input.toLowerCase() : null)
   if (!keyName) return null
 
-  // QUIRK: Ink sets key.meta=true when escape is pressed (see eventToInput.ts).
-  // This is legacy terminal behavior - we should NOT record this as a modifier
-  // for the escape key itself, otherwise chord matching will fail.
-  const effectiveMeta = key.escape ? false : key.meta
   // A lone uppercase letter counts as shifted even without the shift flag,
   // so "G" matches a "shift+g" binding.
-  const effectiveShift =
-    key.shift ||
+  const shift =
+    event.shift ||
     (input.length === 1 &&
       input !== input.toLowerCase() &&
       input === input.toUpperCase())
 
   return {
     key: keyName,
-    ctrl: key.ctrl,
-    alt: effectiveMeta,
-    shift: effectiveShift,
-    meta: effectiveMeta,
-    super: key.super,
+    ctrl: event.ctrl,
+    alt: meta,
+    shift,
+    meta,
+    super: event.superKey,
   }
 }
 
 /**
  * Compare two ParsedKeystrokes for equality. Collapses alt/meta into
- * one logical modifier — legacy terminals can't distinguish them (see
- * match.ts modifiersMatch), so "alt+k" and "meta+k" are the same key.
+ * one logical modifier — legacy terminals can't distinguish them, so
+ * "alt+k" and "meta+k" are the same key.
  * Super (cmd/win) is distinct — only arrives via kitty keyboard protocol.
  */
 export function keystrokesEqual(
@@ -243,27 +215,25 @@ function chordExactlyMatches(
  *
  * This function handles multi-keystroke chord bindings like "ctrl+k ctrl+s".
  *
- * @param input - The character input from Ink
- * @param key - The Key object from Ink with modifier flags
+ * @param event - The key event: a KeyboardEvent or an object of its shape
  * @param activeContexts - Array of currently active contexts
  * @param bindings - All parsed bindings
  * @param pending - Current chord state (null if not in a chord)
  * @returns Resolution result with chord state
  */
 export function resolveKeyWithChordState(
-  input: string,
-  key: Key,
+  event: KeystrokeEvent,
   activeContexts: KeybindingContextName[],
   bindings: ParsedBinding[],
   pending: ParsedKeystroke[] | null,
 ): ChordResolveResult {
   // Cancel chord on escape
-  if (key.escape && pending !== null) {
+  if (event.name === 'escape' && pending !== null) {
     return { type: 'chord_cancelled' }
   }
 
   // Build current keystroke
-  const currentKeystroke = buildKeystroke(input, key)
+  const currentKeystroke = buildKeystroke(event)
   if (!currentKeystroke) {
     if (pending !== null) {
       return { type: 'chord_cancelled' }

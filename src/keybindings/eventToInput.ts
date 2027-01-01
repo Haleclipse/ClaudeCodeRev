@@ -19,8 +19,8 @@ const KEY_FLAG_BY_NAME: Record<string, string> = {
 }
 
 /**
- * Convert a DOM-style keydown event into the (input, key) pair that chord
- * resolution takes.
+ * Convert a DOM-style keydown event into the (input, key) pair that useInput
+ * handlers take.
  */
 export function eventToInput(event: KeyboardEvent): {
   input: string
@@ -46,7 +46,7 @@ export function eventToInput(event: KeyboardEvent): {
     ctrl: event.ctrl,
     shift: event.shift,
     super: event.superKey,
-    meta: event.meta || flag === 'escape',
+    meta: event.meta,
   }
   return {
     input:
@@ -56,5 +56,42 @@ export function eventToInput(event: KeyboardEvent): {
           ? event.key
           : '',
     key,
+  }
+}
+
+/** What chord resolution reads of a key: a KeyboardEvent has these fields */
+export type KeystrokeEvent = Pick<
+  KeyboardEvent,
+  'name' | 'key' | 'ctrl' | 'shift' | 'meta' | 'superKey'
+>
+
+/**
+ * The (input, key) pair of a useInput handler as a key event.
+ */
+export function inputToEvent(input: string, key: Key): KeystrokeEvent {
+  let name = ''
+  if (key.escape) name = 'escape'
+  else if (key.return) name = 'return'
+  else if (key.tab) name = 'tab'
+  else if (key.backspace) name = 'backspace'
+  else if (key.delete) name = 'delete'
+  else if (key.upArrow) name = 'up'
+  else if (key.downArrow) name = 'down'
+  else if (key.leftArrow) name = 'left'
+  else if (key.rightArrow) name = 'right'
+  else if (key.pageUp) name = 'pageup'
+  else if (key.pageDown) name = 'pagedown'
+  else if (key.wheelUp) name = 'wheelup'
+  else if (key.wheelDown) name = 'wheeldown'
+  else if (key.home) name = 'home'
+  else if (key.end) name = 'end'
+  else if (input === '\n') name = 'enter'
+  return {
+    name,
+    key: input,
+    ctrl: key.ctrl,
+    shift: key.shift,
+    meta: key.meta,
+    superKey: key.super,
   }
 }
