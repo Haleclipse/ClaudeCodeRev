@@ -643,6 +643,17 @@ export function canBatchWith(
   )
 }
 
+/**
+ * Whether an `end_session` request is left over from a replaced worker
+ * lifecycle: archiving sent to a worker of epoch 2 or later.
+ */
+export function shouldIgnoreStaleEndSession(
+  reason: string | undefined,
+  workerEpoch: string | undefined,
+): boolean {
+  return parseInt(workerEpoch ?? '1', 10) > 1 && reason === 'archived'
+}
+
 function originsEqual(
   a: QueuedCommand['origin'],
   b: QueuedCommand['origin'],
@@ -3618,6 +3629,18 @@ function runHeadlessStreaming(
           suggestionState.pendingSuggestion = null
           sendControlResponseSuccess(message)
         } else if (message.request.subtype === 'end_session') {
+          if (
+            shouldIgnoreStaleEndSession(
+              message.request.reason,
+              process.env.CLAUDE_CODE_WORKER_EPOCH,
+            )
+          ) {
+            logForDebugging(
+              "[print.ts] stale 'archived' end_session ignored on epoch>1 — from prior lifecycle",
+            )
+            sendControlResponseSuccess(message)
+            continue
+          }
           logForDebugging(
             `[print.ts] end_session received, reason=${message.request.reason ?? 'unspecified'}`,
           )
