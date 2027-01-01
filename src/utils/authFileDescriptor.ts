@@ -4,6 +4,7 @@ import {
   getApiKeyFromFd,
   getOauthTokenFromFd,
   setApiKeyFromFd,
+  setOauthScopesFromFd,
   setOauthTokenFromFd,
 } from '../bootstrap/state.js'
 import { logForDebugging } from './debug.js'
@@ -170,8 +171,8 @@ function getCredentialFromFd({
  * A background worker on macOS gets its login as a one-shot JSON file named by
  * CLAUDE_BG_AUTH_SNAPSHOT_PATH (written by the daemon, see writeAuthSnapshot).
  * The variable is dropped and the file deleted after the read; the access token
- * becomes the FD token and the subscription fields go back into the
- * environment.
+ * becomes the FD token, its scopes are kept for it and the subscription fields
+ * go back into the environment.
  */
 function consumeBgAuthSnapshot(): void {
   const path = process.env.CLAUDE_BG_AUTH_SNAPSHOT_PATH
@@ -190,6 +191,9 @@ function consumeBgAuthSnapshot(): void {
       return
     }
     setOauthTokenFromFd(snapshot.accessToken)
+    if (Array.isArray(snapshot.scopes)) {
+      setOauthScopesFromFd(snapshot.scopes)
+    }
     if (snapshot.subscriptionType) {
       process.env.CLAUDE_CODE_SUBSCRIPTION_TYPE = snapshot.subscriptionType
     }

@@ -42,11 +42,12 @@ import type {
  * @private Only call this if you're OAuth / auth related code!
  */
 export function shouldUseClaudeAIAuth(scopes: string[] | undefined): boolean {
-  return Boolean(scopes?.includes(CLAUDE_AI_INFERENCE_SCOPE))
+  return Array.isArray(scopes) && scopes.includes(CLAUDE_AI_INFERENCE_SCOPE)
 }
 
-export function parseScopes(scopeString?: string): string[] {
-  return scopeString?.split(' ').filter(Boolean) ?? []
+export function parseScopes(scopeString?: unknown): string[] {
+  if (typeof scopeString !== 'string') return []
+  return scopeString.split(' ').filter(Boolean)
 }
 
 export function buildAuthUrl({
@@ -173,7 +174,7 @@ export async function refreshOAuthToken(
     // initial authorize granted (see ALLOWED_SCOPE_EXPANSIONS), so this is
     // safe even for tokens issued before scopes were added to the app's
     // registered oauth_scope.
-    scope: (requestedScopes?.length
+    scope: (Array.isArray(requestedScopes) && requestedScopes.length
       ? requestedScopes
       : CLAUDE_AI_OAUTH_SCOPES
     ).join(' '),

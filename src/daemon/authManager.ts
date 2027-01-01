@@ -12,6 +12,7 @@ import { jsonStringify } from '../utils/slowOperations.js'
 /** The token of the signed-in account, as handed to workers. */
 export type AuthSnapshot = {
   accessToken: string
+  scopes: string[]
   subscriptionType: string | null
   rateLimitTier: string | null
 }
@@ -94,6 +95,7 @@ export function createAuthManager(
     if (tokens?.accessToken && tokens.accessToken !== snapshot?.accessToken) {
       snapshot = {
         accessToken: tokens.accessToken,
+        scopes: tokens.scopes,
         subscriptionType: tokens.subscriptionType ?? null,
         rateLimitTier: tokens.rateLimitTier ?? null,
       }
@@ -357,6 +359,7 @@ export function createAuthManager(
       if (tokens?.accessToken) {
         snapshot = {
           accessToken: tokens.accessToken,
+          scopes: tokens.scopes,
           subscriptionType: tokens.subscriptionType ?? null,
           rateLimitTier: tokens.rateLimitTier ?? null,
         }

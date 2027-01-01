@@ -21,9 +21,11 @@ import {
 import {
   type GatewayAuth,
   getIsNonInteractiveSession,
+  getOauthScopesFromFd,
   getSdkOAuthTokenRefreshCallback,
   preferThirdPartyAuthentication,
   setGatewayAuth,
+  setOauthScopesFromFd,
   setOauthTokenFromFd,
 } from '../bootstrap/state.js'
 import {
@@ -1459,12 +1461,13 @@ export const getClaudeAIOAuthTokens = memoize((): OAuthTokens | null => {
   // Check for OAuth token from file descriptor
   const oauthTokenFromFd = getOAuthTokenFromFileDescriptor()
   if (oauthTokenFromFd) {
-    // Return an inference-only token (unknown refresh and expiry)
+    // Refresh and expiry are unknown; the scopes are those handed in with the
+    // token, inference-only when there are none
     return {
       accessToken: oauthTokenFromFd,
       refreshToken: null,
       expiresAt: null,
-      scopes: ['user:inference'],
+      scopes: getOauthScopesFromFd() ?? ['user:inference'],
       subscriptionType:
         (process.env.CLAUDE_CODE_SUBSCRIPTION_TYPE as SubscriptionType) || null,
       rateLimitTier:
@@ -1616,6 +1619,7 @@ async function handleOAuth401ErrorImpl(
           }
           if (getOAuthTokenFromFileDescriptor()) {
             setOauthTokenFromFd(storedTokens.accessToken)
+            setOauthScopesFromFd(storedTokens.scopes)
           }
           clearOAuthTokenCache()
           logEvent('tengu_oauth_401_recovered_from_disk', {})
@@ -1974,9 +1978,8 @@ export function isClaudeAISubscriber(): boolean {
  * generate 403 storms against /api/oauth/profile, bootstrap, etc.
  */
 export function hasProfileScope(): boolean {
-  return (
-    getClaudeAIOAuthTokens()?.scopes?.includes(CLAUDE_AI_PROFILE_SCOPE) ?? false
-  )
+  const scopes = getClaudeAIOAuthTokens()?.scopes
+  return Array.isArray(scopes) && scopes.includes(CLAUDE_AI_PROFILE_SCOPE)
 }
 
 export function is1PApiCustomer(): boolean {
