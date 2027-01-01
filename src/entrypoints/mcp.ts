@@ -25,6 +25,7 @@ import { AbortError, ShellError } from '../utils/errors.js'
 import { createFileStateCacheWithSizeLimit } from '../utils/fileStateCache.js'
 import { NOOP_SESSION_HOOKS_REGISTRY } from '../utils/hooks/noopSessionHooksRegistry.js'
 import { logError } from '../utils/log.js'
+import { messageQueue } from '../utils/messageQueueManager.js'
 import { createAssistantMessage } from '../utils/messages.js'
 import { getMainLoopModel } from '../utils/model/model.js'
 import { hasPermissionsToUseTool } from '../utils/permissions/permissions.js'
@@ -109,6 +110,7 @@ export function createMCPServer(debug: boolean, verbose: boolean): Server {
       // call arguments.
       const toolUseContext: ToolUseContext = {
         abortController: createAbortController(),
+        messageQueue,
         options: {
           commands: MCP_COMMANDS,
           tools,

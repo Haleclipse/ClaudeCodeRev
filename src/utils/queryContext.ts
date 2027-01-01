@@ -30,6 +30,7 @@ import { createClassifierApprovalsSetter } from './classifierApprovals.js'
 import type { FileStateCache } from './fileStateCache.js'
 import type { CacheSafeParams } from './forkedAgent.js'
 import { createSessionHooksRegistry } from './hooks/sessionHooks.js'
+import { messageQueue } from './messageQueueManager.js'
 import { getMainLoopModel, getRuntimeMainLoopModel } from './model/model.js'
 import { createTeammateColors } from './swarm/teammateColors.js'
 import { asSystemPrompt } from './systemPromptType.js'
@@ -178,6 +179,7 @@ export async function buildSideQuestionFallbackParams({
       : messages
 
   const toolUseContext: ToolUseContext = {
+    messageQueue,
     options: {
       commands,
       debug: false,

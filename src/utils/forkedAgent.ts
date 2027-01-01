@@ -435,6 +435,7 @@ export function createSubagentContext(
           }
 
   return {
+    messageQueue: parentContext.messageQueue,
     // Mutable state - cloned by default to maintain isolation
     // Clone overrides.readFileState if provided, otherwise clone from parent
     readFileState: cloneFileStateCache(
@@ -698,7 +699,8 @@ export async function runForkedAgent({
         message.type === 'post_turn_summary' ||
         message.type === 'active_goal' ||
         message.type === 'set_in_progress_tool_use_ids' ||
-        message.type === 'conversation_reset'
+        message.type === 'conversation_reset' ||
+        message.type === 'hint_clears'
       ) {
         continue
       }

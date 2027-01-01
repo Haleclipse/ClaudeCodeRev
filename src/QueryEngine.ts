@@ -91,6 +91,7 @@ import { headlessProfilerCheckpoint } from './utils/headlessProfiler.js'
 import { registerStructuredOutputEnforcement } from './utils/hooks/hookHelpers.js'
 import { createSessionHooksRegistry } from './utils/hooks/sessionHooks.js'
 import { getInMemoryErrors } from './utils/log.js'
+import { messageQueue } from './utils/messageQueueManager.js'
 import { countToolCalls, SYNTHETIC_MESSAGES } from './utils/messages.js'
 import {
   getMainLoopModel,
@@ -450,6 +451,7 @@ export class QueryEngine {
 
     let processUserInputContext: ProcessUserInputContext = {
       messages: this.mutableMessages,
+      messageQueue,
       turnStartIndex: 0,
       // Slash commands that mutate the message array (e.g. /force-snip)
       // call setMessages(fn).  In interactive mode this writes back to
@@ -803,6 +805,7 @@ export class QueryEngine {
     // model (from slash commands).
     processUserInputContext = {
       messages,
+      messageQueue,
       turnStartIndex: 0,
       setMessages: () => {},
       applyMessageOp: () => {},
@@ -1418,6 +1421,8 @@ export class QueryEngine {
           )
           break
         case 'set_in_progress_tool_use_ids':
+          break
+        case 'hint_clears':
           break
         case 'system': {
           // Snip boundary: replay on our store to remove zombie messages and

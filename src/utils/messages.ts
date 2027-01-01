@@ -49,6 +49,7 @@ import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
 import type {
   AnyObject,
   ConversationResetEvent,
+  HintClearsEvent,
   Progress,
   ToolInputJSONSchema,
   ToolNotification,
@@ -3537,7 +3538,8 @@ export function handleMessageFromStream(
     | CompactEvent
     | ToolNotification
     | ToolStateEvent
-    | ConversationResetEvent,
+    | ConversationResetEvent
+    | HintClearsEvent,
   handlers: {
     onMessage: (message: Message) => void
     onUpdateLength: (length: number) => void
@@ -3578,6 +3580,8 @@ export function handleMessageFromStream(
     onConversationReset?: (
       newConversationId: ConversationResetEvent['newConversationId'],
     ) => void
+    /** Tool results the query loop cleared for a model request */
+    onHintClears?: (event: HintClearsEvent) => void
   },
 ): void {
   const {
@@ -3623,6 +3627,10 @@ export function handleMessageFromStream(
     }
     if (message.type === 'conversation_reset') {
       handlers.onConversationReset?.(message.newConversationId)
+      return
+    }
+    if (message.type === 'hint_clears') {
+      handlers.onHintClears?.(message)
       return
     }
     // Capture complete thinking blocks for real-time display in transcript mode

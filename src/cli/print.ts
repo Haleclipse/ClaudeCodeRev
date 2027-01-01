@@ -57,7 +57,7 @@ import { TOOL_SEARCH_TOOL_NAME } from 'src/tools/ToolSearchTool/constants.js'
 import type { Message } from 'src/types/message.js'
 import type { QueuedCommand } from 'src/types/textInputTypes.js'
 import {
-  consumeCompletedCommand,
+  consumeCancelPending,
   dequeue,
   dequeueAllMatching,
   enqueue,
@@ -65,7 +65,7 @@ import {
   peek,
   subscribeToCommandQueue,
   getCommandsByMaxPriority,
-  markCommandCompleted,
+  markCancelPending,
 } from 'src/utils/messageQueueManager.js'
 import {
   buildRestartedTasksReminder,
@@ -2821,7 +2821,7 @@ function runHeadlessStreaming(
           // inside the closure.
           const cmd = command
           // Completed elsewhere (e.g. cancelled) before it was dequeued
-          if (cmd.uuid !== undefined && consumeCompletedCommand(cmd.uuid)) {
+          if (cmd.uuid !== undefined && consumeCancelPending(cmd.uuid)) {
             structuredIO.onCommandLifecycle?.(cmd.uuid, 'completed')
             continue
           }
@@ -3879,7 +3879,7 @@ function runHeadlessStreaming(
         } else if (message.request.subtype === 'cancel_async_message') {
           const targetUuid = message.request.message_uuid
           const removed = dequeueAllMatching(cmd => cmd.uuid === targetUuid)
-          if (removed.length === 0) markCommandCompleted(targetUuid)
+          if (removed.length === 0) markCancelPending(targetUuid)
           sendControlResponseSuccess(message, {
             cancelled: removed.length > 0,
           })

@@ -55,6 +55,7 @@ import { ImageResizeError } from './utils/imageResizer.js'
 import { getSupportedEffortLevel } from './utils/effort.js'
 import {
   findToolByName,
+  type HintClearsEvent,
   type ToolEvent,
   type ToolUseContext,
 } from './Tool.js'
@@ -121,11 +122,7 @@ import { cleanupComputerUseAfterTurn } from './utils/computerUse/cleanup.js'
 import { getSessionCronTasks, getSessionId } from './bootstrap/state.js'
 import { getJobShortId } from './jobs/state.js'
 import { isBgSession } from './utils/concurrentSessions.js'
-import {
-  remove as removeFromQueue,
-  getCommandsByMaxPriority,
-  isSlashCommand,
-} from './utils/messageQueueManager.js'
+import { isSlashCommand } from './utils/messageQueueManager.js'
 import { headlessProfilerCheckpoint } from './utils/headlessProfiler.js'
 import {
   bytesPerTokenForModel,
@@ -370,7 +367,8 @@ export async function* query(
   | TombstoneMessage
   | ToolUseSummaryMessage
   | CompactEvent
-  | ToolEvent,
+  | ToolEvent
+  | HintClearsEvent,
   Terminal
 > {
   const consumedCommandUuids: string[] = []
@@ -422,7 +420,8 @@ async function* queryLoop(
   | TombstoneMessage
   | ToolUseSummaryMessage
   | CompactEvent
-  | ToolEvent,
+  | ToolEvent
+  | HintClearsEvent,
   Terminal
 > {
   // Immutable params — never reassigned during the query loop.
@@ -947,6 +946,9 @@ async function* queryLoop(
     try {
       while (attemptWithFallback) {
         attemptWithFallback = false
+        // Microcompaction hint clears the model request reported, yielded to
+        // the consumers of the stream
+        const pendingHintClears: HintClearsEvent[] = []
         try {
           let streamingFallbackOccured = false,
             // Backfilled clones yielded in place of their originals; the final
@@ -981,7 +983,11 @@ async function* queryLoop(
                 streamingFallbackOccured = true
               },
               onHintCleared: (ids, clearedContent) => {
-                toolUseContext.applyHintClears?.(ids, clearedContent)
+                pendingHintClears.push({
+                  type: 'hint_clears',
+                  ids: [...ids],
+                  contentById: Object.fromEntries(clearedContent),
+                })
                 for (const filePath of collectClearedReadPaths(
                   messagesForQuery,
                   ids,
@@ -1035,6 +1041,10 @@ async function* queryLoop(
               }),
             },
           })) {
+            if (pendingHintClears.length > 0) {
+              yield* pendingHintClears
+              pendingHintClears.length = 0
+            }
             // We won't use the tool_calls from the first attempt
             // We could.. but then we'd have to merge assistant messages
             // with different ids and double up on full the tool_results
@@ -1226,6 +1236,10 @@ async function* queryLoop(
             }
           }
           queryCheckpoint('query_api_streaming_end')
+          if (pendingHintClears.length > 0) {
+            yield* pendingHintClears
+            pendingHintClears.length = 0
+          }
 
           // Yield deferred microcompact boundary message using actual API-reported
           // token deletion count instead of client-side estimates.
@@ -1255,6 +1269,10 @@ async function* queryLoop(
             }
           }
         } catch (innerError) {
+          if (pendingHintClears.length > 0) {
+            yield* pendingHintClears
+            pendingHintClears.length = 0
+          }
           if (innerError instanceof FallbackTriggeredError && fallbackModel) {
             // Fallback was triggered - switch model and retry
             currentModel = fallbackModel
@@ -1539,17 +1557,21 @@ async function* queryLoop(
           isWithheld413 && lastMessage
             ? getPromptTooLongTokenGap(lastMessage)
             : undefined
-        const { swap, emittedEarlyCompactStart } = await takePrecomputedSwap({
+        const { swap, emittedEarlyCompactStart } = yield* yieldCompactEvents(
+          context =>
+            takePrecomputedSwap({
+              toolUseContext: context,
+              messages: messagesForQuery,
+              isWithheld413,
+              hasAttemptedReactiveCompact,
+              borrowFrom: isPreFirstCompactFork
+                ? toolUseContext.precomputeSourceKey
+                : undefined,
+              ptlDetectedAt,
+              querySource,
+            }),
           toolUseContext,
-          messages: messagesForQuery,
-          isWithheld413,
-          hasAttemptedReactiveCompact,
-          borrowFrom: isPreFirstCompactFork
-            ? toolUseContext.precomputeSourceKey
-            : undefined,
-          ptlDetectedAt,
-          querySource,
-        })
+        )
         const compacted = yield* yieldCompactEvents(
           context =>
             tryReactiveCompact({
@@ -1620,11 +1642,8 @@ async function* queryLoop(
 
         // compact_start went out while waiting on the precomputed summary
         if (emittedEarlyCompactStart) {
-          toolUseContext.onCompactEvent?.({
-            type: 'compact_progress',
-            event: { type: 'compact_end' },
-          })
-          toolUseContext.onCompactEvent?.({ type: 'sdk_status', status: null })
+          yield { type: 'compact_progress', event: { type: 'compact_end' } }
+          yield { type: 'sdk_status', status: null }
         }
 
         // No recovery — surface the withheld error and exit. Do NOT fall
@@ -1791,6 +1810,7 @@ async function* queryLoop(
           count: stopHookBlockingCount,
           is_subagent: Boolean(toolUseContext.agentId),
           hit_max_turns: false,
+          hit_cap: false,
         })
       }
 
@@ -1799,13 +1819,15 @@ async function* queryLoop(
       }
 
       if (stopHookResult.blockingErrors.length > 0) {
-        const nextTurnCount = turnCount + 1
+        const nextTurnCount = turnCount + 1,
+          nextBlockingCount = stopHookBlockingCount + 1
         // Check maxTurns before continuing after a blocking stop hook
         if (maxTurns && nextTurnCount > maxTurns) {
           logEvent('tengu_stop_hook_block_count', {
-            count: stopHookBlockingCount + 1,
+            count: nextBlockingCount,
             is_subagent: Boolean(toolUseContext.agentId),
             hit_max_turns: true,
+            hit_cap: false,
           })
           yield createAttachmentMessage({
             type: 'max_turns_reached',
@@ -1813,6 +1835,27 @@ async function* queryLoop(
             turnCount: nextTurnCount,
           })
           return { reason: 'max_turns', turnCount: nextTurnCount }
+        }
+        // A limit on the consecutive turns stop hooks may block; unset or
+        // unparsable keeps the default, 0 or less removes the limit
+        const parsedBlockCap = parseInt(
+            process.env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP ?? '',
+            10,
+          ),
+          blockCap = Number.isNaN(parsedBlockCap) ? 8 : parsedBlockCap
+        if (blockCap > 0 && nextBlockingCount > blockCap) {
+          logEvent('tengu_stop_hook_block_count', {
+            count: nextBlockingCount,
+            is_subagent: Boolean(toolUseContext.agentId),
+            hit_max_turns: false,
+            hit_cap: true,
+          })
+          yield createSystemMessage(
+            `A hook blocked the turn from ending ${nextBlockingCount} consecutive times \u2014 overriding and ending turn. ` +
+              "For Stop/SubagentStop hooks, check stop_hook_active in the input and return success while it's true. Set CLAUDE_CODE_STOP_HOOK_BLOCK_CAP to raise this limit.",
+            'warning',
+          )
+          return { reason: 'completed' }
         }
         const next: State = {
           messages: [
@@ -1832,7 +1875,7 @@ async function* queryLoop(
           maxOutputTokensOverride: undefined,
           pendingToolUseSummary: undefined,
           stopHookActive: true,
-          stopHookBlockingCount: stopHookBlockingCount + 1,
+          stopHookBlockingCount: nextBlockingCount,
           turnCount: nextTurnCount,
           transition: { reason: 'stop_hook_blocking' },
         }
@@ -2252,15 +2295,17 @@ async function* queryLoop(
     const isMainThread =
       querySource.startsWith('repl_main_thread') || querySource === 'sdk'
     const currentAgentId = toolUseContext.agentId
-    const queuedCommandsSnapshot = getCommandsByMaxPriority(
-      'next',
-    ).filter(cmd => {
+    const queuedCommandsSnapshot = toolUseContext.messageQueue
+      .getCommandsByMaxPriority('next')
+      .filter(cmd => {
       if (isSlashCommand(cmd)) return false
       if (isMainThread) return cmd.agentId === undefined
       // Subagents only drain task-notifications addressed to them — never
       // user prompts, even if someone stamps an agentId on one.
-      return cmd.mode === 'task-notification' && cmd.agentId === currentAgentId
-    })
+        return (
+          cmd.mode === 'task-notification' && cmd.agentId === currentAgentId
+        )
+      })
 
     for await (const attachment of getAttachmentMessages(
       null,
@@ -2286,7 +2331,7 @@ async function* queryLoop(
           toolUseContext.onCommandLifecycle?.(cmd.uuid, 'started')
         }
       }
-      removeFromQueue(consumedCommands)
+      toolUseContext.messageQueue.remove(consumedCommands)
     }
 
     // Memory prefetch consume: only if settled and not already consumed on

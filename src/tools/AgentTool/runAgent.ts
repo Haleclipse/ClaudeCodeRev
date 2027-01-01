@@ -30,6 +30,7 @@ import type {
   ScopedMcpServerConfig,
 } from '../../services/mcp/types.js'
 import type {
+  HintClearsEvent,
   Tool,
   ToolEvent,
   ToolPermissionContext,
@@ -266,6 +267,7 @@ type QueryMessage =
   | TombstoneMessage
   | CompactEvent
   | ToolEvent
+  | HintClearsEvent
 
 /**
  * Type guard to check if a message from query() is a recordable Message type.

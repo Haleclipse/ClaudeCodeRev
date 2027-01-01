@@ -76,6 +76,7 @@ export type {
 }
 
 import type { CompactEvent } from './services/api/loopEvents.js'
+import type { MessageQueue } from './utils/messageQueueManager.js'
 import type { QuerySource } from './constants/querySource.js'
 import type { ReplContext, AppState } from './state/AppStateStore.js'
 import type { ReplHydration } from './tools/REPLTool/types.js'
@@ -232,6 +233,8 @@ export type ToolUseContext = {
     spawnedBySkill?: string
   }
   abortController: AbortController
+  /** The command queue this context reads queued commands from */
+  messageQueue: MessageQueue
   readFileState: FileStateCache
   getAppState(): AppState
   /**
@@ -336,10 +339,6 @@ export type ToolUseContext = {
   getFileHistoryState: () => FileHistoryState | undefined
   applyFileHistoryOp: (op: FileHistoryOp) => void
   applyAttributionOp: (op: AttributionOp) => void
-  applyHintClears?: (
-    clearedIds: Set<string>,
-    clearedContent: Map<string, string>,
-  ) => void
   /** Consumer of the events that /clear yields */
   onQueryEvent?: (event: ConversationResetEvent) => void
   agentId?: AgentId // Only set for subagents; use getSessionId() for session ID. Hooks use this to distinguish subagent calls.
@@ -426,6 +425,16 @@ export type ToolStateEvent =
 
 /** The events, other than progress, of tools and the query loop. */
 export type ToolEvent = ToolNotification | ToolStateEvent
+
+/**
+ * Tool results that microcompaction cleared for a model request, yielded by the
+ * query loop so that the host applies them to its messages
+ */
+export type HintClearsEvent = {
+  type: 'hint_clears'
+  ids: string[]
+  contentById: Record<string, string>
+}
 
 /** /clear yields this before it moves to a new session ID */
 export type ConversationResetEvent = {

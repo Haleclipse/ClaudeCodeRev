@@ -17,6 +17,7 @@ import {
 } from './fileStateCache.js'
 import { NOOP_SESSION_HOOKS_REGISTRY } from './hooks/noopSessionHooksRegistry.js'
 import { getLogDisplayTitle, logError } from './log.js'
+import { messageQueue } from './messageQueueManager.js'
 import { createUserMessage } from './messages.js'
 import { getMainLoopModel } from './model/model.js'
 import { expandPath } from './path.js'
@@ -77,6 +78,7 @@ function createSearchToolUseContext(
     },
   }
   return {
+    messageQueue,
     options: {
       commands: [],
       debug: false,
