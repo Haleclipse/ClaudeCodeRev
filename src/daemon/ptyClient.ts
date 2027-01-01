@@ -82,7 +82,7 @@ export function connectPtyHost(
   let socketMissing = false
   let startTime = procStart
   if (startTime === undefined) {
-    void getProcessStartTime(pid).then(value => {
+    void getProcessStartTime(pid, { skipCache: true }).then(value => {
       startTime = value
     })
   }

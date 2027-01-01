@@ -18,7 +18,6 @@ import {
 } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode, isENOENT } from '../utils/errors.js'
-import { isWindowsOverSsh } from '../utils/fullscreen.js'
 import {
   getProcessStartTime,
   getProcessStartTokenSync,
@@ -278,10 +277,9 @@ function buildWorkerEnv(
     ...(authSnapshotPath && {
       CLAUDE_BG_AUTH_SNAPSHOT_PATH: authSnapshotPath,
     }),
-    // The worker does not get SSH_* (stripped below) and a background session
-    // turns fullscreen on by default, so the Windows-over-SSH opt-out is
-    // decided here.
-    ...(isWindowsOverSsh() &&
+    // A background session turns fullscreen on by default, so the opt-out on
+    // Windows is decided here.
+    ...(getPlatform() === 'windows' &&
       process.env.CLAUDE_CODE_NO_FLICKER === undefined && {
         CLAUDE_CODE_NO_FLICKER: '0',
       }),
@@ -422,6 +420,7 @@ export class BgWorker {
   private adoptedAt?: number
   private lastRvHeartbeat?: number
   private stalledLogged = false
+  private lastCheckPidAt = Date.now()
   /** Replies typed into the PTY, one after another. */
   private replyChain: Promise<unknown> = Promise.resolve()
   /** The outcome recorded for a killed worker. */
@@ -743,7 +742,7 @@ export class BgWorker {
     )
     worker.resize(dispatch.cols ?? 200, dispatch.rows ?? 50)
     worker.connectRv()
-    void getProcessStartTime(spare.pid).then(procStart => {
+    void getProcessStartTime(spare.pid, { skipCache: true }).then(procStart => {
       if (
         worker.record.pid !== spare.pid ||
         worker.isDetached ||
@@ -1319,7 +1318,7 @@ export class BgWorker {
       source: this.dispatch
         .source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
-    void getProcessStartTime(pty.pid).then(procStart => {
+    void getProcessStartTime(pty.pid, { skipCache: true }).then(procStart => {
       if (
         !procStart ||
         this.record.pid !== pty.pid ||
@@ -1569,6 +1568,7 @@ export class BgWorker {
 
   private startPidPoll(): void {
     if (this.pidPoll) return
+    this.lastCheckPidAt = Date.now()
     this.pidPoll = setInterval(() => void this.checkPid(true), PID_POLL_MS)
     this.pidPoll.unref()
   }
@@ -1589,6 +1589,13 @@ export class BgWorker {
 
   private async checkPid(fromPoll = false): Promise<void> {
     if (this.record.outcome || !this.record.pid) return
+    // A gap of more than three polls since the last check means the process
+    // was suspended (sleep, App Nap): the heartbeat is not judged this time
+    const sinceLastCheck = Date.now() - this.lastCheckPidAt
+    this.lastCheckPidAt = Date.now()
+    const resumedFromSleep = sinceLastCheck > PID_POLL_MS * 3
+    if (resumedFromSleep && this.lastRvHeartbeat !== undefined)
+      this.lastRvHeartbeat = Date.now()
     // With a PTY host, its client reports the exit
     if (!this.pty) {
       try {
@@ -1604,6 +1611,7 @@ export class BgWorker {
     }
     const heartbeatAt = this.lastRvHeartbeat
     if (
+      !resumedFromSleep &&
       !this.stalledLogged &&
       heartbeatAt !== undefined &&
       Date.now() - heartbeatAt > HEARTBEAT_STALL_MS
