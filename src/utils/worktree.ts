@@ -1147,10 +1147,15 @@ export async function keepWorktree(): Promise<void> {
   }
 }
 
-export async function cleanupWorktree(): Promise<void> {
+/**
+ * Removes the current session's worktree and deletes its branch, returning to
+ * the original directory. Returns false when git could not remove the directory
+ * (the worktree and branch are kept) or when cleanup threw.
+ */
+export async function cleanupWorktree(): Promise<boolean> {
   const session = getCurrentWorktreeSession()
   if (!session) {
-    return
+    return true
   }
 
   try {
@@ -1162,7 +1167,7 @@ export async function cleanupWorktree(): Promise<void> {
     // An existing worktree the session entered is left in place
     if (session.enteredExisting) {
       persistWorktreeSession(null)
-      return
+      return true
     }
 
     if (hookBased) {
@@ -1187,29 +1192,23 @@ export async function cleanupWorktree(): Promise<void> {
           ['worktree', 'remove', '--force', worktreePath],
           { cwd: originalCwd },
         )
-      let removed = removeCode === 0
-      // Always sweep the directory afterwards; a successful rm counts as
-      // removed even when git failed.
-      await rm(worktreePath, { recursive: true, force: true }).then(
-        () => {
-          removed = true
-        },
-        e =>
-          logForDebugging(
-            `[worktree] residual dir cleanup failed for ${worktreePath}: ${e}`,
-          ),
-      )
-
-      if (removeCode !== 0) {
+      // A failed removal that left the directory behind keeps it and the branch
+      if (
+        removeCode !== 0 &&
+        (await lstat(worktreePath).then(
+          () => true,
+          () => false,
+        ))
+      ) {
         logForDebugging(
-          removed
-            ? `git worktree remove failed (${removeError.trim()}); rm sweep cleared ${worktreePath}`
-            : `Failed to remove linked worktree: ${removeError}`,
-          { level: removed ? 'debug' : 'error' },
+          `Failed to remove linked worktree, kept ${worktreePath}: ${removeError.trim()}`,
+          { level: 'warn' },
         )
-      } else {
-        logForDebugging(`Removed linked worktree at: ${worktreePath}`)
+        clearLastWorktreeName()
+        persistWorktreeSession(null)
+        return false
       }
+      logForDebugging(`Removed linked worktree at: ${worktreePath}`)
     }
 
     // Clear the last worktree name and the session
@@ -1239,10 +1238,12 @@ export async function cleanupWorktree(): Promise<void> {
     }
 
     logForDebugging('Linked worktree cleaned up completely')
+    return true
   } catch (error) {
     logForDebugging(`Error cleaning up worktree: ${error}`, {
       level: 'error',
     })
+    return false
   }
 }
 
@@ -1375,7 +1376,8 @@ export async function getAgentWorktreeChanges(
  * Remove a worktree created by createAgentWorktree.
  * For git-based worktrees, removes the worktree directory and deletes the temporary branch,
  * unless the worktree has uncommitted changes and `source` is not an exit or a forced job
- * delete (returns false then).
+ * delete (returns false then). A worktree git could not remove is kept, branch included
+ * (returns false).
  * For hook-based worktrees, delegates to the WorktreeRemove hook.
  * Must be called with the main repo's git root (for git worktrees), not the worktree path,
  * since the worktree directory is deleted during this operation.
@@ -1456,29 +1458,21 @@ export async function removeAgentWorktree(
       ['worktree', 'remove', '--force', worktreePath],
       { cwd: gitRoot },
     )
-  // Always sweep the directory afterwards; a successful rm lets the branch
-  // deletion proceed even when git failed.
-  let swept = true
-  try {
-    await rm(worktreePath, { recursive: true, force: true })
-  } catch (e) {
-    swept = false
+  // A failed removal that left the directory behind keeps it and the branch
+  if (
+    removeCode !== 0 &&
+    (await lstat(worktreePath).then(
+      () => true,
+      () => false,
+    ))
+  ) {
     logForDebugging(
-      `[worktree] residual dir cleanup failed for ${worktreePath}: ${e}`,
+      `removeAgentWorktree: git worktree remove failed, kept ${worktreePath}: ${removeError.trim()}`,
+      { level: 'warn' },
     )
+    return false
   }
-
-  if (removeCode !== 0) {
-    logForDebugging(
-      swept
-        ? `git worktree remove failed (${removeError.trim()}); rm sweep cleared ${worktreePath}`
-        : `Failed to remove agent worktree: ${removeError}`,
-      { level: swept ? 'debug' : 'error' },
-    )
-    if (!swept) return false
-  } else {
-    logForDebugging(`Removed agent worktree at: ${worktreePath}`)
-  }
+  logForDebugging(`Removed agent worktree at: ${worktreePath}`)
 
   logEvent('tengu_worktree_removed', {
     source:
@@ -1611,8 +1605,7 @@ const EPHEMERAL_WORKTREE_PATTERNS = [
  *   branch (isMergedWithUpstreamGone)
  *
  * `git worktree remove --force` handles both the directory and git's internal
- * worktree tracking; removeAgentWorktree then rm-sweeps the directory, so an
- * orphaned dir git doesn't recognize as a worktree is removed too.
+ * worktree tracking; a directory git cannot remove is kept.
  */
 export async function cleanupStaleAgentWorktrees(
   cutoffDate: Date,

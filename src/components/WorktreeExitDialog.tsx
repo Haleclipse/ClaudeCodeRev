@@ -4,7 +4,6 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
-import { logForDebugging } from 'src/utils/debug.js'
 import { getSessionId } from '../bootstrap/state.js'
 import { Box, Text } from '../ink.js'
 import { execFileNoThrowWithCwd } from '../utils/execFileNoThrow.js'
@@ -128,26 +127,23 @@ export function WorktreeExitDialog({
         // silently
         if (changeLines.length === 0 && count === 0 && !sessionTitle) {
           setStatus('removing-clean')
-          void cleanupWorktree()
-            .then(() => {
+          void cleanupWorktree().then(removed => {
+            returnToOriginalCwd(worktreeSession.originalCwd)
+            if (removed) {
               logEvent('tengu_worktree_removed', {
                 source:
                   'exit_dialog' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                 commits: 0,
                 changed_files: 0,
               })
-              returnToOriginalCwd(worktreeSession.originalCwd)
               setResultMessage('Worktree removed (no changes)')
-            })
-            .catch(error => {
-              logForDebugging(`Failed to clean up worktree: ${error}`, {
-                level: 'error',
-              })
-              setResultMessage('Worktree cleanup failed, exiting anyway')
-            })
-            .then(() => {
-              setStatus('done')
-            })
+            } else {
+              setResultMessage(
+                `Worktree could not be removed — kept at ${worktreeSession.worktreePath}`,
+              )
+            }
+            setStatus('done')
+          })
           return
         } else {
           setStatus('asking')
@@ -213,26 +209,24 @@ export function WorktreeExitDialog({
       setStatus('done')
     } else if (value === 'remove' || value === 'remove-with-tmux') {
       setStatus('removing')
+      if (worktreeSession.tmuxSessionName) {
+        await killTmuxSession(worktreeSession.tmuxSessionName)
+      }
+      const removed = await cleanupWorktree()
+      returnToOriginalCwd(worktreeSession.originalCwd)
+      if (!removed) {
+        setResultMessage(
+          `Worktree could not be removed — kept at ${worktreeSession.worktreePath}`,
+        )
+        setStatus('done')
+        return
+      }
       logEvent('tengu_worktree_removed', {
         source:
           'exit_dialog' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         commits: commitCount,
         changed_files: changes.length,
       })
-      if (worktreeSession.tmuxSessionName) {
-        await killTmuxSession(worktreeSession.tmuxSessionName)
-      }
-      try {
-        await cleanupWorktree()
-        returnToOriginalCwd(worktreeSession.originalCwd)
-      } catch (error) {
-        logForDebugging(`Failed to clean up worktree: ${error}`, {
-          level: 'error',
-        })
-        setResultMessage('Worktree cleanup failed, exiting anyway')
-        setStatus('done')
-        return
-      }
       const tmuxNote = hasTmux ? ' Tmux session terminated.' : ''
       if (commitCount > 0 && changes.length > 0) {
         setResultMessage(

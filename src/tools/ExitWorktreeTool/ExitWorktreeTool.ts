@@ -312,8 +312,21 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
     if (tmuxSessionName) {
       await killTmuxSession(tmuxSessionName)
     }
-    await cleanupWorktree()
+    const removed = await cleanupWorktree()
     restoreSessionToOriginalCwd(originalCwd, projectRootIsWorktree)
+    if (!removed) {
+      return {
+        data: {
+          action: 'remove' as const,
+          originalCwd,
+          worktreePath,
+          worktreeBranch,
+          discardedFiles: 0,
+          discardedCommits: 0,
+          message: `Exited worktree but could not remove it — kept at ${worktreePath}. Session is now back in ${originalCwd}.`,
+        },
+      }
+    }
 
     logEvent('tengu_worktree_removed', {
       source:
