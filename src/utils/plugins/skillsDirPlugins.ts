@@ -13,6 +13,7 @@ import '../frontmatterParser.js' // Side-effect import; no visible usage.
 import { isSettingSourceEnabled } from '../settings/constants.js'
 import { isRestrictedToPluginOnly } from '../settings/pluginOnlyPolicy.js'
 import { CUSTOMIZATION_SURFACES } from '../settings/types.js'
+import './pluginDisplayName.js' // Side-effect import; no visible usage.
 import { areLocalPluginDirsAllowedByPolicy } from './pluginPolicy.js'
 import './schemas.js' // Side-effect import; no visible usage.
 
