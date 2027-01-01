@@ -47,7 +47,10 @@ import {
   validateBridgeId,
 } from './bridgeApi.js'
 import { getBridgeSessionNamePrefix } from './bridgeConfig.js'
-import { getAttestationFilterPolicy } from './bridgeEnabled.js'
+import {
+  getAttestationFilterPolicy,
+  isCcrV2SendEventsEnabled,
+} from './bridgeEnabled.js'
 import { formatDuration } from './bridgeStatusUtil.js'
 import { createBridgeLogger } from './bridgeUI.js'
 import { createCapacityWake } from './capacityWake.js'
@@ -2408,6 +2411,7 @@ export async function bridgeMain(args: string[]): Promise<void> {
     onDebug: logForDebugging,
     onAuth401: handleOAuth401Error,
     getTrustedDeviceToken,
+    useCcrV2Routing: isCcrV2SendEventsEnabled,
   })
 
   // When resuming a session via --session-id, fetch it to learn its
@@ -2967,6 +2971,7 @@ export async function runBridgeHeadless(
     onDebug: log,
     onAuth401: opts.onAuth401,
     getTrustedDeviceToken,
+    useCcrV2Routing: isCcrV2SendEventsEnabled,
   })
 
   let environmentId: string

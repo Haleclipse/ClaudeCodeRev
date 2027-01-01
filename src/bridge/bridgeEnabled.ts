@@ -306,6 +306,14 @@ export function getAttestationFilterPolicy(): AttestationFilterPolicy {
   return parseAttestationFilterPolicy(config)
 }
 
+/** Whether permission response events are sent on the CCR v2 events route. */
+export function isCcrV2SendEventsEnabled(): boolean {
+  return getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_ccr_v2_send_events_cli',
+    false,
+  )
+}
+
 /**
  * Returns an error message if the current CLI version is below the
  * minimum required for the v1 (env-based) Remote Control path, or null if the

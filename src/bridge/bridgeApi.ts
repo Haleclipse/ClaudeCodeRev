@@ -3,6 +3,7 @@ import { environmentsBeta } from '../constants/betas.js'
 
 import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import { redactGitRemoteCredentials } from '../utils/git.js'
+import { buildPermissionEventsRequest } from './ccrEventsRoute.js'
 import {
   debugBody,
   extractErrorDetail,
@@ -30,6 +31,8 @@ type BridgeApiDeps = {
    * tokens don't refresh, so 401 goes straight to BridgeFatalError.
    */
   onAuth401?: (staleAccessToken: string) => Promise<boolean>
+  // Whether permission response events go to the CCR v2 events endpoint
+  useCcrV2Routing?: () => boolean
   /**
    * Returns the trusted device token to send as X-Trusted-Device-Token on
    * bridge API calls. Bridge sessions have SecurityTier=ELEVATED on the
@@ -447,13 +450,17 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
     ): Promise<void> {
       validateBridgeId(sessionId, 'sessionId')
 
-      debug(
-        `[bridge:api] POST /v1/sessions/${sessionId}/events type=${event.type}`,
+      const { url, body } = buildPermissionEventsRequest(
+        deps.baseUrl,
+        sessionId,
+        [event],
+        deps.useCcrV2Routing?.() ?? false,
       )
+      debug(`[bridge:api] POST ${url} type=${event.type}`)
 
       const response = await axios.post(
-        `${deps.baseUrl}/v1/sessions/${sessionId}/events`,
-        { events: [event] },
+        url,
+        body,
         {
           headers: await getHeaders(sessionToken),
           timeout: 10_000,
@@ -466,10 +473,8 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
         response.data,
         'SendPermissionResponseEvent',
       )
-      debug(
-        `[bridge:api] POST /v1/sessions/${sessionId}/events -> ${response.status}`,
-      )
-      debug(`[bridge:api] >>> ${debugBody({ events: [event] })}`)
+      debug(`[bridge:api] POST ${url} -> ${response.status}`)
+      debug(`[bridge:api] >>> ${debugBody(body)}`)
       debug(`[bridge:api] <<< ${debugBody(response.data)}`)
     },
   }
