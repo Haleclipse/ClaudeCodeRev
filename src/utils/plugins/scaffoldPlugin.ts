@@ -13,7 +13,14 @@ const PLUGIN_SCHEMA_URL =
   'https://anthropic.com/claude-code/plugin.schema.json'
 
 /** The optional parts `--with` can add. */
-export const SCAFFOLD_COMPONENTS = ['agents', 'hooks', 'mcp', 'lsp']
+export const SCAFFOLD_COMPONENTS = [
+  'agents',
+  'hooks',
+  'mcp',
+  'lsp',
+  'output-style',
+  'channel',
+]
 
 export type ScaffoldAuthor = {
   name: string
@@ -86,12 +93,29 @@ export function buildPluginScaffold(options: {
       },
     )
   }
-  if (components.includes('mcp')) {
+  // A channel brings its own .mcp.json
+  if (components.includes('mcp') && !components.includes('channel')) {
     files.push({ relPath: '.mcp.json', contents: mcpTemplate() })
   }
   if (components.includes('lsp')) {
     files.push({ relPath: '.lsp.json', contents: lspTemplate() })
   }
+  if (components.includes('output-style')) {
+    files.push({
+      relPath: join('output-styles', `${name}.md`),
+      contents: outputStyleTemplate(name),
+    })
+  }
+  if (components.includes('channel')) {
+    manifest.channels = [{ server: name, displayName: name }]
+    files.push(
+      { relPath: '.mcp.json', contents: channelMcpTemplate(name) },
+      { relPath: 'server.ts', contents: channelServerTemplate(name) },
+      { relPath: 'package.json', contents: channelPackageTemplate(name) },
+    )
+  }
+  // The manifest is rewritten for the entries added above
+  files[0]!.contents = jsonStringify(manifest, null, 2) + '\n'
   return files
 }
 
@@ -217,9 +241,13 @@ function mcpTemplate(): string {
     jsonStringify(
       {
         mcpServers: {
-          example: {
+          'example-remote': {
             type: 'http',
             url: 'https://example.com/mcp',
+          },
+          'example-local': {
+            command: 'npx',
+            args: ['<your-mcp-server-package>'],
           },
         },
       },
@@ -245,4 +273,131 @@ function lspTemplate(): string {
       2,
     ) + '\n'
   )
+}
+
+function outputStyleTemplate(name: string): string {
+  return `---
+name: ${name}
+description: TODO — one line shown in /output-style picker
+force-for-plugin: true
+keep-coding-instructions: true
+---
+
+TODO: the style prompt. This is appended to Claude's system prompt while the
+style is active. With force-for-plugin: true, the style applies automatically
+when this plugin is enabled.
+`
+}
+
+function channelMcpTemplate(name: string): string {
+  return (
+    jsonStringify(
+      {
+        mcpServers: {
+          [name]: {
+            command: 'bun',
+            args: [
+              'run',
+              '--cwd',
+              '${CLAUDE_PLUGIN_ROOT}',
+              '--shell=bun',
+              '--silent',
+              'start',
+            ],
+          },
+        },
+      },
+      null,
+      2,
+    ) + '\n'
+  )
+}
+
+function channelPackageTemplate(name: string): string {
+  return (
+    jsonStringify(
+      {
+        name: `claude-channel-${name}`,
+        version: '0.1.0',
+        type: 'module',
+        scripts: {
+          start: 'bun install --no-summary && bun server.ts',
+        },
+        dependencies: {
+          '@modelcontextprotocol/sdk': '^1.0.0',
+        },
+      },
+      null,
+      2,
+    ) + '\n'
+  )
+}
+
+function channelServerTemplate(name: string): string {
+  return `#!/usr/bin/env bun
+/**
+ * ${name} channel server — stdio MCP server implementing the channel contract.
+ * See https://docs.claude.com/en/docs/claude-code/channels-reference.
+ */
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js'
+
+const mcp = new Server(
+  { name: '${name}', version: '0.1.0' },
+  {
+    capabilities: {
+      tools: {},
+      // Required: presence of this key registers the channel notification
+      // listener on Claude's side.
+      experimental: { 'claude/channel': {} },
+    },
+    instructions:
+      "Events from ${name} arrive as <channel source=\\"${name}\\" ...>. Anything " +
+      "you want the sender to see must go through the reply tool — your " +
+      "transcript output never reaches the channel.",
+  },
+)
+
+mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: [
+    {
+      name: 'reply',
+      description: 'Send a message back to the ${name} channel.',
+      inputSchema: {
+        type: 'object',
+        properties: { text: { type: 'string' } },
+        required: ['text'],
+      },
+    },
+  ],
+}))
+
+mcp.setRequestHandler(CallToolRequestSchema, async req => {
+  const args = (req.params.arguments ?? {}) as Record<string, unknown>
+  if (req.params.name === 'reply') {
+    // TODO: deliver args.text to the external service.
+    return { content: [{ type: 'text', text: 'sent' }] }
+  }
+  return { content: [{ type: 'text', text: 'unknown tool' }], isError: true }
+})
+
+// TODO: when the external service has an inbound event, push it to Claude:
+//
+//   await mcp.notification({
+//     method: 'notifications/claude/channel',
+//     params: {
+//       content: 'the event body',
+//       meta: { chat_id: '...', sender: '...' },
+//     },
+//   })
+//
+// Each meta key becomes an attribute on the <channel> tag. Keys must be
+// identifiers (letters/digits/underscores) — others are silently dropped.
+
+await mcp.connect(new StdioServerTransport())
+`
 }
