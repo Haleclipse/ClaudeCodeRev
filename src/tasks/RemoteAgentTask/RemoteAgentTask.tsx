@@ -104,8 +104,48 @@ const REMOTE_TASK_TYPES = [
   'ultrareview',
   'autofix-pr',
   'background-pr',
+  'remote-workflow',
 ] as const
 export type RemoteTaskType = (typeof REMOTE_TASK_TYPES)[number]
+
+/**
+ * Whether a remote workflow is done: the first `task_notification` with a
+ * status must be followed by a `result`. Returns the last assistant text
+ * between the two, else the notification's summary.
+ */
+function checkRemoteWorkflowCompletion(log: SDKMessage[]): string | null {
+  const notificationIndex = log.findIndex(
+    event =>
+      event.type === 'system' &&
+      event.subtype === 'task_notification' &&
+      event.status !== undefined,
+  )
+  if (notificationIndex === -1) return null
+  let resultIndex = -1
+  for (let i = notificationIndex + 1; i < log.length; i++) {
+    if (log[i]!.type === 'result') {
+      resultIndex = i
+      break
+    }
+  }
+  if (resultIndex === -1) return null
+  for (let i = resultIndex - 1; i > notificationIndex; i--) {
+    const event = log[i]!
+    if (event.type === 'assistant') {
+      const text = event.message.content
+        .filter(block => block.type === 'text')
+        .map(block => ('text' in block ? block.text : ''))
+        .join('\n')
+        .trim()
+      if (text) return text
+    }
+  }
+  const notification = log[notificationIndex]!
+  return notification.type === 'system' &&
+    notification.subtype === 'task_notification'
+    ? (notification.summary ?? 'Remote workflow completed')
+    : 'Remote workflow completed'
+}
 
 function isRemoteTaskType(v: string | undefined): v is RemoteTaskType {
   return (REMOTE_TASK_TYPES as readonly string[]).includes(v ?? '')
@@ -873,7 +913,11 @@ function startRemoteSessionPolling(
         return
       }
 
-      const checker = completionCheckers.get(task.remoteTaskType)
+      // Remote workflows are judged from the events gathered so far
+      const checker =
+        task.remoteTaskType === 'remote-workflow'
+          ? async () => checkRemoteWorkflowCompletion(accumulatedLog)
+          : completionCheckers.get(task.remoteTaskType)
       if (checker) {
         const completionResult = await checker(task.remoteTaskMetadata)
         if (completionResult !== null) {
@@ -900,9 +944,9 @@ function startRemoteSessionPolling(
       // Ultraplan: result(success) fires after every CCR turn, so it must not
       // drive completion — startDetachedPoll owns that via ExitPlanMode scan.
       // Long-running monitors (autofix-pr) emit result per notification cycle,
-      // so the same skip applies.
+      // so the same skip applies, and so does a task with a completion checker.
       const result =
-        task.isUltraplan || task.isLongRunning
+        task.isUltraplan || task.isLongRunning || checker
           ? undefined
           : accumulatedLog.findLast(msg => msg.type === 'result')
 

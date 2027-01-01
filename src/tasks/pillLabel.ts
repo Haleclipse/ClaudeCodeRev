@@ -50,6 +50,16 @@ export function getPillLabel(tasks: BackgroundTaskState[]): string | null {
               return `${DIAMOND_OPEN} ultraplan`
           }
         }
+        if (
+          tasks.every(
+            t =>
+              t.type === 'remote_agent' &&
+              t.remoteTaskType === 'remote-workflow',
+          )
+        )
+          return n === 1
+            ? `${DIAMOND_OPEN} 1 remote workflow`
+            : `${DIAMOND_OPEN} ${n} remote workflows`
         return n === 1
           ? `${DIAMOND_OPEN} 1 cloud session`
           : `${DIAMOND_OPEN} ${n} cloud sessions`
