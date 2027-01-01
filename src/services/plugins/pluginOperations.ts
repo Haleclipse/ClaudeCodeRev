@@ -1024,10 +1024,11 @@ export async function setPluginEnabledOp(
     if (rdeps.length > 0) reverseDependents = rdeps
     if (rdeps.length > 0 && !options?.bypassDependentsBlock) {
       const { name } = parsePluginIdentifier(pluginId)
-      const disableChain = [
-        ...findTransitiveDependents(pluginId, [...loadedEnabled, ...disabled]),
-        pluginId,
-      ]
+      const transitiveDependents = findTransitiveDependents(pluginId, [
+        ...loadedEnabled,
+        ...disabled,
+      ])
+      const disableChain = [...transitiveDependents, pluginId]
         .map(id => `claude plugin disable ${id}`)
         .join(' && ')
       return {
