@@ -121,6 +121,14 @@ export class RemoteIO extends StructuredIO {
       this.inputStream.end()
     })
 
+    // Outside bridge mode, say on stderr how the connection is coming up
+    const onDiagnostic = this.isBridge
+      ? undefined
+      : (message: string) => {
+          process.stderr.write(`SDKStartup: ${message}\n`)
+        }
+    if (onDiagnostic) this.transport.setOnDiagnostic?.(onDiagnostic)
+
     // Initialize CCR v2 client (heartbeats, epoch, state reporting, event writes).
     // The CCRClient constructor wires the SSE received-ack handler
     // synchronously, so new CCRClient() MUST run before transport.connect() —
@@ -136,18 +144,28 @@ export class RemoteIO extends StructuredIO {
           'CCR v2 requires SSETransport; check getTransportForUrl',
         )
       }
-      this.ccrClient = new CCRClient(this.transport, this.url)
+      this.ccrClient = new CCRClient(this.transport, this.url, {
+        onDiagnostic,
+      })
       const init = this.ccrClient.initialize()
       this.restoredWorkerState = init.catch(() => null)
-      init.catch((error: unknown) => {
-        logForDiagnosticsNoPII('error', 'cli_worker_lifecycle_init_failed', {
-          reason: error instanceof CCRInitError ? error.reason : 'unknown',
-        })
-        logError(
-          new Error(`CCRClient initialization failed: ${errorMessage(error)}`),
-        )
-        void gracefulShutdown(1, 'other')
-      })
+      init.then(
+        () => onDiagnostic?.('worker registered'),
+        (error: unknown) => {
+          const reason =
+            error instanceof CCRInitError ? error.reason : errorMessage(error)
+          logForDiagnosticsNoPII('error', 'cli_worker_lifecycle_init_failed', {
+            reason: error instanceof CCRInitError ? error.reason : 'unknown',
+          })
+          logError(
+            new Error(
+              `CCRClient initialization failed: ${errorMessage(error)}`,
+            ),
+          )
+          onDiagnostic?.(`worker registration failed (${reason}), exiting`)
+          void gracefulShutdown(1, 'other')
+        },
+      )
       registerCleanup(async () => this.ccrClient?.close())
 
       // Register internal event writer for transcript persistence.
@@ -266,26 +284,37 @@ export class RemoteIO extends StructuredIO {
    * Send output to the transport.
    * In bridge mode, control_request messages are always echoed to stdout so the
    * bridge parent can detect permission requests. Other messages are echoed only
-   * in debug mode. Outside bridge mode, CLAUDE_CODE_TEE_SDK_STDOUT echoes the
-   * type and subtype of result, user and assistant messages before sending.
+   * in debug mode. Outside bridge mode, CLAUDE_CODE_TEE_SDK_STDOUT echoes,
+   * before sending, the result message (with its result text left out) and the
+   * system/init message whole, and the type and subtype of user and assistant
+   * messages.
    */
   async write(message: StdoutMessage): Promise<void> {
     // transcript_mirror frames are for the local SDK parent only
     if (message.type === 'transcript_mirror') return
     this.trackWrite(message)
-    if (
-      this.teeStdout &&
-      !this.isBridge &&
-      ((message.type as string) === 'result' ||
-        (message.type as string) === 'user' ||
-        (message.type as string) === 'assistant')
-    ) {
-      writeToStdout(
-        ndjsonSafeStringify({
-          type: message.type,
-          subtype: (message as { subtype?: string }).subtype,
-        }) + '\n',
-      )
+    if (this.teeStdout && !this.isBridge) {
+      // The echo is best effort and never stands in the way of the send
+      try {
+        const subtype = (message as { subtype?: string }).subtype
+        if (
+          (message.type as string) === 'result' ||
+          ((message.type as string) === 'system' && subtype === 'init')
+        ) {
+          const echoed =
+            (message.type as string) === 'result'
+              ? { ...message, result: undefined }
+              : message
+          writeToStdout(ndjsonSafeStringify(echoed) + '\n')
+        } else if (
+          (message.type as string) === 'user' ||
+          (message.type as string) === 'assistant'
+        ) {
+          writeToStdout(
+            ndjsonSafeStringify({ type: message.type, subtype }) + '\n',
+          )
+        }
+      } catch {}
     }
     if (this.ccrClient) {
       await this.ccrClient.writeEvent(message)

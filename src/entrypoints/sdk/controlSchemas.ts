@@ -833,10 +833,10 @@ export const SDKControlSubmitFeedbackRequestSchema = lazySchema(() =>
       subtype: z.literal('submit_feedback'),
       description: z.string(),
       surface: z
-        .enum(['cli', 'ccd', 'ccr', 'sdk', 'cowork'])
+        .enum(['cli', 'ccd', 'ccr', 'ide', 'sdk', 'cowork'])
         .optional()
         .describe(
-          "Where the feedback flow was initiated. Stamped into the POST body and tengu_bug_report_* analytics so the triage pipeline can distinguish CCD/CCR/Cowork reports from terminal reports landing in the same claude_cli_feedback table. Defaults to 'sdk'.",
+          "Where the feedback flow was initiated. Stamped into the POST body and tengu_bug_report_* analytics so the triage pipeline can distinguish CCD/CCR/IDE/Cowork reports from terminal reports landing in the same claude_cli_feedback table. Defaults to 'sdk'.",
         ),
     })
     .describe(

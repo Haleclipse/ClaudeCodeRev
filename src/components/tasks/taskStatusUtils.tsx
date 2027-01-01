@@ -43,6 +43,7 @@ export function getTaskStatusIcon(
   }
   if (status === 'completed') return figures.tick
   if (status === 'failed' || status === 'killed') return figures.cross
+  if (status === 'paused') return figures.hamburger
   return figures.bullet
 }
 
@@ -69,6 +70,7 @@ export function getTaskStatusColor(
   if (status === 'completed') return 'success'
   if (status === 'failed') return 'error'
   if (status === 'killed') return 'warning'
+  if (status === 'paused') return 'warning'
   return 'background'
 }
 

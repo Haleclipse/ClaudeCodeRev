@@ -2094,7 +2094,14 @@ export const SDKTaskUpdatedMessageSchema = lazySchema(() =>
     patch: z
       .object({
         status: z
-          .enum(['pending', 'running', 'completed', 'failed', 'killed'])
+          .enum([
+            'pending',
+            'running',
+            'completed',
+            'failed',
+            'killed',
+            'paused',
+          ])
           .optional(),
         description: z.string().optional(),
         end_time: z.number().optional(),

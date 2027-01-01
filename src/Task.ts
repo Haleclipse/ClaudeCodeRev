@@ -20,6 +20,7 @@ export type TaskStatus =
   | 'completed'
   | 'failed'
   | 'killed'
+  | 'paused'
 
 /**
  * True when a task is in a terminal state and will not transition further.
