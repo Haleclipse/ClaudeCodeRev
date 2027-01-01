@@ -304,8 +304,9 @@ export async function exec(
   // using pwsh there would lose -NoProfile -NonInteractive (profile load
   // inside sandbox → delays, stray output, may hang on prompts). Instead:
   //   • powershellProvider.buildExecCommand (useSandbox) pre-wraps as
-  //     `pwsh -NoProfile -NonInteractive -EncodedCommand <base64>` — base64
-  //     survives the runtime's shellquote.quote() layer
+  //     `pwsh -NoProfile -NonInteractive [-ExecutionPolicy Bypass]
+  //     -EncodedCommand <base64>` — base64 survives the runtime's
+  //     shellquote.quote() layer
   //   • pass /bin/sh as the sandbox's inner shell to exec that invocation
   //   • outer spawn is also /bin/sh -c to parse the runtime's POSIX output
   // /bin/sh exists on every platform where sandbox is supported.

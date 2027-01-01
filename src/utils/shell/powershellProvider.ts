@@ -1,15 +1,30 @@
 import { mkdir } from 'fs/promises'
 import { join } from 'path'
 import { join as posixJoin } from 'path/posix'
+import { isEnvTruthy } from '../envUtils.js'
 import { getUserTempDir } from '../tempfile.js'
 import type { ShellProvider } from './shellProvider.js'
+
+/**
+ * Flags every PowerShell invocation starts with. `-ExecutionPolicy Bypass` is
+ * added unless CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY is truthy.
+ */
+function getPowerShellBaseArgs(): string[] {
+  const args = ['-NoProfile', '-NonInteractive']
+  if (
+    !isEnvTruthy(process.env.CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY)
+  ) {
+    args.push('-ExecutionPolicy', 'Bypass')
+  }
+  return args
+}
 
 /**
  * PowerShell invocation flags + command. Shared by the provider's getSpawnArgs
  * and the hook spawn path in hooks.ts so the flag set stays in one place.
  */
 export function buildPowerShellArgs(cmd: string): string[] {
-  return ['-NoProfile', '-NonInteractive', '-Command', cmd]
+  return [...getPowerShellBaseArgs(), '-Command', cmd]
 }
 
 /**
@@ -93,8 +108,7 @@ export function createPowerShellProvider(shellPath: string): ShellProvider {
       const commandString = opts.useSandbox
         ? [
             `'${shellPath.replace(/'/g, `'\\''`)}'`,
-            '-NoProfile',
-            '-NonInteractive',
+            ...getPowerShellBaseArgs(),
             '-EncodedCommand',
             encodePowerShellCommand(psCommand),
           ].join(' ')
