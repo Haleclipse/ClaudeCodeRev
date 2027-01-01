@@ -163,8 +163,6 @@ export type DispatchDefaults = {
   permissionMode?: string
   model?: string
   effort?: string
-  // `--allow-dangerously-skip-permissions`: bypass is available, not the mode
-  allowBypass?: boolean
 }
 
 // The defaults as CLI arguments
@@ -176,7 +174,6 @@ function dispatchDefaultArgs(defaults: DispatchDefaults | undefined): string[] {
     ...(defaults.permissionMode && defaults.permissionMode !== 'default'
       ? ['--permission-mode', defaults.permissionMode]
       : []),
-    ...(defaults.allowBypass ? ['--allow-dangerously-skip-permissions'] : []),
   ]
 }
 
