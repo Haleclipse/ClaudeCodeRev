@@ -76,6 +76,7 @@ import {
   type AgentColorName,
 } from '../tools/AgentTool/agentColorManager.js'
 import type { Message } from '../types/message.js'
+import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { isBgSession } from '../utils/concurrentSessions.js'
 // Side-effect import; no visible usage.
 import '../utils/config.js'
@@ -178,6 +179,14 @@ export function useReplBridge(
   // detail is not written twice until an init succeeds, the failure fuse trips,
   // or the failure auto-dismiss timer fires.
   const lastFailureDetailRef = useRef<string | undefined>(undefined)
+  // What the failure timeout turned off, kept to reattach when Remote Control
+  // is turned on again
+  const reattachSessionIdRef = useRef<string | undefined>(undefined)
+  const reattachSequenceNumRef = useRef<number | undefined>(undefined)
+  const reattachWrittenCountRef = useRef<number | undefined>(undefined)
+  const reattachFirstUuidRef = useRef<string | undefined>(undefined)
+  const reattachOwnerSessionIdRef = useRef<string | undefined>(undefined)
+  const unregisterReattachArchiveRef = useRef<(() => void) | undefined>(undefined)
   const setAppState = useSetAppState()
   const commandsRef = useRef(commands)
   commandsRef.current = commands
@@ -369,15 +378,51 @@ export function useReplBridge(
     // The session and transcript the connection is recorded against
     const sessionId = getSessionId() as UUID
     const transcriptPath = getTranscriptPath()
+    // Dropped after a switch to another session
+    if (
+      reattachOwnerSessionIdRef.current !== undefined &&
+      reattachOwnerSessionIdRef.current !== sessionId
+    ) {
+      reattachSessionIdRef.current = undefined
+      reattachSequenceNumRef.current = undefined
+      reattachWrittenCountRef.current = undefined
+      reattachFirstUuidRef.current = undefined
+      reattachOwnerSessionIdRef.current = undefined
+      unregisterReattachArchiveRef.current?.()
+      unregisterReattachArchiveRef.current = undefined
+    }
+    // A different first message, as after /clear: nothing is reattached
+    const conversationReplaced =
+      reattachFirstUuidRef.current !== undefined &&
+      messages[0]?.uuid !== reattachFirstUuidRef.current
+    if (conversationReplaced) clearBridgeSessionCache()
+    const reattachMessageCount =
+      !conversationReplaced && reattachWrittenCountRef.current !== undefined
+        ? Math.min(reattachWrittenCountRef.current, messages.length)
+        : undefined
     // Set when the failure timeout turned Remote Control off
     let autoDisabled = false
 
-    // Auto-disable after timeout so the hook stops retrying.
+    // Auto-disable after timeout so the hook stops retrying. A connection that
+    // exists is remembered and archived at exit unless it is reattached.
     function scheduleFailureDismiss(): void {
+      const firstMessageUuid = messagesRef.current[0]?.uuid
       failureTimeoutRef.current = clock.setTimeout(() => {
         if (cancelled) return
         failureTimeoutRef.current = undefined
         lastFailureDetailRef.current = undefined
+        const handle = handleRef.current
+        if (handle) {
+          reattachSessionIdRef.current = handle.bridgeSessionId
+          reattachSequenceNumRef.current = handle.getLastSequenceNum()
+          reattachWrittenCountRef.current = lastWrittenIndexRef.current
+          reattachFirstUuidRef.current = firstMessageUuid
+          reattachOwnerSessionIdRef.current = sessionId
+          unregisterReattachArchiveRef.current?.()
+          unregisterReattachArchiveRef.current = handle.archive
+            ? registerCleanup(() => handle.archive?.())
+            : undefined
+        }
         setAppState(prev => {
           if (!prev.replBridgeError) return prev
           autoDisabled = true
@@ -385,6 +430,7 @@ export function useReplBridge(
             ...prev,
             replBridgeEnabled: false,
             replBridgeError: undefined,
+            ...(handle && { replBridgeSkipNextArchive: true }),
           }
         })
       }, BRIDGE_FAILURE_DISMISS_MS)
@@ -547,6 +593,12 @@ export function useReplBridge(
 
         const handle = await initReplBridge({
           outboundOnly,
+          reattachSessionId: conversationReplaced
+            ? undefined
+            : reattachSessionIdRef.current,
+          reattachSequenceNum: conversationReplaced
+            ? undefined
+            : reattachSequenceNumRef.current,
           tags: outboundOnly
             ? [CCR_MIRROR_TAG]
             : [explicit ? REMOTE_CONTROL_REPL_TAG : REMOTE_CONTROL_AUTO_TAG],
@@ -767,7 +819,12 @@ export function useReplBridge(
             return { ok: true }
           },
           onStateChange: handleStateChange,
-          initialMessages: messages.length > 0 ? messages : undefined,
+          initialMessages:
+            reattachMessageCount !== undefined
+              ? messages.slice(0, reattachMessageCount)
+              : messages.length > 0
+                ? messages
+                : undefined,
           getMessages: () => messagesRef.current,
           initialName: replBridgeInitialName,
           enableSessionPersistence:
@@ -809,9 +866,16 @@ export function useReplBridge(
         setReplBridgeHandle(handle)
         consecutiveFailuresRef.current = 0
         lastFailureDetailRef.current = undefined
+        reattachSessionIdRef.current = undefined
+        reattachSequenceNumRef.current = undefined
+        reattachWrittenCountRef.current = undefined
+        reattachFirstUuidRef.current = undefined
+        reattachOwnerSessionIdRef.current = undefined
+        unregisterReattachArchiveRef.current?.()
+        unregisterReattachArchiveRef.current = undefined
         // Skip initial messages in the forwarding effect — they were
         // already loaded as session events during creation.
-        lastWrittenIndexRef.current = initialMessageCount
+        lastWrittenIndexRef.current = reattachMessageCount ?? initialMessageCount
         if (isBgSession()) {
           void saveBridgeSessionId(handle.bridgeSessionId)
         } else if (!outboundOnly) {
@@ -925,25 +989,35 @@ export function useReplBridge(
       cancelled = true
       failureTimeoutRef.current?.()
       failureTimeoutRef.current = undefined
+      // Set by /update and the failure timeout: tear down without archiving the
+      // remote session
+      const skipNextArchive = store.getState().replBridgeSkipNextArchive
+      if (skipNextArchive) {
+        setAppState(prev => {
+          if (!prev.replBridgeSkipNextArchive) return prev
+          return { ...prev, replBridgeSkipNextArchive: false }
+        })
+      }
       if (handleRef.current) {
-        // Set by /update: tear down without archiving the remote session
-        const skipNextArchive = store.getState().replBridgeSkipNextArchive
-        if (skipNextArchive) {
-          setAppState(prev => {
-            if (!prev.replBridgeSkipNextArchive) return prev
-            return { ...prev, replBridgeSkipNextArchive: false }
-          })
-        }
         const turnedOff =
           !store.getState().replBridgeEnabled && !autoDisabled
         const persistentSession =
           !outboundOnly && isPersistentRemoteSessionEnabled()
         const skipArchive =
           skipNextArchive || (persistentSession && !turnedOff)
+        if (!autoDisabled) {
+          reattachSessionIdRef.current = undefined
+          reattachSequenceNumRef.current = undefined
+          reattachWrittenCountRef.current = undefined
+          reattachFirstUuidRef.current = undefined
+          reattachOwnerSessionIdRef.current = undefined
+          unregisterReattachArchiveRef.current?.()
+          unregisterReattachArchiveRef.current = undefined
+        }
         if (!outboundOnly) {
           if (turnedOff && !skipNextArchive) {
             clearBridgeSession(sessionId, transcriptPath)
-          } else if (skipNextArchive) {
+          } else if (skipNextArchive && !autoDisabled) {
             clearBridgeSessionCache()
           } else {
             saveBridgeSession(
