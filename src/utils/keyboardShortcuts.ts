@@ -8,7 +8,7 @@ export const MACOS_OPTION_META_CHARS = {
 export function isMacosOptionChar(
   char: string,
 ): char is keyof typeof MACOS_OPTION_META_CHARS {
-  return char in MACOS_OPTION_META_CHARS
+  return Object.hasOwn(MACOS_OPTION_META_CHARS, char)
 }
 
 // Special characters that macOS Option+key produces, mapped to their
@@ -22,5 +22,5 @@ export const MACOS_OPTION_SPECIAL_CHARS = {
 export function isMacosOptionHintChar(
   char: string,
 ): char is keyof typeof MACOS_OPTION_SPECIAL_CHARS {
-  return char in MACOS_OPTION_SPECIAL_CHARS
+  return Object.hasOwn(MACOS_OPTION_SPECIAL_CHARS, char)
 }
