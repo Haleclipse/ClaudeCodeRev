@@ -40,6 +40,13 @@ export const CONNECTION_ERROR_CODES = new Set([
   'FailedToOpenSocket',
 ])
 
+// What a request fails with when a pooled connection turns out to be closed
+export const STALE_CONNECTION_ERROR_CODES = new Set([
+  'ECONNRESET',
+  'EPIPE',
+  'ConnectionClosed',
+])
+
 export type ConnectionErrorDetails = {
   code: string
   message: string

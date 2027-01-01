@@ -60,7 +60,10 @@ import {
 } from '../rateLimitMocking.js'
 import { getWIFTokenCache } from '../wif/workloadIdentity.js'
 import { REPEATED_529_ERROR_MESSAGE } from './errors.js'
-import { extractConnectionErrorDetails } from './errorUtils.js'
+import {
+  extractConnectionErrorDetails,
+  STALE_CONNECTION_ERROR_CODES,
+} from './errorUtils.js'
 
 const abortError = () => new APIUserAbortError()
 
@@ -150,7 +153,7 @@ function isStaleConnectionError(error: unknown): boolean {
     return false
   }
   const details = extractConnectionErrorDetails(error)
-  return details?.code === 'ECONNRESET' || details?.code === 'EPIPE'
+  return details !== null && STALE_CONNECTION_ERROR_CODES.has(details.code)
 }
 
 export interface RetryContext {
@@ -269,7 +272,8 @@ export async function* withRetry<T>(
       // - AWS auth errors on Bedrock, Anthropic AWS and Mantle (403 or
       //   CredentialsProviderError)
       // - Vertex-specific auth errors (credential refresh failures, 401)
-      // - ECONNRESET/EPIPE: stale keep-alive socket; disable pooling and reconnect
+      // - ECONNRESET/EPIPE/ConnectionClosed: stale keep-alive socket; disable
+      //   pooling and reconnect
       const isStaleConnection = isStaleConnectionError(lastError)
       if (
         isStaleConnection &&
@@ -279,7 +283,7 @@ export async function* withRetry<T>(
         )
       ) {
         logForDebugging(
-          'Stale connection (ECONNRESET/EPIPE) — disabling keep-alive for retry',
+          'Stale connection — disabling keep-alive for retry',
         )
         disableKeepAlive()
       }
