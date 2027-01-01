@@ -1280,7 +1280,8 @@ async function getPlanModeAttachments(
   toolUseContext: ToolUseContext,
   options?: { planSlugSeed?: string },
 ): Promise<Attachment[]> {
-  if (toolUseContext.getToolPermissionContext().mode !== 'plan') {
+  const permissionMode = toolUseContext.getToolPermissionContext().mode
+  if (permissionMode !== 'plan') {
     return []
   }
 
@@ -1434,7 +1435,8 @@ async function getAutoModeAttachments(
 ): Promise<Attachment[]> {
   // Only in auto mode itself: in plan mode (classifier active or not) the auto
   // mode instructions are not attached
-  if (toolUseContext.getToolPermissionContext().mode !== 'auto') {
+  const permissionMode = toolUseContext.getToolPermissionContext().mode
+  if (permissionMode !== 'auto') {
     return []
   }
 
