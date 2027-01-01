@@ -3077,8 +3077,8 @@ async function* queryModel(
         clearStreamIdleTimers()
         clearSlowFirstByteTimer()
 
-        // Byte-level idle timeout from buildFetch's SSE body wrapper: handled
-        // like a watchdog abort.
+        // Byte-level idle timeout from buildFetch's body wrapper: handled like a
+        // watchdog abort.
         if (
           !streamIdleAborted &&
           streamingError instanceof StreamIdleTimeoutError
