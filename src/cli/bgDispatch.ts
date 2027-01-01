@@ -179,7 +179,11 @@ export async function dispatchBgSession(
       else if (code === 'ENOCONN') reason = 'enoconn'
       else if (code === 'ESTARTING') reason = 'estarting'
       else reason = 'ack-timeout'
-      detail = 'error' in ack ? ack.error : 'no ack'
+      detail = code
+        ? `${code}: ${'error' in ack ? ack.error : 'no ack'}`
+        : 'error' in ack
+          ? ack.error
+          : 'no ack'
       if (
         attempt === 2 ||
         (reason !== 'stale-short' && reason !== 'ack-timeout')

@@ -335,6 +335,7 @@ export async function startBgSupervisor(
     const roster = await readRoster()
     let adoptedCount = 0
     let deadCount = 0
+    let respawnedCount = 0
     await Promise.all(
       Object.entries(roster.workers).map(async ([short, entry]) => {
         let worker: BgWorker | null
@@ -377,13 +378,12 @@ export async function startBgSupervisor(
           workers.set(short, worker)
           watchWorker(workers, worker, onKeepAliveChange, pendingWrites, log)
           adoptedCount++
+        } else if (entry.pendingRespawn === 'upgrade') {
+          respawnedCount++
+          logEvent('tengu_bg_adopt_upgrade_respawn', {})
+          dispatch(entry.dispatch, 0, true)
         } else {
           deadCount++
-          if (entry.pendingRespawn === 'upgrade') {
-            logEvent('tengu_bg_adopt_upgrade_respawn', {})
-            dispatch(entry.dispatch, 0, true)
-            return
-          }
           void settleJob(
             short,
             'failed',
@@ -411,11 +411,18 @@ export async function startBgSupervisor(
         }
       }),
     )
-    if (adoptedCount + deadCount > 0) {
-      log(`bg adopt: adopted=${adoptedCount} dead=${deadCount}`)
-      logEvent('tengu_bg_adopt', { adopted: adoptedCount, dead: deadCount })
+    if (adoptedCount + deadCount + respawnedCount > 0) {
+      log(
+        `bg adopt: adopted=${adoptedCount} respawned=${respawnedCount} dead=${deadCount}`,
+      )
+      logEvent('tengu_bg_adopt', {
+        adopted: adoptedCount,
+        respawned: respawnedCount,
+        dead: deadCount,
+      })
       if (deadCount === 0) logFeatureOk('daemon_bg_adopt')
-      else if (adoptedCount > 0) logFeatureSad('daemon_bg_adopt', 'partial')
+      else if (adoptedCount > 0 || respawnedCount > 0)
+        logFeatureSad('daemon_bg_adopt', 'partial')
       else logFeatureBad('daemon_bg_adopt', 'all_workers_dead')
     }
     // PTY hosts can only be told apart from workers while the roster is readable

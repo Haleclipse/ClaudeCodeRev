@@ -211,7 +211,7 @@ export async function attachToSession(
           (holdScreen ? '' : leaveAltScreenSequence()),
       )
     }
-    if ('setRawMode' in stdin) stdin.setRawMode(wasRaw)
+    if ('setRawMode' in stdin && !wasRaw) stdin.setRawMode(false)
     stdin.removeListener('readable', onReadable)
     stdin.removeListener('end', onStdinEnd)
     if ('removeListener' in stdout) stdout.removeListener('resize', onResize)
