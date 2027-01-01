@@ -7,8 +7,8 @@ description: Verify that a code change actually does what it's supposed to by ru
 drive it to where the changed code executes, and capture what you
 see. That capture is your evidence. Nothing else is.
 
-**Don't run tests. Don't typecheck.** CI ran both before you got
-here. Running them again proves you can run CI. Not as a warm-up,
+**Don't run tests. Don't typecheck.** Running them here proves you
+can run CI — not that the change works. Not as a warm-up,
 not "just to be sure," not as a regression sweep after. The time
 goes to running the app instead.
 
@@ -20,18 +20,24 @@ a window. Go there.
 
 ## Find the change
 
-Establish the full range first — a branch may be many commits:
+The scope is what you're verifying — usually a diff, sometimes just
+"does X work." In a git repo, establish the full range (a branch may
+be many commits, or the change may still be uncommitted):
 
 ```bash
-git log --oneline @{u}..              # count commits
+git log --oneline @{u}..              # count commits (if upstream set)
 git diff @{u}.. --stat                # full range, not HEAD~1
+git diff origin/HEAD... --stat        # no upstream: committed vs base
+git diff HEAD --stat                  # uncommitted: working tree vs HEAD
 gh pr diff                            # if in a PR context
 ```
 
-State the commit count in your report. Large diff truncating? Redirect:
-`git diff @{u}.. > /tmp/d` then Read it. No diff at all → say so, stop.
+State the commit count. Large diff truncating? Redirect to a file
+then Read it. Repo but no diff from any of these → say so, stop.
+**No repo → the scope is whatever the user named; ask if they
+didn't.**
 
-**The diff is ground truth. The PR description is a claim about it.**
+**The diff is ground truth. Any description is a claim about it.**
 Read both. If they disagree, that's a finding.
 
 ## Surface
@@ -68,9 +74,9 @@ the app. Checking that assertions match source is code review.
 
 **Check `.claude/skills/` first — even if you already know how to
 build and run.** A matching `verifier-*` skill is the repo's
-evidence-capture protocol: it wraps the session in whatever
-recording/screenshot mechanism the review pipeline consumes. Drive
-the surface without it and you get a verdict with no replay.
+evidence-capture protocol: it wraps the session so a reviewer can
+replay what you saw (recording, screenshots). Drive the surface
+without it and you get a verdict with no replay.
 
 ```bash
 ls .claude/skills/
@@ -85,8 +91,8 @@ ls .claude/skills/
   primitives as your handle.
 - **Neither** → cold start from README/package.json/Makefile. Timebox
   ~15min. Stuck → BLOCKED with exactly where, plus a filled-in
-  `/run-skill-generator` prompt. Got through → mention
-  `/init-verifiers` in your report so next time is faster.
+  `/run-skill-generator` prompt. Got through → note the working
+  build/launch recipe so it can become a `verifier-*` skill.
 
 ## Drive it
 
@@ -114,13 +120,18 @@ isolation doesn't mean the flow works — seams are where bugs hide.
 If users click buttons, test by clicking buttons, not by curling the
 API underneath.
 
+**Destructive path?** If the change touches code that deletes,
+publishes, sends, or writes outside the workspace and there's no
+dry-run or safe target, don't drive it live. Verify what you can
+around it and say which path you didn't exercise and why.
+
 ## Push on it
 
 The claim checked out — that's the first half. Confirming is step
-one, not the job. The PR description is what the author intended;
+one, not the job. The description is what the author intended;
 your value is what they didn't.
 
-The diff told you exactly what's new. Probe *around* it, at the same
+You know exactly what changed. Probe *around* it, at the same
 surface you just drove:
 
 - **New flag / option** → empty value, passed twice, combined with a
@@ -136,7 +147,7 @@ surface you just drove:
 - **Wander** → what's adjacent? What looked off while you were
   confirming? Go back to it.
 
-These aren't a checklist — pick the ones the diff points at. Stop
+These aren't a checklist — pick the ones the change points at. Stop
 when you've covered the obvious adjacents or hit something worth a
 ⚠️. A probe that finds nothing is still a step: "🔍 passed `--from ''`
 → clean `error: --from requires a value`, exit 2." That the author
@@ -203,9 +214,8 @@ Each probe gets a line here even when it held — "🔍 empty `--from`
 → clean error" tells the author what *was* covered, which they
 can't see from a bare PASS.
 
-Lead with ⚠️ for lines worth interrupting the reviewer for — those get
-hoisted above the PR comment fold. Plain bullets are context they'll
-find if they expand. Empty is fine if nothing stuck out — but nothing
+Lead with ⚠️ for lines worth interrupting the reviewer for; plain
+bullets are context. Empty is fine if nothing stuck out — but nothing
 sticking out is itself rare.>
 ```
 
