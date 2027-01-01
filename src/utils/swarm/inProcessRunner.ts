@@ -192,11 +192,11 @@ function createInProcessCanUseTool(
       return { behavior: 'ask', message: SUBAGENT_REJECT_MESSAGE }
     }
 
-    const appState = toolUseContext.getAppState()
+    const toolPermissionContext = toolUseContext.getToolPermissionContext()
 
     const description = await (tool as Tool).description(input as never, {
       isNonInteractiveSession: toolUseContext.options.isNonInteractiveSession,
-      toolPermissionContext: appState.toolPermissionContext,
+      toolPermissionContext,
       tools: toolUseContext.options.tools,
     })
 
@@ -218,8 +218,8 @@ function createInProcessCanUseTool(
         permissionResult: result,
         assistantMessage,
         theme: 'dark',
+        toolPermissionContext,
         workerBadge,
-        toolPermissionContext: appState.toolPermissionContext,
       })
       const permissionStartMs = Date.now()
       const dialogController = new AbortController()
@@ -273,9 +273,8 @@ function createInProcessCanUseTool(
               const setToolPermissionContext =
                 getLeaderSetToolPermissionContext()
               if (setToolPermissionContext) {
-                const currentAppState = toolUseContext.getAppState()
                 const updatedContext = applyPermissionUpdates(
-                  currentAppState.toolPermissionContext,
+                  toolUseContext.getToolPermissionContext(),
                   permissionUpdates,
                 )
                 // Preserve the leader's mode to prevent workers'

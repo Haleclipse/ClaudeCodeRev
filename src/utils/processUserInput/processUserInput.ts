@@ -161,8 +161,6 @@ export async function processUserInput({
 
   queryCheckpoint('query_process_user_input_base_start')
 
-  const appState = context.getAppState()
-
   const result = await processUserInputBase(
     input,
     mode,
@@ -175,7 +173,7 @@ export async function processUserInput({
     isAlreadyProcessing,
     querySource,
     canUseTool,
-    appState.toolPermissionContext.mode,
+    context.getToolPermissionContext().mode,
     skipSlashCommands,
     bridgeOrigin,
     isMeta,
@@ -196,7 +194,7 @@ export async function processUserInput({
 
   for await (const hookResult of executeUserPromptSubmitHooks(
     inputMessage,
-    appState.toolPermissionContext.mode,
+    context.getToolPermissionContext().mode,
     context,
   )) {
     // We only care about the result

@@ -22,6 +22,7 @@ import {
   logFeatureOk,
 } from '../../services/analytics/featureHealth.js'
 import type { AppState } from '../../state/AppStateStore.js'
+import type { ToolPermissionContext } from '../../Tool.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
 import type {
   InProcessTeammateTaskState,
@@ -51,6 +52,7 @@ type SetAppStateFn = (updater: (prev: AppState) => AppState) => void
 export type SpawnContext = {
   taskRegistry: TaskRegistry
   getAppState: () => AppState
+  getToolPermissionContext: () => ToolPermissionContext
   toolUseId?: string
 }
 
@@ -185,7 +187,7 @@ export async function spawnInProcessTeammate(
       spinnerVerb: sample(getSpinnerVerbs()),
       pastTenseVerb: sample(getTurnCompletionVerbs()),
       permissionMode: teammatePermissionMode(
-        context.getAppState().toolPermissionContext.mode,
+        context.getToolPermissionContext().mode,
         planModeRequired,
       ),
       isIdle: false,
