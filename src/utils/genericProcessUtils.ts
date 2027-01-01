@@ -184,6 +184,14 @@ export async function isSameProcessStart(
 
 let currentProcessStartToken: string | undefined
 
+// How long a start time read by getProcessStartTime() is reused
+const PROCESS_START_TIME_TTL_MS = 60_000
+// The latest ps read per PID
+const processStartTimeReads = new Map<
+  number,
+  { at: number; p: Promise<string | undefined> }
+>()
+
 /** Start time of the current process, read on first use. */
 export function getCurrentProcessStartToken(): string | undefined {
   return (currentProcessStartToken ??= getProcessStartTokenSync(process.pid))
@@ -198,13 +206,32 @@ export async function getCurrentProcessStartTokenAsync(): Promise<
 
 /**
  * Gets the start time of a process as printed by `ps -o lstart=` (C locale,
- * UTC)
+ * UTC). A read is shared with later calls for the same PID for 60s; a read
+ * that yields nothing is dropped.
  * @param pid - The process ID
+ * @param options.skipCache - Run ps even when a recent read is cached
  * @returns The start time string, or undefined if it cannot be read
  */
 export async function getProcessStartTime(
   pid: number,
+  options?: { skipCache?: boolean },
 ): Promise<string | undefined> {
+  const now = Date.now()
+  if (!options?.skipCache) {
+    const cached = processStartTimeReads.get(pid)
+    if (cached && now - cached.at < PROCESS_START_TIME_TTL_MS) return cached.p
+  }
+  const read = queryProcessStartTime(pid)
+  const entry = { at: now, p: read }
+  processStartTimeReads.set(pid, entry)
+  const startTime = await read
+  if (startTime === undefined && processStartTimeReads.get(pid) === entry) {
+    processStartTimeReads.delete(pid)
+  }
+  return startTime
+}
+
+async function queryProcessStartTime(pid: number): Promise<string | undefined> {
   try {
     const result = await execFileNoThrowWithCwd(
       'ps',
