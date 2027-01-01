@@ -44,8 +44,10 @@ function AutofixPrWithNotice({
   context: LocalJSXCommandContext
   args: string
 }): React.ReactNode {
+  // Always false: gated, contents not visible. The initial state depends on it
+  const skipNotice = !!(0 as number) && args.length > 0
   const [showNotice, setShowNotice] = useState(
-    () => !getGlobalConfig().hasSeenAutofixPrChatOpsNotice,
+    () => !skipNotice && !getGlobalConfig().hasSeenAutofixPrChatOpsNotice,
   )
   if (!showNotice) {
     return <AutofixPrDialog onDone={onDone} context={context} args={args} />
