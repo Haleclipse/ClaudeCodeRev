@@ -3,8 +3,8 @@
  */
 
 import { randomUUID } from 'crypto'
-import { appendFile, mkdir } from 'fs/promises'
 import { join } from 'path'
+import { getConfigFs } from './configFs.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
 
 // null once initialization found logging disabled
@@ -21,8 +21,8 @@ function initSdkDebugLog(): Promise<void> {
   const debugDir = join(getClaudeConfigHomeDir(), 'debug')
   debugLogPath = join(debugDir, `sdk-${randomUUID()}.txt`)
   process.stderr.write(`SDK debug logs: ${debugLogPath}\n`)
-  initPromise = mkdir(debugDir, { recursive: true })
-    .then(() => {})
+  initPromise = getConfigFs()
+    .mkdir(debugDir)
     .catch(() => {})
   return initPromise
 }
@@ -38,6 +38,8 @@ export function logForSdkDebugging(message: string): void {
   const timestamp = new Date().toISOString()
   const line = `${timestamp} ${message}\n`
   void initSdkDebugLog().then(() => {
-    if (debugLogPath) void appendFile(debugLogPath, line).catch(() => {})
+    if (debugLogPath) {
+      void getConfigFs().append(debugLogPath, line).catch(() => {})
+    }
   })
 }

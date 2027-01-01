@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
-import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
+import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { isENOENT } from './errors.js'
@@ -39,13 +39,14 @@ export async function storePastedText(
   content: string,
 ): Promise<void> {
   try {
+    const configFs = getConfigFs()
     const dir = getPasteStoreDir()
-    await mkdir(dir, { recursive: true })
+    await configFs.mkdir(dir)
 
     const pastePath = getPastePath(hash)
 
     // Content-addressable: same hash = same content, so overwriting is safe
-    await writeFile(pastePath, content, { encoding: 'utf8', mode: 0o600 })
+    await configFs.write(pastePath, content, 0o600)
     logForDebugging(`Stored paste ${hash} to ${pastePath}`)
   } catch (error) {
     logForDebugging(`Failed to store paste: ${error}`)
@@ -59,7 +60,7 @@ export async function storePastedText(
 export async function retrievePastedText(hash: string): Promise<string | null> {
   try {
     const pastePath = getPastePath(hash)
-    return await readFile(pastePath, { encoding: 'utf8' })
+    return await getConfigFs().read(pastePath)
   } catch (error) {
     // ENOENT is expected when paste doesn't exist
     if (!isENOENT(error)) {
@@ -74,11 +75,12 @@ export async function retrievePastedText(hash: string): Promise<string | null> {
  * This is a simple time-based cleanup - removes files older than cutoffDate.
  */
 export async function cleanupOldPastes(cutoffDate: Date): Promise<void> {
+  const configFs = getConfigFs()
   const pasteDir = getPasteStoreDir()
 
   let files
   try {
-    files = await readdir(pasteDir)
+    files = await configFs.list(pasteDir)
   } catch {
     // Directory doesn't exist or can't be read - nothing to clean up
     return
@@ -92,9 +94,8 @@ export async function cleanupOldPastes(cutoffDate: Date): Promise<void> {
 
     const filePath = join(pasteDir, file)
     try {
-      const stats = await stat(filePath)
-      if (stats.mtimeMs < cutoffTime) {
-        await unlink(filePath)
+      if ((await configFs.stat(filePath)).mtimeMs < cutoffTime) {
+        await configFs.delete(filePath)
         logForDebugging(`Cleaned up old paste: ${filePath}`)
       }
     } catch {

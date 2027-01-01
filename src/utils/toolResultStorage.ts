@@ -3,7 +3,6 @@
  */
 
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
-import { mkdir, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
 import {
@@ -16,6 +15,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growt
 import { logEvent } from '../services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../services/analytics/metadata.js'
 import type { Message } from '../types/message.js'
+import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { getErrnoCode, toError } from './errors.js'
 import { formatFileSize } from './format.js'
@@ -121,7 +121,7 @@ export function getToolResultPath(id: string, isJson: boolean): string {
  */
 export async function ensureToolResultsDir(): Promise<void> {
   try {
-    await mkdir(getToolResultsDir(), { recursive: true })
+    await getConfigFs().mkdir(getToolResultsDir())
   } catch {
     // Directory may already exist
   }
@@ -159,7 +159,7 @@ export async function persistToolResult(
   // the same content on every API turn when microcompact replays the
   // original messages. Use 'wx' instead of a stat-then-write race.
   try {
-    await writeFile(filepath, contentStr, { encoding: 'utf-8', flag: 'wx' })
+    await getConfigFs().writeExclusive(filepath, contentStr)
     logForDebugging(
       `Persisted tool result to ${filepath} (${formatFileSize(contentStr.length)})`,
     )

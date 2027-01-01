@@ -1,4 +1,3 @@
-import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
@@ -8,6 +7,7 @@ import {
 import type { MCPResultType } from '../services/mcp/client.js'
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
 import { getDefaultFileReadingLimits } from '../tools/FileReadTool/limits.js'
+import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { toError } from './errors.js'
 import { formatFileSize } from './format.js'
@@ -250,7 +250,7 @@ export async function persistBinaryContent(
   const filepath = join(getToolResultsDir(), `${persistId}.${ext}`)
 
   try {
-    await writeFile(filepath, bytes)
+    await getConfigFs().writeBytes(filepath, bytes)
   } catch (error) {
     const err = toError(error)
     logForDebugging(

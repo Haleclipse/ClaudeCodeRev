@@ -1,4 +1,3 @@
-import { appendFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getProjectRoot, getSessionId } from './bootstrap/state.js'
 import {
@@ -7,6 +6,7 @@ import {
 } from './services/analytics/featureHealth.js'
 import { registerCleanup } from './utils/cleanupRegistry.js'
 import type { HistoryEntry, PastedContent } from './utils/config.js'
+import { getConfigFs } from './utils/configFs.js'
 import { logForDebugging } from './utils/debug.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './utils/envUtils.js'
 import { getErrnoCode } from './utils/errors.js'
@@ -351,11 +351,7 @@ async function immediateFlushHistory(): Promise<void> {
     const historyPath = join(getClaudeConfigHomeDir(), 'history.jsonl')
 
     // Ensure the file exists before acquiring lock (append mode creates if missing)
-    await writeFile(historyPath, '', {
-      encoding: 'utf8',
-      mode: 0o600,
-      flag: 'a',
-    })
+    await getConfigFs().append(historyPath, '', 0o600)
 
     release = await lock(historyPath, {
       stale: 10000,
@@ -371,7 +367,7 @@ async function immediateFlushHistory(): Promise<void> {
     const jsonLines = pendingEntries.map(entry => jsonStringify(entry) + '\n')
     pendingEntries = []
 
-    await appendFile(historyPath, jsonLines.join(''), { mode: 0o600 })
+    await getConfigFs().append(historyPath, jsonLines.join(''), 0o600)
     logFeatureOk('history_save')
   } catch (error) {
     logForDebugging(`Failed to write prompt history: ${error}`)

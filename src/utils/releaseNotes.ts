@@ -1,9 +1,9 @@
 import axios from 'axios'
-import { mkdir, readFile, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import { coerce } from 'semver'
 import { getIsNonInteractiveSession } from '../bootstrap/state.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
+import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { toError } from './errors.js'
@@ -64,11 +64,9 @@ export async function migrateChangelogFromConfig(): Promise<void> {
 
   // If cache file doesn't exist, create it from old config
   try {
-    await mkdir(dirname(cachePath), { recursive: true })
-    await writeFile(cachePath, config.cachedChangelog, {
-      encoding: 'utf-8',
-      flag: 'wx', // Write only if file doesn't exist
-    })
+    await getConfigFs().mkdir(dirname(cachePath))
+    // Write only if file doesn't exist
+    await getConfigFs().writeExclusive(cachePath, config.cachedChangelog)
   } catch {
     // File already exists, which is fine - skip silently
   }
@@ -106,10 +104,10 @@ export async function fetchAndStoreChangelog(): Promise<void> {
     const cachePath = getChangelogCachePath()
 
     // Ensure cache directory exists
-    await mkdir(dirname(cachePath), { recursive: true })
+    await getConfigFs().mkdir(dirname(cachePath))
 
     // Write changelog to cache file
-    await writeFile(cachePath, changelogContent, { encoding: 'utf-8' })
+    await getConfigFs().write(cachePath, changelogContent)
     changelogMemoryCache = changelogContent
 
     // Update timestamp in config
@@ -132,7 +130,7 @@ export async function getStoredChangelog(): Promise<string> {
   }
   const cachePath = getChangelogCachePath()
   try {
-    const content = await readFile(cachePath, 'utf-8')
+    const content = await getConfigFs().read(cachePath)
     changelogMemoryCache = content
     return content
   } catch {

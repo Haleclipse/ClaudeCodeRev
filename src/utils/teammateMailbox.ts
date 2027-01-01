@@ -7,7 +7,6 @@
  * Note: Inboxes are keyed by agent name within a team.
  */
 
-import { mkdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod/v4'
 import { TEAMMATE_MESSAGE_TAG } from '../constants/xml.js'
@@ -16,6 +15,7 @@ import { SEND_MESSAGE_TOOL_NAME } from '../tools/SendMessageTool/constants.js'
 import type { Message } from '../types/message.js'
 import { generateRequestId } from './agentId.js'
 import { count } from './array.js'
+import { getConfigFs } from './configFs.js'
 import { logForDebugging } from './debug.js'
 import { getTeamsDir } from './envUtils.js'
 import { getErrnoCode } from './errors.js'
@@ -74,7 +74,7 @@ async function ensureInboxDir(teamName?: string): Promise<void> {
   const team = teamName || getTeamName() || 'default'
   const safeTeam = sanitizePathComponent(team)
   const inboxDir = join(getTeamsDir(), safeTeam, 'inboxes')
-  await mkdir(inboxDir, { recursive: true })
+  await getConfigFs().mkdir(inboxDir)
   logForDebugging(`[TeammateMailbox] Ensured inbox directory: ${inboxDir}`)
 }
 
@@ -91,7 +91,7 @@ export async function readMailbox(
   logForDebugging(`[TeammateMailbox] readMailbox: path=${inboxPath}`)
 
   try {
-    const content = await readFile(inboxPath, 'utf-8')
+    const content = await getConfigFs().read(inboxPath)
     const messages = jsonParse(content) as TeammateMessage[]
     logForDebugging(
       `[TeammateMailbox] readMailbox: read ${messages.length} message(s)`,
@@ -149,7 +149,7 @@ export async function writeToMailbox(
 
   // Ensure the inbox file exists before locking (proper-lockfile requires the file to exist)
   try {
-    await writeFile(inboxPath, '[]', { encoding: 'utf-8', flag: 'wx' })
+    await getConfigFs().writeExclusive(inboxPath, '[]')
     logForDebugging(`[TeammateMailbox] writeToMailbox: created new inbox file`)
   } catch (error) {
     const code = getErrnoCode(error)
@@ -179,7 +179,7 @@ export async function writeToMailbox(
 
     messages.push(newMessage)
 
-    await writeFile(inboxPath, jsonStringify(messages, null, 2), 'utf-8')
+    await getConfigFs().write(inboxPath, jsonStringify(messages, null, 2))
     logForDebugging(
       `[TeammateMailbox] Wrote message to ${recipientName}'s inbox from ${message.from}`,
     )
@@ -246,7 +246,7 @@ export async function markMessageAsReadByIndex(
 
     messages[messageIndex] = { ...message, read: true }
 
-    await writeFile(inboxPath, jsonStringify(messages, null, 2), 'utf-8')
+    await getConfigFs().write(inboxPath, jsonStringify(messages, null, 2))
     logForDebugging(
       `[TeammateMailbox] markMessageAsReadByIndex: marked message at index ${messageIndex} as read`,
     )
@@ -319,7 +319,7 @@ export async function markMessagesAsRead(
     // messages comes from jsonParse — fresh, unshared objects safe to mutate
     for (const m of messages) m.read = true
 
-    await writeFile(inboxPath, jsonStringify(messages, null, 2), 'utf-8')
+    await getConfigFs().write(inboxPath, jsonStringify(messages, null, 2))
     logForDebugging(
       `[TeammateMailbox] markMessagesAsRead: WROTE ${unreadCount} message(s) as read to ${inboxPath}`,
     )
@@ -363,7 +363,7 @@ export async function clearMailbox(
       lockfilePath: lockFilePath,
       ...LOCK_OPTIONS,
     })
-    await writeFile(inboxPath, '[]', { encoding: 'utf-8' })
+    await getConfigFs().write(inboxPath, '[]')
     logForDebugging(`[TeammateMailbox] Cleared inbox for ${agentName}`)
   } catch (error) {
     const code = getErrnoCode(error)
@@ -1133,7 +1133,10 @@ export async function markMessagesAsReadByPredicate(
       !m.read && predicate(m) ? { ...m, read: true } : m,
     )
 
-    await writeFile(inboxPath, jsonStringify(updatedMessages, null, 2), 'utf-8')
+    await getConfigFs().write(
+      inboxPath,
+      jsonStringify(updatedMessages, null, 2),
+    )
   } catch (error) {
     const code = getErrnoCode(error)
     if (code === 'ENOENT') {

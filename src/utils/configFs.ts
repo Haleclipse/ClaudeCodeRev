@@ -1,5 +1,13 @@
 import { AsyncLocalStorage } from 'async_hooks'
-import { mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
+import {
+  appendFile,
+  mkdir,
+  readdir,
+  readFile,
+  stat,
+  unlink,
+  writeFile,
+} from 'fs/promises'
 import { atomicWriteFile } from './atomicWrite.js'
 import { getErrnoCode } from './errors.js'
 
@@ -16,8 +24,8 @@ export class ConfigFs {
     return readFile(path)
   }
 
-  write(path: string, content: string): Promise<void> {
-    return writeFile(path, content, 'utf8')
+  write(path: string, content: string, mode?: number): Promise<void> {
+    return writeFile(path, content, { encoding: 'utf8', mode })
   }
 
   async mkdir(path: string): Promise<void> {
@@ -38,6 +46,33 @@ export class ConfigFs {
 
   list(path: string): Promise<string[]> {
     return readdir(path)
+  }
+
+  append(path: string, content: string, mode?: number): Promise<void> {
+    return appendFile(path, content, { encoding: 'utf8', mode })
+  }
+
+  // Fails with EEXIST when the file already exists
+  writeExclusive(path: string, content: string): Promise<void> {
+    return writeFile(path, content, { encoding: 'utf8', flag: 'wx' })
+  }
+
+  writeBytes(path: string, content: Buffer | Uint8Array): Promise<void> {
+    return writeFile(path, content)
+  }
+
+  async stat(path: string): Promise<{ mtimeMs: number }> {
+    return { mtimeMs: (await stat(path)).mtimeMs }
+  }
+
+  async listEntries(
+    path: string,
+  ): Promise<{ name: string; isDirectory: boolean; isFile: boolean }[]> {
+    return (await readdir(path, { withFileTypes: true })).map(entry => ({
+      name: entry.name,
+      isDirectory: entry.isDirectory(),
+      isFile: entry.isFile(),
+    }))
   }
 }
 
