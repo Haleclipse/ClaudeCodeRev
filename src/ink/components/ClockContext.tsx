@@ -3,7 +3,10 @@ import { FRAME_INTERVAL_MS } from '../constants.js'
 import { useTerminalFocus } from '../hooks/use-terminal-focus.js'
 
 export type Clock = {
-  subscribe: (onChange: () => void, keepAlive: boolean) => () => void
+  /** Subscribes and keeps the clock running. */
+  subscribeKeepAlive: (onChange: () => void) => () => void
+  /** Subscribes to ticks that other subscribers keep coming. */
+  subscribeFollower: (onChange: () => void) => () => void
   now: () => number
   setTickInterval: (ms: number) => void
   /** setTimeout that returns its own cancel function. */
@@ -14,13 +17,13 @@ export function createClock(tickIntervalMs: number): Clock {
   const subscribers = new Map<() => void, boolean>()
   let interval: ReturnType<typeof setInterval> | null = null
   let currentTickIntervalMs = tickIntervalMs
-  let startTime = 0
+  const startTime = performance.now()
   // Snapshot of the current tick's time, ensuring all subscribers in the same
   // tick see the same value (keeps animations synchronized)
   let tickTime = 0
 
   function tick(): void {
-    tickTime = Date.now() - startTime
+    tickTime = performance.now() - startTime
     for (const onChange of subscribers.keys()) {
       onChange()
     }
@@ -34,9 +37,6 @@ export function createClock(tickIntervalMs: number): Clock {
         clearInterval(interval)
         interval = null
       }
-      if (startTime === 0) {
-        startTime = Date.now()
-      }
       interval = setInterval(tick, currentTickIntervalMs)
     } else if (interval) {
       clearInterval(interval)
@@ -44,20 +44,25 @@ export function createClock(tickIntervalMs: number): Clock {
     }
   }
 
-  return {
-    subscribe(onChange, keepAlive) {
-      subscribers.set(onChange, keepAlive)
+  function subscribe(onChange: () => void, keepAlive: boolean): () => void {
+    subscribers.set(onChange, keepAlive)
+    updateInterval()
+    return () => {
+      subscribers.delete(onChange)
       updateInterval()
-      return () => {
-        subscribers.delete(onChange)
-        updateInterval()
-      }
+    }
+  }
+
+  return {
+    subscribeKeepAlive(onChange) {
+      return subscribe(onChange, true)
+    },
+
+    subscribeFollower(onChange) {
+      return subscribe(onChange, false)
     },
 
     now() {
-      if (startTime === 0) {
-        startTime = Date.now()
-      }
       // When the clock interval is running, return the synchronized tickTime
       // so all subscribers in the same tick see the same value.
       // When paused (no keepAlive subscribers), return real-time to avoid
@@ -65,7 +70,7 @@ export function createClock(tickIntervalMs: number): Clock {
       if (interval && tickTime) {
         return tickTime
       }
-      return Date.now() - startTime
+      return performance.now() - startTime
     },
 
     setTickInterval(ms) {

@@ -27,7 +27,7 @@ export function useAnimationTimer(intervalMs: number): number {
       }
     }
 
-    return clock.subscribe(onChange, false)
+    return clock.subscribeFollower(onChange)
   }, [clock, intervalMs])
 
   return time
@@ -36,8 +36,8 @@ export function useAnimationTimer(intervalMs: number): number {
 /**
  * Interval hook backed by the shared Clock.
  *
- * Unlike `useInterval` from `usehooks-ts`, this schedules each tick through
- * the clock's `setTimeout`, re-arming after the callback returns (or throws).
+ * Each tick is scheduled through the clock's `setTimeout`, re-arming after the
+ * callback returns (or throws).
  * Pass `null` for intervalMs to pause.
  */
 export function useInterval(

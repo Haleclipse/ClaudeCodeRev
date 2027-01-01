@@ -1,6 +1,5 @@
 import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { useInterval } from 'usehooks-ts'
 import type { CommandResultDisplay } from '../../commands.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { ErrorText } from '../../components/design-system/ErrorText.js'
@@ -16,6 +15,7 @@ import ScrollBox, {
   type ScrollBoxHandle,
 } from '../../ink/components/ScrollBox.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import { useInterval } from '../../ink/hooks/use-interval.js'
 import { Box, Text } from '../../ink.js'
 import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import { isForkSubagentEnabled } from '../../tools/AgentTool/forkSubagent.js'
