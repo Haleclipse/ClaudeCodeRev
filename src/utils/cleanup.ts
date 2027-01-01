@@ -599,6 +599,18 @@ function cleanupOldShellSnapshots(): Promise<CleanupResult> {
   )
 }
 
+// Reports, facets and session metadata under <config home>/usage-data past the
+// cutoff; directories are left in place
+async function cleanupInsightsCacheFiles(): Promise<CleanupResult> {
+  const usageDir = join(getClaudeConfigHomeDir(), 'usage-data')
+  const [reports, facets, sessionMeta] = await Promise.all([
+    cleanupSingleDirectory(usageDir, '.html', false),
+    cleanupSingleDirectory(join(usageDir, 'facets'), '.json'),
+    cleanupSingleDirectory(join(usageDir, 'session-meta'), '.json'),
+  ])
+  return addCleanupResults(addCleanupResults(reports, facets), sessionMeta)
+}
+
 // State of background jobs and of the daemon past the cutoff: records of
 // settled sessions, dispatch files, job directories, logs, the roster and the
 // drafts of the agents view
@@ -965,6 +977,7 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldFeedbackBundles()
   await cleanupOldDumpPrompts()
   await cleanupOldShellSnapshots()
+  await cleanupInsightsCacheFiles()
   await cleanupOldDaemonJobFiles()
   await cleanupOldBackups()
   await cleanupOldHfiAuthFile()

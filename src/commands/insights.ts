@@ -3020,8 +3020,17 @@ export async function generateUsageReport(options?: {
     // Directory may already exist
   }
 
-  const htmlPath = join(getDataDir(), 'report.html')
+  // Each run keeps a timestamped copy (local time); report.html is the latest
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  const htmlPath = join(getDataDir(), `report-${timestamp}.html`)
+  const latestPath = join(getDataDir(), 'report.html')
   await writeFile(htmlPath, htmlReport, {
+    encoding: 'utf-8',
+    mode: 0o600,
+  })
+  await writeFile(latestPath, htmlReport, {
     encoding: 'utf-8',
     mode: 0o600,
   })
