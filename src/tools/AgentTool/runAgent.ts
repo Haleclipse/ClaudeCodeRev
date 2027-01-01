@@ -398,8 +398,8 @@ export async function* runAgent({
 }): AsyncGenerator<Message, void> {
   // Track subagent usage for feature discovery
 
-  const appState = toolUseContext.getAppState()
-  const permissionMode = appState.toolPermissionContext.mode
+  const parentPermissionContext = toolUseContext.getToolPermissionContext()
+  const permissionMode = parentPermissionContext.mode
 
   const resolvedAgentModel = getAgentModel(
     agentDefinition.model,
@@ -601,7 +601,7 @@ export async function* runAgent({
       : resolvedTools
 
   const additionalWorkingDirectories = Array.from(
-    appState.toolPermissionContext.additionalWorkingDirectories.keys(),
+    parentPermissionContext.additionalWorkingDirectories.keys(),
   )
 
   const baseSystemPrompt = override?.systemPrompt

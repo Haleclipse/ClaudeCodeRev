@@ -64,8 +64,9 @@ export async function resumeAgentBackground({
 }): Promise<ResumeAgentResult> {
   const startTime = Date.now()
   const appState = toolUseContext.getAppState()
+  const toolPermissionContext = toolUseContext.getToolPermissionContext()
   const { taskRegistry } = toolUseContext
-  const permissionMode = appState.toolPermissionContext.mode
+  const permissionMode = toolPermissionContext.mode
 
   const [transcript, meta] = await Promise.all([
     getAgentTranscript(asAgentId(agentId)),
@@ -134,7 +135,7 @@ export async function resumeAgentBackground({
           )
         : undefined
       const additionalWorkingDirectories = Array.from(
-        appState.toolPermissionContext.additionalWorkingDirectories.keys(),
+        toolPermissionContext.additionalWorkingDirectories.keys(),
       )
       const defaultSystemPrompt = await getSystemPrompt(
         toolUseContext.options.tools,
@@ -166,7 +167,7 @@ export async function resumeAgentBackground({
   )
 
   const workerPermissionContext = {
-    ...appState.toolPermissionContext,
+    ...toolPermissionContext,
     mode: selectedAgent.permissionMode ?? 'acceptEdits',
   }
   const parentMcpTools = toolUseContext.options.tools.filter(isMcpTool)

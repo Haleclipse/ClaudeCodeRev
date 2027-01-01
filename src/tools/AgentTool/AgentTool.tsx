@@ -424,7 +424,8 @@ export const AgentTool = buildTool({
 
     // Get app state for permission mode and agent filtering
     const appState = toolUseContext.getAppState()
-    const permissionMode = appState.toolPermissionContext.mode
+    const toolPermissionContext = toolUseContext.getToolPermissionContext()
+    const permissionMode = toolPermissionContext.mode
     const { taskRegistry } = toolUseContext
 
     // Check if user is trying to use agent teams without access
@@ -530,7 +531,7 @@ export const AgentTool = buildTool({
         allowedAgentTypes
           ? allAgents.filter(a => allowedAgentTypes.includes(a.agentType))
           : allAgents,
-        appState.toolPermissionContext,
+        toolPermissionContext,
         AGENT_TOOL_NAME,
       )
 
@@ -586,7 +587,7 @@ export const AgentTool = buildTool({
           } else {
             const agentType = match.agentType
             const denyRule = getDenyRuleForAgent(
-              appState.toolPermissionContext,
+              toolPermissionContext,
               AGENT_TOOL_NAME,
               agentType,
             )
@@ -826,7 +827,7 @@ export const AgentTool = buildTool({
             )
           : undefined
         const additionalWorkingDirectories = Array.from(
-          appState.toolPermissionContext.additionalWorkingDirectories.keys(),
+          toolPermissionContext.additionalWorkingDirectories.keys(),
         )
         const defaultSystemPrompt = await getSystemPrompt(
           toolUseContext.options.tools,
@@ -845,7 +846,7 @@ export const AgentTool = buildTool({
     } else {
       try {
         const additionalWorkingDirectories = Array.from(
-          appState.toolPermissionContext.additionalWorkingDirectories.keys(),
+          toolPermissionContext.additionalWorkingDirectories.keys(),
         )
 
         // Log agent memory loaded event for subagents
@@ -923,7 +924,7 @@ export const AgentTool = buildTool({
     // restrictions. This is computed here so that runAgent doesn't need to
     // import from tools.ts (which would create a circular dependency).
     const workerPermissionContext = {
-      ...appState.toolPermissionContext,
+      ...toolPermissionContext,
       mode: selectedAgent.permissionMode ?? 'acceptEdits',
     }
     const latestAppState = toolUseContext.getAppState()
@@ -1037,14 +1038,16 @@ export const AgentTool = buildTool({
       }
       if (headCommit) {
         const changed = await hasWorktreeChanges(worktreePath, headCommit)
-        if (!changed) {
-          await removeAgentWorktree(
+        if (
+          !changed &&
+          (await removeAgentWorktree(
             worktreePath,
             worktreeBranch,
             gitRoot,
             false,
             'agent_tool',
-          )
+          ))
+        ) {
           // Clear worktreePath from metadata so resume doesn't try to use
           // a deleted directory. Fire-and-forget to match runAgent's
           // writeAgentMetadata handling.
@@ -1059,7 +1062,7 @@ export const AgentTool = buildTool({
           return {}
         }
       }
-      logForDebugging(`Agent worktree has changes, keeping: ${worktreePath}`)
+      logForDebugging(`Agent worktree kept at: ${worktreePath}`)
       return { worktreePath, worktreeBranch }
     }
 
@@ -1845,14 +1848,12 @@ export const AgentTool = buildTool({
     return input?.description ?? 'Running task'
   },
   async checkPermissions(input, context): Promise<PermissionResult> {
-    const appState = context.getAppState()
-
     // Only route through auto mode classifier when in auto mode
     // In all other modes, auto-approve sub-agent generation
     // Note: "external" === 'ant' guard enables dead code elimination for external builds
     if (
       "external" === 'ant' &&
-      appState.toolPermissionContext.mode === 'auto'
+      context.getToolPermissionContext().mode === 'auto'
     ) {
       return {
         behavior: 'passthrough',
