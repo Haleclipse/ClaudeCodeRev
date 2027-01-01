@@ -10,7 +10,6 @@
  */
 
 import { logEvent } from '../../services/analytics/index.js'
-import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
 import { withDiagnosticsTiming } from '../diagLogs.js'
 import { getFsImplementation } from '../fsOperations.js'
@@ -24,7 +23,6 @@ import { detectAndUninstallDelistedPlugins } from './pluginBlocklist.js'
 import { clearPluginCache } from './pluginLoader.js'
 import { reconcileMarketplaces } from './reconciler.js'
 import {
-  cleanupSessionPluginCache,
   getZipCacheMarketplacesDir,
   getZipCachePluginsDir,
   isMarketplaceSourceSupportedByZipCache,
@@ -173,11 +171,6 @@ export async function installPluginsForHeadless(
 
     if (pluginsChanged) {
       clearPluginCache('headlessPluginInstall: plugins changed')
-    }
-
-    // Zip cache: register session cleanup for extracted plugin temp dirs
-    if (zipCacheMode) {
-      registerCleanup(cleanupSessionPluginCache)
     }
 
     return pluginsChanged

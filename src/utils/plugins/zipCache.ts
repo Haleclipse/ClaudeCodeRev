@@ -41,6 +41,7 @@ import {
   writeFile,
 } from 'fs/promises'
 import { basename, dirname, join } from 'path'
+import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
 import { parseZipModes, unzipFile } from '../dxt/zip.js'
 import { isEnvTruthy } from '../envUtils.js'
@@ -115,57 +116,78 @@ export function getZipCachePluginsDir(): string {
 
 // Session plugin cache: a temp directory on local disk (NOT in the mounted zip cache)
 // that holds extracted plugins for the duration of the session.
-let sessionPluginCachePath: string | null = null
-let sessionPluginCachePromise: Promise<string> | null = null
+type SessionPluginCacheState = {
+  path: string | null
+  promise: Promise<string> | null
+  // Set once the removal of the directory is registered
+  cleanupHandle: (() => void) | null
+}
+
+const CLI_OWNER_KEY = 'cli'
+
+// The key of the state the functions below work on
+const getOwnerKey = (): string => CLI_OWNER_KEY
+
+const sessionPluginCacheStates = new Map<string, SessionPluginCacheState>()
+
+function createSessionPluginCacheState(): SessionPluginCacheState {
+  return {
+    path: null,
+    promise: null,
+    cleanupHandle: null,
+  }
+}
+
+// The state of the current owner, made on first use together with the cleanup
+// that removes the directory when the session ends
+function getSessionPluginCacheState(): SessionPluginCacheState {
+  const ownerKey = getOwnerKey()
+  const existing = sessionPluginCacheStates.get(ownerKey)
+  if (existing) {
+    return existing
+  }
+  const state = createSessionPluginCacheState()
+  sessionPluginCacheStates.set(ownerKey, state)
+  state.cleanupHandle = registerCleanup(async () => {
+    if (state.path) {
+      try {
+        await rm(state.path, { recursive: true, force: true })
+        logForDebugging(`Cleaned up session plugin cache at ${state.path}`)
+      } catch (error) {
+        logForDebugging(`Failed to clean up session plugin cache: ${error}`)
+      }
+    }
+  })
+  return state
+}
 
 /**
  * Get or create the session plugin cache directory.
  * This is a temp directory on local disk where plugins are extracted for the session.
  */
 export async function getSessionPluginCachePath(): Promise<string> {
-  if (sessionPluginCachePath) {
-    return sessionPluginCachePath
+  const state = getSessionPluginCacheState()
+  if (state.path) {
+    return state.path
   }
-  if (!sessionPluginCachePromise) {
-    sessionPluginCachePromise = (async () => {
+  if (!state.promise) {
+    state.promise = (async () => {
       const suffix = randomBytes(8).toString('hex')
       const dir = join(getTempDir(), `claude-plugin-session-${suffix}`)
       await getFsImplementation().mkdir(dir)
-      sessionPluginCachePath = dir
+      state.path = dir
       logForDebugging(`Created session plugin cache at ${dir}`)
       return dir
     })()
   }
-  return sessionPluginCachePromise
-}
-
-/**
- * Clean up the session plugin cache directory.
- * Should be called when the session ends.
- */
-export async function cleanupSessionPluginCache(): Promise<void> {
-  if (!sessionPluginCachePath) {
-    return
-  }
-  try {
-    await rm(sessionPluginCachePath, { recursive: true, force: true })
-    logForDebugging(
-      `Cleaned up session plugin cache at ${sessionPluginCachePath}`,
-    )
-  } catch (error) {
-    logForDebugging(`Failed to clean up session plugin cache: ${error}`)
-  } finally {
-    sessionPluginCachePath = null
-    sessionPluginCachePromise = null
-  }
+  return state.promise
 }
 
 /**
  * Reset the session plugin cache path (for testing).
  */
 export function resetSessionPluginCache(): void {
-  sessionPluginCachePath = null
-  sessionPluginCachePromise = null
+  sessionPluginCacheStates.clear()
 }
 
 /**

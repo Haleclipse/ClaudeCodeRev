@@ -132,7 +132,22 @@ export type SdkEvent =
   | TaskSummaryEvent
 
 const MAX_QUEUE_SIZE = 1000
-const queue: SdkEvent[] = []
+const CLI_OWNER_KEY = 'cli'
+
+// The key of the queue the functions below work on
+const getOwnerKey = (): string => CLI_OWNER_KEY
+
+const queues = new Map<string, SdkEvent[]>()
+
+function getQueue(): SdkEvent[] {
+  const ownerKey = getOwnerKey()
+  let queue = queues.get(ownerKey)
+  if (!queue) {
+    queue = []
+    queues.set(ownerKey, queue)
+  }
+  return queue
+}
 
 export function enqueueSdkEvent(event: SdkEvent): void {
   // SDK events are only consumed (drained) in headless/streaming mode.
@@ -140,6 +155,7 @@ export function enqueueSdkEvent(event: SdkEvent): void {
   if (!getIsNonInteractiveSession()) {
     return
   }
+  const queue = getQueue()
   if (queue.length >= MAX_QUEUE_SIZE) {
     queue.shift()
   }
@@ -149,6 +165,7 @@ export function enqueueSdkEvent(event: SdkEvent): void {
 export function drainSdkEvents(): Array<
   SdkEvent & { uuid: UUID; session_id: string }
 > {
+  const queue = getQueue()
   if (queue.length === 0) {
     return []
   }
