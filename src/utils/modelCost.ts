@@ -154,7 +154,8 @@ export function getModelCosts(model: string, usage: Usage): ModelCosts {
     CLAUDE_OPUS_4_7_CONFIG.firstParty,
   )
 
-  // Opus 4.6, and Opus 4.7 with its fast mode enabled, are priced by speed
+  // Opus 4.6, and Opus 4.7 unless CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE keeps
+  // fast mode on 4.6, are priced by speed
   if (
     shortName === opus46Name ||
     (!isFastModeOnOpus46() && shortName === opus47Name)

@@ -335,10 +335,7 @@ export const FileWriteTool = buildTool({
 
     await diagnosticTracker.beforeFileEdited(fullFilePath)
 
-    // Ensure parent directory exists before the locked read-modify-write section,
-    // and BEFORE the write (lazy-mkdir-on-ENOENT would fire a spurious
-    // tengu_atomic_write_error inside the atomic write before ENOENT propagates
-    // back).
+    // Ensure parent directory exists before the locked read-modify-write section.
     await getFsImplementation().mkdir(dir)
     if (fileHistoryEnabled()) {
       // Backup captures pre-edit content — safe to call before the staleness

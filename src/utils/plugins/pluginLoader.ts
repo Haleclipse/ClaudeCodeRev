@@ -3817,8 +3817,8 @@ async function loadSessionOnlyPlugins(
 }
 
 /**
- * Loads the plugins of the skills directories as <dir>@skills-dir. Nothing
- * calls it.
+ * Loads the plugins of the skills directories as <plugin name>@skills-dir (the
+ * plugin name comes from the manifest). Nothing calls it.
  *
  * Project-scope directories are not loaded without workspace trust, and the
  * MCP servers, LSP servers and monitors of the loaded ones are removed. A name

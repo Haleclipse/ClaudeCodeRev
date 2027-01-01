@@ -1,6 +1,7 @@
 // Skills directories that are plugins: the subdirectories of
 // ~/.claude/skills and of the project's .claude/skills. A directory with a
-// .claude-plugin subdirectory is loaded as <dir>@skills-dir.
+// .claude-plugin subdirectory is loaded as <plugin name>@skills-dir (the
+// plugin name comes from the manifest).
 import { readdir, realpath } from 'fs/promises'
 import { join } from 'path'
 import { getOriginalCwd } from '../../bootstrap/state.js'
@@ -8,12 +9,12 @@ import type { LoadedPlugin } from '../../types/plugin.js'
 import { logForDebugging } from '../debug.js'
 import { getClaudeConfigHomeDir, isBareMode } from '../envUtils.js'
 import { isFsInaccessible } from '../errors.js'
-import '../frontmatterParser.js'
+import '../frontmatterParser.js' // Side-effect import; no visible usage.
 import { isSettingSourceEnabled } from '../settings/constants.js'
 import { isRestrictedToPluginOnly } from '../settings/pluginOnlyPolicy.js'
 import { CUSTOMIZATION_SURFACES } from '../settings/types.js'
 import { areLocalPluginDirsAllowedByPolicy } from './pluginPolicy.js'
-import './schemas.js'
+import './schemas.js' // Side-effect import; no visible usage.
 
 // Nothing here reads this list
 export const PLUGIN_MANIFEST_COMPONENT_KEYS = [

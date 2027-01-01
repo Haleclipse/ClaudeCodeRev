@@ -563,8 +563,8 @@ export type GlobalConfig = {
     disabled?: boolean
   }
 
-  // Permission explainer configuration
-  permissionExplainerEnabled?: boolean // Enable Haiku-generated explanations for permission requests (default: true)
+  // Permission explainer configuration (no longer read)
+  permissionExplainerEnabled?: boolean // Kept only in the key list
 
   // Teammate spawn mode: 'auto' | 'tmux' | 'in-process'
   teammateMode?: 'auto' | 'tmux' | 'in-process' // How to spawn teammates (default: 'auto')

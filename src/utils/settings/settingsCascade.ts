@@ -49,7 +49,10 @@ type ManagedSourceResult = {
 
 /** The session state the loader reads and where the managed sources come from. */
 export type SettingsDeps = {
-  /** Root of the project and local settings, and of relative flag settings */
+  /**
+   * Root of the policy, project and local settings, and of the flag settings
+   * when no --settings path is given
+   */
   cwd: string
   allowedSources: SettingSource[]
   /** --managed-settings handed down by an SDK parent process */

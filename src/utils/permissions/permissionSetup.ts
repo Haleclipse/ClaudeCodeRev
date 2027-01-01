@@ -528,10 +528,9 @@ function isPermissionUpdateDestination(
 }
 
 /**
- * Removes dangerous permissions from the in-memory context, and optionally
- * persists the removal to settings files on disk. With includeAllSources the
- * rules of every source are removed, not only those of sources a permission
- * update can be written to.
+ * Removes dangerous permissions from the in-memory context. With
+ * includeAllSources the rules of every source are removed, not only those of
+ * sources a permission update can be written to.
  */
 export function removeDangerousPermissions(
   context: ToolPermissionContext,
@@ -544,7 +543,8 @@ export function removeDangerousPermissions(
     PermissionRuleValue[]
   >()
   for (const perm of dangerousPermissions) {
-    // Skip sources that can't be persisted (flagSettings, policySettings, command)
+    // When includeAllSources is false, skip sources that can't be update
+    // destinations (flagSettings, policySettings, command)
     if (!includeAllSources && !isPermissionUpdateDestination(perm.source)) {
       continue
     }

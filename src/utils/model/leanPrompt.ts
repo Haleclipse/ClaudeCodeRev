@@ -71,10 +71,8 @@ function isLeanPromptModel(model: string): boolean {
  * Whether this model gets the lean tool descriptions, system prompt and memory
  * prompt: any model with CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT set, or a lean-prompt
  * model with an "-eap" ID or named by the client data or tengu_velvet_cascade,
- * or with the
- * tengu_vellum_lantern flag on; a falsy value
- * (0 / false / no / off) of the variable turns it off regardless. Memoized per
- * model.
+ * or with the tengu_vellum_lantern flag on; a falsy value (0 / false / no /
+ * off) of the variable turns it off regardless. Memoized per model.
  */
 export const isLeanPromptEnabled = memoize((model?: string): boolean => {
   if (!model) return false

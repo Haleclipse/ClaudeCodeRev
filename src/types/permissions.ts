@@ -422,6 +422,7 @@ export type YoloClassifierResult = {
 
 // ============================================================================
 // Permission Explainer Types
+// No users.
 // ============================================================================
 
 export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH'

@@ -1878,7 +1878,8 @@ export function REPL({
     postTurnStatusDetail,
   )
 
-  // Register the leader's setToolUseConfirmQueue for in-process teammates
+  // Register the leader's setToolUseConfirmQueue, for the queued-item recheck
+  // after a permission mode change
   useEffect(() => {
     registerLeaderToolUseConfirmQueue(setToolUseConfirmQueue)
     return () => unregisterLeaderToolUseConfirmQueue()
@@ -5150,8 +5151,8 @@ export function REPL({
       }
 
       // Remote mode: send input via stream-json instead of local query.
-      // Permission requests from the remote are bridged into toolUseConfirmQueue
-      // and rendered using the standard PermissionRequest component.
+      // Permission requests from the remote are shown as channel dialogs
+      // (requestDialog).
       //
       // local-jsx slash commands (e.g. /agents, /config) render UI in THIS
       // process — they have no remote equivalent. Let those fall through to

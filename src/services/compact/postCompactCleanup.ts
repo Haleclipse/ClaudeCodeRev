@@ -53,7 +53,7 @@ export function runPostCompactCleanup(
 ): void {
   // Subagents (agent:*) run in the same process and share module-level
   // state with the main thread. Only reset main-thread module-level state
-  // (context-collapse, memory file cache) for main-thread compacts.
+  // (see the function comment above) for main-thread compacts.
   const isMainThreadCompact = isMainThreadQuerySource(querySource)
 
   discardPrecompute(agentId, 'post_compact_cleanup', querySource)

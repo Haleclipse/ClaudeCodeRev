@@ -1,13 +1,13 @@
 /**
  * Leader Permission Bridge
  *
- * Module-level bridge that allows the REPL to register its setToolUseConfirmQueue
- * and setToolPermissionContext functions for in-process teammates to use.
+ * Module-level bridge that holds two functions the REPL registers: its
+ * setToolUseConfirmQueue and its setToolPermissionContext.
  *
- * When an in-process teammate requests permissions, it uses the standard
- * ToolUseConfirm dialog rather than the worker permission badge. This bridge
- * makes the REPL's queue setter and permission context setter accessible
- * from non-React code in the in-process runner.
+ * The queue accessor is used after a permission mode change, to recheck the
+ * queued items (recheckPermission). The permission context accessor is used by
+ * in-process teammates to write permission updates back to the leader. Permission
+ * requests from in-process teammates go through the dialog channel.
  */
 
 import type { ToolUseConfirm } from '../../components/permissions/PermissionRequest.js'

@@ -154,8 +154,9 @@ export function restoreSessionStateFromLog(
     /* eslint-enable @typescript-eslint/no-require-imports */
   }
 
-  // Restore TodoWrite state from transcript (SDK/non-interactive only).
-  // Interactive mode uses file-backed v2 tasks, so AppState.todos is unused there.
+  // Restore TodoWrite state from transcript (only when
+  // CLAUDE_CODE_ENABLE_TASKS is falsy). Otherwise the file-backed v2 tasks are
+  // in use and AppState.todos is unused.
   if (!isTodoV2Enabled() && result.messages && result.messages.length > 0) {
     const todos = extractTodosFromTranscript(result.messages)
     if (todos.length > 0) {
