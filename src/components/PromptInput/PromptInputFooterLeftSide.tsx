@@ -218,6 +218,8 @@ function ModeIndicator({
   const isPanelRowSelected = useAppState(
     s => s.footerSelection === 'tasks' && s.coordinatorTaskIndex >= 0,
   )
+  // Any footer item is selected: the left arrow hints are hidden then
+  const hasFooterSelection = useAppState(s => s.footerSelection !== null)
   // Set once in initialState (main.tsx --remote mode) and never mutated — lazy
   // init captures the immutable value without a subscription.
   const store = useAppStateStore()
@@ -457,7 +459,7 @@ function ModeIndicator({
 
   // Rendered as its own Box sibling so the truncation of parts can't cut it
   const detachHint =
-    isBgSession() && isInputEmpty ? (
+    isBgSession() && isInputEmpty && !hasFooterSelection ? (
       <Text dimColor key="bg-detach">
         {LEFT_ARROW} for agents
       </Text>
@@ -534,6 +536,7 @@ function ModeIndicator({
     !isBgSession() &&
     !isLoading &&
     isInputEmpty &&
+    !hasFooterSelection &&
     isFgLeftArrowAgentsAvailable() &&
     getGlobalConfig().leftArrowOpensAgents !== false
   ) {
