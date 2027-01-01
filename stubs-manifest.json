@@ -546,8 +546,8 @@
         "src/components/PromptInput/PromptInputFooterLeftSide.tsx:6",
         "src/main.tsx:187",
         "src/screens/REPL.tsx:263",
-        "src/screens/REPL.tsx:2782",
-        "src/screens/REPL.tsx:2991",
+        "src/screens/REPL.tsx:2783",
+        "src/screens/REPL.tsx:2992",
         "src/screens/ResumeConversation.tsx:309",
         "src/screens/ResumeConversation.tsx:356",
         "src/tools.ts:124",
@@ -747,7 +747,7 @@
         "src/components/ContextVisualization.tsx:30",
         "src/components/TokenWarning.tsx:111",
         "src/query.ts:39",
-        "src/screens/REPL.tsx:5622",
+        "src/screens/REPL.tsx:5623",
         "src/services/compact/autoCompact.ts:399",
         "src/services/compact/postCompactCleanup.ts:64",
         "src/setup.ts:320",
@@ -784,7 +784,7 @@
       "sites": [
         "src/screens/ResumeConversation.tsx:411",
         "src/utils/sessionRestore.ts:149",
-        "src/utils/sessionRestore.ts:615"
+        "src/utils/sessionRestore.ts:616"
       ]
     },
     {
@@ -1069,7 +1069,7 @@
       "sites": [
         "src/cli/print.ts:6308",
         "src/cli/print.ts:6656",
-        "src/screens/REPL.tsx:2793",
+        "src/screens/REPL.tsx:2794",
         "src/screens/ResumeConversation.tsx:315"
       ]
     },
@@ -1592,7 +1592,7 @@
       "env": [],
       "sites": [
         "src/commands/clear/conversation.ts:268",
-        "src/screens/REPL.tsx:2989",
+        "src/screens/REPL.tsx:2990",
         "src/screens/ResumeConversation.tsx:354"
       ]
     },
@@ -2258,7 +2258,7 @@
         "QuerySource"
       ],
       "referencedFrom": [
-        "src/Tool.ts:80",
+        "src/Tool.ts:79",
         "src/cost-tracker.ts:31",
         "src/query.ts:152",
         "src/query/stopHooks.ts:75",
@@ -2601,8 +2601,8 @@
         "src/components/TokenWarning.tsx:35 (require)",
         "src/query.ts:39 (dynamic)",
         "src/query.ts:39 (require)",
-        "src/screens/REPL.tsx:5622 (dynamic)",
-        "src/screens/REPL.tsx:5622 (require)",
+        "src/screens/REPL.tsx:5623 (dynamic)",
+        "src/screens/REPL.tsx:5623 (require)",
         "src/services/compact/autoCompact.ts:399 (dynamic)",
         "src/services/compact/autoCompact.ts:399 (require)",
         "src/services/compact/postCompactCleanup.ts:64 (dynamic)",
@@ -2633,8 +2633,8 @@
         "src/screens/ResumeConversation.tsx:411 (require)",
         "src/utils/sessionRestore.ts:149 (dynamic)",
         "src/utils/sessionRestore.ts:149 (require)",
-        "src/utils/sessionRestore.ts:615 (dynamic)",
-        "src/utils/sessionRestore.ts:615 (require)"
+        "src/utils/sessionRestore.ts:616 (dynamic)",
+        "src/utils/sessionRestore.ts:616 (require)"
       ]
     },
     {
@@ -3430,7 +3430,7 @@
         "Permutations"
       ],
       "referencedFrom": [
-        "src/Tool.ts:86",
+        "src/Tool.ts:85",
         "src/components/tasks/AsyncAgentDetailDialog.tsx:2",
         "src/components/tasks/BackgroundTask.tsx:4",
         "src/components/tasks/BackgroundTasksDialog.tsx:44",
