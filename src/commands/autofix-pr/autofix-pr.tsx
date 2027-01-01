@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { Select } from '../../components/CustomSelect/select.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
@@ -13,6 +14,11 @@ import type {
 } from '../../types/command.js'
 import { createAbortController } from '../../utils/abortController.js'
 import {
+  type GlobalConfig,
+  getGlobalConfig,
+  saveGlobalConfig,
+} from '../../utils/config.js'
+import {
   type AutofixPrProgress,
   launchAutofixPrFromPrompt,
   PHASE_MESSAGES,
@@ -20,8 +26,72 @@ import {
 
 export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   return (
-    <AutofixPrDialog onDone={onDone} context={context} args={args.trim()} />
+    <AutofixPrWithNotice
+      onDone={onDone}
+      context={context}
+      args={args.trim()}
+    />
   )
+}
+
+// Before the first launch, says that autofix comments on the PR as the user
+function AutofixPrWithNotice({
+  onDone,
+  context,
+  args,
+}: {
+  onDone: LocalJSXCommandOnDone
+  context: LocalJSXCommandContext
+  args: string
+}): React.ReactNode {
+  const [showNotice, setShowNotice] = useState(
+    () => !getGlobalConfig().hasSeenAutofixPrChatOpsNotice,
+  )
+  if (!showNotice) {
+    return <AutofixPrDialog onDone={onDone} context={context} args={args} />
+  }
+  return (
+    <Dialog
+      title="Autofix PR"
+      subtitle="Before you start"
+      onCancel={() => onDone('Autofix PR cancelled', { display: 'system' })}
+      inputGuide={<KeyboardShortcutHint chord="escape" action="cancel" />}
+    >
+      <Box flexDirection="column" gap={1}>
+        <Text>
+          Auto-fix monitors the PR and can post comments on your behalf using
+          your GitHub identity.
+        </Text>
+        <Select
+          options={[
+            {
+              value: 'continue',
+              label: 'Continue',
+              description: 'start monitoring this PR',
+            },
+            { value: 'cancel', label: 'Not now' },
+          ]}
+          onChange={value => {
+            if (value === 'continue') {
+              saveGlobalConfig(markAutofixPrNoticeSeen)
+              setShowNotice(false)
+            } else {
+              onDone('Autofix PR cancelled', { display: 'system' })
+            }
+          }}
+          onCancel={() =>
+            onDone('Autofix PR cancelled', { display: 'system' })
+          }
+        />
+      </Box>
+    </Dialog>
+  )
+}
+
+function markAutofixPrNoticeSeen(current: GlobalConfig): GlobalConfig {
+  return current.hasSeenAutofixPrChatOpsNotice
+    ? current
+    : { ...current, hasSeenAutofixPrChatOpsNotice: true }
 }
 
 // Progress and result of launching autofix for the current PR. Esc aborts the

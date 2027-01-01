@@ -254,6 +254,7 @@ export type GlobalConfig = {
   hasSeenUndercoverAutoNotice?: boolean // ant-only: whether the one-time auto-undercover explainer has been shown
   hasSeenUltraplanTerms?: boolean // whether the one-time CCR terms notice has been shown in the ultraplan launch dialog
   hasSeenUltrareviewTerms?: boolean // whether the one-time CCR terms notice has been shown in the ultrareview launch dialog
+  hasSeenAutofixPrChatOpsNotice?: boolean // whether the one-time notice of /autofix-pr commenting as the user was accepted
   hasResetAutoModeOptInForDefaultOffer?: boolean // ant-only: one-shot migration guard, re-prompts churned auto-mode users
   autoModeOptInDismissed?: boolean // "No, don't ask again" in the auto mode opt-in dialog
   pushNotifUpsellSeenCount?: number
