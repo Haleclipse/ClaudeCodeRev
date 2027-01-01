@@ -51,7 +51,7 @@ export function getPillLabel(tasks: BackgroundTaskState[]): string | null {
           }
         }
         if (
-          tasks.every(
+          (tasks as Array<{ type: string; remoteTaskType?: string }>).every(
             t =>
               t.type === 'remote_agent' &&
               t.remoteTaskType === 'remote-workflow',

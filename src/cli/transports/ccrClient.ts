@@ -239,7 +239,7 @@ export function clearStreamAccumulatorForMessage(
 }
 
 type RequestResult =
-  | { ok: true }
+  | { ok: true; reason?: undefined }
   | { ok: false; retryAfterMs?: number; reason?: string }
 
 type WorkerEvent = {
