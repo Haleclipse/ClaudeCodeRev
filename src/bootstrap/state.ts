@@ -107,6 +107,8 @@ type State = {
   cwd: string
   modelUsage: { [modelName: string]: ModelUsage }
   mainLoopModelOverride: ModelSetting | undefined
+  // Startup CLI arguments that /bg passes on to the forked session
+  replConfigArgv: string[]
   initialMainLoopModel: ModelSetting
   modelStrings: ModelStrings | null
   isInteractive: boolean
@@ -138,6 +140,7 @@ type State = {
   allowedSettingSources: SettingSource[]
   sessionIngressToken: string | null | undefined
   oauthTokenFromFd: string | null | undefined
+  oauthScopesFromFd: string[] | undefined
   apiKeyFromFd: string | null | undefined
   gatewayAuth: GatewayAuth | null
   gatewayRefreshInFlight: Promise<void> | null
@@ -373,6 +376,7 @@ function getInitialState(): State {
     cwd: resolvedCwd,
     modelUsage: {},
     mainLoopModelOverride: undefined,
+    replConfigArgv: [] as string[],
     initialMainLoopModel: null,
     modelStrings: null,
     isInteractive: false,
@@ -392,6 +396,7 @@ function getInitialState(): State {
     questionPreviewFormat: undefined,
     sessionIngressToken: undefined,
     oauthTokenFromFd: undefined,
+    oauthScopesFromFd: undefined,
     apiKeyFromFd: undefined,
     gatewayAuth: null,
     gatewayRefreshInFlight: null,
@@ -1008,6 +1013,14 @@ export function setMainLoopModelOverride(
   STATE.mainLoopModelOverride = model
 }
 
+export function getReplConfigArgv(): string[] {
+  return STATE.replConfigArgv
+}
+
+export function setReplConfigArgv(argv: string[]): void {
+  STATE.replConfigArgv = argv
+}
+
 export function setInitialMainLoopModel(model: ModelSetting): void {
   STATE.initialMainLoopModel = model
 }
@@ -1420,6 +1433,14 @@ export function getOauthTokenFromFd(): string | null | undefined {
 
 export function setOauthTokenFromFd(token: string | null): void {
   STATE.oauthTokenFromFd = token
+}
+
+export function getOauthScopesFromFd(): string[] | undefined {
+  return STATE.oauthScopesFromFd
+}
+
+export function setOauthScopesFromFd(scopes: string[] | undefined): void {
+  STATE.oauthScopesFromFd = scopes
 }
 
 export function getApiKeyFromFd(): string | null | undefined {
