@@ -75,7 +75,6 @@ export type {
   WebSearchProgress,
 }
 
-import type { SpinnerMode } from './components/Spinner.js'
 import type { CompactEvent } from './services/api/loopEvents.js'
 import type { QuerySource } from './constants/querySource.js'
 import type { ReplContext, AppState } from './state/AppStateStore.js'

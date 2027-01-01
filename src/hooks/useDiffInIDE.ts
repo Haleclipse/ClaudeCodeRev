@@ -26,12 +26,7 @@ import '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getPatchFromContents } from '../utils/diff.js'
 import { isENOENT } from '../utils/errors.js'
-import {
-  callIdeRpc,
-  getConnectedIdeClient,
-  getConnectedIdeName,
-  hasAccessToIDEExtensionDiffFeature,
-} from '../utils/ide.js'
+import { callIdeRpc, getConnectedIdeClient } from '../utils/ide.js'
 import { WindowsToWSLConverter } from '../utils/idePathConversion.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
