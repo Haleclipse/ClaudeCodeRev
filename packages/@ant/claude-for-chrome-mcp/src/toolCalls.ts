@@ -109,6 +109,75 @@ export const handleToolCall = async (
   }
 };
 
+/** Display name of a browser: cleaned and cut, "Browser N" when empty. */
+function browserName(ext: { name?: string }, index: number): string {
+  // eslint-disable-next-line no-control-regex
+  const name = (ext.name ?? "").replace(/[\r\n\t\u0000-\u001f]/g, " ").trim();
+  if (!name) return `Browser ${index + 1}`;
+  return name.length > 50 ? `${name.slice(0, 50)}…` : name;
+}
+
+/**
+ * The gate before a tool call reaches the extension: with more than one browser
+ * connected and none chosen, answer with the list and ask the model to have the
+ * user choose. Returns null when the call may go on.
+ */
+async function requireBrowserChoice(
+  context: ClaudeForChromeContext,
+  socketClient: SocketClient,
+): Promise<CallToolResult | null> {
+  if (!socketClient.listConnectedExtensions) {
+    resolvedClients.set(socketClient, true);
+    return null;
+  }
+  if (resolvedClients.get(socketClient) && socketClient.hasActiveSelection?.()) {
+    return null;
+  }
+  resolvedClients.delete(socketClient);
+
+  const extensions = await socketClient.listConnectedExtensions();
+  const deviceIds = extensions.map((e) => e.deviceId);
+  if (extensions.length === 0) return null;
+  if (extensions.length === 1) {
+    resolvedClients.set(socketClient, true);
+    return null;
+  }
+
+  // The selected (or persisted) browser is still there, and no browser has
+  // appeared since it was paired
+  const selectedId = socketClient.getSelectedDeviceId?.();
+  if (selectedId && extensions.some((e) => e.deviceId === selectedId)) {
+    const pairedFrom = context.getPairedFromDeviceIds?.();
+    const newDevice =
+      pairedFrom !== undefined &&
+      pairedFrom.length > 0 &&
+      deviceIds.some((id) => !pairedFrom.includes(id));
+    if (!newDevice) {
+      resolvedClients.set(socketClient, true);
+      return null;
+    }
+  }
+
+  const list = extensions
+    .slice(0, 8)
+    .map(
+      (e, i) =>
+        `${i + 1}. ${browserName(e, i)} (${e.osPlatform ?? "unknown OS"}) — deviceId: ${e.deviceId}`,
+    )
+    .join("\n");
+  const more =
+    extensions.length > 8 ? `\n…and ${extensions.length - 8} more` : "";
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Multiple Chrome browsers are connected to this account and none has been selected for this session. ${askUserInstruction(context.askUserToolName)}\n\nConnected browsers:\n${list}${more}`,
+      },
+    ],
+    isError: true,
+  };
+}
+
 async function handleToolCallConnected(
   context: ClaudeForChromeContext,
   socketClient: SocketClient,
@@ -231,69 +300,62 @@ function handleToolCallDisconnected(
   };
 }
 
-/** Display name of a browser: cleaned and cut, "Browser N" when empty. */
-function browserName(ext: { name?: string }, index: number): string {
-  // eslint-disable-next-line no-control-regex
-  const name = (ext.name ?? "").replace(/[\r\n\t\u0000-\u001f]/g, " ").trim();
-  if (!name) return `Browser ${index + 1}`;
-  return name.length > 50 ? `${name.slice(0, 50)}…` : name;
-}
-
 /**
- * The gate before a tool call reaches the extension: with more than one browser
- * connected and none chosen, answer with the list and ask the model to have the
- * user choose. Returns null when the call may go on.
+ * Handle switch_browser tool call. Broadcasts a pairing request and blocks
+ * until a browser responds or timeout.
  */
-async function requireBrowserChoice(
+async function handleSwitchBrowser(
   context: ClaudeForChromeContext,
   socketClient: SocketClient,
-): Promise<CallToolResult | null> {
-  if (!socketClient.listConnectedExtensions) {
+): Promise<CallToolResult> {
+  if (!context.bridgeConfig) {
+    return {
+      content: [
+        {
+          type: "text",
+          text: "Browser switching is only available with bridge connections.",
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  const isConnected = await socketClient.ensureConnected();
+  if (!isConnected) {
+    return handleToolCallDisconnected(context);
+  }
+
+  const result = (await socketClient.switchBrowser?.()) ?? null;
+
+  if (result === "no_other_browsers") {
+    return {
+      content: [
+        {
+          type: "text",
+          text: "No other browsers available to switch to. Open Chrome with the Claude extension in another browser to switch.",
+        },
+      ],
+      isError: false,
+    };
+  }
+
+  if (result) {
     resolvedClients.set(socketClient, true);
-    return null;
-  }
-  if (resolvedClients.get(socketClient) && socketClient.hasActiveSelection?.()) {
-    return null;
-  }
-  resolvedClients.delete(socketClient);
-
-  const extensions = await socketClient.listConnectedExtensions();
-  const deviceIds = extensions.map((e) => e.deviceId);
-  if (extensions.length === 0) return null;
-  if (extensions.length === 1) {
-    resolvedClients.set(socketClient, true);
-    return null;
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Connected to browser "${browserName(result, 0)}".`,
+        },
+      ],
+    };
   }
 
-  // The selected (or persisted) browser is still there, and no browser has
-  // appeared since it was paired
-  const selectedId = socketClient.getSelectedDeviceId?.();
-  if (selectedId && extensions.some((e) => e.deviceId === selectedId)) {
-    const pairedFrom = context.getPairedFromDeviceIds?.();
-    const newDevice =
-      pairedFrom !== undefined &&
-      pairedFrom.length > 0 &&
-      deviceIds.some((id) => !pairedFrom.includes(id));
-    if (!newDevice) {
-      resolvedClients.set(socketClient, true);
-      return null;
-    }
-  }
-
-  const list = extensions
-    .slice(0, 8)
-    .map(
-      (e, i) =>
-        `${i + 1}. ${browserName(e, i)} (${e.osPlatform ?? "unknown OS"}) — deviceId: ${e.deviceId}`,
-    )
-    .join("\n");
-  const more =
-    extensions.length > 8 ? `\n…and ${extensions.length - 8} more` : "";
   return {
     content: [
       {
         type: "text",
-        text: `Multiple Chrome browsers are connected to this account and none has been selected for this session. ${askUserInstruction(context.askUserToolName)}\n\nConnected browsers:\n${list}${more}`,
+        text: "No browser responded within the timeout. Make sure Chrome is open with the Claude extension installed, then try again.",
       },
     ],
     isError: true,
@@ -387,68 +449,6 @@ async function handleSelectBrowser(
   resolvedClients.set(socketClient, true);
   return {
     content: [{ type: "text", text: `Connected to browser "${name}".` }],
-  };
-}
-
-/**
- * Handle switch_browser tool call. Broadcasts a pairing request and blocks
- * until a browser responds or timeout.
- */
-async function handleSwitchBrowser(
-  context: ClaudeForChromeContext,
-  socketClient: SocketClient,
-): Promise<CallToolResult> {
-  if (!context.bridgeConfig) {
-    return {
-      content: [
-        {
-          type: "text",
-          text: "Browser switching is only available with bridge connections.",
-        },
-      ],
-      isError: true,
-    };
-  }
-
-  const isConnected = await socketClient.ensureConnected();
-  if (!isConnected) {
-    return handleToolCallDisconnected(context);
-  }
-
-  const result = (await socketClient.switchBrowser?.()) ?? null;
-
-  if (result === "no_other_browsers") {
-    return {
-      content: [
-        {
-          type: "text",
-          text: "No other browsers available to switch to. Open Chrome with the Claude extension in another browser to switch.",
-        },
-      ],
-      isError: false,
-    };
-  }
-
-  if (result) {
-    resolvedClients.set(socketClient, true);
-    return {
-      content: [
-        {
-          type: "text",
-          text: `Connected to browser "${browserName(result, 0)}".`,
-        },
-      ],
-    };
-  }
-
-  return {
-    content: [
-      {
-        type: "text",
-        text: "No browser responded within the timeout. Make sure Chrome is open with the Claude extension installed, then try again.",
-      },
-    ],
-    isError: true,
   };
 }
 
