@@ -56,7 +56,11 @@ type Props = {
       messages?: Message[]
     }
   }
-  /** 'bundle': write a local archive instead of uploading the report */
+  /**
+   * 'bundle': write a local archive instead of uploading the report.
+   * 'share': wording for a shareable link, no scope step and no git metadata;
+   * no caller passes it
+   */
   mode?: 'post' | 'bundle' | 'share'
   // Read only by the gated node below the done step
   readFileState?: FileStateCache
@@ -251,12 +255,14 @@ export function Feedback({
   })
 
   // Done, or failed outside the input step: any key closes the dialog
-  // (Esc included, so Dialog's own cancel is off)
+  // (Esc included, so Dialog's own cancel is off). In 'share' mode the done
+  // step ignores keys
   const isFinished = step === 'done' || (error && step !== 'userInput')
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (e.ctrl || e.meta) return
     // Allow any key press to close the dialog when done or when there's an error
+    // ('share' ignores keys when done)
     if (step === 'done') {
       e.preventDefault()
       if (mode === 'share') return
