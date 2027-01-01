@@ -35,9 +35,9 @@ export function disclaimTccResponsibility(): void {
     const attr = new BigUint64Array(1)
     if (symbols.posix_spawnattr_init(attr) !== 0) return
     try {
-      // 64 is POSIX_SPAWN_SETEXEC
+      const POSIX_SPAWN_SETEXEC = 64
       if (
-        symbols.posix_spawnattr_setflags(attr, 64) !== 0 ||
+        symbols.posix_spawnattr_setflags(attr, POSIX_SPAWN_SETEXEC) !== 0 ||
         symbols.responsibility_spawnattrs_setdisclaim(attr, 1) !== 0
       ) {
         return
