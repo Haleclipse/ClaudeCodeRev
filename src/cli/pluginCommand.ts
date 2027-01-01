@@ -6,6 +6,8 @@ import {
   VALID_INSTALLABLE_SCOPES,
   VALID_UPDATE_SCOPES,
 } from '../services/plugins/pluginCliCommands.js'
+// Side-effect import; no visible usage.
+import '../utils/plugins/scaffoldPlugin.js'
 import { createSortedHelpConfig } from './commanderHelp.js'
 import { cliOk } from './exit.js'
 
