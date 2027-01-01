@@ -1724,6 +1724,9 @@ export async function acquireOAuthRefreshLock(
   }
 }
 
+// In-flight promise for deduplicating concurrent calls
+let pendingRefreshCheck: Promise<boolean> | null = null
+
 const LOCK_ACQUIRE_ATTEMPTS = 5
 
 /**
@@ -1770,9 +1773,6 @@ export async function withOAuthRefreshLock<T>(
     }
   }
 }
-
-// In-flight promise for deduplicating concurrent calls
-let pendingRefreshCheck: Promise<boolean> | null = null
 
 export function checkAndRefreshOAuthTokenIfNeeded(
   retryCount = 0,

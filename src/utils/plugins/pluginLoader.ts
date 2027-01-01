@@ -3816,14 +3816,6 @@ async function loadSessionOnlyPlugins(
   return { plugins, errors, warnings }
 }
 
-// Whether the trust dialog was accepted for the repository holding the
-// original cwd
-function isWorkspaceTrusted(): boolean {
-  const cwd = getOriginalCwd()
-  const root = normalizePathForConfigKey(findCanonicalGitRoot(cwd) ?? cwd)
-  return getGlobalConfig().projects?.[root]?.hasTrustDialogAccepted === true
-}
-
 /**
  * Loads the plugins of the skills directories as <dir>@skills-dir. Nothing
  * calls it.
@@ -4010,6 +4002,14 @@ export async function loadSkillsAsPlugins(): Promise<{
     logForDebugging(`Loaded ${plugins.length} skills-as-plugins`)
   }
   return { plugins, errors, warnings }
+}
+
+// Whether the trust dialog was accepted for the repository holding the
+// original cwd
+function isWorkspaceTrusted(): boolean {
+  const cwd = getOriginalCwd()
+  const root = normalizePathForConfigKey(findCanonicalGitRoot(cwd) ?? cwd)
+  return getGlobalConfig().projects?.[root]?.hasTrustDialogAccepted === true
 }
 
 /**
