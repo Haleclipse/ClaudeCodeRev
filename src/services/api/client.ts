@@ -872,16 +872,27 @@ function buildFetch(
       // never let logging crash the fetch
     }
     const response = await inner(input, { ...init, headers })
+    const contentType = response.headers.get('content-type')
     // Byte-level idle timeout for SSE bodies, on the same endpoints that get
-    // the client request ID, when the byte watchdog is enabled.
+    // the client request ID, and for Bedrock event streams when asked for, in
+    // either case when the byte watchdog is enabled.
+    const isWatchedSSE =
+      injectClientRequestId && contentType?.includes('text/event-stream')
+    const isWatchedBedrockStream =
+      provider === 'bedrock' &&
+      contentType?.includes('vnd.amazon.eventstream') &&
+      isEnvTruthy(process.env.CLAUDE_ENABLE_BYTE_WATCHDOG_BEDROCK)
     if (
-      injectClientRequestId &&
+      (isWatchedSSE || isWatchedBedrockStream) &&
       response.body &&
-      response.headers.get('content-type')?.includes('text/event-stream') &&
       isByteWatchdogEnabled()
     ) {
       const idleMs = getStreamIdleTimeoutMs()
-      const cfRay = response.headers.get('cf-ray') ?? undefined
+      const cfRay =
+        response.headers.get('cf-ray') ??
+        (isWatchedBedrockStream
+          ? (response.headers.get('x-amzn-requestid') ?? undefined)
+          : undefined)
       // When the last bytes arrived; queryModel reads it to tell a quiet but
       // live stream apart from a stalled one
       const chunkTimes = { lastAt: 0 }
