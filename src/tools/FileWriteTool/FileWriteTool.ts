@@ -168,11 +168,10 @@ export const FileWriteTool = buildTool({
     return pattern => matchWildcardPattern(pattern, file_path)
   },
   async checkPermissions(input, context): Promise<PermissionDecision> {
-    const appState = context.getAppState()
     return checkWritePermissionForTool(
       FileWriteTool,
       input,
-      appState.toolPermissionContext,
+      context.getToolPermissionContext(),
     )
   },
   renderToolUseRejectedMessage,
@@ -220,10 +219,9 @@ export const FileWriteTool = buildTool({
     }
 
     // Check if path should be ignored based on permission settings
-    const appState = toolUseContext.getAppState()
     const denyRule = matchingRuleForInput(
       fullFilePath,
-      appState.toolPermissionContext,
+      toolUseContext.getToolPermissionContext(),
       'edit',
       'deny',
     )

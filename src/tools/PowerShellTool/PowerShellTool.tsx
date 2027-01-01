@@ -745,8 +745,7 @@ export const PowerShellTool = buildTool({
       // backgrounded results flow through resetCwdIfOutsideProject at :945.
       let stderrForShellReset = ''
       if (isMainThread) {
-        const appState = toolUseContext.getAppState()
-        if (resetCwdIfOutsideProject(appState.toolPermissionContext)) {
+        if (resetCwdIfOutsideProject(toolUseContext.getToolPermissionContext())) {
           stderrForShellReset = stdErrAppendShellResetMessage('')
         }
       }

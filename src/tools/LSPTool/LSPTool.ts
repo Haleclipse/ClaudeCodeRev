@@ -207,11 +207,10 @@ export const LSPTool = buildTool({
     return { result: true }
   },
   async checkPermissions(input, context): Promise<PermissionDecision> {
-    const appState = context.getAppState()
     return checkReadPermissionForTool(
       LSPTool,
       input,
-      appState.toolPermissionContext,
+      context.getToolPermissionContext(),
     )
   },
   async prompt() {

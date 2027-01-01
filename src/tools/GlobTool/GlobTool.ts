@@ -133,11 +133,10 @@ export const GlobTool = buildTool({
     return { result: true }
   },
   async checkPermissions(input, context): Promise<PermissionDecision> {
-    const appState = context.getAppState()
     return checkReadPermissionForTool(
       GlobTool,
       input,
-      appState.toolPermissionContext,
+      context.getToolPermissionContext(),
     )
   },
   async prompt({ model }) {
@@ -151,16 +150,15 @@ export const GlobTool = buildTool({
   extractSearchText({ filenames }) {
     return filenames.join('\n')
   },
-  async call(input, { abortController, getAppState, globLimits }) {
+  async call(input, { abortController, getToolPermissionContext, globLimits }) {
     const start = Date.now()
-    const appState = getAppState()
     const limit = globLimits?.maxResults ?? 100
     const { files, truncated } = await glob(
       input.pattern,
       GlobTool.getPath(input),
       { limit, offset: 0 },
       abortController.signal,
-      appState.toolPermissionContext,
+      getToolPermissionContext(),
     )
     // Relativize paths under cwd to save tokens (same as GrepTool)
     const filenames = files.map(toRelativePath)

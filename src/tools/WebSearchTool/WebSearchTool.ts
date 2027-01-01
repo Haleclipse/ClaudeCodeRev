@@ -277,7 +277,6 @@ export const WebSearchTool = buildTool({
       false,
     )
 
-    const appState = context.getAppState()
     const queryStream = queryModelWithStreaming({
       messages: [userMessage],
       systemPrompt: asSystemPrompt([
@@ -289,7 +288,7 @@ export const WebSearchTool = buildTool({
       tools: [],
       signal: context.abortController.signal,
       options: {
-        getToolPermissionContext: async () => appState.toolPermissionContext,
+        getToolPermissionContext: async () => context.getToolPermissionContext(),
         model: useHaiku ? getSmallFastModel() : context.options.mainLoopModel,
         toolChoice: useHaiku ? { type: 'tool', name: 'web_search' } : undefined,
         isNonInteractiveSession: context.options.isNonInteractiveSession,

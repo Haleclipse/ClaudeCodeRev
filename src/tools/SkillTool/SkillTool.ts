@@ -581,8 +581,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     // Remove leading slash if present (for compatibility)
     const commandName = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed
 
-    const appState = context.getAppState()
-    const permissionContext = appState.toolPermissionContext
+    const permissionContext = context.getToolPermissionContext()
 
     // Look up the command object to pass as metadata
     const commands = await getAllCommands(context)

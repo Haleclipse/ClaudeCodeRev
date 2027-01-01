@@ -165,7 +165,9 @@ async function buildForkSystemPrompt(
       )
     : undefined
   const additionalWorkingDirectories = Array.from(
-    appState.toolPermissionContext.additionalWorkingDirectories.keys(),
+    toolUseContext
+      .getToolPermissionContext()
+      .additionalWorkingDirectories.keys(),
   )
   const defaultSystemPrompt = await getSystemPrompt(
     toolUseContext.options.tools,

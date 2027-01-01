@@ -234,11 +234,10 @@ export const GrepTool = buildTool({
     return { result: true }
   },
   async checkPermissions(input, context): Promise<PermissionDecision> {
-    const appState = context.getAppState()
     return checkReadPermissionForTool(
       GrepTool,
       input,
-      appState.toolPermissionContext,
+      context.getToolPermissionContext(),
     )
   },
   async prompt({ model }) {
@@ -328,7 +327,7 @@ export const GrepTool = buildTool({
       offset = 0,
       multiline = false,
     },
-    { abortController, getAppState },
+    { abortController, getToolPermissionContext },
   ) {
     const absolutePath = path ? expandPath(path) : getCwd()
     const args = ['--hidden']
@@ -418,9 +417,8 @@ export const GrepTool = buildTool({
     }
 
     // Add ignore patterns
-    const appState = getAppState()
     const ignorePatterns = normalizePatternsToPath(
-      getFileReadIgnorePatterns(appState.toolPermissionContext),
+      getFileReadIgnorePatterns(getToolPermissionContext()),
       getCwd(),
     )
     for (const ignorePattern of ignorePatterns) {

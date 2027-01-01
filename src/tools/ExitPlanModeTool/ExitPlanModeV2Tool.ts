@@ -328,7 +328,6 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // Ensure mode is changed when exiting plan mode.
     // This handles cases where permission flow didn't set the mode
     // (e.g., when PermissionRequest hook auto-approves without providing updatedPermissions).
-    const appState = context.getAppState()
     // Compute gate-off fallback before updating the permission context so we
     // can notify the user.
     // Circuit breaker defense: if prePlanMode was an auto-like mode but the
@@ -337,7 +336,8 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // breaker by calling setAutoModeActive(true) directly.
     let gateFallbackNotification: string | null = null
     if (feature('TRANSCRIPT_CLASSIFIER')) {
-      const prePlanRaw = appState.toolPermissionContext.prePlanMode ?? 'default'
+      const prePlanRaw =
+        context.getToolPermissionContext().prePlanMode ?? 'default'
       if (
         prePlanRaw === 'auto' &&
         !(permissionSetupModule?.isAutoModeGateEnabled() ?? false)

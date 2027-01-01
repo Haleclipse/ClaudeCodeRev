@@ -371,7 +371,7 @@ async function handlePlanApproval(
     )
   }
 
-  const leaderMode = appState.toolPermissionContext.mode
+  const leaderMode = context.getToolPermissionContext().mode
   const modeToInherit = leaderMode === 'plan' ? 'default' : leaderMode
 
   const approvalResponse = {

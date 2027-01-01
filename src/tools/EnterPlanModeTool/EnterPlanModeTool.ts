@@ -81,8 +81,7 @@ export const EnterPlanModeTool: Tool<InputSchema, Output> = buildTool({
       throw new Error('EnterPlanMode tool cannot be used in agent contexts')
     }
 
-    const appState = context.getAppState()
-    handlePlanModeTransition(appState.toolPermissionContext.mode, 'plan')
+    handlePlanModeTransition(context.getToolPermissionContext().mode, 'plan')
 
     // Update the permission mode to 'plan'. prepareContextForPlanMode runs
     // the classifier activation side effects when the user's defaultMode is

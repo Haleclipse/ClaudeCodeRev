@@ -389,11 +389,10 @@ export const FileReadTool = buildTool({
     return pattern => matchWildcardPattern(pattern, file_path)
   },
   async checkPermissions(input, context): Promise<PermissionDecision> {
-    const appState = context.getAppState()
     return checkReadPermissionForTool(
       FileReadTool,
       input,
-      appState.toolPermissionContext,
+      context.getToolPermissionContext(),
     )
   },
   renderToolUseMessage,
@@ -460,10 +459,9 @@ export const FileReadTool = buildTool({
     // Path expansion + deny rule check (no I/O)
     const fullFilePath = expandPath(file_path)
 
-    const appState = toolUseContext.getAppState()
     const denyRule = matchingRuleForInput(
       fullFilePath,
-      appState.toolPermissionContext,
+      toolUseContext.getToolPermissionContext(),
       'read',
       'deny',
     )

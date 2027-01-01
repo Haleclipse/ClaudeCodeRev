@@ -2431,7 +2431,7 @@ export async function bashToolHasPermission(
   context: ToolUseContext,
   getCommandSubcommandPrefixFn = getCommandSubcommandPrefix,
 ): Promise<PermissionResult> {
-  let appState = context.getAppState()
+  let toolPermissionContext = context.getToolPermissionContext()
 
   // 0. AST-based security parse. This replaces both tryParseShellCommand
   // (the shell-quote pre-check) and the bashCommandIsSafe misparsing gate.
@@ -2454,12 +2454,12 @@ export async function bashToolHasPermission(
     // fall through to ask if no deny matched — don't downgrade deny to ask.
     const earlyExit = checkTooComplexEarlyExit(
       input,
-      appState.toolPermissionContext,
+      toolPermissionContext,
     )
     if (earlyExit !== null) return earlyExit
     const sandboxResult = trySandboxAutoAllowTooComplex(
       input,
-      appState.toolPermissionContext,
+      toolPermissionContext,
       astResult.nodeType,
     )
     if (sandboxResult !== null) return sandboxResult
@@ -2480,7 +2480,7 @@ export async function bashToolHasPermission(
         ? {
             pendingClassifierCheck: buildPendingClassifierCheck(
               input.command,
-              appState.toolPermissionContext,
+              toolPermissionContext,
             ),
           }
         : {}),
@@ -2496,7 +2496,7 @@ export async function bashToolHasPermission(
     // `Bash(eval:*)` deny expects `eval "rm"` blocked, not downgraded.
     const earlyExit = checkSemanticsDeny(
       input,
-      appState.toolPermissionContext,
+      toolPermissionContext,
       astCommands,
     )
     if (earlyExit !== null) return earlyExit
@@ -2504,7 +2504,7 @@ export async function bashToolHasPermission(
     if (sem.kind === 'newline-hash') {
       const sandboxResult = trySandboxAutoAllow(
         input,
-        appState.toolPermissionContext,
+        toolPermissionContext,
         astCommands,
       )
       if (sandboxResult) return sandboxResult
@@ -2536,7 +2536,7 @@ export async function bashToolHasPermission(
   // Only applies if sandboxing and auto-allow are both enabled
   const sandboxAutoAllowResult = trySandboxAutoAllow(
     input,
-    appState.toolPermissionContext,
+    toolPermissionContext,
     astCommands,
   )
   if (sandboxAutoAllowResult) return sandboxAutoAllowResult
@@ -2544,7 +2544,7 @@ export async function bashToolHasPermission(
   // Check exact match first
   const exactMatchResult = bashToolCheckExactMatchPermission(
     input,
-    appState.toolPermissionContext,
+    toolPermissionContext,
   )
 
   // Exact command was denied
@@ -2559,14 +2559,14 @@ export async function bashToolHasPermission(
     isClassifierPermissionsEnabled() &&
     !(
       feature('TRANSCRIPT_CLASSIFIER') &&
-      appState.toolPermissionContext.mode === 'auto'
+      toolPermissionContext.mode === 'auto'
     )
   ) {
     const denyDescriptions = getBashPromptDenyDescriptions(
-      appState.toolPermissionContext,
+      toolPermissionContext,
     )
     const askDescriptions = getBashPromptAskDescriptions(
-      appState.toolPermissionContext,
+      toolPermissionContext,
     )
     const hasDeny = denyDescriptions.length > 0
     const hasAsk = askDescriptions.length > 0
@@ -2661,7 +2661,7 @@ export async function bashToolHasPermission(
             ? {
                 pendingClassifierCheck: buildPendingClassifierCheck(
                   input.command,
-                  appState.toolPermissionContext,
+                  toolPermissionContext,
                 ),
               }
             : {}),
@@ -2695,7 +2695,7 @@ export async function bashToolHasPermission(
       // Dangerous patterns (backticks, $(), etc.) in redirect targets — e.g.
       // `echo x | xargs echo > \`pwd\`/evil.txt` — already returned
       // too-complex from the AST parse above.
-      appState = context.getAppState()
+      toolPermissionContext = context.getToolPermissionContext()
       // SECURITY: Compute compoundCommandHasCd from the full command, NOT
       // hardcode false. The pipe-handling path previously passed `false` here,
       // disabling the cd+redirect check at pathValidation.ts:821. Appending
@@ -2705,7 +2705,7 @@ export async function bashToolHasPermission(
       const pathResult = checkPathConstraints(
         input,
         getCwd(),
-        appState.toolPermissionContext,
+        toolPermissionContext,
         commandHasAnyCd(input.command),
         astRedirects,
         astCommands,
@@ -2721,14 +2721,14 @@ export async function bashToolHasPermission(
     // When pipe segments return 'ask' (individual segments not allowed by rules),
     // attach pending classifier check - may auto-approve before user responds.
     if (commandOperatorResult.behavior === 'ask') {
-      appState = context.getAppState()
+      toolPermissionContext = context.getToolPermissionContext()
       return {
         ...commandOperatorResult,
         ...(feature('BASH_CLASSIFIER')
           ? {
               pendingClassifierCheck: buildPendingClassifierCheck(
                 input.command,
-                appState.toolPermissionContext,
+                toolPermissionContext,
               ),
             }
           : {}),
@@ -2788,7 +2788,7 @@ export async function bashToolHasPermission(
     const cdTarget = resolveCdPrefixTarget(
       astCommandsByIdx[0],
       cwd,
-      appState.toolPermissionContext,
+      toolPermissionContext,
     )
     if (cdTarget !== null) {
       effectiveCwd = cdTarget
@@ -2852,7 +2852,7 @@ export async function bashToolHasPermission(
     }
   }
 
-  appState = context.getAppState() // re-compute the latest in case the user hit shift+tab
+  toolPermissionContext = context.getToolPermissionContext() // re-compute the latest in case the user hit shift+tab
 
   // SECURITY FIX: Check Bash deny/ask rules BEFORE path constraints
   // This ensures that explicit deny rules like Bash(ls:*) take precedence over
@@ -2867,7 +2867,7 @@ export async function bashToolHasPermission(
   const subcommandPermissionDecisions = subcommands.map((command, i) =>
     bashToolCheckPermission(
       { command },
-      appState.toolPermissionContext,
+      toolPermissionContext,
       hasCdForChecks,
       astCommandsByIdx[i],
       cdPrefixResolved && i === 0 ? cwd : effectiveCwd,
@@ -2908,7 +2908,7 @@ export async function bashToolHasPermission(
   const pathResult = checkPathConstraints(
     input,
     effectiveCwd,
-    appState.toolPermissionContext,
+    toolPermissionContext,
     hasCdForChecks,
     astRedirects,
     subcommandAstCommands,
@@ -2960,7 +2960,7 @@ export async function bashToolHasPermission(
         ? {
             pendingClassifierCheck: buildPendingClassifierCheck(
               input.command,
-              appState.toolPermissionContext,
+              toolPermissionContext,
             ),
           }
         : {}),
@@ -3009,11 +3009,11 @@ export async function bashToolHasPermission(
   }
 
   // If there is only one command, no need to process subcommands
-  appState = context.getAppState() // re-compute the latest in case the user hit shift+tab
+  toolPermissionContext = context.getToolPermissionContext() // re-compute the latest in case the user hit shift+tab
   if (subcommands.length === 1) {
     const result = await checkCommandAndSuggestRules(
       { command: subcommands[0]! },
-      appState.toolPermissionContext,
+      toolPermissionContext,
       commandSubcommandPrefix,
       hasCdForChecks,
       astCommandsByIdx[0],
@@ -3030,7 +3030,7 @@ export async function bashToolHasPermission(
           ? {
               pendingClassifierCheck: buildPendingClassifierCheck(
                 input.command,
-                appState.toolPermissionContext,
+                toolPermissionContext,
               ),
             }
           : {}),
@@ -3050,7 +3050,7 @@ export async function bashToolHasPermission(
           ...input,
           command: subcommand,
         },
-        appState.toolPermissionContext,
+        toolPermissionContext,
         commandSubcommandPrefix?.subcommandPrefixes.get(subcommand),
         hasCdForChecks,
         astCommandsByIdx[i],
@@ -3176,7 +3176,7 @@ export async function bashToolHasPermission(
       ? {
           pendingClassifierCheck: buildPendingClassifierCheck(
             input.command,
-            appState.toolPermissionContext,
+            toolPermissionContext,
           ),
         }
       : {}),
