@@ -12,6 +12,7 @@ import { getPriority, setPriority } from 'os'
 import { dirname } from 'path'
 import { getPlatform } from '../utils/platform.js'
 import { sleep } from '../utils/sleep.js'
+import { disclaimTccResponsibility } from './disclaimTcc.js'
 import { getPtyErrorPath } from './paths.js'
 import {
   createFrameDecoder,
@@ -28,6 +29,7 @@ import {
 const CLIENT_BACKLOG_LIMIT_BYTES = 1048576
 
 export async function runPtyHost(argv: string[]): Promise<void> {
+  disclaimTccResponsibility()
   const separator = argv.indexOf('--')
   if (separator < 3 || separator === argv.length - 1) {
     return failPtyHost(
