@@ -58,7 +58,7 @@ import {
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { truncateToWidth } from './format.js'
 import { findGitRoot, getDefaultBranch, getIsClean, gitExe } from './git.js'
-import { safeParseJSON } from './json.js'
+import { safeParseJSON, stripCodeFence } from './json.js'
 import { logError } from './log.js'
 import {
   createSystemMessage,
@@ -207,7 +207,7 @@ async function generateTitleAndBranch(
       return { title: fallbackTitle, branchName: fallbackBranch }
     }
 
-    const parsed = safeParseJSON(firstBlock.text.trim())
+    const parsed = safeParseJSON(stripCodeFence(firstBlock.text))
     const parseResult = z
       .object({ title: z.string(), branch: z.string() })
       .safeParse(parsed)

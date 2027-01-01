@@ -60,6 +60,18 @@ export const safeParseJSON = Object.assign(
 )
 
 /**
+ * Trim the text, drop a leading ```lang fence and a trailing ``` fence, and
+ * trim again.
+ */
+export function stripCodeFence(text: string): string {
+  return text
+    .trim()
+    .replace(/^```[a-zA-Z]*\s*/, '')
+    .replace(/\s*```$/, '')
+    .trim()
+}
+
+/**
  * Safely parse JSON with comments (jsonc).
  * This is useful for VS Code configuration files like keybindings.json
  * which support comments and other jsonc features.

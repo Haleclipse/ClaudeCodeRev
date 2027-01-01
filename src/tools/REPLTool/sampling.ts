@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import { queryWithModel } from '../../services/api/claude.js'
 import { startsWithApiErrorPrefix } from '../../services/api/errors.js'
 import type { ToolUseContext } from '../../Tool.js'
+import { stripCodeFence } from '../../utils/json.js'
 import { extractTextContent } from '../../utils/messages.js'
 import { getSmallFastModel } from '../../utils/model/model.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
@@ -71,7 +72,7 @@ export function createSamplingFunctions(
         })
         const text = extractTextContent(response.message.content)
         if (startsWithApiErrorPrefix(text)) throw new Error(text)
-        const result = outputSchema ? jsonParse(text) : text
+        const result = outputSchema ? jsonParse(stripCodeFence(text)) : text
         onProgress?.({
           type: 'progress',
           toolUseID: toolUseId,

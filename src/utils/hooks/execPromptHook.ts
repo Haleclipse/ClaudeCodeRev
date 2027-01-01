@@ -17,7 +17,7 @@ import { has1mContext, MODEL_CONTEXT_WINDOW_DEFAULT } from '../context.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
 import type { HookResult } from '../hooks.js'
-import { safeParseJSON } from '../json.js'
+import { safeParseJSON, stripCodeFence } from '../json.js'
 import {
   createUserMessage,
   extractTextContent,
@@ -162,7 +162,7 @@ Always include a "reason" field.`
       const fullResponse = content.trim()
       logForDebugging(`Hooks: Model response: ${fullResponse}`)
 
-      const json = safeParseJSON(fullResponse)
+      const json = safeParseJSON(stripCodeFence(fullResponse))
       if (!json) {
         logForDebugging(
           `Hooks: error parsing response as JSON: ${fullResponse}`,

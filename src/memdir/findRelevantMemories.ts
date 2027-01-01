@@ -7,6 +7,7 @@ import {
 } from '../services/analytics/featureHealth.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
+import { stripCodeFence } from '../utils/json.js'
 import { getDefaultSonnetModel } from '../utils/model/model.js'
 import { sideQuery } from '../utils/sideQuery.js'
 import { jsonParse } from '../utils/slowOperations.js'
@@ -183,7 +184,9 @@ async function selectRelevantMemories(
       return []
     }
 
-    const parsed: { selected_memories: string[] } = jsonParse(textBlock.text)
+    const parsed: { selected_memories: string[] } = jsonParse(
+      stripCodeFence(textBlock.text),
+    )
     // Keep the exchange so the next query in this session extends the
     // cached conversation.
     appendMemorySelectorTurn(selector, memoryDir, queryText, textBlock.text)
@@ -311,7 +314,7 @@ async function synthesizeRelevantMemories(
     const parsed: {
       relevant_facts: string[]
       cited_memories: string[]
-    } = jsonParse(textBlock.text)
+    } = jsonParse(stripCodeFence(textBlock.text))
     // Keep the exchange so the next query in this session extends the
     // cached conversation.
     appendMemorySelectorTurn(selector, memoryDir, queryText, textBlock.text)
