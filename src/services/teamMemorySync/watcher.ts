@@ -5,6 +5,8 @@
  * a debounced push to the server when files are modified.
  * Performs an initial pull on startup, then starts watching the directory so
  * first-time writes to a fresh repo get picked up.
+ * With CLAUDE_MEMORY_STORES set, the directory syncs with those stores instead
+ * of the repository's team memory.
  */
 
 import { feature } from 'bun:bundle'
@@ -19,11 +21,13 @@ import { checkHasTrustDialogAccepted } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { getGithubRepo } from '../../utils/git.js'
-import { logFeatureOk } from '../analytics/featureHealth.js'
+import { logFeatureBad, logFeatureOk } from '../analytics/featureHealth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
+import { createMemoryBackends } from './backendClient.js'
+import { parseMemoryStoresEnv } from './envStores.js'
 import {
   createSyncState,
   isTeamMemorySyncAvailable,
@@ -31,6 +35,12 @@ import {
   pushTeamMemory,
   type SyncState,
 } from './index.js'
+import {
+  createMultiStoreState,
+  type MultiStoreState,
+  pushStore,
+  syncMultiStore,
+} from './multiStoreSync.js'
 import type { TeamMemorySyncPushResult } from './types.js'
 
 const DEBOUNCE_MS = 2000 // Wait 2s after last change before pushing
@@ -84,14 +94,86 @@ export function isPermanentFailure(r: TeamMemorySyncPushResult): boolean {
 
 // Sync state owned by the watcher — shared across all sync operations.
 let syncState: SyncState | null = null
+// Set instead of syncState when CLAUDE_MEMORY_STORES names the stores
+let multiStoreState: MultiStoreState | null = null
+
+// Stops pushing for the rest of the session; the first reason stays
+function suppressPush(
+  reason: string,
+  metadata: Parameters<typeof logEvent>[1],
+): void {
+  if (pushSuppressedReason !== null) return
+  pushSuppressedReason = reason
+  const recoveryHint = UNLINK_RECOVERABLE_REASONS.has(reason)
+    ? ' (recoverable via file deletion)'
+    : ''
+  logForDebugging(
+    `team-memory-watcher: suppressing retry for the rest of this session (${reason})${recoveryHint}`,
+    { level: 'warn' },
+  )
+  logEvent('tengu_team_mem_push_suppressed', {
+    reason:
+      reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...metadata,
+  })
+}
 
 /**
  * Execute the push and track its lifecycle.
- * Push is read-only on disk (delta+probe, no merge writes), so no event
- * suppression is needed — edits arriving mid-push hit schedulePush() and
- * the debounce re-arms after this push completes.
+ *
+ * With multiple stores this runs a whole round (pull, then push) and clears the
+ * pending flag when every push succeeded. Otherwise it pushes the repository's
+ * team memory, which is read-only on disk (delta+probe, no merge writes), so no
+ * event suppression is needed.
  */
 async function executePush(): Promise<void> {
+  if (multiStoreState) {
+    pushInProgress = true
+    try {
+      const stores = multiStoreState.stores
+      const suppressedBefore = new Set(
+        stores
+          .filter(s => s.suppressedReason !== null)
+          .map(s => s.mountName),
+      )
+      const result = await syncMultiStore(multiStoreState)
+      if (!Object.values(result.pushes).some(push => !push.success)) {
+        hasPendingChanges = false
+      }
+      for (const store of stores) {
+        if (
+          store.suppressedReason !== null &&
+          !suppressedBefore.has(store.mountName)
+        ) {
+          logEvent('tengu_team_mem_push_suppressed', {
+            reason:
+              store.suppressedReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            multistore: true,
+            mount:
+              store.mountName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
+        }
+      }
+      if (
+        stores.length > 0 &&
+        stores.every(s => s.suppressedReason !== null)
+      ) {
+        suppressPush(stores[0]!.suppressedReason!, {
+          multistore: true,
+          stores: stores.length,
+        })
+      }
+    } catch (e) {
+      logForDebugging(
+        `team-memory-watcher: multi-store sync error: ${errorMessage(e)}`,
+        { level: 'warn' },
+      )
+    } finally {
+      pushInProgress = false
+      currentPushPromise = null
+    }
+    return
+  }
   if (!syncState) {
     return
   }
@@ -110,12 +192,7 @@ async function executePush(): Promise<void> {
       logForDebugging(`team-memory-watcher: push failed: ${result.error}`, {
         level: 'warn',
       })
-      if (isPermanentFailure(result) && pushSuppressedReason === null) {
-        pushSuppressedReason =
-          result.serverErrorCode ??
-          (result.httpStatus !== undefined
-            ? `http_${result.httpStatus}`
-            : (result.errorType ?? 'unknown'))
+      if (isPermanentFailure(result)) {
         if (
           result.serverErrorCode === 'team_memory_group_acl_denied' ||
           result.serverErrorCode === 'team_memory_group_acl_unconfigured'
@@ -125,18 +202,12 @@ async function executePush(): Promise<void> {
             { level: 'warn' },
           )
         }
-        const recoveryHint = UNLINK_RECOVERABLE_REASONS.has(
-          pushSuppressedReason,
-        )
-          ? ' (recoverable via file deletion)'
-          : ''
-        logForDebugging(
-          `team-memory-watcher: suppressing retry for the rest of this session (${pushSuppressedReason})${recoveryHint}`,
-          { level: 'warn' },
-        )
-        logEvent('tengu_team_mem_push_suppressed', {
-          reason:
-            pushSuppressedReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        const reason =
+          result.serverErrorCode ??
+          (result.httpStatus !== undefined
+            ? `http_${result.httpStatus}`
+            : (result.errorType ?? 'unknown'))
+        suppressPush(reason, {
           ...(result.httpStatus && { status: result.httpStatus }),
           ...(result.serverMessage !== undefined && {
             server_message:
@@ -177,6 +248,8 @@ function schedulePush(): void {
       schedulePush()
       return
     }
+    if (pushSuppressedReason !== null) return
+    if (!hasPendingChanges) return
     currentPushPromise = executePush()
   }, DEBOUNCE_MS)
 }
@@ -257,7 +330,11 @@ async function startFileWatcher(teamDir: string): Promise<void> {
  *   - the workspace trust dialog has not been accepted
  *   - team memory is disabled (isTeamMemoryEnabled)
  *   - OAuth is not available (isTeamMemorySyncAvailable)
+ *   - CLAUDE_MEMORY_STORES is set but invalid (sync stays off)
  *   - the current repo has no github.com remote
+ *
+ * With CLAUDE_MEMORY_STORES set, the directory syncs with those stores: one
+ * round runs here, the watcher starts and no repository is resolved. Otherwise:
  *
  * The repo slug is resolved once here and kept in the sync state; push and
  * pull use it instead of resolving the remote again. Team memory is
@@ -277,6 +354,46 @@ export async function startTeamMemoryWatcher(): Promise<void> {
   }
   if (!checkHasTrustDialogAccepted()) return
   if (!isTeamMemoryEnabled() || !isTeamMemorySyncAvailable()) {
+    return
+  }
+  let memoryStores
+  try {
+    memoryStores = parseMemoryStoresEnv()
+  } catch (e) {
+    logForDebugging(
+      `team-memory-watcher: CLAUDE_MEMORY_STORES invalid, disabling sync: ${errorMessage(e)}`,
+      { level: 'error' },
+    )
+    logEvent('tengu_team_mem_multistore_config_invalid', {
+      error:
+        errorMessage(
+          e,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    logFeatureBad('team_memory_sync_watcher_start', 'config_invalid')
+    return
+  }
+  if (memoryStores !== null) {
+    const backends = createMemoryBackends(memoryStores)
+    multiStoreState = createMultiStoreState(
+      backends,
+      memoryStores.map(store => store.mount),
+    )
+    try {
+      await syncMultiStore(multiStoreState)
+    } catch (e) {
+      logForDebugging(
+        `team-memory-watcher: multi-store initial sync failed: ${errorMessage(e)}`,
+        { level: 'warn' },
+      )
+    }
+    await startFileWatcher(getTeamMemPath())
+    logFeatureOk('team_memory_sync_watcher_start')
+    logEvent('tengu_team_mem_sync_started', {
+      multistore: true,
+      stores: memoryStores.length,
+      watcher_started: true,
+    })
     return
   }
   const repoSlug = await getGithubRepo()
@@ -345,7 +462,7 @@ export async function startTeamMemoryWatcher(): Promise<void> {
  * If the watcher does fire, the debounce timer just resets.
  */
 export async function notifyTeamMemoryWrite(): Promise<void> {
-  if (!syncState) {
+  if (!syncState && !multiStoreState) {
     return
   }
   schedulePush()
@@ -374,10 +491,19 @@ export async function stopTeamMemoryWatcher(): Promise<void> {
       // Ignore errors during shutdown
     }
   }
-  // Flush pending changes that were debounced but not yet pushed
-  if (hasPendingChanges && syncState && pushSuppressedReason === null) {
+  // Flush pending changes that were debounced but not yet pushed. Multiple
+  // stores are only pushed here, without a pull.
+  if (hasPendingChanges && pushSuppressedReason === null) {
     try {
-      await pushTeamMemory(syncState)
+      if (multiStoreState) {
+        await Promise.all(
+          multiStoreState.stores
+            .filter(store => store.suppressedReason === null)
+            .map(store => pushStore(store)),
+        )
+      } else if (syncState) {
+        await pushTeamMemory(syncState)
+      }
     } catch {
       // Best-effort — shutdown may kill this
     }
@@ -397,6 +523,7 @@ export async function stopTeamMemoryWatcher(): Promise<void> {
  */
 export function _resetWatcherStateForTesting(opts?: {
   syncState?: SyncState
+  multiStoreState?: MultiStoreState
   skipWatcher?: boolean
   pushSuppressedReason?: string | null
 }): void {
@@ -408,6 +535,7 @@ export function _resetWatcherStateForTesting(opts?: {
   watcherStarted = opts?.skipWatcher ?? false
   pushSuppressedReason = opts?.pushSuppressedReason ?? null
   syncState = opts?.syncState ?? null
+  multiStoreState = opts?.multiStoreState ?? null
 }
 
 /**
