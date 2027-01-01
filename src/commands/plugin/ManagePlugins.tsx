@@ -2173,8 +2173,8 @@ export function ManagePlugins({
         onKeyDown={handleDataCleanupKeyDown}
       >
         <Text bold>
-          {getPluginDisplayName(selectedPlugin.plugin)} has {viewState.size.human} of persistent
-          data
+          {getPluginDisplayName(selectedPlugin.plugin)} has{' '}
+          {viewState.size.human} of persistent data
         </Text>
         <Box marginTop={1} flexDirection="column">
           <Text>Delete it along with the plugin?</Text>
@@ -2256,7 +2256,8 @@ export function ManagePlugins({
       <Box flexDirection="column">
         <Box>
           <Text bold>
-            {getPluginDisplayName(selectedPlugin.plugin)} @ {selectedPlugin.marketplace}
+            {getPluginDisplayName(selectedPlugin.plugin)} @{' '}
+            {selectedPlugin.marketplace}
           </Text>
         </Box>
 
