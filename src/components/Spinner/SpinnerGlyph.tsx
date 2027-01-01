@@ -60,11 +60,8 @@ export function SpinnerGlyph({
     const baseRGB = baseColorStr ? parseRGB(baseColorStr) : null
 
     if (baseRGB) {
-      const interpolated = interpolateColor(
-        baseRGB,
-        ERROR_RED,
-        stalledIntensity,
-      )
+      const amount = stalledIntensity
+      const interpolated = interpolateColor(baseRGB, ERROR_RED, amount)
       return (
         <Box flexWrap="wrap" height={1} width={2}>
           <Text color={toRGBColor(interpolated)}>{spinnerChar}</Text>
