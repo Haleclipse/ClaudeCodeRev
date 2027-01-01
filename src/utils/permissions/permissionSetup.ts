@@ -1127,7 +1127,7 @@ export async function initializeToolPermissionContext({
       alwaysAllowRules: { cliArg: parsedAllowedToolsCli },
       alwaysDenyRules: {
         cliArg: parsedDisallowedToolsCli,
-        ...(narrowedTools.length > 0 ? { toolsNarrowing: narrowedTools } : {}),
+        ...(narrowedTools.length > 0 && { toolsNarrowing: narrowedTools }),
       },
       alwaysAskRules: {},
       isBypassPermissionsModeAvailable,
@@ -1290,7 +1290,8 @@ export async function verifyAutoModeGateAccess(
   }
 
   // Carousel availability: not circuit-broken, not disabled-by-settings,
-  // model supports it, disableFastMode breaker not firing, and (enabled or opted-in)
+  // model supports it, disableFastMode breaker not firing, and (enabled, opted-in,
+  // or the current mode or prePlanMode is auto)
   const mainModel = getMainLoopModel()
   // Temp circuit breaker: tengu_auto_mode_config.disableFastMode blocks auto
   // mode when fast mode is on. Checks runtime AppState.fastMode (if provided)
@@ -1307,7 +1308,10 @@ export async function verifyAutoModeGateAccess(
   let carouselAvailable = false
   if (enabledState !== 'disabled' && !disabledBySettings && modelSupported) {
     carouselAvailable =
-      enabledState === 'enabled' || hasAutoModeOptInAnySource()
+      enabledState === 'enabled' ||
+      hasAutoModeOptInAnySource() ||
+      currentContext.mode === 'auto' ||
+      currentContext.prePlanMode === 'auto'
   }
   // canEnterAuto gates explicit entry (--permission-mode auto, defaultMode: auto)
   // — explicit entry IS an opt-in, so we only block on circuit breaker + settings + model
