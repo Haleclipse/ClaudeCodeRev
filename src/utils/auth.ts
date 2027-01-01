@@ -76,11 +76,11 @@ import {
   isRunningOnHomespace,
 } from './envUtils.js'
 import { errorMessage } from './errors.js'
-import { execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING } from './execFileNoThrow.js'
+import { execFileNoThrow, execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING } from './execFileNoThrow.js'
 import { fetchTlsFingerprint } from './gatewayTls.js'
 import * as lockfile from './lockfile.js'
 import { logError } from './log.js'
-import { memoizeWithTTLAsync } from './memoize.js'
+import { memoizeAsync, memoizeWithTTLAsync } from './memoize.js'
 import { execaSafe, execaShell } from './safeExeca.js'
 import { getSecureStorage } from './secureStorage/index.js'
 import {
@@ -1329,6 +1329,7 @@ export async function saveApiKey(apiKey: string): Promise<void> {
   // Clear memo cache
   getApiKeyFromConfigOrMacOSKeychain.cache.clear?.()
   clearLegacyApiKeyPrefetch()
+  getApiKeyFromConfigOrMacOSKeychainAsync.cache?.clear?.()
 }
 
 export function isCustomApiKeyApproved(apiKey: string): boolean {
@@ -1352,6 +1353,7 @@ export async function removeApiKey(): Promise<void> {
   // Clear memo cache
   getApiKeyFromConfigOrMacOSKeychain.cache.clear?.()
   clearLegacyApiKeyPrefetch()
+  getApiKeyFromConfigOrMacOSKeychainAsync.cache?.clear?.()
 }
 
 async function maybeRemoveApiKeyFromMacOSKeychain(): Promise<void> {
@@ -1422,6 +1424,7 @@ export async function saveOAuthTokensIfNeeded(tokens: OAuthTokens): Promise<{
     }
 
     getClaudeAIOAuthTokens.cache?.clear?.()
+    getClaudeAIOAuthTokensAsync.cache?.clear?.()
     clearBetasCaches()
     clearToolSchemaCache()
     return updateStatus
@@ -1503,6 +1506,7 @@ export function __resetKnownDeadRefreshTokensForTest(): void {
  */
 export function clearOAuthTokenCache(): void {
   getClaudeAIOAuthTokens.cache?.clear?.()
+  getClaudeAIOAuthTokensAsync.cache?.clear?.()
   clearKeychainCache()
 }
 
@@ -1528,6 +1532,7 @@ async function invalidateOAuthCacheIfDiskChanged(): Promise<void> {
     // of caching forever on top. `security find-generic-password` is
     // ~15ms; bounded to once per 30s by the keychain cache.
     getClaudeAIOAuthTokens.cache?.clear?.()
+    getClaudeAIOAuthTokensAsync.cache?.clear?.()
   }
 }
 
@@ -1658,31 +1663,34 @@ async function handleOAuth401ErrorImpl(
  * Reads OAuth tokens asynchronously, avoiding blocking keychain reads.
  * Delegates to the sync memoized version for env var / file descriptor tokens
  * (which don't hit the keychain), and only uses async for storage reads.
+ * Memoized until the cache is cleared, a null result included.
  */
-export async function getClaudeAIOAuthTokensAsync(): Promise<OAuthTokens | null> {
-  if (isBareMode()) return null
+export const getClaudeAIOAuthTokensAsync = memoizeAsync(
+  async (): Promise<OAuthTokens | null> => {
+    if (isBareMode()) return null
 
-  // Env var and FD tokens are sync and don't hit the keychain
-  if (
-    process.env.CLAUDE_CODE_OAUTH_TOKEN ||
-    getOAuthTokenFromFileDescriptor()
-  ) {
-    return getClaudeAIOAuthTokens()
-  }
+    // Env var and FD tokens are sync and don't hit the keychain
+    if (
+      process.env.CLAUDE_CODE_OAUTH_TOKEN ||
+      getOAuthTokenFromFileDescriptor()
+    ) {
+      return getClaudeAIOAuthTokens()
+    }
 
-  try {
-    const secureStorage = getSecureStorage()
-    const storageData = await secureStorage.readAsync()
-    const oauthData = storageData?.claudeAiOauth
-    if (!oauthData?.accessToken) {
+    try {
+      const secureStorage = getSecureStorage()
+      const storageData = await secureStorage.readAsync()
+      const oauthData = storageData?.claudeAiOauth
+      if (!oauthData?.accessToken) {
+        return null
+      }
+      return oauthData
+    } catch (error) {
+      logError(error)
       return null
     }
-    return oauthData
-  } catch (error) {
-    logError(error)
-    return null
-  }
-}
+  },
+)
 
 /** Lock options for the OAuth token refresh: a file inside the config dir. */
 export function oauthRefreshLockOptions(configDir: string) {
@@ -1838,6 +1846,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
 
   // Re-read tokens async: another process might have refreshed them
   getClaudeAIOAuthTokens.cache?.clear?.()
+  getClaudeAIOAuthTokensAsync.cache?.clear?.()
   clearKeychainCache()
   const freshTokens = await getClaudeAIOAuthTokensAsync()
   if (!freshTokens?.refreshToken) {
@@ -1896,6 +1905,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
   try {
     // Check one more time after acquiring lock
     getClaudeAIOAuthTokens.cache?.clear?.()
+    getClaudeAIOAuthTokensAsync.cache?.clear?.()
     clearKeychainCache()
     const lockedTokens = await getClaudeAIOAuthTokensAsync()
     if (!lockedTokens?.refreshToken) {
@@ -1928,12 +1938,14 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
 
     // Clear the cache after refreshing token
     getClaudeAIOAuthTokens.cache?.clear?.()
+    getClaudeAIOAuthTokensAsync.cache?.clear?.()
     clearKeychainCache()
     return true
   } catch (error) {
     logError(error)
 
     getClaudeAIOAuthTokens.cache?.clear?.()
+    getClaudeAIOAuthTokensAsync.cache?.clear?.()
     clearKeychainCache()
     const currentTokens = await getClaudeAIOAuthTokensAsync()
     if (currentTokens && currentTokens.accessToken !== baseAccessToken) {
@@ -2316,6 +2328,454 @@ export function getAccountInformation() {
     }
   }
   const email = getOauthAccountInfo()?.emailAddress
+  if (
+    (authTokenSource === 'claude.ai' ||
+      apiKeySource === '/login managed key') &&
+    email
+  ) {
+    accountInfo.email = email
+  }
+  return accountInfo
+}
+
+/** getApiKeyFromConfigOrMacOSKeychain with an asynchronous keychain read */
+export const getApiKeyFromConfigOrMacOSKeychainAsync = memoizeAsync(
+  async (): Promise<{ key: string; source: ApiKeySource } | null> => {
+    if (isBareMode()) return null
+    {
+      const prefetch = getLegacyApiKeyPrefetchResult()
+      if (prefetch) {
+        if (prefetch.stdout) {
+          return { key: prefetch.stdout, source: '/login managed key' }
+        }
+        // Prefetch completed with no key — fall through to config, not keychain.
+      } else {
+        const storageServiceName = getMacOsKeychainStorageServiceName()
+        try {
+          const result = (
+            await execFileNoThrow('security', [
+              'find-generic-password',
+              '-a',
+              getUsername(),
+              '-w',
+              '-s',
+              storageServiceName,
+            ])
+          ).stdout.trim()
+          if (result) {
+            return { key: result, source: '/login managed key' }
+          }
+        } catch (e) {
+          logForDebugging(`Failed to read API key from macOS keychain: ${e}`, {
+            level: 'error',
+          })
+        }
+      }
+    }
+
+    const config = getGlobalConfig()
+    if (!config.primaryApiKey) {
+      return null
+    }
+
+    return { key: config.primaryApiKey, source: '/login managed key' }
+  },
+)
+
+// The functions below are the asynchronous versions of the accessors above.
+
+export async function getAnthropicApiKeyWithSourceAsync(
+  opts: { skipRetrievingKeyFromApiKeyHelper?: boolean } = {},
+): Promise<{
+  key: null | string
+  source: ApiKeySource
+}> {
+  if (isBareMode()) {
+    if (process.env.ANTHROPIC_API_KEY) {
+      return { key: process.env.ANTHROPIC_API_KEY, source: 'ANTHROPIC_API_KEY' }
+    }
+    if (getConfiguredApiKeyHelper()) {
+      return {
+        key: opts.skipRetrievingKeyFromApiKeyHelper
+          ? null
+          : getApiKeyFromApiKeyHelperCached(),
+        source: 'apiKeyHelper',
+      }
+    }
+    return { key: null, source: 'none' }
+  }
+
+  const apiKeyEnv = isRunningOnHomespace()
+    ? undefined
+    : process.env.ANTHROPIC_API_KEY
+
+  if (preferThirdPartyAuthentication() && apiKeyEnv) {
+    return {
+      key: apiKeyEnv,
+      source: 'ANTHROPIC_API_KEY',
+    }
+  }
+
+  if (isEnvTruthy(process.env.CI) || process.env.NODE_ENV === 'test') {
+    const apiKeyFromFd = getApiKeyFromFileDescriptor()
+    if (apiKeyFromFd) {
+      return {
+        key: apiKeyFromFd,
+        source: 'ANTHROPIC_API_KEY',
+      }
+    }
+
+    if (
+      !apiKeyEnv &&
+      !process.env.CLAUDE_CODE_OAUTH_TOKEN &&
+      !process.env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR
+    ) {
+      throw new Error(
+        'ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN env var is required',
+      )
+    }
+
+    if (apiKeyEnv) {
+      return {
+        key: apiKeyEnv,
+        source: 'ANTHROPIC_API_KEY',
+      }
+    }
+
+    return {
+      key: null,
+      source: 'none',
+    }
+  }
+  if (
+    apiKeyEnv &&
+    getGlobalConfig().customApiKeyResponses?.approved?.includes(
+      normalizeApiKeyForConfig(apiKeyEnv),
+    )
+  ) {
+    return {
+      key: apiKeyEnv,
+      source: 'ANTHROPIC_API_KEY',
+    }
+  }
+
+  const apiKeyFromFd = getApiKeyFromFileDescriptor()
+  if (apiKeyFromFd) {
+    return {
+      key: apiKeyFromFd,
+      source: 'ANTHROPIC_API_KEY',
+    }
+  }
+
+  const apiKeyHelperCommand = getConfiguredApiKeyHelper()
+  if (apiKeyHelperCommand) {
+    if (opts.skipRetrievingKeyFromApiKeyHelper) {
+      return {
+        key: null,
+        source: 'apiKeyHelper',
+      }
+    }
+    return {
+      key: getApiKeyFromApiKeyHelperCached(),
+      source: 'apiKeyHelper',
+    }
+  }
+
+  const apiKeyFromConfigOrMacOSKeychain =
+    await getApiKeyFromConfigOrMacOSKeychainAsync()
+  if (apiKeyFromConfigOrMacOSKeychain) {
+    return apiKeyFromConfigOrMacOSKeychain
+  }
+
+  return {
+    key: null,
+    source: 'none',
+  }
+}
+
+export async function getAnthropicApiKeyAsync(): Promise<null | string> {
+  const { key } = await getAnthropicApiKeyWithSourceAsync()
+  return key
+}
+
+export async function hasAnthropicApiKeyAuthAsync(): Promise<boolean> {
+  const { key, source } = await getAnthropicApiKeyWithSourceAsync({
+    skipRetrievingKeyFromApiKeyHelper: true,
+  })
+  return key !== null && source !== 'none'
+}
+
+export async function isAnthropicAuthEnabledAsync(): Promise<boolean> {
+  if (isBareMode()) return false
+
+  if (process.env.ANTHROPIC_UNIX_SOCKET) {
+    return !!process.env.CLAUDE_CODE_OAUTH_TOKEN
+  }
+
+  if (shouldUseWIFAuth()) return false
+
+  const is3P = !isFirstPartyProvider()
+
+  const settings = getSettings_DEPRECATED() || {}
+  const apiKeyHelper = settings.apiKeyHelper
+  const hasExternalAuthToken =
+    process.env.ANTHROPIC_AUTH_TOKEN ||
+    apiKeyHelper ||
+    process.env.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR
+
+  const { source: apiKeySource } = await getAnthropicApiKeyWithSourceAsync({
+    skipRetrievingKeyFromApiKeyHelper: true,
+  })
+  const hasExternalApiKey =
+    apiKeySource === 'ANTHROPIC_API_KEY' || apiKeySource === 'apiKeyHelper'
+
+  const shouldDisableAuth =
+    is3P ||
+    (hasExternalAuthToken && !isManagedOAuthContext()) ||
+    (hasExternalApiKey && !isManagedOAuthContext())
+
+  return !shouldDisableAuth
+}
+
+export async function getAuthTokenSourceAsync() {
+  if (isBareMode()) {
+    if (getConfiguredApiKeyHelper()) {
+      return { source: 'apiKeyHelper' as const, hasToken: true }
+    }
+    return { source: 'none' as const, hasToken: false }
+  }
+
+  if (process.env.ANTHROPIC_AUTH_TOKEN && !isManagedOAuthContext()) {
+    return { source: 'ANTHROPIC_AUTH_TOKEN' as const, hasToken: true }
+  }
+
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+    return { source: 'CLAUDE_CODE_OAUTH_TOKEN' as const, hasToken: true }
+  }
+
+  const oauthTokenFromFd = getOAuthTokenFromFileDescriptor()
+  if (oauthTokenFromFd) {
+    if (process.env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR) {
+      return {
+        source: 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR' as const,
+        hasToken: true,
+      }
+    }
+    return {
+      source: 'CCR_OAUTH_TOKEN_FILE' as const,
+      hasToken: true,
+    }
+  }
+
+  const apiKeyHelper = getConfiguredApiKeyHelper()
+  if (apiKeyHelper && !isManagedOAuthContext()) {
+    return { source: 'apiKeyHelper' as const, hasToken: true }
+  }
+
+  if (shouldUseWIFAuth()) {
+    return { source: 'profile' as const, hasToken: true }
+  }
+
+  const oauthTokens = await getClaudeAIOAuthTokensAsync()
+  if (shouldUseClaudeAIAuth(oauthTokens?.scopes) && oauthTokens?.accessToken) {
+    return { source: 'claude.ai' as const, hasToken: true }
+  }
+
+  return { source: 'none' as const, hasToken: false }
+}
+
+export async function isClaudeAISubscriberAsync(): Promise<boolean> {
+  if (!(await isAnthropicAuthEnabledAsync())) {
+    return false
+  }
+
+  return shouldUseClaudeAIAuth((await getClaudeAIOAuthTokensAsync())?.scopes)
+}
+
+export async function hasProfileScopeAsync(): Promise<boolean> {
+  const scopes = (await getClaudeAIOAuthTokensAsync())?.scopes
+  return Array.isArray(scopes) && scopes.includes(CLAUDE_AI_PROFILE_SCOPE)
+}
+
+export async function is1PApiCustomerAsync(): Promise<boolean> {
+  if (!isFirstPartyProvider()) {
+    return false
+  }
+
+  if (await isClaudeAISubscriberAsync()) {
+    return false
+  }
+
+  return true
+}
+
+export async function getOauthAccountInfoAsync(): Promise<
+  AccountInfo | undefined
+> {
+  return (await isAnthropicAuthEnabledAsync())
+    ? getGlobalConfig().oauthAccount
+    : undefined
+}
+
+export async function isOverageProvisioningAllowedAsync(): Promise<boolean> {
+  const accountInfo = await getOauthAccountInfoAsync()
+  const billingType = accountInfo?.billingType
+
+  if (!(await isClaudeAISubscriberAsync()) || !billingType) {
+    return false
+  }
+
+  if (
+    billingType !== 'stripe_subscription' &&
+    billingType !== 'stripe_subscription_contracted' &&
+    billingType !== 'apple_subscription' &&
+    billingType !== 'google_play_subscription'
+  ) {
+    return false
+  }
+
+  return true
+}
+
+export async function getSubscriptionTypeAsync(): Promise<SubscriptionType | null> {
+  if (shouldUseMockSubscription()) {
+    return getMockSubscriptionType()
+  }
+
+  if (!(await isAnthropicAuthEnabledAsync())) {
+    return null
+  }
+  const oauthTokens = await getClaudeAIOAuthTokensAsync()
+  if (!oauthTokens) {
+    return null
+  }
+
+  return oauthTokens.subscriptionType ?? null
+}
+
+export async function hasOpusAccessAsync(): Promise<boolean> {
+  const subscriptionType = await getSubscriptionTypeAsync()
+
+  return (
+    subscriptionType === 'max' ||
+    subscriptionType === 'enterprise' ||
+    subscriptionType === 'team' ||
+    subscriptionType === 'pro' ||
+    subscriptionType === null
+  )
+}
+
+export async function getRateLimitTierAsync(): Promise<string | null> {
+  const mockTier = getMockRateLimitTier()
+  if (mockTier !== null) {
+    return mockTier
+  }
+  if (!(await isAnthropicAuthEnabledAsync())) {
+    return null
+  }
+  const oauthTokens = await getClaudeAIOAuthTokensAsync()
+  if (!oauthTokens) {
+    return null
+  }
+
+  return oauthTokens.rateLimitTier ?? null
+}
+
+export async function getSeatTierAsync(): Promise<string | null> {
+  return (await getOauthAccountInfoAsync())?.seatTier ?? null
+}
+
+export async function isMaxSubscriberAsync(): Promise<boolean> {
+  return (await getSubscriptionTypeAsync()) === 'max'
+}
+
+export async function isTeamSubscriberAsync(): Promise<boolean> {
+  return (await getSubscriptionTypeAsync()) === 'team'
+}
+
+export async function isTeamPremiumSubscriberAsync(): Promise<boolean> {
+  return (
+    (await getSubscriptionTypeAsync()) === 'team' &&
+    (await getRateLimitTierAsync()) === 'default_claude_max_5x'
+  )
+}
+
+export async function isEnterpriseSubscriberAsync(): Promise<boolean> {
+  return (await getSubscriptionTypeAsync()) === 'enterprise'
+}
+
+export async function isEnterprisePAYGSubscriberAsync(): Promise<boolean> {
+  return (
+    (await getSubscriptionTypeAsync()) === 'enterprise' &&
+    (await getSeatTierAsync()) === 'enterprise_usage_based'
+  )
+}
+
+export async function isProSubscriberAsync(): Promise<boolean> {
+  return (await getSubscriptionTypeAsync()) === 'pro'
+}
+
+export async function getSubscriptionNameAsync(): Promise<string> {
+  const subscriptionType = await getSubscriptionTypeAsync()
+
+  switch (subscriptionType) {
+    case 'enterprise':
+      return 'Claude Enterprise'
+    case 'team':
+      return 'Claude Team'
+    case 'max':
+      return 'Claude Max'
+    case 'pro':
+      return 'Claude Pro'
+    default:
+      return 'Claude API'
+  }
+}
+
+export async function isConsumerSubscriberAsync(): Promise<boolean> {
+  const subscriptionType = await getSubscriptionTypeAsync()
+  return (
+    (await isClaudeAISubscriberAsync()) &&
+    subscriptionType !== null &&
+    isConsumerPlan(subscriptionType)
+  )
+}
+
+export async function getAccountInformationAsync(): Promise<
+  UserAccountInfo | undefined
+> {
+  const apiProvider = getAPIProvider()
+  if (apiProvider !== 'firstParty') {
+    return undefined
+  }
+  const { source: authTokenSource } = await getAuthTokenSourceAsync()
+  const accountInfo: UserAccountInfo = {}
+  if (
+    authTokenSource === 'CLAUDE_CODE_OAUTH_TOKEN' ||
+    authTokenSource === 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR'
+  ) {
+    accountInfo.tokenSource = authTokenSource
+  } else if (await isClaudeAISubscriberAsync()) {
+    accountInfo.subscription = await getSubscriptionNameAsync()
+  } else if (authTokenSource !== 'profile') {
+    accountInfo.tokenSource = authTokenSource
+  }
+  const { key: apiKey, source: apiKeySource } =
+    await getAnthropicApiKeyWithSourceAsync()
+  if (apiKey) {
+    accountInfo.apiKeySource = apiKeySource
+  }
+
+  if (
+    authTokenSource === 'claude.ai' ||
+    apiKeySource === '/login managed key'
+  ) {
+    const orgName = (await getOauthAccountInfoAsync())?.organizationName
+    if (orgName) {
+      accountInfo.organization = orgName
+    }
+  }
+  const email = (await getOauthAccountInfoAsync())?.emailAddress
   if (
     (authTokenSource === 'claude.ai' ||
       apiKeySource === '/login managed key') &&

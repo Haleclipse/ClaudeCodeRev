@@ -267,3 +267,39 @@ export function memoizeWithLRU<
 
   return memoized
 }
+
+// Every cache made by memoizeAsync
+const memoizeAsyncCaches = new Set<Map<unknown, Promise<unknown>>>()
+
+/**
+ * Memoize an async function, caching the in-flight promise under the first
+ * argument (or what `resolver` returns). A rejected promise is dropped from the
+ * cache if it is still the entry there; a fulfilled one stays until the cache
+ * is cleared.
+ */
+export function memoizeAsync<Args extends unknown[], Result>(
+  f: (...args: Args) => Promise<Result>,
+  resolver?: (...args: Args) => unknown,
+): ((...args: Args) => Promise<Result>) & {
+  cache: Map<unknown, Promise<Result>>
+} {
+  const cache = new Map<unknown, Promise<Result>>()
+  memoizeAsyncCaches.add(cache)
+
+  function memoized(...args: Args): Promise<Result> {
+    const key = resolver ? resolver(...args) : args[0]
+    const cached = cache.get(key)
+    if (cached) return cached
+    const promise = f(...args)
+    cache.set(key, promise)
+    promise.catch(() => {
+      if (cache.get(key) === promise) {
+        cache.delete(key)
+      }
+    })
+    return promise
+  }
+
+  memoized.cache = cache
+  return memoized
+}

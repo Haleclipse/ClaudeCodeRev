@@ -18,6 +18,7 @@ import { getProjectRoot } from '../../bootstrap/state.js'
 import type { LoadedPlugin } from '../../types/plugin.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
+import { memoizeAsync } from '../memoize.js'
 import { getSecureStorage } from '../secureStorage/index.js'
 import {
   getSettings_DEPRECATED,
@@ -78,8 +79,25 @@ export const loadPluginOptions = memoize(
   },
 )
 
+/** loadPluginOptions with an asynchronous secure storage read */
+const loadPluginOptionsAsync = memoizeAsync(
+  async (pluginId: string): Promise<PluginOptionValues> => {
+    const settings = getSettings_DEPRECATED()
+    const nonSensitive =
+      settings.pluginConfigs?.[pluginId]?.options ?? ({} as PluginOptionValues)
+
+    const storage = getSecureStorage()
+    const sensitive =
+      (await storage.readAsync())?.pluginSecrets?.[pluginId] ??
+      ({} as Record<string, string>)
+
+    return { ...nonSensitive, ...sensitive }
+  },
+)
+
 export function clearPluginOptionsCache(): void {
   loadPluginOptions.cache?.clear?.()
+  loadPluginOptionsAsync.cache?.clear?.()
 }
 
 /**

@@ -13,7 +13,11 @@ import { clearPolicyLimitsCache } from '../../services/policyLimits/index.js'
 // flushTelemetry is loaded lazily to avoid pulling in ~1.1MB of OpenTelemetry at startup
 import { clearRemoteManagedSettingsCache } from '../../services/remoteManagedSettings/index.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
-import { getClaudeAIOAuthTokens, removeApiKey } from '../../utils/auth.js'
+import {
+  getClaudeAIOAuthTokens,
+  getClaudeAIOAuthTokensAsync,
+  removeApiKey,
+} from '../../utils/auth.js'
 import { clearBetasCaches } from '../../utils/betas.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
 import { saveGlobalConfig } from '../../utils/config.js'
@@ -82,6 +86,7 @@ export async function performLogout({
 export async function clearAuthRelatedCaches(): Promise<void> {
   // Clear the OAuth token cache
   getClaudeAIOAuthTokens.cache?.clear?.()
+  getClaudeAIOAuthTokensAsync.cache?.clear?.()
   clearTrustedDeviceTokenCache()
   clearBetasCaches()
   clearToolSchemaCache()
