@@ -115,7 +115,10 @@ export function findStartupAgent(
   if (!agentType) {
     return undefined
   }
-  const agent = activeAgents.find(a => a.agentType === agentType)
+  // A name without its prefix also matches an agent named `<prefix>:<name>`
+  const agent =
+    activeAgents.find(a => a.agentType === agentType) ??
+    activeAgents.find(a => a.agentType.endsWith(`:${agentType}`))
   if (!agent) {
     logForDebugging(
       `Warning: agent "${agentType}" not found. ` +
