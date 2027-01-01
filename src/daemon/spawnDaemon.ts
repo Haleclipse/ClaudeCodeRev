@@ -15,7 +15,8 @@ type WmiSpawnResult = { ok: boolean; reason?: string; rc?: number }
 
 /**
  * Run this CLI detached with `args`. Returns the error of a direct spawn that
- * failed, else null.
+ * failed, else null. A direct spawn whose launcher is missing or not
+ * executable is retried with the running binary.
  */
 export async function spawnDaemon(args: string[]): Promise<unknown> {
   const { cmd, prefixArgs } = getRelaunchCommand()
@@ -34,7 +35,19 @@ export async function spawnDaemon(args: string[]): Promise<unknown> {
       rc: result.rc,
     })
   }
-  return spawnDirect(argv, env)
+  const spawnError = await spawnDirect(argv, env),
+    errno = getErrnoCode(spawnError)
+  if (errno === 'ENOENT' || errno === 'EACCES') {
+    const pinned = getRelaunchCommand({ pinToCurrentBinary: true })
+    if (pinned.cmd !== cmd) {
+      logEvent('tengu_bg_daemon_spawn_execpath_fallback', {
+        errno_enoent: errno === 'ENOENT',
+        errno_eacces: errno === 'EACCES',
+      })
+      return spawnDirect([pinned.cmd, ...pinned.prefixArgs, ...args], env)
+    }
+  }
+  return spawnError
 }
 
 async function spawnDirect(
