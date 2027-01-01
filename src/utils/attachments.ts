@@ -1280,9 +1280,7 @@ async function getPlanModeAttachments(
   toolUseContext: ToolUseContext,
   options?: { planSlugSeed?: string },
 ): Promise<Attachment[]> {
-  const appState = toolUseContext.getAppState()
-  const permissionContext = appState.toolPermissionContext
-  if (permissionContext.mode !== 'plan') {
+  if (toolUseContext.getToolPermissionContext().mode !== 'plan') {
     return []
   }
 
@@ -1345,8 +1343,7 @@ async function getPlanModeExitAttachment(
   messages: Message[] | undefined,
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  const appState = toolUseContext.getAppState()
-  if (appState.toolPermissionContext.mode === 'plan') {
+  if (toolUseContext.getToolPermissionContext().mode === 'plan') {
     setNeedsPlanModeExitAttachment(false)
     return []
   }
@@ -1437,9 +1434,7 @@ async function getAutoModeAttachments(
 ): Promise<Attachment[]> {
   // Only in auto mode itself: in plan mode (classifier active or not) the auto
   // mode instructions are not attached
-  const appState = toolUseContext.getAppState()
-  const permissionContext = appState.toolPermissionContext
-  if (permissionContext.mode !== 'auto') {
+  if (toolUseContext.getToolPermissionContext().mode !== 'auto') {
     return []
   }
 
@@ -1493,7 +1488,7 @@ async function getAutoModeExitAttachment(
   // Suppress when auto is still active — covers both mode==='auto' and
   // plan-with-auto-active (where mode==='plan' but classifier runs).
   if (
-    toolUseContext.getAppState().toolPermissionContext.mode === 'auto' ||
+    toolUseContext.getToolPermissionContext().mode === 'auto' ||
     (autoModeStateModule?.isAutoModeActive() ?? false)
   ) {
     return []
@@ -1774,8 +1769,12 @@ async function getSelectedLinesFromIDE(
     return []
   }
 
-  const appState = toolUseContext.getAppState()
-  if (isFileReadDenied(ideSelection.filePath, appState.toolPermissionContext)) {
+  if (
+    isFileReadDenied(
+      ideSelection.filePath,
+      toolUseContext.getToolPermissionContext(),
+    )
+  ) {
     return []
   }
 
@@ -2019,8 +2018,8 @@ async function getOpenedFileFromIDE(
     return []
   }
 
-  const appState = toolUseContext.getAppState()
-  if (isFileReadDenied(ideSelection.filePath, appState.toolPermissionContext)) {
+  const toolPermissionContext = toolUseContext.getToolPermissionContext()
+  if (isFileReadDenied(ideSelection.filePath, toolPermissionContext)) {
     return []
   }
 
@@ -2028,7 +2027,7 @@ async function getOpenedFileFromIDE(
   const nestedMemoryAttachments = await getNestedMemoryAttachmentsForFile(
     ideSelection.filePath,
     toolUseContext,
-    appState,
+    { toolPermissionContext },
   )
 
   // Return nested memory attachments followed by the opened file attachment
@@ -2048,16 +2047,14 @@ async function processAtMentionedFiles(
   const files = extractAtMentionedFiles(input)
   if (files.length === 0) return []
 
-  const appState = toolUseContext.getAppState()
+  const toolPermissionContext = toolUseContext.getToolPermissionContext()
   const results = await Promise.all(
     files.map(async file => {
       try {
         const { filename, lineStart, lineEnd } = parseAtMentionedFileLines(file)
         const absoluteFilename = expandPath(filename)
 
-        if (
-          isFileReadDenied(absoluteFilename, appState.toolPermissionContext)
-        ) {
+        if (isFileReadDenied(absoluteFilename, toolPermissionContext)) {
           logFeatureBad('input_file_at_mention', 'denied')
           return null
         }
@@ -2240,7 +2237,7 @@ export async function getChangedFiles(
   const filePaths = cacheKeys(toolUseContext.readFileState)
   if (filePaths.length === 0) return []
 
-  const appState = toolUseContext.getAppState()
+  const toolPermissionContext = toolUseContext.getToolPermissionContext()
   const results = await Promise.all(
     filePaths.map(async filePath => {
       const fileState = toolUseContext.readFileState.get(filePath)
@@ -2254,7 +2251,7 @@ export async function getChangedFiles(
       const normalizedPath = expandPath(filePath)
 
       // Check if file has a deny rule configured
-      if (isFileReadDenied(normalizedPath, appState.toolPermissionContext)) {
+      if (isFileReadDenied(normalizedPath, toolPermissionContext)) {
         return null
       }
 
@@ -2360,8 +2357,7 @@ export async function getChangedFiles(
 async function getNestedMemoryAttachments(
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  // Check triggers first — getAppState() waits for a React render cycle,
-  // and the common case is an empty trigger set.
+  // Check triggers first: the common case is an empty trigger set.
   if (
     !toolUseContext.nestedMemoryAttachmentTriggers ||
     toolUseContext.nestedMemoryAttachmentTriggers.size === 0
@@ -2369,14 +2365,14 @@ async function getNestedMemoryAttachments(
     return []
   }
 
-  const appState = toolUseContext.getAppState()
+  const toolPermissionContext = toolUseContext.getToolPermissionContext()
   const attachments: Attachment[] = []
 
   for (const filePath of toolUseContext.nestedMemoryAttachmentTriggers) {
     const nestedAttachments = await getNestedMemoryAttachmentsForFile(
       filePath,
       toolUseContext,
-      appState,
+      { toolPermissionContext },
     )
     attachments.push(...nestedAttachments)
   }
@@ -3283,8 +3279,7 @@ export async function generateFileAttachment(
   const { offset, limit } = options ?? {}
 
   // Check if file has a deny rule configured
-  const appState = toolUseContext.getAppState()
-  if (isFileReadDenied(filename, appState.toolPermissionContext)) {
+  if (isFileReadDenied(filename, toolUseContext.getToolPermissionContext())) {
     return null
   }
 
@@ -3393,8 +3388,9 @@ export async function generateFileAttachment(
       }
 
       // Check deny rules before reading truncated file
-      const appState = toolUseContext.getAppState()
-      if (isFileReadDenied(filename, appState.toolPermissionContext)) {
+      if (
+        isFileReadDenied(filename, toolUseContext.getToolPermissionContext())
+      ) {
         return null
       }
 
