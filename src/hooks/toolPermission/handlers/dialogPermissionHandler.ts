@@ -46,6 +46,8 @@ import { webFetchPermissionDialog } from '../../../dialogs/webFetchPermissionKin
 import type { Tool } from '../../../Tool.js'
 import { AskUserQuestionTool } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import { BashTool } from '../../../tools/BashTool/BashTool.js'
+// Side-effect import; no visible usage.
+import '../../../tools/BashTool/bashPermissions.js'
 import { parseSedEditCommand } from '../../../tools/BashTool/sedEditParser.js'
 import { EnterPlanModeTool } from '../../../tools/EnterPlanModeTool/EnterPlanModeTool.js'
 import { ExitPlanModeV2Tool } from '../../../tools/ExitPlanModeTool/ExitPlanModeV2Tool.js'
