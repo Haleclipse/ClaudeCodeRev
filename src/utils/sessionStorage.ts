@@ -350,6 +350,8 @@ export type AgentMetadata = {
   description?: string
   /** Name the agent was started with */
   name?: string
+  /** The tool use that spawned the agent */
+  toolUseId?: string
 }
 
 /**
@@ -380,6 +382,7 @@ export async function writeAgentMetadata(
       ...(metadata.cwd && { cwd: metadata.cwd }),
       ...(metadata.description && { description: metadata.description }),
       ...(metadata.name && { name: metadata.name }),
+      ...(metadata.toolUseId && { toolUseId: metadata.toolUseId }),
     },
   ])
 }
