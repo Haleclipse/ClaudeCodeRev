@@ -356,6 +356,13 @@ export const setupGracefulShutdown = memoize(() => {
   // Log unhandled promise rejections for container observability and analytics
   process.on('unhandledRejection', reason => {
     if (uncaughtBreakerTripped) return
+    // Closing the MCP connections on the way out rejects their pending requests
+    if (shutdownInProgress && isMcpConnectionClosedError(reason)) {
+      logForDebugging(
+        `Swallowed MCP ConnectionClosed during shutdown: ${reason.message}`,
+      )
+      return
+    }
     const errorName =
       reason instanceof Error
         ? reason.name
@@ -454,6 +461,15 @@ export function recordUncaughtAndCheckBreaker(now: number): boolean {
     return true
   }
   return false
+}
+
+// An MCP request failing because the server connection closed
+function isMcpConnectionClosedError(reason: unknown): reason is Error {
+  return (
+    reason instanceof Error &&
+    reason.name === 'McpError' &&
+    (reason as Error & { code?: unknown }).code === -32000
+  )
 }
 
 let shutdownInProgress = false
