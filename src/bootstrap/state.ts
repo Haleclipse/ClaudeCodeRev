@@ -988,11 +988,6 @@ export async function waitForScrollIdle(): Promise<void> {
   }
 }
 
-// Fires when setAttacherCaps stores the attacher's capabilities
-const attacherCapsChanged = createSignal()
-
-export const onAttacherCapsChange = attacherCapsChanged.subscribe
-
 export function getModelUsage(): { [modelName: string]: ModelUsage } {
   return STATE.modelUsage
 }
@@ -1270,10 +1265,15 @@ export function getAttacherCaps(): AttacherCaps | null {
   return STATE.attacherCaps
 }
 
+// Fires when setAttacherCaps stores the attacher's capabilities
+const attacherCapsChanged = createSignal()
+
 export function setAttacherCaps(caps: AttacherCaps | null): void {
   STATE.attacherCaps = caps
   attacherCapsChanged.emit()
 }
+
+export const onAttacherCapsChange = attacherCapsChanged.subscribe
 
 export function getModelOverrideOptOutForSession(): boolean {
   return STATE.modelOverrideOptOutForSession
