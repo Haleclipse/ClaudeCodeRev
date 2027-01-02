@@ -247,7 +247,8 @@ function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
       const axiosError = err as {
         response?: { status?: number; data?: unknown }
       }
-      const isRateLimited = axiosError.response?.status === 429
+      const status = axiosError.response?.status
+      const isRateLimited = status === 429
       const cached = getCachedUtilization()
       if (cached) {
         setUtilization(prev => prev ?? cached)

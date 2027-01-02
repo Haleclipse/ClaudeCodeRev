@@ -73,8 +73,9 @@ export function createExecTracker(jobDir: string): ExecTracker {
       const lines = pending.split('\n')
       pending = lines.pop() ?? ''
       atLineStart = pending === ''
+      const unfinished = pending.trim()
       lastText =
-        pending.trim() ||
+        unfinished ||
         lines.findLast(line => line.trim())?.trim() ||
         lastText
       if (pending.length > DETAIL_CHARS * 2) {

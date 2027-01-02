@@ -243,8 +243,11 @@ export function isAnthropicAuthEnabled(): boolean {
   // This allows externally-provided API keys to work (without requiring proxy configuration)
   const settings = getSettings_DEPRECATED() || {}
   const apiKeyHelper = settings.apiKeyHelper
+  const envAuthToken = isRunningOnHomespace()
+    ? undefined
+    : process.env.ANTHROPIC_AUTH_TOKEN
   const hasExternalAuthToken =
-    (isRunningOnHomespace() ? undefined : process.env.ANTHROPIC_AUTH_TOKEN) ||
+    envAuthToken ||
     apiKeyHelper ||
     process.env.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR
 
@@ -2541,8 +2544,11 @@ export async function isAnthropicAuthEnabledAsync(): Promise<boolean> {
 
   const settings = getSettings_DEPRECATED() || {}
   const apiKeyHelper = settings.apiKeyHelper
+  const envAuthToken = isRunningOnHomespace()
+    ? undefined
+    : process.env.ANTHROPIC_AUTH_TOKEN
   const hasExternalAuthToken =
-    (isRunningOnHomespace() ? undefined : process.env.ANTHROPIC_AUTH_TOKEN) ||
+    envAuthToken ||
     apiKeyHelper ||
     process.env.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR
 

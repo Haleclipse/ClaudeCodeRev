@@ -854,7 +854,13 @@ async function handleRequest(
         showEnd = () => {
           const client = worker.attachers.get(attacherKey)
           if (socket.destroyed || !client) return
-          const line = `\r\n\x1b[2m— ${worker.record.outcome === 'done' ? 'done' : worker.record.outcome === 'killed' ? 'stopped' : 'failed'} · Ctrl+Z to return —\x1b[0m\r\n`
+          const label =
+            worker.record.outcome === 'done'
+              ? 'done'
+              : worker.record.outcome === 'killed'
+                ? 'stopped'
+                : 'failed'
+          const line = `\r\n\x1b[2m— ${label} · Ctrl+Z to return —\x1b[0m\r\n`
           socket.write(line)
           client.repaint = () => {
             if (socket.destroyed) return

@@ -158,7 +158,8 @@ Always include a "reason" field.`
       }
 
       // Extract text content from response
-      const fullResponse = extractTextContent(response.message.content).trim()
+      const content = extractTextContent(response.message.content)
+      const fullResponse = content.trim()
       logForDebugging(`Hooks: Model response: ${fullResponse}`)
 
       const json = safeParseJSON(stripCodeFence(fullResponse))

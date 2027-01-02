@@ -182,12 +182,10 @@ export function useManagePlugins({
         const newWarningKeys = new Set(
           warnings.map(w => `${w.type}:${w.source}`),
         )
-        const mergedWarnings = [
-          ...existingPluginWarnings.filter(
-            w => !newWarningKeys.has(`${w.type}:${w.source}`),
-          ),
-          ...warnings,
-        ]
+        const filteredWarnings = existingPluginWarnings.filter(
+          w => !newWarningKeys.has(`${w.type}:${w.source}`),
+        )
+        const mergedWarnings = [...filteredWarnings, ...warnings]
 
         return {
           ...prevState,

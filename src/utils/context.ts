@@ -41,7 +41,8 @@ export function hasNative1MContext(model: string): boolean {
   if (is1mContextDisabled()) {
     return false
   }
-  if (getCanonicalName(model) !== 'claude-opus-4-7') {
+  const canonical = getCanonicalName(model)
+  if (canonical !== 'claude-opus-4-7') {
     return false
   }
   const provider = getAPIProviderForModel(model)

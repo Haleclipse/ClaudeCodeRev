@@ -134,9 +134,9 @@ function getCommandSemantic(command: string): CommandSemantic {
  * not an option (`-C` and `-c` also take the next word).
  */
 function extractGitSubcommand(command: string): string | undefined {
-  const words = (splitCommand_DEPRECATED(command).at(-1) || command)
-    .trim()
-    .split(/\s+/)
+  const segments = splitCommand_DEPRECATED(command)
+  const lastCommand = segments.at(-1) || command
+  const words = lastCommand.trim().split(/\s+/)
   if (words[0] !== 'git') return
   for (let i = 1; i < words.length; i++) {
     const word = words[i]!

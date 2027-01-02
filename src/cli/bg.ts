@@ -476,9 +476,10 @@ export async function handleBgFlag(argv: string[]): Promise<void> {
   // --exec and everything after it up to `--` is cut from the arguments
   {
     const separator = argv.indexOf('--')
-    const index = (
-      separator >= 0 ? argv.slice(0, separator) : argv
-    ).findIndex(arg => arg === '--exec' || arg.startsWith('--exec='))
+    const options = separator >= 0 ? argv.slice(0, separator) : argv
+    const index = options.findIndex(
+      arg => arg === '--exec' || arg.startsWith('--exec='),
+    )
     if (index !== -1) {
       argv =
         separator >= 0

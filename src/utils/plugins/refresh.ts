@@ -241,8 +241,8 @@ function mergePluginWarnings(
 ): PluginWarning[] {
   const preserved = existing.filter(w => w.source.startsWith('plugin:'))
   const freshKeys = new Set(fresh.map(w => `${w.type}:${w.source}`))
-  return [
-    ...preserved.filter(w => !freshKeys.has(`${w.type}:${w.source}`)),
-    ...fresh,
-  ]
+  const deduped = preserved.filter(
+    w => !freshKeys.has(`${w.type}:${w.source}`),
+  )
+  return [...deduped, ...fresh]
 }

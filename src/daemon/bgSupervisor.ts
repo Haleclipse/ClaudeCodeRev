@@ -632,7 +632,7 @@ function watchWorker(
     // attached to
     if (worker.dispatch.launch.mode === 'exec' && outcome !== 'killed') {
       onChange()
-      setTimeout(
+      const timer = setTimeout(
         (
           handles: Map<string, BgWorker>,
           short: string,
@@ -644,7 +644,8 @@ function watchWorker(
         workers,
         worker.record.short,
         worker,
-      ).unref()
+      )
+      timer.unref()
       return
     }
     workers.delete(worker.record.short)

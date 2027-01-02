@@ -9,11 +9,9 @@ const RENAME_NOTICE = '/extra-usage is now /usage-credits'
 
 export const call: LocalJSXCommandCall = async (onDone, context) => {
   const { call: usageCreditsCall } = await import('./extra-usage.js')
-  const view = await usageCreditsCall(
-    (result, options) =>
-      onDone(result ? `${RENAME_NOTICE}\n\n${result}` : RENAME_NOTICE, options),
-    context,
-  )
+  const onDoneWithNotice: typeof onDone = (result, options) =>
+    onDone(result ? `${RENAME_NOTICE}\n\n${result}` : RENAME_NOTICE, options)
+  const view = await usageCreditsCall(onDoneWithNotice, context)
   if (view == null) return view
   return React.createElement(
     Box,

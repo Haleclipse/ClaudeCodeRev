@@ -500,9 +500,11 @@ async function configureApiKeyHeaders(
   headers: Record<string, string>,
   isNonInteractiveSession: boolean,
 ): Promise<void> {
+  const envAuthToken = isRunningOnHomespace()
+    ? undefined
+    : process.env.ANTHROPIC_AUTH_TOKEN
   const token =
-    (isRunningOnHomespace() ? undefined : process.env.ANTHROPIC_AUTH_TOKEN) ||
-    (await getApiKeyFromApiKeyHelper(isNonInteractiveSession))
+    envAuthToken || (await getApiKeyFromApiKeyHelper(isNonInteractiveSession))
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
