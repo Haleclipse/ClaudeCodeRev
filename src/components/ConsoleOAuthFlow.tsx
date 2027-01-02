@@ -83,12 +83,6 @@ export function ConsoleOAuthFlow({
   const urlMarginX = (insideModal ? MODAL_PADDING_X : 0) + urlOutdent
   const settings = getSettings_DEPRECATED() || {}
   const forceLoginMethod = forceLoginMethodProp ?? settings.forceLoginMethod
-  // Only a single required org can be pre-selected for login; a list of
-  // permitted orgs is enforced afterwards by validateForceLoginOrg
-  const orgUUID =
-    typeof settings.forceLoginOrgUUID === 'string'
-      ? settings.forceLoginOrgUUID
-      : undefined
   const forcedMethodMessage =
     forceLoginMethod === 'claudeai'
       ? 'Login method pre-selected: Subscription Plan (Claude Pro/Max)'
@@ -116,6 +110,16 @@ export function ConsoleOAuthFlow({
     // Use Claude AI auth for setup-token mode to support user:inference scope
     return mode === 'setup-token' || forceLoginMethod === 'claudeai'
   })
+  // The org of the settings goes with the login method of the settings only
+  const methodMismatch =
+    settings.forceLoginMethod !== undefined &&
+    loginWithClaudeAi !== (settings.forceLoginMethod === 'claudeai')
+  // Only a single required org can be pre-selected for login; a list of
+  // permitted orgs is enforced afterwards by validateForceLoginOrg
+  const orgUUID =
+    typeof settings.forceLoginOrgUUID === 'string' && !methodMismatch
+      ? settings.forceLoginOrgUUID
+      : undefined
   // After a few seconds we suggest the user to copy/paste url if the
   // browser did not open automatically. In this flow we expect the user to
   // copy the code from the browser and paste it in the terminal
