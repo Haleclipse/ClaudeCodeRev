@@ -190,8 +190,8 @@ export async function readBridgePointerAcrossWorktrees(
 }
 
 /**
- * Delete the pointer. Idempotent — ENOENT is expected when the process
- * shut down clean previously.
+ * Delete the pointer. Idempotent — ENOENT is expected when there is no
+ * pointer to delete.
  */
 export async function clearBridgePointer(dir: string): Promise<void> {
   const path = getBridgePointerPath(dir)
