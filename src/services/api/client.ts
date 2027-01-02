@@ -2,6 +2,7 @@ import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
 import memoize from 'lodash-es/memoize.js'
 import { getAgentContext } from 'src/utils/agentContext.js'
+import { encodeAgentIdForHeader } from 'src/utils/agentId.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getAnthropicApiKey,
@@ -148,10 +149,12 @@ export async function getAnthropicClient({
     ...(clientApp && { 'x-client-app': clientApp }),
     // Which subagent or teammate the request is for, and its parent
     ...(agentContext?.agentId && {
-      'x-claude-code-agent-id': agentContext.agentId,
+      'x-claude-code-agent-id': encodeAgentIdForHeader(agentContext.agentId),
     }),
     ...(agentContext?.parentAgentId && {
-      'x-claude-code-parent-agent-id': agentContext.parentAgentId,
+      'x-claude-code-parent-agent-id': encodeAgentIdForHeader(
+        agentContext.parentAgentId,
+      ),
     }),
   }
 

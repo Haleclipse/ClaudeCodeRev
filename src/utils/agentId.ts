@@ -40,6 +40,14 @@ export function formatAgentId(agentName: string, teamName: string): string {
 }
 
 /**
+ * Percent-encodes `%` and every character outside printable ASCII so the ID can
+ * be sent as a request header value.
+ */
+export function encodeAgentIdForHeader(agentId: string): string {
+  return agentId.replace(/%|[^\x20-\x7e]/gu, char => encodeURIComponent(char))
+}
+
+/**
  * Parses an agent ID into its components.
  * Returns null if the ID doesn't contain the @ separator.
  */
