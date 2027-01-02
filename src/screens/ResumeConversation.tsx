@@ -45,7 +45,10 @@ import {
   findLiveNonInteractiveSession,
   loadConversationForResume,
 } from '../utils/conversationRecovery.js'
-import { checkCrossProjectResume } from '../utils/crossProjectResume.js'
+import {
+  checkCrossProjectResume,
+  getCommandSeparator,
+} from '../utils/crossProjectResume.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { toError } from '../utils/errors.js'
 import type { FileHistorySnapshot } from '../utils/fileHistory.js'
@@ -626,7 +629,7 @@ export function LiveBgMessage({
 
   const cd =
     projectPath && projectPath !== getOriginalCwd()
-      ? `cd ${quote([projectPath])} && `
+      ? `cd ${quote([projectPath])} ${getCommandSeparator()} `
       : ''
 
   return (

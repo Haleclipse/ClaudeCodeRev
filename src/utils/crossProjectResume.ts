@@ -2,6 +2,7 @@ import { sep } from 'path'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import type { LogOption } from '../types/logs.js'
 import { quote } from './bash/shellQuote.js'
+import { getPlatform } from './platform.js'
 import { getSessionIdFromLog } from './sessionStorage.js'
 
 export type CrossProjectResumeResult =
@@ -19,6 +20,10 @@ export type CrossProjectResumeResult =
       command: string
       projectPath: string
     }
+
+export function getCommandSeparator(): string {
+  return getPlatform() === 'windows' ? ';' : '&&'
+}
 
 /**
  * Check if a log is from a different project directory and determine
@@ -53,7 +58,7 @@ export function checkCrossProjectResume(
 
   // Different repo - generate cd command
   const sessionId = getSessionIdFromLog(log)
-  const command = `cd ${quote([log.projectPath])} && claude --resume ${sessionId}`
+  const command = `cd ${quote([log.projectPath])} ${getCommandSeparator()} claude --resume ${sessionId}`
   return {
     isCrossProject: true,
     isSameRepoWorktree: false,
