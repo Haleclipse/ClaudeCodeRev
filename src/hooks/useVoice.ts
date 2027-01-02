@@ -1142,6 +1142,7 @@ export function useVoice({
     }
     return () => {
       cleanup()
+      if (stateRef.current !== 'idle') updateState('idle')
     }
   }, [enabled, cleanup])
 

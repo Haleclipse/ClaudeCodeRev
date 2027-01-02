@@ -119,6 +119,8 @@ type UseVoiceIntegrationArgs = {
   insertTextRef: React.RefObject<InsertTextHandle | null>
   /** Submit on a double tap of the voice key after a transcript (default true). */
   enableDoubleTapSubmit?: boolean
+  /** Only the active instance anchors its input as recording starts (default true). */
+  isActive?: boolean
 }
 
 type InterimRange = { start: number; end: number }
@@ -148,6 +150,7 @@ export function useVoiceIntegration({
   inputValueRef,
   insertTextRef,
   enableDoubleTapSubmit = true,
+  isActive = true,
 }: UseVoiceIntegrationArgs): UseVoiceIntegrationResult {
   const { addNotification } = useNotifications()
   const setVoiceState = useSetVoiceState()
@@ -277,7 +280,11 @@ export function useVoiceIntegration({
   // focus, not key hold). Key-hold sets the anchor in stripTrailing.
   useEffect(() => {
     if (!feature('VOICE_MODE')) return
-    if (voiceState === 'recording' && voicePrefixRef.current === null) {
+    if (
+      isActive &&
+      voiceState === 'recording' &&
+      voicePrefixRef.current === null
+    ) {
       const input = inputValueRef.current
       const offset = insertTextRef.current?.cursorOffset ?? input.length
       voicePrefixRef.current = input.slice(0, offset)
@@ -289,7 +296,7 @@ export function useVoiceIntegration({
       voiceSuffixRef.current = ''
       lastSetInputRef.current = null
     }
-  }, [voiceState, inputValueRef, insertTextRef])
+  }, [voiceState, inputValueRef, insertTextRef, isActive])
 
   // Live-update the prompt input with the interim transcript as voice
   // transcribes speech. The prefix (user-typed text before the cursor) is

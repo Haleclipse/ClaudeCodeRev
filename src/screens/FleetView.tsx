@@ -1081,6 +1081,9 @@ export function childStatusColor(details: PrDetails): keyof Theme {
 const PEEK_CHILD_LIMIT = 8
 // Rows a wrapped text block of the peek panel may take, at least
 const PEEK_TEXT_ROWS = 5
+// With dictation on, how long a space on an empty box waits before it opens or
+// closes the panel
+const VOICE_SPACE_DELAY_MS = 500
 const CHILD_COLOR_PRIORITY: Partial<Record<keyof Theme, number>> = {
   warning: 2,
   success: 1,
@@ -1661,16 +1664,30 @@ function PeekPanel({
     getModeFromInput(savedDraft) === 'bash' ? 'bash' : 'prompt',
   )
   const modeRef = useRef(mode)
-  const setMode = useCallback((next: 'bash' | 'prompt') => {
+  const setMode = (next: 'bash' | 'prompt') => {
     modeRef.current = next
     setModeValue(next)
-  }, [])
+  }
   const isBashMode = mode === 'bash'
   // A blocked job without grouped questions offers its suggested reply
   const suggestedReply =
     job.state.tempo === 'blocked' && !job.state.block?.questions
       ? job.state.suggestedReply
       : undefined
+  // Dictation into the reply box
+  const voiceEnabled = useVoiceEnabled()
+  const clock = useClock()
+  // Cancels the delayed close that a space on the empty box schedules
+  const closeTimerRef = useRef<(() => void) | null>(null)
+  const voiceStateRef = useRef<string>('idle')
+  const voiceWarmingUpRef = useRef(false)
+  useEffect(
+    () => () => {
+      closeTimerRef.current?.()
+      closeTimerRef.current = null
+    },
+    [],
+  )
   const {
     query,
     queryRef,
@@ -1725,7 +1742,26 @@ function PeekPanel({
         })
     },
     onCancel: onBack,
-    onSpaceOnEmpty: isBashMode ? undefined : onBack,
+    onSpaceOnEmpty: isBashMode
+      ? undefined
+      : voiceEnabled
+        ? () => {
+            // Holding space dictates, so the panel closes a moment later,
+            // unless recording started or something was typed
+            closeTimerRef.current?.()
+            closeTimerRef.current = clock.setTimeout(() => {
+              closeTimerRef.current = null
+              if (
+                voiceStateRef.current !== 'idle' ||
+                voiceWarmingUpRef.current
+              ) {
+                return
+              }
+              if (queryRef.current.trim() !== '') return
+              onBack()
+            }, VOICE_SPACE_DELAY_MS)
+          }
+        : onBack,
     onTabOnEmpty:
       suggestedReply && !isBashMode
         ? () => {
@@ -1744,6 +1780,42 @@ function PeekPanel({
     if (draft) replyDrafts.set(job.id, draft)
     else replyDrafts.delete(job.id)
   }, [query, mode, job.id, replyDrafts])
+
+  const insertTextRef =
+    useRef<
+      Parameters<typeof useVoiceIntegration>[0]['insertTextRef']['current']
+    >(null)
+  insertTextRef.current = {
+    cursorOffset,
+    setInputWithCursor: (value: string, cursor: number) => {
+      setQuery(value)
+      setCursorOffset(cursor)
+    },
+    insert: () => {},
+    submit: () => {},
+  }
+  const voice = useVoiceIntegration({
+    setInputValueRaw: setQuery as React.Dispatch<React.SetStateAction<string>>,
+    inputValueRef: queryRef,
+    insertTextRef,
+    enableDoubleTapSubmit: false,
+  })
+  const voiceState = useVoiceState(s => s.voiceState)
+  const voiceWarmingUp = useVoiceState(s => s.voiceWarmingUp)
+  voiceStateRef.current = voiceState
+  voiceWarmingUpRef.current = voiceWarmingUp
+  const reducedMotion = useAppState(
+    s => s.settings.prefersReducedMotion ?? false,
+  )
+  const showVoiceCursor = voiceState === 'recording' && !reducedMotion
+  const { handleKeyDown: handleVoiceKeyDown } = useVoiceKeybindingHandler({
+    voiceHandleKeyEvent: voice.handleKeyEvent,
+    voiceCancelRecording: voice.cancelRecording,
+    stripTrailing: voice.stripTrailing,
+    resetAnchor: voice.resetAnchor,
+    isActive: !isBashMode && !renaming,
+    inputValueRef: queryRef,
+  })
 
   const hrefs = childRows.map(child => child.row.href)
   // An output value that is a child link (maybe with a few characters around)
@@ -1768,6 +1840,8 @@ function PeekPanel({
     ? 2 + (questions[0]?.options.length ?? 0) + 1
     : 0
   const { rows, columns } = useTerminalSize()
+  // Rows of the screen the panel's text does not get
+  let rowsOutsidePanel = 8
   const replyNewlines = query ? countCharInString(query, '\n') : 0
   // Text blocks wrap. In fullscreen they may take the rows the terminal has
   // left, up to what the widest text needs
@@ -1785,7 +1859,7 @@ function PeekPanel({
         Math.max(
           PEEK_TEXT_ROWS,
           rows -
-            8 -
+            rowsOutsidePanel -
             Math.min(childRows.length, PEEK_CHILD_LIMIT) -
             questionRows -
             replyNewlines -
@@ -1801,7 +1875,10 @@ function PeekPanel({
     replyNewlines +
     (replyError ? 1 : 0) +
     1
-  const childLimit = Math.max(PEEK_CHILD_LIMIT, rows - 8 - usedRows)
+  const childLimit = Math.max(
+    PEEK_CHILD_LIMIT,
+    rows - rowsOutsidePanel - usedRows,
+  )
   const shownRows = childRows.slice(0, childLimit)
   const iconWidth = shownRows.some(isFrameChild) ? 3 : 2
   const moreCount = childRows.length - shownRows.length
@@ -1811,6 +1888,7 @@ function PeekPanel({
   )
   const hasDetails =
     childRows.length > 0 || outputs.length > 0 || !!job.state.needs
+  let minPanelHeight = 5
   const { color: ageColor } = glyphColor(job.state, job.activity, status)
 
   return (
@@ -1822,11 +1900,17 @@ function PeekPanel({
         borderColor={isBashMode ? 'bashBorder' : undefined}
         borderDimColor={!isBashMode}
         paddingX={1}
-        minHeight={5}
+        minHeight={minPanelHeight}
         width="100%"
         tabIndex={0}
         autoFocus
+        onKeyDownCapture={handleVoiceKeyDown}
         onKeyDown={(e: KeyboardEvent) => {
+          // Any other key calls off the delayed close
+          if (e.key !== ' ' && closeTimerRef.current) {
+            closeTimerRef.current()
+            closeTimerRef.current = null
+          }
           if (renaming) return
           if (modeRef.current === 'prompt') {
             if (e.key === 'right' && !e.shift && !queryRef.current) {
@@ -1965,15 +2049,23 @@ function PeekPanel({
             cursorOffset={cursorOffset}
             onCursorOffsetChange={setCursorOffset}
             placeholder={
-              questions
-                ? `press 1-${questions[0]?.options.length ?? 2} or type your answer`
-                : suggestedReply && !isBashMode
-                  ? suggestedReply
-                  : 'reply'
+              voiceEnabled && (voiceState !== 'idle' || voiceWarmingUp)
+                ? ''
+                : questions
+                  ? `press 1-${questions[0]?.options.length ?? 2} or type your answer`
+                  : suggestedReply && !isBashMode
+                    ? suggestedReply
+                    : 'reply'
             }
             prefix={isBashMode ? '!' : figures.pointer}
             prefixColor={isBashMode ? 'bashBorder' : undefined}
             prefixDim={!query.trim()}
+            dimRange={
+              voice.interimRange
+                ? [voice.interimRange.start, voice.interimRange.end]
+                : undefined
+            }
+            cursorChar={showVoiceCursor ? <VoiceCursorChar /> : undefined}
             isFocused={!renaming}
             isTerminalFocused={isTerminalFocused}
             width="100%"
@@ -1987,48 +2079,59 @@ function PeekPanel({
         )}
       </Box>
       <Box paddingLeft={2}>
-        <Text dimColor>
-          {renaming ? (
-            <Byline>
-              <KeyboardShortcutHint
-                chord="enter"
-                action="save"
-                format={{ keyCase: 'lower' }}
-              />
-              <KeyboardShortcutHint
-                chord="escape"
-                action="cancel"
-                format={{ keyCase: 'lower' }}
-              />
-            </Byline>
-          ) : (
-            <Byline>
-              {isBashMode && <Text color="bashBorder">! for shell mode</Text>}
-              {(query.trim() || (!isBashMode && !isPending)) && (
+        {voiceEnabled && voiceWarmingUp && !renaming ? (
+          <VoiceWarmupHint />
+        ) : voiceEnabled && voiceState !== 'idle' && !renaming ? (
+          <VoiceIndicator voiceState={voiceState} />
+        ) : (
+          <Text dimColor>
+            {renaming ? (
+              <Byline>
                 <KeyboardShortcutHint
                   chord="enter"
-                  action={
-                    query.trim()
-                      ? 'send'
-                      : needsRespawn(job.state)
-                        ? 'resume'
-                        : 'open'
-                  }
+                  action="save"
                   format={{ keyCase: 'lower' }}
                 />
-              )}
-              <KeyboardShortcutHint
-                chord={query.trim() || isBashMode ? 'escape' : ' '}
-                action="close"
-                format={{ keyCase: 'lower' }}
-              />
-              <KeyboardShortcutHint
-                chord="ctrl+x"
-                action={deleteArmed ? 'confirm' : 'delete'}
-              />
-            </Byline>
-          )}
-        </Text>
+                <KeyboardShortcutHint
+                  chord="escape"
+                  action="cancel"
+                  format={{ keyCase: 'lower' }}
+                />
+              </Byline>
+            ) : (
+              <Byline>
+                {isBashMode && (
+                  <Text color="bashBorder">! for shell mode</Text>
+                )}
+                {(query.trim() || (!isBashMode && !isPending)) && (
+                  <KeyboardShortcutHint
+                    chord="enter"
+                    action={
+                      query.trim()
+                        ? 'send'
+                        : needsRespawn(job.state)
+                          ? 'resume'
+                          : 'open'
+                    }
+                    format={{ keyCase: 'lower' }}
+                  />
+                )}
+                <KeyboardShortcutHint
+                  chord={query.trim() || isBashMode ? 'escape' : ' '}
+                  action="close"
+                  format={{ keyCase: 'lower' }}
+                />
+                {voiceEnabled && !isBashMode && !query.trim() ? (
+                  <Text>hold space to speak</Text>
+                ) : null}
+                <KeyboardShortcutHint
+                  chord="ctrl+x"
+                  action={deleteArmed ? 'confirm' : 'delete'}
+                />
+              </Byline>
+            )}
+          </Text>
+        )}
       </Box>
     </>
   )
@@ -2419,6 +2522,29 @@ export function FleetView({
     focusedRowRef = useRef<DOMElement>(null),
     rootRef = useRef<DOMElement>(null)
   useKeepFocus(rootRef, jobs !== null && !isPeeking)
+  const voiceEnabled = useVoiceEnabled()
+  // Cancels the delayed peek toggle that a space on the empty prompt schedules
+  const peekTimerRef = useRef<(() => void) | null>(null)
+  const voiceStateRef = useRef<string>('idle')
+  const voiceWarmingUpRef = useRef(false)
+  useEffect(
+    () => () => {
+      peekTimerRef.current?.()
+      peekTimerRef.current = null
+    },
+    [],
+  )
+  // Open or close the peek panel of the focused row
+  const togglePeek = () => {
+    if (!focusedJobRef.current) return
+    setShowAgentList(false)
+    setIsPeeking(peeking => {
+      if (!peeking && focusedJobRef.current) {
+        followIdRef.current = focusedJobRef.current.id
+      }
+      return !peeking
+    })
+  }
   // 'bash' is the shell mode of the prompt, reached only behind the exec gate
   const [inputMode, setInputModeState] = useState<'bash' | 'prompt'>(
       () =>
@@ -2448,19 +2574,29 @@ export function FleetView({
       onCancel: jobs === null ? handleCtrlC : undefined,
       onSpaceOnEmpty: () => {
         if (inputModeRef.current === 'bash') return
-        setShowAgentList(false)
-        setIsPeeking(peeking => {
-          if (!peeking && focusedJobRef.current) {
-            followIdRef.current = focusedJobRef.current.id
-          }
-          return !peeking
-        })
+        if (voiceEnabled) {
+          // Holding space dictates, so the panel toggles a moment later,
+          // unless recording started or something was typed
+          peekTimerRef.current?.()
+          peekTimerRef.current = clock.setTimeout(() => {
+            peekTimerRef.current = null
+            if (
+              voiceStateRef.current !== 'idle' ||
+              voiceWarmingUpRef.current
+            ) {
+              return
+            }
+            if (queryRef.current.trim() !== '') return
+            togglePeek()
+          }, VOICE_SPACE_DELAY_MS)
+        } else {
+          togglePeek()
+        }
       },
     }),
     pastedContentsRef = useRef<Record<number, PastedContent>>({}),
     nextPasteIdRef = useRef(1)
   // Dictation into the prompt, as in the main input
-  const voiceEnabled = useVoiceEnabled()
   const insertTextRef =
     useRef<
       Parameters<typeof useVoiceIntegration>[0]['insertTextRef']['current']
@@ -2479,20 +2615,18 @@ export function FleetView({
     inputValueRef: queryRef,
     insertTextRef,
     enableDoubleTapSubmit: false,
+    isActive: !isPeeking && renamingId === null && attachingId === null,
   })
   const voiceState = useVoiceState(s => s.voiceState)
   const voiceWarmingUp = useVoiceState(s => s.voiceWarmingUp)
+  voiceStateRef.current = voiceState
+  voiceWarmingUpRef.current = voiceWarmingUp
   const { handleKeyDown: handleVoiceKeyDown } = useVoiceKeybindingHandler({
     voiceHandleKeyEvent: voice.handleKeyEvent,
     voiceCancelRecording: voice.cancelRecording,
     stripTrailing: voice.stripTrailing,
     resetAnchor: voice.resetAnchor,
-    // With an empty prompt, space keeps opening the peek panel
-    isActive:
-      (query.trim().length > 0 || voiceState !== 'idle') &&
-      !isPeeking &&
-      renamingId === null &&
-      attachingId === null,
+    isActive: !isPeeking && renamingId === null && attachingId === null,
     inputValueRef: queryRef,
   })
   const reducedMotion = useAppState(
@@ -3910,6 +4044,11 @@ export function FleetView({
       }, 100)
     },
     onKeyDown = (e: KeyboardEvent) => {
+      // Any other key calls off the delayed peek toggle
+      if (e.key !== ' ' && peekTimerRef.current) {
+        peekTimerRef.current()
+        peekTimerRef.current = null
+      }
       const consume = () => {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -4871,7 +5010,12 @@ export function FleetView({
             query={query}
             cursorOffset={cursorOffset}
             onCursorOffsetChange={setCursorOffset}
-            placeholder={isShellPrompt ? '' : 'start a task in the background'}
+            placeholder={
+              isShellPrompt ||
+              (voiceEnabled && (voiceState !== 'idle' || voiceWarmingUp))
+                ? ''
+                : 'start a task in the background'
+            }
             prefix={
               inputMode === 'bash' ? '!' : parsed ? figures.pointer : undefined
             }
@@ -4992,6 +5136,12 @@ export function FleetView({
                     format={{ keyCase: 'lower' }}
                   />
                 )}
+                {voiceEnabled &&
+                query === '' &&
+                !isShellPrompt &&
+                columns >= 55 ? (
+                  <Text>hold space to speak</Text>
+                ) : null}
                 {columns >= 80 &&
                   (focusedJob && !isFocusedPending && query === '' ? (
                     <KeyboardShortcutHint chord="ctrl+x" action="delete" />
