@@ -39,6 +39,8 @@ import '../../services/analytics/growthbook.js'
 // Side-effect import; no visible usage.
 import '../../services/analytics/index.js'
 import { logForDebugging } from '../debug.js'
+import { envDynamic } from '../envDynamic.js'
+import { isEnvTruthy } from '../envUtils.js'
 import { expandPath } from '../path.js'
 import { getPlatform, type Platform } from '../platform.js'
 import { settingsChangeDetector } from '../settings/changeDetector.js'
@@ -547,9 +549,18 @@ const checkDependencies = memoize((): SandboxDependencyCheck => {
   })
 })
 
+export function shouldForceSandboxOn(): boolean {
+  if (!getTenguSandboxGbConfig().disableNoSandbox) return false
+  return (
+    !isScrubEnabled() &&
+    !isEnvTruthy(process.env.IS_SANDBOX) &&
+    !envDynamic.getIsBubblewrapSandbox()
+  )
+}
+
 function getSandboxEnabledSetting(): boolean {
   try {
-    if (getTenguSandboxGbConfig().disableNoSandbox && !isScrubEnabled()) {
+    if (shouldForceSandboxOn()) {
       return true
     }
     const settings = getSettings_DEPRECATED()

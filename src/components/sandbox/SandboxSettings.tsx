@@ -4,8 +4,8 @@ import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { CommandResultDisplay } from '../../types/command.js'
 import type { SandboxDependencyCheck } from '../../utils/sandbox/sandbox-adapter.js'
 import {
-  getTenguSandboxGbConfig,
   SandboxManager,
+  shouldForceSandboxOn,
 } from '../../utils/sandbox/sandbox-adapter.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
 import { Select } from '../CustomSelect/select.js'
@@ -47,7 +47,7 @@ export function SandboxSettings({
     return 'regular'
   }
 
-  const disableNoSandbox = getTenguSandboxGbConfig().disableNoSandbox ?? false
+  const disableNoSandbox = shouldForceSandboxOn()
   const resolvedMode = getCurrentMode()
   const currentMode =
     disableNoSandbox && resolvedMode === 'disabled' ? 'regular' : resolvedMode
