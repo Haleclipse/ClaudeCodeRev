@@ -171,26 +171,22 @@ export function PreviewQuestionView({
     { context: 'Tabs', isActive: !isInNotesInput && !isFooterFocused },
   )
 
-  // Re-submit the answer (plain label) when exiting notes input.
-  // Notes are stored in questionStates and collected at submit time via annotations.
+  // Leaving the notes input only closes it. Notes are stored in questionStates
+  // and collected at submit time via annotations.
   const handleNotesExit = useCallback(() => {
     setIsInNotesInput(false)
     onTextInputFocus(false)
-    if (selectedValue) {
-      onAnswer(questionText, selectedValue)
-    }
-  }, [selectedValue, questionText, onAnswer, onTextInputFocus])
+  }, [onTextInputFocus])
 
   // Enter in the notes input: submit the selected option, or notes on their own
   const handleNotesSubmit = useCallback(() => {
-    setIsInNotesInput(false)
-    onTextInputFocus(false)
+    handleNotesExit()
     if (selectedValue) {
       onAnswer(questionText, selectedValue)
     } else if (notesValue.trim()) {
       onAnswer(questionText, NOTES_ONLY_ANSWER)
     }
-  }, [selectedValue, notesValue, questionText, onAnswer, onTextInputFocus])
+  }, [handleNotesExit, selectedValue, notesValue, questionText, onAnswer])
 
   const handleDownFromPreview = useCallback(() => {
     setIsFooterFocused(true)
@@ -407,6 +403,7 @@ export function PreviewQuestionView({
                     columns={60}
                     cursorOffset={cursorOffset}
                     onChangeCursorOffset={setCursorOffset}
+                    disableEscapeDoublePress
                   />
                 ) : (
                   <Text dimColor italic>

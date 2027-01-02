@@ -10,6 +10,7 @@ import { QuestionView } from '../components/permissions/AskUserQuestionPermissio
 import { SubmitQuestionsView } from '../components/permissions/AskUserQuestionPermissionRequest/SubmitQuestionsView.js'
 import { useMultipleChoiceState } from '../components/permissions/AskUserQuestionPermissionRequest/use-multiple-choice-state.js'
 import type { ImageLimits } from '../constants/apiLimits.js'
+import { useRegisterOverlay } from '../context/overlayContext.js'
 import { useMainLoopModel } from '../hooks/useMainLoopModel.js'
 import { useSettings } from '../hooks/useSettings.js'
 import { stringWidth } from '../ink/stringWidth.js'
@@ -141,6 +142,9 @@ function AskUserQuestionDialogBody({
     setAnswer,
     setTextInputMode,
   } = state
+  // While a notes or free-text input is focused the dialog counts as an
+  // overlay, so Esc belongs to the dialog rather than cancelling the turn
+  useRegisterOverlay('ask-user-question-text-input', isInTextInput)
 
   const currentQuestion =
     currentQuestionIndex < (questions?.length || 0)
