@@ -78,7 +78,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   MESSAGE_ACTIONS: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs); since 2.1.129 only the message-rating branches use it
   SKILL_IMPROVEMENT: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   EXPERIMENTAL_SKILL_SEARCH: false, // official 2.1.88: gated modules absent from its sourcemap
-  RUN_SKILL_GENERATOR: false, // official 2.1.88: gated modules absent from its sourcemap
+  RUN_SKILL_GENERATOR: true, // official 2.1.145: on (registerRunSkillGeneratorSkill and registerRunSkill are in the bundle, called at the end of initBundledSkills); 2.1.88–2.1.144 off: neither is in the bundle (2.1.88: gated modules absent from its sourcemap)
   BASH_CLASSIFIER: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   TRANSCRIPT_CLASSIFIER: true,
   WORKFLOW_SCRIPTS: false, // official 2.1.88: gated modules absent from its sourcemap
