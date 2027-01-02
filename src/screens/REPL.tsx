@@ -114,7 +114,7 @@ import { registerSandboxPermissionCallback } from '../hooks/useSwarmPermissionPo
 import { useReportNeedsInput } from '../hooks/useReportNeedsInput.js'
 import { useBgAskUserQuestionReply } from '../hooks/useBgAskUserQuestionReply.js'
 import { applyFlagSettings } from '../utils/applyFlagSettings.js'
-import { getTeamName, getAgentName, isTeammate } from '../utils/teammate.js'
+import { getTeamName, getAgentName } from '../utils/teammate.js'
 import { WorkerPendingPermission } from '../components/permissions/WorkerPendingPermission.js'
 import {
   injectUserMessageToTeammate,
@@ -280,7 +280,6 @@ import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js'
 import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js'
 import {
   getGlobalConfig,
-  saveCurrentProjectConfig,
   saveGlobalConfig,
 } from '../utils/config.js'
 import { getConfigSetting } from '../utils/settings/configSettings.js'
@@ -468,7 +467,6 @@ import {
   exitRestoredWorktree,
 } from '../utils/sessionRestore.js'
 import {
-  envSessionKind,
   isBgSession,
   updateSessionName,
   updateSessionActivity,
@@ -608,8 +606,6 @@ import { UserTextMessage } from 'src/components/messages/UserTextMessage.js'
 import { AwsAuthStatusBox } from '../components/AwsAuthStatusBox.js'
 import { useRateLimitWarningNotification } from 'src/hooks/notifs/useRateLimitWarningNotification.js'
 import { useDeprecationWarningNotification } from 'src/hooks/notifs/useDeprecationWarningNotification.js'
-import { useSkillTruncationNotification } from 'src/hooks/notifs/useSkillTruncationNotification.js'
-import { useSkillListingNotification } from 'src/hooks/notifs/useSkillListingNotification.js'
 import { useSkillToolsSync } from '../hooks/useSkillToolsSync.js'
 import { useIDEStatusIndicator } from 'src/hooks/notifs/useIDEStatusIndicator.js'
 import { useTeammateLifecycleNotification } from 'src/hooks/notifs/useTeammateShutdownNotification.js'
@@ -624,7 +620,6 @@ import {
   type AutoRunIssueReason,
 } from '../utils/autoRunIssue.js'
 // Side-effect import; no visible usage.
-import '../components/TerminalFrameLinks.js'
 import type { HookProgress } from '../types/hooks.js'
 import { TungstenLiveMonitor } from '../tools/TungstenTool/TungstenLiveMonitor.js'
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -1294,9 +1289,7 @@ export function REPL({
   useFastModeNotification()
   useAdvisorNotification()
   useDeprecationWarningNotification(mainLoopModel)
-  useSkillListingNotification()
   useSkillToolsSync()
-  useSkillTruncationNotification()
   useLspInitializationNotification()
   useTeammateLifecycleNotification()
   const {
@@ -4074,23 +4067,7 @@ export function REPL({
         // None of these are the user's topic; wait for real prose.
         if (text && !isCommandBreadcrumbText(text)) {
           haikuTitleAttemptedRef.current = true
-          // The "last here" hint of a later launch reads these; only the main
-          // session records them
-          const sessionId = getSessionId(),
-            firstPrompt = text.replaceAll('\n', ' ').trim().slice(0, 200)
-          if (envSessionKind() === undefined && !isTeammate()) {
-            saveCurrentProjectConfig(current =>
-              current.lastHintSessionId === sessionId &&
-              current.lastSessionFirstPrompt === firstPrompt
-                ? current
-                : {
-                    ...current,
-                    lastHintSessionId: sessionId,
-                    lastSessionFirstPrompt: firstPrompt,
-                    lastSessionModified: Date.now(),
-                  },
-            )
-          }
+          const sessionId = getSessionId()
           void generateSessionTitle(text, new AbortController().signal).then(
             title => {
               // The session may have changed while the title was generated
@@ -5385,6 +5362,7 @@ export function REPL({
         messages,
         effortValue,
         toolPermissionContext.mode,
+        toolPermissionContext.additionalWorkingDirectories,
         agentTitle ?? haikuTitle,
       ).then(error => {
         openingAgentsRef.current = false

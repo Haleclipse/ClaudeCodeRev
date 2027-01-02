@@ -45,7 +45,10 @@ import type {
   InProcessTeammateTaskState,
   TeammateIdentity,
 } from '../../tasks/InProcessTeammateTask/types.js'
-import { appendCappedMessage } from '../../tasks/InProcessTeammateTask/types.js'
+import {
+  appendCappedMessage,
+  upsertCappedMessage,
+} from '../../tasks/InProcessTeammateTask/types.js'
 import {
   createActivityDescriptionResolver,
   createProgressTracker,
@@ -1316,7 +1319,7 @@ export async function runInProcessTeammate(
                 return {
                   ...task,
                   progress,
-                  messages: appendCappedMessage(task.messages, message),
+                  messages: upsertCappedMessage(task.messages, message),
                   inProgressToolUseIDs,
                 }
               },
