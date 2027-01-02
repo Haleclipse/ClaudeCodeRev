@@ -171,7 +171,10 @@ export function createSkillChangeDetector(
         )
           return true
         // Ignore .git directories
-        return path.split(/[/\\]/).some(dir => dir === '.git')
+        if (path.split(/[/\\]/).some(dir => dir === '.git')) return true
+        // Skills are markdown files; other files need no watch
+        if (stats?.isFile()) return !path.endsWith('.md')
+        return false
       },
       ignorePermissionErrors: true,
       usePolling: USE_POLLING,
