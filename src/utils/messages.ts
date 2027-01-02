@@ -4991,9 +4991,10 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
     }
     case 'mcp_instructions_delta': {
       const parts: string[] = []
-      if (attachment.addedBlocks.length > 0) {
+      const addedBlocks = attachment.addedBlocks ?? []
+      if (addedBlocks.length > 0) {
         parts.push(
-          `# MCP Server Instructions\n\nThe following MCP servers have provided instructions for how to use their tools and resources:\n\n${attachment.addedBlocks.join('\n\n')}`,
+          `# MCP Server Instructions\n\nThe following MCP servers have provided instructions for how to use their tools and resources:\n\n${addedBlocks.join('\n\n')}`,
         )
       }
       if (attachment.removedNames.length > 0) {
