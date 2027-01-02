@@ -55,6 +55,7 @@ export const redactThinkingBeta = betaHeader(
   'redact_thinking',
   'redact-thinking-2026-02-12',
 )
+export const gatedOffBeta: BetaHeader | null = null
 export const summarizeConnectorTextBeta = feature('CONNECTOR_TEXT')
   ? betaHeader(
       'summarize_connector_text',
@@ -112,6 +113,7 @@ const BETA_HEADER_ENTRIES = Object.freeze(
     extendedCacheTtlBeta,
     speedBeta,
     redactThinkingBeta,
+    gatedOffBeta,
     summarizeConnectorTextBeta,
     afkModeBeta,
     advisorToolBeta,
