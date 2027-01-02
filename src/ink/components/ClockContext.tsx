@@ -92,6 +92,9 @@ export const setCancellableTimeout: Clock['setTimeout'] = (fn, ms) => {
   return () => clearTimeout(timer)
 }
 
+/** A subscribe function that never notifies, for hooks that are not animating. */
+export const subscribeNothing = () => () => {}
+
 export const ClockContext = createContext<Clock | null>(null)
 
 const BLURRED_TICK_INTERVAL_MS = FRAME_INTERVAL_MS * 2
