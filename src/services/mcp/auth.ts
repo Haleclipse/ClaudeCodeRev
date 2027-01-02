@@ -1381,6 +1381,11 @@ export async function performMCPOAuthFlow(
               cleanup()
               resolveOnce(code)
             }
+          } else {
+            res.writeHead(404, { 'Content-Type': 'text/html' })
+            res.end(
+              `<h1>Not Found</h1><p>This is the Claude Code MCP OAuth callback listener. It only handles <code>/callback</code>.</p><p>If your OAuth provider redirected here, the registered <code>redirect_uri</code> for this client must be <code>${redirectUri}</code>.</p>`,
+            )
           }
         })
 
