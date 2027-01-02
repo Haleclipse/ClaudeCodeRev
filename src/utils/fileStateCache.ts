@@ -6,11 +6,12 @@ export type FileState = {
   timestamp: number
   offset: number | undefined
   limit: number | undefined
-  // True when this entry was populated by auto-injection (e.g. CLAUDE.md) and
-  // the injected content did not match disk (stripped HTML comments, stripped
-  // frontmatter, truncated MEMORY.md). The model has only seen a partial view;
-  // Edit/Write must require an explicit Read first. `content` here holds the
-  // RAW disk bytes (for getChangedFiles diffing), not what the model saw.
+  // True when the model has only seen a partial view: an auto-injected entry
+  // (e.g. CLAUDE.md) whose injected content did not match disk (stripped HTML
+  // comments, stripped frontmatter, truncated MEMORY.md), or a whole-file Read
+  // over the token cap that returned only the first page. Edit/Write must
+  // require an explicit Read first. For auto-injected entries `content` holds
+  // the RAW disk bytes (for getChangedFiles diffing), not what the model saw.
   isPartialView?: boolean
   contentHash?: string
   contentLength?: number
