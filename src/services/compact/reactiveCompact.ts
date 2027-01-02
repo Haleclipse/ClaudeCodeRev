@@ -412,7 +412,7 @@ export async function summarizeForReactiveCompact(
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       reason:
         summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      detail: summary.detail?.slice(
+      detail: (summary as { detail?: string }).detail?.slice(
         0,
         80,
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
