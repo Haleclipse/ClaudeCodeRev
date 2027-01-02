@@ -88,11 +88,10 @@ export function SpendLimitNudge({
   const [upgradeJSX, setUpgradeJSX] = useState<React.ReactNode>(null)
   const claudeAiLimits = useClaudeAiLimits()
   const subscriptionType = getSubscriptionType()
-  const canUpgrade =
-    !(
-      subscriptionType === 'max' &&
-      getRateLimitTier() === 'default_claude_max_20x'
-    ) && isUpgradeOfferAllowed()
+  const isMax20x =
+    subscriptionType === 'max' &&
+    getRateLimitTier() === 'default_claude_max_20x'
+  const canUpgrade = !isMax20x && isUpgradeOfferAllowed()
   const currency = balance.currency!
   // The monthly limit in force and the one being edited; undefined until
   // fetched, null for no limit

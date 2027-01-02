@@ -82,8 +82,12 @@ function RateLimitOptionsMenu({
   const upgradePaths = claudeAiLimits.upgradePaths
   // The org's monthly spend limit is used up and this account can manage it:
   // with a prepaid balance left, the menu gives way to the spend limit dialog
+  const spendLimitNudgeEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
+    SPEND_LIMIT_NUDGE_FLAG,
+    false,
+  )
   const showSpendLimitNudge =
-    getFeatureValue_CACHED_MAY_BE_STALE(SPEND_LIMIT_NUDGE_FLAG, false) &&
+    spendLimitNudgeEnabled &&
     !isTeamOrEnterprise &&
     claudeAiLimits.overageDisabledReason === 'org_level_disabled_until' &&
     hasClaudeAiBillingAccess() &&
