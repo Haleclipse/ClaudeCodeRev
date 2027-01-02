@@ -12,22 +12,21 @@ export function getForkSummaryMessage(
     message.type === 'assistant' &&
     !message.isApiErrorMessage &&
     message.message.content.some(block => block.type === 'text')
-  return (
-    messages.findLast(
-      (message): message is AssistantMessage =>
-        isTextReply(message) &&
-        message.message.content.some(
-          block => block.type === 'text' && block.text.includes('<summary>'),
-        ),
-    ) ?? messages.findLast(isTextReply)
+  const taggedReply = messages.findLast(
+    (message): message is AssistantMessage =>
+      isTextReply(message) &&
+      message.message.content.some(
+        block => block.type === 'text' && block.text.includes('<summary>'),
+      ),
   )
+  return taggedReply ?? messages.findLast(isTextReply)
 }
 
 /** The trimmed first text block of that message; null if empty or absent. */
 export function getForkSummaryText(messages: Message[]): string | null {
-  return (
-    getForkSummaryMessage(messages)
-      ?.message.content.find(block => block.type === 'text')
-      ?.text.trim() || null
-  )
+  const reply = getForkSummaryMessage(messages)
+  const text = reply?.message.content
+    .find(block => block.type === 'text')
+    ?.text.trim()
+  return text || null
 }
