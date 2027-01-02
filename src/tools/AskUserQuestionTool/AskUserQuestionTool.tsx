@@ -353,7 +353,7 @@ export const AskUserQuestionTool: Tool<InputSchema, Output> = buildTool({
           parts.push(`selected preview:\n${annotation.preview}`)
         }
         if (annotation?.notes) {
-          parts.push(`user notes: ${annotation.notes}`)
+          parts.push(`notes: ${annotation.notes}`)
         }
         return parts.join(' ')
       })
@@ -362,7 +362,7 @@ export const AskUserQuestionTool: Tool<InputSchema, Output> = buildTool({
 
     return {
       type: 'tool_result',
-      content: `User has answered your questions: ${answersText}. You can now continue with the user's answers in mind.`,
+      content: `Your questions have been answered: ${answersText}. You can now continue with these answers in mind.`,
       tool_use_id: toolUseID,
     }
   },
