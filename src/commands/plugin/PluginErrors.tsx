@@ -64,6 +64,8 @@ export function formatErrorMessage(error: PluginError): string {
       return `LSP server "${error.serverName}" ${error.method} failed: ${error.error}`
     case 'plugin-cache-miss':
       return `Plugin "${error.plugin}" not cached at ${error.installPath}`
+    case 'plugin-not-installed':
+      return `Plugin "${error.plugin}" is enabled in project settings but isn't installed here`
     case 'autoupdate-blocked-by-pinner': {
       const heldAt = error.heldAt ? ` at ${error.heldAt}` : ''
       const disabledNote =
@@ -147,6 +149,8 @@ export function getErrorGuidance(error: PluginError): string | null {
       return 'Check LSP server logs with --debug for details'
     case 'plugin-cache-miss':
       return 'Run /plugins to refresh the plugin cache'
+    case 'plugin-not-installed':
+      return `Run \`claude plugin install ${error.source} --scope project\` to install it for this project`
     case 'autoupdate-blocked-by-pinner': {
       const pinner =
         error.disabledPinners.length > 0

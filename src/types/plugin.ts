@@ -317,6 +317,11 @@ export type PluginError =
       installPath: string
     }
   | {
+      type: 'plugin-not-installed'
+      source: string
+      plugin: string
+    }
+  | {
       type: 'generic-error'
       source: string
       plugin?: string
@@ -469,6 +474,8 @@ export function getPluginErrorMessage(error: PluginError): string {
       return `Requires "${error.dependency}" ${error.required}, installed ${error.installed ?? 'version unknown'}`
     case 'plugin-cache-miss':
       return `Plugin "${error.plugin}" not cached at ${error.installPath} — run /plugins to refresh`
+    case 'plugin-not-installed':
+      return `Plugin "${error.plugin}" is enabled in project settings but isn't installed — run \`claude plugin install ${error.source} --scope project\``
     case 'autoupdate-blocked-by-pinner': {
       const heldAt = error.heldAt ? ` at ${error.heldAt}` : ''
       const pinners = error.blockedBy.join(', ')

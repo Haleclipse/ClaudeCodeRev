@@ -101,7 +101,10 @@ import { lazySchema } from '../lazySchema.js'
 import { logError } from '../log.js'
 import { normalizePathForConfigKey, shortenHomePath } from '../path.js'
 import { getProxyFetchOptions } from '../proxy.js'
-import { getSettings_DEPRECATED } from '../settings/settings.js'
+import {
+  getSettings_DEPRECATED,
+  getSettingsForSource,
+} from '../settings/settings.js'
 import {
   clearPluginSettingsBase,
   getPluginSettingsBase,
@@ -2704,8 +2707,11 @@ async function loadPluginsFromMarketplaces({
  * Cache-only variant of loadPluginFromMarketplaceEntry.
  *
  * Skips network (cachePlugin) and disk-copy (copyPluginToVersionedCache).
- * Reads directly from the recorded installPath; if missing, emits
- * 'plugin-cache-miss'. Still extracts ZIP-cached plugins (local, fast).
+ * Reads directly from the recorded installPath; if the recorded content is
+ * missing, emits 'plugin-cache-miss'. An external plugin with no recorded
+ * installPath is looked up in the versioned and seed caches, and failing that
+ * reported as 'plugin-cache-miss' or 'plugin-not-installed' depending on where
+ * it is enabled. Still extracts ZIP-cached plugins (local, fast).
  * Relative-path plugins of local (file / directory) marketplaces ignore
  * installPath and resolve against the marketplace directory; missing
  * directories there are reported as 'generic-error', as is a relative path
@@ -2782,23 +2788,81 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
         return null
       }
     }
-  } else {
+  } else if (
+    installPath &&
+    (installPath.endsWith('.zip')
+      ? await pathExists(installPath)
+      : await cacheDirHasPluginContent(installPath))
+  ) {
     // External source (npm/github/url/git-subdir) — use recorded installPath.
-    if (
-      !installPath ||
-      !(installPath.endsWith('.zip')
-        ? await pathExists(installPath)
-        : await cacheDirHasPluginContent(installPath))
-    ) {
+    pluginPath = installPath
+  } else if (!installPath) {
+    // No recorded install: a plugin that user, local, flag or policy settings
+    // enable is looked up in the versioned cache; the seed caches are probed
+    // either way.
+    const enabledOutsideProject = (
+      [
+        'userSettings',
+        'localSettings',
+        'flagSettings',
+        'policySettings',
+      ] as const
+    ).some(
+      source => getSettingsForSource(source)?.enabledPlugins?.[pluginId] === true,
+    )
+    const version = await calculatePluginVersion(
+      pluginId,
+      entry.source,
+      undefined,
+      undefined,
+      entry.version,
+      'sha' in entry.source ? entry.source.sha : undefined,
+    )
+    let cachedPath: string | undefined
+    if (enabledOutsideProject) {
+      const zipPath = getVersionedZipCachePath(pluginId, version)
+      const versionedPath = getVersionedCachePath(pluginId, version)
+      if (isPluginZipCacheEnabled() && (await pathExists(zipPath))) {
+        cachedPath = zipPath
+      } else if (await cacheDirHasPluginContent(versionedPath)) {
+        await removeOrphanedMarker(versionedPath)
+        cachedPath = versionedPath
+      }
+    }
+    if (!cachedPath) {
+      cachedPath =
+        (await probeSeedCache(pluginId, version)) ??
+        (version === 'unknown'
+          ? await probeSeedCacheAnyVersion(pluginId)
+          : null) ??
+        undefined
+    }
+    if (cachedPath) {
+      pluginPath = cachedPath
+    } else if (enabledOutsideProject) {
       errorsOut.push({
         type: 'plugin-cache-miss',
         source: pluginId,
         plugin: entry.name,
-        installPath: installPath ?? '(not recorded)',
+        installPath: '(not recorded)',
+      })
+      return null
+    } else {
+      errorsOut.push({
+        type: 'plugin-not-installed',
+        source: pluginId,
+        plugin: entry.name,
       })
       return null
     }
-    pluginPath = installPath
+  } else {
+    errorsOut.push({
+      type: 'plugin-cache-miss',
+      source: pluginId,
+      plugin: entry.name,
+      installPath,
+    })
+    return null
   }
 
   // Zip cache extraction — must still happen in cacheOnly mode (invariant 4)
