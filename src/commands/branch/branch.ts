@@ -21,6 +21,7 @@ import { logError } from '../../utils/log.js'
 import { getProjectDir, getTranscriptPath } from '../../utils/sessionPaths.js'
 import {
   getCurrentSessionTitle,
+  getMaterializedSessionFile,
   getTranscriptPathForSession,
   isTranscriptMessage,
   saveAgentName,
@@ -82,7 +83,10 @@ export async function createFork(
   const originalSessionId = getSessionId()
   const projectDir = getProjectDir(getOriginalCwd())
   const forkSessionPath = getTranscriptPathForSession(forkSessionId)
-  const currentTranscriptPath = getTranscriptPath()
+  // The transcript may have been materialized elsewhere than the path the
+  // current working directory maps to (e.g. after entering a worktree)
+  const currentTranscriptPath =
+    getMaterializedSessionFile() ?? getTranscriptPath()
 
   // Ensure project directory exists
   await mkdir(projectDir, { recursive: true, mode: 0o700 })
@@ -189,6 +193,8 @@ export async function createFork(
         sessionId: forkSessionId,
         parentUuid,
         isSidechain: false,
+        // The fork is a normal session, not a background one
+        sessionKind: undefined,
         forkedFrom: {
           sessionId: originalSessionId,
           messageUuid: entry.uuid,
