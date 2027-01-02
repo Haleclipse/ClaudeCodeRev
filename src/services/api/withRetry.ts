@@ -12,13 +12,17 @@ import { isAwsCredentialsProviderError } from 'src/utils/aws.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { logError } from 'src/utils/log.js'
 import { createSystemAPIErrorMessage } from 'src/utils/messages.js'
-import { getAPIProviderForStatsig } from 'src/utils/model/providers.js'
+import {
+  getAPIProviderForStatsig,
+  isFirstPartyProvider,
+} from 'src/utils/model/providers.js'
 import { getSdkOAuthTokenRefreshCallback } from '../../bootstrap/state.js'
 import {
   clearApiKeyHelperCache,
   clearAwsCredentialsCache,
   clearGcpCredentialsCache,
   getAnthropicApiKey,
+  getAuthTokenSource,
   getClaudeAIOAuthTokens,
   handleOAuth401Error,
   isAnthropicAuthEnabled,
@@ -330,6 +334,19 @@ export async function* withRetry<T>(
             } else {
               unchangedOAuthTokenRetries = 0
             }
+          } else if (
+            isEnvTruthy(process.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST) &&
+            isFirstPartyProvider() &&
+            !shouldUseWIFAuth() &&
+            getAuthTokenSource().source !== 'apiKeyHelper' &&
+            !isRemoteAuthError(lastError)
+          ) {
+            // The host holds the credential, so the same request would fail again
+            logFeatureBad(
+              'api_request',
+              'api_request_host_managed_auth_fail',
+            )
+            throw new CannotRetryError(lastError, retryContext)
           }
         }
         client = await getClient()
