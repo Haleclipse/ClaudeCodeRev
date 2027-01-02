@@ -330,9 +330,9 @@ export function endInteractionSpan(): void {
   }
 
   const duration = Math.max(
-      0,
-      Math.round(performance.now() - spanContext.startTime),
-    )
+    0,
+    Math.round(performance.now() - spanContext.startTime),
+  )
   spanContext.span.setAttributes({
     'interaction.duration_ms': duration,
   })
@@ -527,9 +527,9 @@ export function endLLMRequestSpan(
   }
 
   const duration = Math.max(
-      0,
-      Math.round(performance.now() - llmSpanContext.startTime),
-    )
+    0,
+    Math.round(performance.now() - llmSpanContext.startTime),
+  )
 
   // End Perfetto span with full metadata
   if (llmSpanContext.perfettoSpanId) {
@@ -772,9 +772,9 @@ export function endToolBlockedOnUserSpan(
   }
 
   const duration = Math.max(
-      0,
-      Math.round(performance.now() - blockedSpanContext.startTime),
-    )
+    0,
+    Math.round(performance.now() - blockedSpanContext.startTime),
+  )
   const attributes: Record<string, string | number | boolean> = {
     duration_ms: duration,
   }
@@ -841,9 +841,9 @@ export function endToolExecutionSpan(metadata?: {
   }
 
   const duration = Math.max(
-      0,
-      Math.round(performance.now() - executionSpanContext.startTime),
-    )
+    0,
+    Math.round(performance.now() - executionSpanContext.startTime),
+  )
   const attributes: Record<string, string | number | boolean> = {
     duration_ms: duration,
   }
@@ -910,9 +910,9 @@ export function endToolSpan(
   }
 
   const duration = Math.max(
-      0,
-      Math.round(performance.now() - toolSpanContext.startTime),
-    )
+    0,
+    Math.round(performance.now() - toolSpanContext.startTime),
+  )
   const endAttributes: Record<string, string | number | boolean> = {
     duration_ms: duration,
   }
@@ -1134,9 +1134,9 @@ export function endHookSpan(
   }
 
   const duration = Math.max(
-      0,
-      Math.round(performance.now() - spanContext.startTime),
-    )
+    0,
+    Math.round(performance.now() - spanContext.startTime),
+  )
   const endAttributes: Record<string, string | number | boolean> = {
     duration_ms: duration,
   }
