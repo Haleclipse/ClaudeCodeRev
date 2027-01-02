@@ -41,6 +41,7 @@ import {
 import type { ClassifierApprovalsState } from '../utils/classifierApprovals.js'
 import type { EffortValue } from '../utils/effort.js'
 import type { FileHistoryState } from '../utils/fileHistory.js'
+import type { PrReviewState } from '../utils/ghPrStatus.js'
 import type { ReplContext } from '../tools/REPLTool/types.js'
 import type { REPLHookContext } from '../utils/hooks/postSamplingHooks.js'
 import type { SessionHooksState } from '../utils/hooks/sessionHooks.js'
@@ -118,6 +119,12 @@ export type AppState = DeepImmutable<{
   mainLoopModel: ModelSetting
   mainLoopModelForSession: ModelSetting
   statusLineText: string | undefined
+  /** The pull request of the footer's PR badge, for the status line command. */
+  prStatus: {
+    number: number
+    url: string
+    reviewState?: PrReviewState
+  } | null
   expandedView: 'none' | 'tasks' | 'teammates'
   isBriefOnly: boolean
   briefTranscript: boolean
@@ -555,6 +562,7 @@ export function getDefaultAppState(): AppState {
     mainLoopModel: null, // alias, full name (as with --model or env var), or null (default)
     mainLoopModelForSession: null,
     statusLineText: undefined,
+    prStatus: null,
     expandedView: 'none',
     isBriefOnly: false,
     briefTranscript: false,

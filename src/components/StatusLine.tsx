@@ -32,6 +32,7 @@ import {
   useInterval,
 } from '../ink.js'
 import { getRawUtilization } from '../services/claudeAiLimits.js'
+import type { AppState } from '../state/AppStateStore.js'
 import type { Message } from '../types/message.js'
 import type { StatusLineCommandInput } from '../types/statusLine.js'
 import type { VimMode } from '../types/textInputTypes.js'
@@ -43,12 +44,16 @@ import {
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
+  type ParsedRepository,
+  parseGitRemote,
+} from '../utils/detectRepository.js'
+import {
   type EffortValue,
   getDisplayedEffortLevel,
   modelSupportsEffort,
 } from '../utils/effort.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
-import { getGitWorktreeName } from '../utils/git.js'
+import { getGitWorktreeName, getRemoteUrl } from '../utils/git.js'
 import {
   createBaseHookInput,
   executeStatusLineCommand,
@@ -182,6 +187,8 @@ function buildStatusLineCommandInput(
   addedDirs: string[],
   mainLoopModel: ModelName,
   gitWorktree: string | null,
+  repo: ParsedRepository | null,
+  prStatus: AppState['prStatus'],
   vimMode: VimMode | undefined,
   cwd: string,
   effortValue: EffortValue | undefined,
@@ -233,6 +240,7 @@ function buildStatusLineCommandInput(
       project_dir: getOriginalCwd(),
       added_dirs: addedDirs,
       ...(gitWorktree && { git_worktree: gitWorktree }),
+      ...(repo && { repo }),
     },
     version: MACRO.VERSION,
     output_style: {
@@ -272,6 +280,13 @@ function buildStatusLineCommandInput(
     ...(getIsRemoteMode() && {
       remote: {
         session_id: getSessionId(),
+      },
+    }),
+    ...(prStatus && {
+      pr: {
+        number: prStatus.number,
+        url: prStatus.url,
+        ...(prStatus.reviewState && { review_state: prStatus.reviewState }),
       },
     }),
     ...(worktreeSession && {
@@ -320,6 +335,7 @@ function StatusLineInner({
   const fastMode = useAppState(s => s.fastMode ?? false)
   const effortValue = useAppState(s => s.effortValue)
   const thinkingEnabled = useAppState(s => s.thinkingEnabled)
+  const prStatus = useAppState(s => s.prStatus)
 
   // Keep latest values in refs for stable callback access
   const settingsRef = useRef(settings)
@@ -338,6 +354,8 @@ function StatusLineInner({
   effortValueRef.current = effortValue
   const thinkingEnabledRef = useRef(thinkingEnabled)
   thinkingEnabledRef.current = thinkingEnabled
+  const prStatusRef = useRef(prStatus)
+  prStatusRef.current = prStatus
 
   // Track previous state to detect changes and cache expensive calculations
   const previousStateRef = useRef<{
@@ -350,6 +368,7 @@ function StatusLineInner({
     fastMode: boolean
     effortValue: EffortValue | undefined
     thinkingEnabled: boolean | undefined
+    prStatus: AppState['prStatus']
   }>({
     messageId: null,
     tokenUsage,
@@ -360,6 +379,7 @@ function StatusLineInner({
     fastMode,
     effortValue,
     thinkingEnabled,
+    prStatus,
   })
 
   // True when the next invocation should log its result (first run or after settings reload)
@@ -395,7 +415,11 @@ function StatusLineInner({
 
     // One cwd snapshot for the worktree name, cwd and workspace.current_dir
     const cwd = getCwd()
-    const gitWorktree = await getGitWorktreeName(cwd)
+    const [gitWorktree, remoteUrl] = await Promise.all([
+      getGitWorktreeName(cwd),
+      getIsRemoteMode() ? Promise.resolve(null) : getRemoteUrl(),
+    ])
+    const repo = remoteUrl ? parseGitRemote(remoteUrl) : null
     await runStatusLineCommand({
       signal: controller.signal,
       executeCommand: () =>
@@ -409,6 +433,8 @@ function StatusLineInner({
             Array.from(addedDirsRef.current.keys()),
             mainLoopModelRef.current,
             gitWorktree,
+            repo,
+            prStatusRef.current,
             vimModeRef.current,
             cwd,
             effortValueRef.current,
@@ -435,7 +461,7 @@ function StatusLineInner({
   }, 300)
 
   // Only trigger update when assistant message, token usage, permission mode,
-  // vim mode, model, fast mode, effort or thinking actually changes
+  // vim mode, model, fast mode, effort, thinking or PR status actually changes
   useEffect(() => {
     if (
       lastAssistantMessageId !== previousStateRef.current.messageId ||
@@ -445,7 +471,8 @@ function StatusLineInner({
       mainLoopModel !== previousStateRef.current.mainLoopModel ||
       fastMode !== previousStateRef.current.fastMode ||
       effortValue !== previousStateRef.current.effortValue ||
-      thinkingEnabled !== previousStateRef.current.thinkingEnabled
+      thinkingEnabled !== previousStateRef.current.thinkingEnabled ||
+      prStatus !== previousStateRef.current.prStatus
     ) {
       // Don't update messageId here — let doUpdate handle it so
       // exceeds200kTokens is recalculated with the latest messages
@@ -456,6 +483,7 @@ function StatusLineInner({
       previousStateRef.current.fastMode = fastMode
       previousStateRef.current.effortValue = effortValue
       previousStateRef.current.thinkingEnabled = thinkingEnabled
+      previousStateRef.current.prStatus = prStatus
       scheduleUpdate()
     }
   }, [
@@ -467,6 +495,7 @@ function StatusLineInner({
     fastMode,
     effortValue,
     thinkingEnabled,
+    prStatus,
     scheduleUpdate,
   ])
 

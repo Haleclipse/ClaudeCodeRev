@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { VimMode, PromptInputMode } from '../../types/textInputTypes.js'
 import type { TerminalFocusState } from '../../ink/terminal-focus-state.js'
 import type { ToolPermissionContext } from '../../Tool.js'
+import type { PrReviewState } from '../../utils/ghPrStatus.js'
 import { isVimModeEnabled } from './utils.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import {
@@ -31,7 +32,11 @@ import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { TeamStatus } from '../teams/TeamStatus.js'
 import { isInProcessEnabled } from '../../utils/swarm/backends/registry.js'
 import { useSubagentStatusLine } from '../../hooks/useSubagentStatusLine.js'
-import { useAppState, useAppStateStore } from 'src/state/appStoreContext.js'
+import {
+  useAppState,
+  useAppStateStore,
+  useSetAppState,
+} from 'src/state/appStoreContext.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
 import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetUsage.js'
@@ -109,6 +114,64 @@ export function PromptInputFooterLeftSide({
   onOpenTasksDialog,
 }: Props): React.ReactNode {
   useSubagentStatusLine()
+  const focusState = useTerminalFocusState()
+  const prStatusEnabled = isPrStatusEnabled(focusState)
+  const prStatus = usePrStatus(
+    isLoading,
+    prStatusEnabled && !getIsRemoteMode(),
+  )
+  const bgSessionPr = useBgSessionPr()
+  // Without a branch pull request, a background session shows the one its job
+  // recorded
+  const displayedPr =
+    prStatusEnabled && prStatus.pr
+      ? prStatus.pr
+      : bgSessionPr
+        ? {
+            number: bgSessionPr.number,
+            url: bgSessionPr.url,
+            reviewState: undefined,
+          }
+        : null
+  const prNeedsAuth = !displayedPr && prStatusEnabled && prStatus.needsAuth
+
+  // The status line command is given the PR the footer shows
+  const setAppState = useSetAppState()
+  const prNumber = displayedPr?.number
+  const prUrl = displayedPr?.url
+  const prReviewState = displayedPr?.reviewState
+  const queryResolved = prStatus.lastUpdated > 0
+  useEffect(() => {
+    setAppState(prev => {
+      // Until the first lookup returns, a status already there is neither
+      // cleared nor stripped of its review state
+      if (!queryResolved && prev.prStatus !== null) {
+        if (
+          prNumber === undefined ||
+          (prNumber === prev.prStatus.number &&
+            prReviewState === undefined &&
+            prev.prStatus.reviewState !== undefined)
+        ) {
+          return prev
+        }
+      }
+      if (
+        prev.prStatus?.number === prNumber &&
+        prev.prStatus?.url === prUrl &&
+        prev.prStatus?.reviewState === prReviewState
+      ) {
+        return prev
+      }
+      return {
+        ...prev,
+        prStatus:
+          prNumber !== undefined && prUrl !== undefined
+            ? { number: prNumber, url: prUrl, reviewState: prReviewState }
+            : null,
+      }
+    })
+  }, [prNumber, prUrl, prReviewState, queryResolved, setAppState])
+
   if (exitMessage.show) {
     // Exiting a background session detaches; it keeps running
     const pressAction =
@@ -171,6 +234,8 @@ export function PromptInputFooterLeftSide({
         teammateFooterIndex={teammateFooterIndex}
         tmuxSelected={tmuxSelected}
         onOpenTasksDialog={onOpenTasksDialog}
+        displayedPr={displayedPr}
+        prNeedsAuth={prNeedsAuth}
       />
     </Box>
   )
@@ -189,6 +254,14 @@ type ModeIndicatorProps = {
   tmuxSelected: boolean
   teammateFooterIndex?: number
   onOpenTasksDialog?: (taskId?: string) => void
+  /** The pull request of the PR badge, if any */
+  displayedPr: {
+    number: number
+    url: string
+    reviewState?: PrReviewState
+  } | null
+  /** No PR to show for want of a token for the remote's host */
+  prNeedsAuth: boolean
 }
 
 function ModeIndicator({
@@ -203,6 +276,8 @@ function ModeIndicator({
   tmuxSelected,
   teammateFooterIndex,
   onOpenTasksDialog,
+  displayedPr,
+  prNeedsAuth,
 }: ModeIndicatorProps): React.ReactNode {
   const { columns } = useTerminalSize()
   const modeCycleShortcut = useShortcutDisplay(
@@ -228,13 +303,6 @@ function ModeIndicator({
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
   const expandedView = useAppState(s => s.expandedView)
   const showSpinnerTree = expandedView === 'teammates'
-  const focusState = useTerminalFocusState()
-  const prStatusEnabled = isPrStatusEnabled(focusState)
-  const prStatus = usePrStatus(
-    isLoading,
-    prStatusEnabled && !getIsRemoteMode(),
-  )
-  const bgSessionPr = useBgSessionPr()
   const hasTmuxSession = useAppState(
     s =>
       "external" === 'ant' && s.tungstenActiveSession !== undefined,
@@ -337,27 +405,18 @@ function ModeIndicator({
 
   // The PR badge renders as its own Box sibling (not a parts entry), so it is
   // shown however many primary items there are.
-  // Without a branch pull request, a background session shows the one its job
-  // recorded
-  const prBadge =
-    prStatusEnabled && prStatus.pr ? (
-      <PrBadge
-        key="pr-status"
-        number={prStatus.pr.number}
-        url={prStatus.pr.url}
-        reviewState={prStatus.pr.reviewState}
-      />
-    ) : bgSessionPr ? (
-      <PrBadge
-        key="pr-status"
-        number={bgSessionPr.number}
-        url={bgSessionPr.url}
-      />
-    ) : prStatusEnabled && prStatus.needsAuth ? (
-      <Text key="pr-status" dimColor>
-        gh auth login
-      </Text>
-    ) : null
+  const prBadge = displayedPr ? (
+    <PrBadge
+      key="pr-status"
+      number={displayedPr.number}
+      url={displayedPr.url}
+      reviewState={displayedPr.reviewState}
+    />
+  ) : prNeedsAuth ? (
+    <Text key="pr-status" dimColor>
+      gh auth login
+    </Text>
+  ) : null
 
   // Hide the shift+tab hint when there are 2 primary items, or when a narrow
   // terminal also has the PR badge to fit
