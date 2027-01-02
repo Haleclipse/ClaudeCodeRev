@@ -20,7 +20,7 @@ import { logForDebugging } from 'src/utils/debug.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
 import { logError } from 'src/utils/log.js'
 import { format } from 'util'
-import { safeSetRawMode } from '../utils/setRawMode.js'
+import { safeSetRawMode } from '../utils/safeSetRawMode.js'
 import { colorize } from './colorize.js'
 import App from './components/App.js'
 import type {

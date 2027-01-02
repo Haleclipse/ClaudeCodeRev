@@ -29,7 +29,7 @@ import {
   getEssentialTrafficOnlyReason,
   isEssentialTrafficOnly,
 } from '../utils/privacyLevel.js'
-import { safeSetRawMode } from '../utils/setRawMode.js'
+import { safeSetRawMode } from '../utils/safeSetRawMode.js'
 import { sleep } from '../utils/sleep.js'
 import { plural } from '../utils/stringUtils.js'
 import { getTempDir, getUserTempDir } from '../utils/tempfile.js'

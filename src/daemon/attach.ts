@@ -36,7 +36,7 @@ import { env } from '../utils/env.js'
 import { errorMessage } from '../utils/errors.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
 import { getPlatform } from '../utils/platform.js'
-import { safeSetRawMode } from '../utils/setRawMode.js'
+import { safeSetRawMode } from '../utils/safeSetRawMode.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { sendControlRequest } from './link.js'
 // Keep this import after link: import order is module init order

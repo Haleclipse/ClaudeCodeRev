@@ -129,7 +129,8 @@ import type {
   VimMode,
 } from '../../types/textInputTypes.js'
 import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
-import '../../utils/footerUnusedGate.js' // Side-effect import; no visible usage.
+// Side-effect import; no visible usage.
+import '../../utils/agentPanelUnusedGate.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { count } from '../../utils/array.js'
 import { openBrowser } from '../../utils/browser.js'

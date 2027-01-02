@@ -55,7 +55,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
 import { peekForStdinData } from '../utils/process.js'
-import { safeSetRawMode } from '../utils/setRawMode.js'
+import { safeSetRawMode } from '../utils/safeSetRawMode.js'
 import {
   hasAutoModeOptIn,
   hasSkipDangerousModePermissionPrompt,
