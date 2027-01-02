@@ -29,8 +29,9 @@ import {
 const CLIENT_BACKLOG_LIMIT_BYTES = 1048576
 
 export async function runPtyHost(argv: string[]): Promise<void> {
-  disclaimTccResponsibility()
   const separator = argv.indexOf('--')
+  // The host of a spare keeps its TCC responsibility
+  if (!argv.includes('--bg-spare', separator + 1)) disclaimTccResponsibility()
   if (separator < 3 || separator === argv.length - 1) {
     return failPtyHost(
       undefined,
@@ -48,6 +49,9 @@ export async function runPtyHost(argv: string[]): Promise<void> {
   const rows = Number(argv[2]) || 50
   const file = argv[separator + 1]!
   const args = argv.slice(separator + 2)
+  // Set for an exec job; the command does not inherit it
+  const isExecHost = process.env.CLAUDE_PTY_HOST_EXEC === '1'
+  delete process.env.CLAUDE_PTY_HOST_EXEC
   if (getPlatform() !== 'windows') {
     try {
       setPriority(0, Math.min(getPriority(0) + 5, 19))
@@ -57,6 +61,10 @@ export async function runPtyHost(argv: string[]): Promise<void> {
   const ring = createRing(PTY_RING_BYTES)
   const clients = new Set<Socket>()
   let exited = false
+  // Output since the flag was last cleared
+  let sawOutput = false
+  // The signal this process is sending to its own process group
+  let selfSignal: NodeJS.Signals | null = null
   const recorder = createRecorder(process.env.CLAUDE_PTY_RECORD, cols, rows)
 
   function broadcast(frame: Buffer): void {
@@ -81,6 +89,7 @@ export async function runPtyHost(argv: string[]): Promise<void> {
       cols,
       rows,
       data(_terminal, data) {
+        sawOutput = true
         const chunk = Buffer.from(data)
         ring.push(chunk)
         recorder?.write(chunk)
@@ -171,7 +180,26 @@ export async function runPtyHost(argv: string[]): Promise<void> {
     const decode = createFrameDecoder(
       frame => {
         if (frame.kind === FRAME_KIND_DATA) {
-          if (!exited) terminal.write(frame.payload)
+          if (!exited) {
+            terminal.write(frame.payload)
+            // Ctrl+C and Ctrl+\ signal the whole process group of an exec job
+            if (isExecHost && getPlatform() !== 'windows') {
+              const signal = frame.payload.includes(3)
+                ? 'SIGINT'
+                : frame.payload.includes(28)
+                  ? 'SIGQUIT'
+                  : null
+              if (signal) {
+                selfSignal = signal
+                try {
+                  process.kill(-process.pid, signal)
+                } catch {}
+                setImmediate(() => {
+                  selfSignal = null
+                })
+              }
+            }
+          }
         } else if (frame.kind === FRAME_KIND_CTRL) {
           handleControl(frame.ctrl)
         }
@@ -190,21 +218,50 @@ export async function runPtyHost(argv: string[]): Promise<void> {
   server.unref()
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     process.on(signal, () => {
+      if (selfSignal === signal) return
       try {
         child.kill(signal === 'SIGHUP' ? 'SIGTERM' : signal)
+      } catch {}
+    })
+  }
+  if (isExecHost && getPlatform() !== 'windows') {
+    process.on('SIGQUIT', () => {
+      if (selfSignal === 'SIGQUIT') return
+      try {
+        child.kill('SIGQUIT')
       } catch {}
     })
   }
 
   let exitCode = 0
   exitCode = await child.exited
+  // Give the terminal up to 100ms to deliver what is left
+  for (let round = 0; round < 20; round++) {
+    sawOutput = false
+    await sleep(5)
+    if (!sawOutput) break
+  }
   const exitSignal = child.signalCode ?? undefined
   exited = true
   terminal.close()
   recorder?.close()
+  // What the command of an exec job left running is hung up
+  if (isExecHost && getPlatform() !== 'windows') {
+    selfSignal = 'SIGHUP'
+    try {
+      process.kill(-process.pid, 'SIGHUP')
+    } catch {}
+  }
   broadcast(
     encodeControlFrame({ t: 'exit', code: exitCode, signal: exitSignal }),
   )
+  // With nobody attached, wait a while for the first connection
+  if (clients.size === 0) {
+    await Promise.race([
+      new Promise<void>(resolve => server.once('connection', () => resolve())),
+      sleep(5000),
+    ])
+  }
   for (const client of clients) client.end()
   await Promise.race([
     new Promise<void>(resolve => server.close(() => resolve())),

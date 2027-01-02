@@ -512,6 +512,11 @@ async function handleRequest(
           code: 'ENOJOB',
         })
       }
+      // A finished exec job is only dropped from the table
+      if (worker.dispatch.launch.mode === 'exec' && worker.record.outcome) {
+        workers.delete(message.short)
+        return replyAndClose(socket, { ok: true, op: 'kill' })
+      }
       worker.kill(message.signal ?? 'SIGTERM')
       return replyAndClose(socket, { ok: true, op: 'kill' })
     }
@@ -545,13 +550,22 @@ async function handleRequest(
         if (!size) return replyAndClose(socket, { ok: true, op: 'resize' })
         size.cols = message.cols
         size.rows = message.rows
+        // A finished exec job is drawn again for the new size, not resized
+        if (size.repaint) {
+          size.repaint()
+          return replyAndClose(socket, { ok: true, op: 'resize' })
+        }
       }
       worker.resize(message.cols, message.rows)
       return replyAndClose(socket, { ok: true, op: 'resize' })
     }
     case 'attach': {
       const worker = workers.get(message.short)
-      if (!worker || worker.isKilling || worker.record.outcome) {
+      if (
+        !worker ||
+        worker.isKilling ||
+        (worker.record.outcome && worker.dispatch.launch.mode !== 'exec')
+      ) {
         return replyAndClose(socket, {
           ok: false,
           error: 'job not found — it may have already exited',
@@ -687,7 +701,8 @@ async function handleRequest(
               stallRepaints > 0 &&
               repaints >= stallRepaints &&
               !worker.isKilling &&
-              !worker.isRetiring
+              !worker.isRetiring &&
+              worker.dispatch.launch.mode !== 'exec'
             ) {
               clearInterval(repaintTimer)
               repaintTimer = undefined
@@ -829,8 +844,41 @@ async function handleRequest(
       worker.sendAttacherCaps(
         (message.caps as AttacherCaps | undefined) ?? null,
       )
+      // An exec job has no session to repaint: its output is replayed, and once
+      // it has finished the client gets a closing line and stays attached
+      let showEnd: (() => void) | undefined
+      if (worker.dispatch.launch.mode === 'exec') {
+        socket.write(ERASE_SCREEN + CURSOR_HOME)
+        for (const chunk of worker.ringSnapshot()) socket.write(chunk)
+        release(false)
+        showEnd = () => {
+          const client = worker.attachers.get(attacherKey)
+          if (socket.destroyed || !client) return
+          const line = `\r\n\x1b[2m— ${worker.record.outcome === 'done' ? 'done' : worker.record.outcome === 'killed' ? 'stopped' : 'failed'} · Ctrl+Z to return —\x1b[0m\r\n`
+          socket.write(line)
+          client.repaint = () => {
+            if (socket.destroyed) return
+            socket.write(ERASE_SCREEN + CURSOR_HOME)
+            for (const chunk of worker.ringSnapshot()) socket.write(chunk)
+            socket.write(line)
+          }
+        }
+        if (worker.record.outcome) {
+          showEnd()
+          socket.once('close', () => {
+            clearTimeout(timer)
+            unsubscribeStream()
+            unsubscribeRepaintDone()
+            worker.attachers.delete(attacherKey)
+          })
+          return
+        }
+      }
       cancelRepaint = worker.resizeForRepaint(message.cols, message.rows)
-      const unsubscribeSettle = worker.onSettle.subscribe(() => socket.end())
+      const unsubscribeSettle = worker.onSettle.subscribe(() => {
+        if (showEnd && worker.record.outcome !== 'killed') return showEnd()
+        socket.end()
+      })
       const decoder = new StringDecoder('utf8')
       if (rest.length) worker.write(decoder.write(rest))
       socket.on('data', chunk => worker.write(decoder.write(chunk)))

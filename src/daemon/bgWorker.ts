@@ -32,6 +32,7 @@ import {
 import { createSignal } from '../utils/signal.js'
 import type { AuthSnapshot } from './authManager.js'
 import { createDecModeTracker } from './decModes.js'
+import { createExecTracker, type ExecTracker } from './execTracker.js'
 import {
   getDaemonAuthDir,
   getDaemonAuthSnapshotPath,
@@ -179,12 +180,14 @@ export function createPtySpawner(): PtySpawner {
       host.pid,
       undefined,
       options.short,
+      host,
     )
   }
 }
 
 /**
  * Arguments of the worker session. A restart that has a transcript resumes it.
+ * An exec job is always run with its own arguments.
  */
 function buildWorkerArgs(
   dispatch: Dispatch,
@@ -194,6 +197,7 @@ function buildWorkerArgs(
   sessionId: string,
   respawnFlags: string[],
 ): string[] {
+  if (dispatch.launch.mode === 'exec') return dispatch.launch.args
   if (attempt > 1 && hasTranscript) {
     return ['--resume', sessionId, ...respawnFlags]
   }
@@ -264,7 +268,8 @@ export const STRIPPED_ENV_VARS = [
 /**
  * The supervisor's environment, the path of the login snapshot, the dispatched
  * variables, then the variables that mark a background session. With a
- * snapshot the inherited OAuth token is dropped.
+ * snapshot the inherited OAuth token is dropped. An exec job runs without the
+ * `CLAUDE_` variables other than its job and config directories.
  */
 function buildWorkerEnv(
   dispatch: Dispatch,
@@ -277,12 +282,9 @@ function buildWorkerEnv(
     ...(authSnapshotPath && {
       CLAUDE_BG_AUTH_SNAPSHOT_PATH: authSnapshotPath,
     }),
-    // A background session turns fullscreen on by default, so the opt-out on
-    // Windows is decided here.
-    ...(getPlatform() === 'windows' &&
-      process.env.CLAUDE_CODE_NO_FLICKER === undefined && {
-        CLAUDE_CODE_NO_FLICKER: '0',
-      }),
+    ...(getPlatform() === 'windows' && {
+      CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT: '1',
+    }),
     ...dispatch.env,
     CLAUDE_CODE_SESSION_KIND: 'bg',
     CLAUDE_BG_BACKEND: 'daemon',
@@ -304,6 +306,20 @@ function buildWorkerEnv(
     if (!dispatch.env?.[name]) delete env[name]
   }
   if (authSnapshotPath) delete env.CLAUDE_CODE_OAUTH_TOKEN
+  if (dispatch.launch.mode === 'exec') {
+    for (const name of Object.keys(env)) {
+      if (
+        (name.startsWith('CLAUDE_') &&
+          name !== 'CLAUDE_JOB_DIR' &&
+          name !== 'CLAUDE_CONFIG_DIR') ||
+        name.startsWith('OTEL_')
+      ) {
+        delete env[name]
+      }
+    }
+    delete env.BROWSER
+    env.CLAUDE_PTY_HOST_EXEC = '1'
+  }
   return env
 }
 
@@ -374,17 +390,27 @@ export class BgWorker {
   readonly onSettle = createSignal<[SettledOutcome]>()
   /** The session finished a repaint it was asked for. */
   readonly onRepaintDone = createSignal()
-  /** Terminal size of each attached client, the terminal it runs in, and how
-   *  to disconnect it. */
+  /** Terminal size of each attached client, the terminal it runs in, how to
+   *  disconnect it, and how to draw a finished exec job again. */
   readonly attachers = new Map<
     unknown,
-    { cols: number; rows: number; caps?: AttacherCaps; kick: () => void }
+    {
+      cols: number
+      rows: number
+      caps?: AttacherCaps
+      kick: () => void
+      repaint?: () => void
+    }
   >()
   private pty?: PtyHandle
   private procStart?: string
   private ptyCols = 200
   private ptyRows = 50
   private decModes = createDecModeTracker()
+  /** Writes the state of an exec job from what it prints. */
+  private execTracker?: ExecTracker
+  /** The last line an exec job had printed when it exited. */
+  private execLastLine?: string
   private offData?: { dispose(): void }
   private offExit?: { dispose(): void }
   /** The latest output: cut back to 256 KiB once it passes 1.25 times that. */
@@ -500,6 +526,10 @@ export class BgWorker {
    * job has settled.
    */
   async respawnIfIdleStale(): Promise<RespawnStaleResult> {
+    // An exec job runs no claude binary to replace
+    if (this.dispatch.launch.mode === 'exec') {
+      return { respawned: false, reason: 'not-stale' }
+    }
     if (this.isTransitioning) {
       return { respawned: false, reason: 'in-progress' }
     }
@@ -823,6 +853,10 @@ export class BgWorker {
     worker.adoptedAt = Date.now()
     worker.rvSockPath = entry.rendezvousSock
     worker.ptySockPath = entry.ptySock
+    if (worker.dispatch.launch.mode === 'exec') {
+      worker.execTracker = createExecTracker(getJobDir(worker.dispatch.short))
+      worker.workerReady = true
+    }
     if (entry.ptySock) {
       worker.wirePty(
         connectPtyHost(
@@ -909,6 +943,11 @@ export class BgWorker {
     return count > 0 ? this.ring.slice(-count) : []
   }
 
+  /** The kept output, as chunks. */
+  ringSnapshot(): string[] {
+    return this.ring
+  }
+
   /** The end of what the latest process has printed, on one line. */
   private preInitErrorTail(): string | undefined {
     const text = stripAnsi(this.ring.slice(this.ringSpawnMark).join(''))
@@ -947,6 +986,8 @@ export class BgWorker {
 
   /** Tell the session whether a terminal has focus on it. */
   seedFocus(focused: boolean): void {
+    // An exec job's command gets no focus sequences
+    if (this.dispatch.launch.mode === 'exec') return
     this.pty?.write(focused ? FOCUS_IN : FOCUS_OUT)
   }
 
@@ -1068,7 +1109,8 @@ export class BgWorker {
 
   /**
    * Send text to the session: over rendezvous while its job is blocked,
-   * otherwise typed into its PTY, or over rendezvous without one.
+   * otherwise typed into its PTY (as a paste, except for an exec job), or over
+   * rendezvous without one.
    */
   async reply(text: string): Promise<boolean> {
     this.lastInputAt = Date.now()
@@ -1080,10 +1122,11 @@ export class BgWorker {
       return true
     }
     if (this.pty) {
+      const asPaste = this.dispatch.launch.mode !== 'exec'
       this.replyChain = this.replyChain.then(
         () =>
           new Promise<void>(resolve => {
-            this.pty?.write(`\x1B[200~${text}\x1B[201~`)
+            this.pty?.write(asPaste ? `\x1B[200~${text}\x1B[201~` : text)
             setTimeout(
               (done: () => void) => {
                 this.pty?.write('\r')
@@ -1158,6 +1201,8 @@ export class BgWorker {
     this.clearLiveness()
     this.offData?.dispose()
     this.offExit?.dispose()
+    this.execTracker?.dispose()
+    this.execTracker = undefined
     this.pty?.dispose()
     this.pty = undefined
   }
@@ -1171,10 +1216,11 @@ export class BgWorker {
     const dispatch = this.dispatch
     const jobDir = getJobDir(dispatch.short)
     await mkdir(jobDir, { recursive: true }).catch(() => {})
-    const authSnapshotPath = await writeAuthSnapshot(
-      dispatch.short,
-      this.getAuthSnapshot?.(),
-    )
+    // An exec job gets no login snapshot
+    const authSnapshotPath =
+      dispatch.launch.mode === 'exec'
+        ? undefined
+        : await writeAuthSnapshot(dispatch.short, this.getAuthSnapshot?.())
     const sourceSessionId =
       dispatch.launch.mode === 'resume' ? dispatch.launch.sessionId : undefined
     let hasTranscript = false
@@ -1244,9 +1290,11 @@ export class BgWorker {
     const rows = this.ptyRows || (dispatch.rows ?? 50)
     let pty: PtyHandle
     try {
-      const { cmd, prefixArgs } = getRelaunchCommand({
-        pinToCurrentBinary: true,
-      })
+      // An exec job runs its command, not this binary
+      const { cmd, prefixArgs } =
+        dispatch.launch.mode === 'exec'
+          ? { cmd: dispatch.launch.cmd, prefixArgs: [] }
+          : getRelaunchCommand({ pinToCurrentBinary: true })
       pty = this.spawnPty(cmd, [...prefixArgs, ...args], {
         cols,
         rows,
@@ -1257,7 +1305,8 @@ export class BgWorker {
       })
     } catch (error) {
       // ENOENT ends the job as crashed instead of respawning it: the working
-      // directory is gone, or else the binary was deleted
+      // directory is gone, or else the binary was deleted (for an exec job, its
+      // command is not found)
       if (isENOENT(error)) {
         const cwdExists = await access(dispatch.cwd).then(
           () => true,
@@ -1278,7 +1327,9 @@ export class BgWorker {
           return this.settle('crashed')
         }
         const detail =
-          'daemon binary was deleted (upgrade in progress) — run your command again to use the new version'
+          dispatch.launch.mode === 'exec'
+            ? `${dispatch.launch.cmd}: command not found`
+            : 'daemon binary was deleted (upgrade in progress) — run your command again to use the new version'
         logEvent('tengu_bg_spawn_binary_gone', {
           short: this.dispatch
             .short as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1291,6 +1342,12 @@ export class BgWorker {
         return this.settle('crashed')
       }
       return this.scheduleRespawn(errorMessage(error))
+    }
+    // An exec job never connects over rendezvous, so it counts as ready
+    if (dispatch.launch.mode === 'exec') {
+      this.execTracker?.dispose()
+      this.execTracker = createExecTracker(jobDir)
+      this.workerReady = true
     }
     // Windows has no PTY socket directory to find hosts by
     if (getPlatform() === 'windows') {
@@ -1317,6 +1374,8 @@ export class BgWorker {
       attempt: this.attempt,
       source: this.dispatch
         .source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      launch_mode: this.dispatch.launch
+        .mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     void getProcessStartTime(pty.pid, { skipCache: true }).then(procStart => {
       if (
@@ -1344,6 +1403,7 @@ export class BgWorker {
       if (this.decModes.feed(data) && this.record.pid) {
         this.onState.emit({ pid: this.record.pid })
       }
+      this.execTracker?.feed(data)
       // The replay buffer drops detach sequences
       this.pushRing(
         data.includes(DAEMON_DETACH_SEQUENCE)
@@ -1357,6 +1417,9 @@ export class BgWorker {
       if (exited) return
       exited = true
       this.offData?.dispose()
+      this.execLastLine = this.execTracker?.lastLine
+      this.execTracker?.dispose()
+      this.execTracker = undefined
       this.pty = undefined
       this.onExit(exitCode, signal)
     })
@@ -1412,6 +1475,10 @@ export class BgWorker {
         fastCrash && !!exitCause && exitCause === this.lastExitCause
     this.lastExitCause = fastCrash ? exitCause : undefined
     const suffix = output ? ` — ${output}` : exitCause ? ` — ${exitCause}` : ''
+    // An exec job stopped from its terminal
+    const interrupted =
+      this.dispatch.launch.mode === 'exec' &&
+      (signal === 'SIGINT' || signal === 'SIGQUIT')
     // The outcome this exit leads to, when it ends the worker
     let outcome: SettledOutcome | undefined
     if (this.phase.kind === 'retiring' && this.phase.reason === 'reap') {
@@ -1425,6 +1492,8 @@ export class BgWorker {
       outcome = undefined
     } else if (code === 0) {
       outcome = 'done'
+    } else if (this.dispatch.launch.mode === 'exec') {
+      outcome = interrupted ? 'killed' : 'crashed'
     } else if (
       (!this.workerReady && (this.attempt >= 2 || output)) ||
       crashLooping ||
@@ -1442,6 +1511,8 @@ export class BgWorker {
       procUptimeMs: uptimeMs,
       source: this.dispatch
         .source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      launch_mode: this.dispatch.launch
+        .mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       outcome:
         outcome as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       exitCause:
@@ -1464,8 +1535,23 @@ export class BgWorker {
       )
       return
     }
-    if (code === 0) return this.settle('done')
+    if (code === 0) {
+      // An exec job shows what it printed last
+      if (this.dispatch.launch.mode === 'exec') {
+        this.patch({ detail: this.execLastLine || '(no output)' })
+      }
+      return this.settle('done')
+    }
     const cause = signal ? `${signal} (${code})` : `exit ${code}`
+    // A failed exec job is not run again
+    if (this.dispatch.launch.mode === 'exec') {
+      const lastLine = this.execLastLine
+      this.patch({
+        state: interrupted ? 'stopped' : 'crashed',
+        detail: lastLine ? `${cause} — ${lastLine}` : `${cause}${suffix}`,
+      })
+      return this.settle(interrupted ? 'killed' : 'crashed')
+    }
     // A process that exits before the session connects is not tried again when
     // it printed anything, or when it was a restart
     if (!this.workerReady && (this.attempt >= 2 || output)) {
@@ -1537,6 +1623,11 @@ export class BgWorker {
 
   private connectRv(): void {
     if (this.rv || this.isDetached || this.record.outcome) return
+    // An exec job has no rendezvous; only its pid is polled
+    if (this.dispatch.launch.mode === 'exec') {
+      this.startPidPoll()
+      return
+    }
     this.rv = connectRendezvous(
       this.rvSockPath ?? getDaemonRvSockPath(this.dispatch.short),
       message => {

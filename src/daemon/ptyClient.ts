@@ -53,13 +53,15 @@ export type PtyHandle = {
 
 /**
  * `procStart` is given for a host adopted from the roster; `short` names the
- * session in events.
+ * session in events; `host` is the host process when this one started it, and
+ * gives the exit code and signal of a host that is gone.
  */
 export function connectPtyHost(
   sock: string,
   pid: number,
   procStart?: string,
   short?: string,
+  host?: Pick<Bun.Subprocess, 'exited' | 'signalCode'>,
 ): PtyHandle {
   const data = createSignal<[string]>()
   const exit = createSignal<[{ exitCode: number; signal?: string }]>()
@@ -176,6 +178,15 @@ export function connectPtyHost(
       replPid ? [-pid, replPid] : [-pid],
       via !== 'hung' ? undefined : startTime,
     )
+    // Wait up to a second for a host of our own to report how it ended
+    if (host) {
+      host.exited.then(
+        code => emitExit(code, host.signalCode ?? undefined),
+        () => emitExit(-1),
+      )
+      setTimeout(emitExit, 1000, -1).unref()
+      return
+    }
     emitExit(-1)
   }
 
