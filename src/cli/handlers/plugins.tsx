@@ -787,9 +787,11 @@ export async function pluginListHandler(
         w => w.source === p.source || ('plugin' in w && w.plugin === p.name),
       )
       const status =
-        pErrors.length > 0
-          ? `${figures.cross} loaded with errors`
-          : `${figures.tick} loaded`
+        p.enabled === false
+          ? `${figures.cross} disabled`
+          : pErrors.length > 0
+            ? `${figures.cross} loaded with errors`
+            : `${figures.tick} loaded`
       lines.push(`  ${figures.pointer} ${p.source}`)
       lines.push(`    Version: ${p.manifest.version ?? 'unknown'}`)
       lines.push(`    Path: ${p.path}`)
@@ -835,9 +837,11 @@ export async function pluginListHandler(
         w => w.source === p.source || ('plugin' in w && w.plugin === p.name),
       )
       const status =
-        pErrors.length > 0
-          ? `${figures.cross} loaded with errors`
-          : `${figures.tick} loaded`
+        p.enabled === false
+          ? `${figures.cross} disabled`
+          : pErrors.length > 0
+            ? `${figures.cross} loaded with errors`
+            : `${figures.tick} loaded`
       lines.push(`  ${figures.pointer} ${p.source}`)
       lines.push(`    Version: ${p.manifest.version ?? 'unknown'}`)
       lines.push(`    Scope: ${p.scope ?? 'user'}`)
