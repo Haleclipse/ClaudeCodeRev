@@ -17,7 +17,10 @@ import {
   SHORT_ID_RE,
 } from '../daemon/protocol.js'
 import { drainStdin } from '../ink/ink.js'
-import { respawnJob } from '../jobs/fleetViewDefaultAgent.js'
+import {
+  isBgExecEnabled,
+  respawnJob,
+} from '../jobs/fleetViewDefaultAgent.js'
 import { deleteJob, stopJob } from '../jobs/record.js'
 import {
   createJobRecord,
@@ -474,8 +477,9 @@ async function assembleAndDispatch(
 
 /** `claude --bg` / `--background`. */
 export async function handleBgFlag(argv: string[]): Promise<void> {
-  // --exec and everything after it up to `--` is cut from the arguments
-  {
+  // Without the exec gate, --exec and everything after it up to `--` is cut
+  // from the arguments
+  if (!isBgExecEnabled()) {
     const separator = argv.indexOf('--')
     const options = separator >= 0 ? argv.slice(0, separator) : argv
     const index = options.findIndex(
@@ -488,7 +492,9 @@ export async function handleBgFlag(argv: string[]): Promise<void> {
           : argv.slice(0, index)
     }
   }
-  const execIndex = -1 as number
+  const execIndex = isBgExecEnabled()
+    ? argv.findIndex(arg => arg === '--exec' || arg.startsWith('--exec='))
+    : -1
   if (execIndex !== -1) {
     const inlineCommand = argv[execIndex]!.includes('=')
       ? argv[execIndex]!.slice(argv[execIndex]!.indexOf('=') + 1)

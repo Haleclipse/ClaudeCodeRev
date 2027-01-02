@@ -294,6 +294,11 @@ export async function dispatchFleetViewJob(
   return { ok: true, jobId: spawned.short, sessionId: newSessionId }
 }
 
+/** Gate of `--bg --exec` and the view's `!command` dispatch: always off. */
+export function isBgExecEnabled(): boolean {
+  return false
+}
+
 /** The template of a job that runs a shell command instead of an agent. */
 const EXEC_JOB_TEMPLATE = { name: 'exec', description: '' }
 

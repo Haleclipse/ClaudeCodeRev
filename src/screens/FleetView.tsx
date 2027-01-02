@@ -131,6 +131,7 @@ import {
   type FleetViewAgent,
   getDispatchExtraArgs,
   getSpareSession,
+  isBgExecEnabled,
   listFleetViewAgents,
   listSubRepos,
   markSpareSessionReady,
@@ -730,7 +731,8 @@ export function jobMatchesFrame(state: JobState, frame: string): boolean {
 /**
  * Turn the prompt into a dispatch: `@name` picks an agent, routine or
  * repository; a leading agent name picks that agent; otherwise the default
- * agent. Returns null for a filter query.
+ * agent. Behind the exec gate, `!command` is a shell command to run. Returns
+ * null for a filter query.
  */
 export function parseDispatch(
   input: string,
@@ -739,6 +741,15 @@ export function parseDispatch(
   routines: Suggestion[] = [],
 ): ParsedDispatch | null {
   const text = input.trim()
+  if (isBgExecEnabled() && text.startsWith('!')) {
+    const command = text.slice(1).trim()
+    return {
+      template: FLEET_VIEW_DEFAULT_AGENT,
+      intent: '',
+      matched: !!command,
+      exec: command,
+    }
+  }
   const lower = text.toLowerCase()
   if (
     lower.startsWith('a:') ||
@@ -2408,9 +2419,10 @@ export function FleetView({
     focusedRowRef = useRef<DOMElement>(null),
     rootRef = useRef<DOMElement>(null)
   useKeepFocus(rootRef, jobs !== null && !isPeeking)
-  // 'bash' is the shell mode of the prompt; nothing here switches it on
+  // 'bash' is the shell mode of the prompt, reached only behind the exec gate
   const [inputMode, setInputModeState] = useState<'bash' | 'prompt'>(
-      () => 'prompt',
+      () =>
+        isBgExecEnabled() && initialQuery?.startsWith('!') ? 'bash' : 'prompt',
     ),
     inputModeRef = useRef(inputMode),
     setInputMode = (next: 'bash' | 'prompt') => {
@@ -2426,7 +2438,10 @@ export function FleetView({
       handleKeyDown,
       handlePaste,
     } = useSearchInput({
-      initialQuery,
+      initialQuery:
+        isBgExecEnabled() && initialQuery?.startsWith('!')
+          ? initialQuery.slice(1)
+          : initialQuery,
       isActive: !isPeeking && renamingId === null && attachingId === null,
       multiline: true,
       onExit: () => {},
@@ -4447,6 +4462,17 @@ export function FleetView({
           action:
             'help_toggled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
+        return
+      }
+      // Behind the exec gate, `!` on an empty prompt enters shell mode
+      if (
+        isBgExecEnabled() &&
+        isInputModeCharacter(e.key) &&
+        !queryRef.current &&
+        inputModeRef.current === 'prompt'
+      ) {
+        consume()
+        setInputMode('bash')
         return
       }
       // Backspace on an empty prompt leaves shell mode
