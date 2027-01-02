@@ -61,12 +61,13 @@ import {
   writeJobState,
 } from './state.js'
 
-// The `{name, description, initialPrompt}` entry for an agent definition
+// The `{name, description, initialPrompt, color}` entry for an agent definition
 function toFleetViewAgentEntry(agent: AgentDefinition) {
   return {
     name: agent.agentType,
     description: agent.whenToUse,
     initialPrompt: agent.initialPrompt,
+    color: agent.color,
   }
 }
 

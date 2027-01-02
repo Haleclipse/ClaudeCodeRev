@@ -41,6 +41,14 @@ export function isAgentColor(
   )
 }
 
+// The user's color, else the color of the agent definition
+export function getEffectiveAgentColor(colors: {
+  userOverride: AgentColorName | undefined
+  agentDefinitionColor: AgentColorName | undefined
+}): AgentColorName | undefined {
+  return colors.userOverride ?? colors.agentDefinitionColor
+}
+
 export function getAgentColor(agentType: string): keyof Theme | undefined {
   if (agentType === 'general-purpose') {
     return undefined

@@ -596,7 +596,12 @@ export function toFailedJob(record: JobState): JobState {
 
 /** The record of a newly dispatched job. */
 export function createJobRecord(opts: {
-  template: { name: string; description?: string; initialPrompt?: string }
+  template: {
+    name: string
+    description?: string
+    initialPrompt?: string
+    color?: string
+  }
   routine?: string
   respawnFlags?: string[]
   bgIsolation?: JobState['bgIsolation']
@@ -632,6 +637,7 @@ export function createJobRecord(opts: {
     intent: opts.intent,
     name: opts.name,
     nameSource: opts.nameSource,
+    color: opts.template.color,
     initialPrompt: opts.template.initialPrompt,
     sessionId: opts.sessionId,
     resumeSessionId: opts.sessionId,

@@ -10,6 +10,7 @@ import {
   AGENT_COLORS,
   type AgentColorName,
   getAgentColor,
+  getEffectiveAgentColor,
 } from '../../tools/AgentTool/agentColorManager.js'
 import { getStandaloneAgentName } from '../../utils/standaloneAgent.js'
 import { isInsideTmux } from '../../utils/swarm/backends/detection.js'
@@ -46,7 +47,8 @@ const transformPrideGradient = void 0 as
  *   /rename name + /color background if set, else null
  * - Teammate: Returns "teammate@team" format with their assigned color background
  * - Viewing a background agent (CoordinatorTaskPanel): Returns agent name with its color
- * - Standalone agent: Returns agent name with their color background (no @team)
+ * - Standalone agent: Returns agent name with their color background (no @team),
+ *   falling back to the --agent type and its definition color
  * - --agent CLI flag: Returns "@agentName" with cyan background
  */
 export function useSwarmBanner(): SwarmBannerInfo {
@@ -139,21 +141,27 @@ export function useSwarmBanner(): SwarmBannerInfo {
   }
 
   // Standalone agent (/rename, /color): name and/or custom color, no @team.
+  // Without its own name or color it shows the --agent type and its color.
+  const agentDef = agent
+    ? state.agentDefinitions.activeAgents.find(a => a.agentType === agent)
+    : undefined
   const standaloneName = getStandaloneAgentName(state)
   const standaloneColor = standaloneAgentContext?.color
   if (standaloneName || standaloneColor || gradient) {
     return {
-      text: standaloneName ?? '',
-      bgColor: toThemeColor(standaloneColor),
+      text: standaloneName || agent || '',
+      bgColor: toThemeColor(
+        getEffectiveAgentColor({
+          userOverride: standaloneColor,
+          agentDefinitionColor: agentDef?.color,
+        }),
+      ),
       gradient,
     }
   }
 
   // --agent CLI flag (when not handled above).
   if (agent) {
-    const agentDef = state.agentDefinitions.activeAgents.find(
-      a => a.agentType === agent,
-    )
     return {
       text: agent,
       bgColor: toThemeColor(agentDef?.color, 'promptBorder'),

@@ -4,11 +4,13 @@ import {
   getBridgeBaseUrlOverride,
   getBridgeTokenOverride,
 } from '../../bridge/bridgeConfig.js'
+import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { setJobColor } from '../../jobs/state.js'
 import type { ToolUseContext } from '../../Tool.js'
 import {
   AGENT_COLORS,
   type AgentColorName,
+  getEffectiveAgentColor,
 } from '../../tools/AgentTool/agentColorManager.js'
 import type {
   LocalJSXCommandContext,
@@ -72,10 +74,23 @@ export async function performSetColor(
   // Update AppState for immediate effect
   context.setAppState(prev => mergeStandaloneAgentContext(prev, { color }))
 
-  // Record it on the background job, if this session has one
-  void setJobColor(sessionId, color)
+  // Record the color the session now shows (the agent definition's after a
+  // reset) on the background job, if this session has one
+  const appState = context.getAppState()
+  const agentDefinition = appState.agent
+    ? appState.agentDefinitions.activeAgents.find(
+        a => a.agentType === appState.agent,
+      )
+    : undefined
+  void setJobColor(
+    sessionId,
+    getEffectiveAgentColor({
+      userOverride: color,
+      agentDefinitionColor: agentDefinition?.color,
+    }),
+  )
 
-  syncColorToBridge(context, savedColor)
+  syncColorToBridge(savedColor)
   return isReset
     ? 'Session color reset to default'
     : `Session color set to: ${colorArg}`
@@ -83,11 +98,8 @@ export async function performSetColor(
 
 // With Remote Control connected, push the color to the session on claude.ai
 // (best-effort, non-blocking).
-function syncColorToBridge(
-  context: LocalJSXCommandContext,
-  color: string,
-): void {
-  const bridgeSessionId = context.getAppState().replBridgeSessionId
+function syncColorToBridge(color: string): void {
+  const bridgeSessionId = getReplBridgeHandle()?.bridgeSessionId
   if (!bridgeSessionId) return
   const tokenOverride = getBridgeTokenOverride()
   void import('../../bridge/createSession.js').then(

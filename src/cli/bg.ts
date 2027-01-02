@@ -286,6 +286,7 @@ async function assembleAndDispatch(
             description:
               agentDefinition?.whenToUse ?? routine?.description ?? '',
             initialPrompt: agentDefinition?.initialPrompt,
+            color: agentDefinition?.color,
           },
           routine: routineName,
           respawnFlags,

@@ -74,6 +74,7 @@ import type { SetAppState } from '../Task.js'
 import {
   AGENT_COLORS,
   type AgentColorName,
+  getEffectiveAgentColor,
 } from '../tools/AgentTool/agentColorManager.js'
 import type { Message } from '../types/message.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
@@ -804,7 +805,19 @@ export function useReplBridge(
               color,
               getTranscriptPath(),
             )
-            void setJobColor(sessionId, nextColor)
+            const appState = store.getState()
+            const agentDefinition = appState.agent
+              ? appState.agentDefinitions.activeAgents.find(
+                  a => a.agentType === appState.agent,
+                )
+              : undefined
+            void setJobColor(
+              sessionId,
+              getEffectiveAgentColor({
+                userOverride: nextColor,
+                agentDefinitionColor: agentDefinition?.color,
+              }),
+            )
             setAppState(prev => {
               if (prev.standaloneAgentContext?.color === nextColor) return prev
               return {
