@@ -397,7 +397,7 @@ function ExtraUsageFlow({
         currency as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     setStep({ s: 'adjusting' })
-    if (!(await updateSpendLimit(limitCents, currency))) {
+    if (!(await updateSpendLimit(limitCents, currency)).ok) {
       setStep({ s: 'error', msg: 'Failed to update spend limit' })
       return
     }

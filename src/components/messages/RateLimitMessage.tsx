@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { extraUsage } from 'src/commands/extra-usage/index.js'
+import { SPEND_LIMIT_NUDGE_FLAG } from 'src/constants/spendLimitNudge.js'
 import { Box, Text } from 'src/ink.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { useClaudeAiLimits } from 'src/services/claudeAiLimitsHook.js'
@@ -25,6 +26,8 @@ type UpsellParams = {
   serverHidesUpgrade: boolean
   /** Server sent upgrade paths without 'overage' */
   serverHidesOverage: boolean
+  /** The org's monthly spend limit is used up and this account can manage it */
+  spendLimitNudgePath: boolean
 }
 
 export function getUpsellMessage({
@@ -36,11 +39,16 @@ export function getUpsellMessage({
   hasBillingAccess,
   serverHidesUpgrade,
   serverHidesOverage,
+  spendLimitNudgePath,
 }: UpsellParams): string | null {
   if (!shouldShowUpsell) return null
 
   if (shouldAutoOpenRateLimitOptionsMenu) {
     return 'Opening your options\u2026'
+  }
+
+  if (spendLimitNudgePath) {
+    return '/usage-credits to adjust your monthly spend limit.'
   }
 
   // /usage-credits is only offered when the server doesn't hide overage
@@ -135,6 +143,12 @@ export function RateLimitMessage({
       !isEnvTruthy(process.env.DISABLE_UPGRADE_COMMAND) &&
       subscriptionType !== 'enterprise') ||
       (upgradePaths.includes('overage') && isExtraUsageCommandEnabled))
+  const spendLimitNudgePath =
+    getFeatureValue_CACHED_MAY_BE_STALE(SPEND_LIMIT_NUDGE_FLAG, false) &&
+    !isTeamOrEnterprise &&
+    claudeAiLimits.overageDisabledReason === 'org_level_disabled_until' &&
+    hasBillingAccess &&
+    isExtraUsageCommandEnabled
   const canSeeRateLimitOptionsUpsell =
     shouldShowUpsell &&
     (upgradePaths !== undefined
@@ -173,6 +187,7 @@ export function RateLimitMessage({
       hasBillingAccess,
       serverHidesUpgrade: serverHidesUpgrade || upgradeHidden,
       serverHidesOverage,
+      spendLimitNudgePath,
     })
     if (!message) return null
     return <Text dimColor>{message}</Text>
@@ -186,12 +201,20 @@ export function RateLimitMessage({
     serverHidesOverage,
     isExtraUsageCommandEnabled,
     hasBillingAccess,
+    spendLimitNudgePath,
   ])
+
+  // A message of a used up monthly spend limit says so instead of the API text
+  const isSpendLimitReached = spendLimitNudgePath && isCurrentlyRateLimited
+  const bodyText = isSpendLimitReached
+    ? "You've hit your monthly spend limit."
+    : text
+  const textColor = isSpendLimitReached ? 'warning' : 'error'
 
   return (
     <MessageResponse>
       <Box flexDirection="column">
-        <Text color="error">{text}</Text>
+        <Text color={textColor}>{bodyText}</Text>
         {interactiveMenuState === 'opened' ? null : upsell}
       </Box>
     </MessageResponse>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import type {
   CommandResultDisplay,
   LocalJSXCommandContext,
@@ -8,8 +8,13 @@ import {
   Select,
 } from '../../components/CustomSelect/select.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { SPEND_LIMIT_NUDGE_FLAG } from '../../constants/spendLimitNudge.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { logEvent } from '../../services/analytics/index.js'
+import {
+  fetchPrepaidBalance,
+  type PrepaidBalance,
+} from '../../services/api/extraUsage.js'
 import { useClaudeAiLimits } from '../../services/claudeAiLimitsHook.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
@@ -24,6 +29,10 @@ import { call as extraUsageCall } from '../extra-usage/extra-usage.js'
 import { extraUsage } from '../extra-usage/index.js'
 import upgrade from '../upgrade/index.js'
 import { call as upgradeCall } from '../upgrade/upgrade.js'
+import {
+  shouldShowSpendLimitNudge,
+  SpendLimitNudge,
+} from './SpendLimitNudge.js'
 
 type RateLimitOptionsMenuOptionType =
   | 'upgrade'
@@ -71,6 +80,39 @@ function RateLimitOptionsMenu({
   // Upgrade paths the server offers (rate-limit response header); when
   // present they decide which actions are shown.
   const upgradePaths = claudeAiLimits.upgradePaths
+  // The org's monthly spend limit is used up and this account can manage it:
+  // with a prepaid balance left, the menu gives way to the spend limit dialog
+  const showSpendLimitNudge =
+    getFeatureValue_CACHED_MAY_BE_STALE(SPEND_LIMIT_NUDGE_FLAG, false) &&
+    !isTeamOrEnterprise &&
+    claudeAiLimits.overageDisabledReason === 'org_level_disabled_until' &&
+    hasClaudeAiBillingAccess() &&
+    extraUsage.isEnabled()
+  const [nudgeBalance, setNudgeBalance] = useState<PrepaidBalance | null>(
+    null,
+  )
+  // The disable comment keeps React Compiler from memoizing this component
+  useEffect(() => {
+    if (!showSpendLimitNudge) return
+    let cancelled = false
+    fetchPrepaidBalance()
+      .then(balance => {
+        if (cancelled || !balance) return
+        if (
+          shouldShowSpendLimitNudge({
+            overageDisabledReason: claudeAiLimits.overageDisabledReason,
+            balanceMinorUnits: balance.amount,
+          })
+        ) {
+          setNudgeBalance(balance)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showSpendLimitNudge])
 
   const options = useMemo<
     OptionWithDescription<RateLimitOptionsMenuOptionType>[]
@@ -152,13 +194,13 @@ function RateLimitOptionsMenu({
   }, [
     buyFirst,
     teamUpgradeEnabled,
+    upgradePaths,
     isMax20x,
     isTeamOrEnterprise,
     hasExtraUsageEnabled,
     isUsageBased,
     claudeAiLimits.overageStatus,
     claudeAiLimits.overageDisabledReason,
-    upgradePaths,
   ])
 
   function handleCancel(): void {
@@ -197,6 +239,16 @@ function RateLimitOptionsMenu({
 
   if (subCommandJSX) {
     return subCommandJSX
+  }
+
+  if (nudgeBalance) {
+    return (
+      <SpendLimitNudge
+        balance={nudgeBalance}
+        onDone={onDone}
+        context={context}
+      />
+    )
   }
 
   return (

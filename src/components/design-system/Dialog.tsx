@@ -15,6 +15,8 @@ import { Pane } from './Pane.js'
 
 type DialogProps = {
   title: React.ReactNode
+  /** Dim text at the right end of the title row, cut at its start if long. */
+  titleEnd?: React.ReactNode
   subtitle?: React.ReactNode
   children: React.ReactNode
   onCancel: () => void
@@ -38,6 +40,7 @@ type DialogProps = {
 
 export function Dialog({
   title,
+  titleEnd,
   subtitle,
   children,
   onCancel,
@@ -100,9 +103,20 @@ export function Dialog({
     <>
       <Box flexDirection="column" gap={1}>
         <Box ref={titleRef} flexDirection="column">
-          <Text bold color={color}>
-            {title}
-          </Text>
+          {titleEnd ? (
+            <Box justifyContent="space-between" gap={2}>
+              <Text bold color={color}>
+                {title}
+              </Text>
+              <Text dimColor wrap="truncate-start">
+                {titleEnd}
+              </Text>
+            </Box>
+          ) : (
+            <Text bold color={color}>
+              {title}
+            </Text>
+          )}
           {subtitle && <Text dimColor>{subtitle}</Text>}
         </Box>
         <ModalContext value={childModalContext}>

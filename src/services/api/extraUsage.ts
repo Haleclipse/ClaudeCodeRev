@@ -160,20 +160,31 @@ export async function enableExtraUsage(): Promise<boolean> {
   }
 }
 
-/** Sets the monthly spend limit; null means unlimited. */
+/**
+ * Sets the monthly spend limit; null means unlimited. The result carries the
+ * time the org stays disabled until and the credits used this month, as the
+ * server reports them.
+ */
 export async function updateSpendLimit(
   limitCents: number | null,
   currency: string,
-): Promise<boolean> {
+): Promise<{
+  ok: boolean
+  disabledUntil: string | null
+  usedCredits: number | null
+}> {
   const mock = getMockExtraUsage()
   if (mock) {
     mock.spendLimitCents = limitCents
     await sleep(300)
     logFeatureOk('api_spend_limit_update')
-    return true
+    return { ok: true, disabledUntil: null, usedCredits: mock.usedCents ?? 0 }
   }
   try {
-    const result = await firstPartyApi.put(
+    const result = await firstPartyApi.put<{
+      disabled_until?: string | null
+      used_credits?: number | null
+    }>(
       '/api/oauth/organizations/:orgUUID/overage_spend_limit',
       { is_enabled: true, monthly_credit_limit: limitCents, currency },
       { auth: 'teleport-org' },
@@ -182,7 +193,11 @@ export async function updateSpendLimit(
       throw new Error(`overage_spend_limit unavailable: ${result.reason}`)
     }
     logFeatureOk('api_spend_limit_update')
-    return true
+    return {
+      ok: true,
+      disabledUntil: result.data?.disabled_until ?? null,
+      usedCredits: result.data?.used_credits ?? null,
+    }
   } catch (error) {
     if (isExpectedFailure(error)) {
       logForDebugging(`updateSpendLimit failed: ${errorMessage(error)}`, { level: 'error' })
@@ -190,7 +205,7 @@ export async function updateSpendLimit(
       logError(error)
     }
     logFeatureBad('api_spend_limit_update', 'request_failed')
-    return false
+    return { ok: false, disabledUntil: null, usedCredits: null }
   }
 }
 

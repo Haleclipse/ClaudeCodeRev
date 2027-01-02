@@ -178,6 +178,13 @@ function getLimitReachedText(limits: ClaudeAILimits, model: string): string {
     ? formatResetTime(limits.overageResetsAt, true)
     : undefined
   const resetMessage = resetTime ? ` · resets ${resetTime}` : ''
+  const windowLimitText = getWindowLimitReachedText(limits, resetMessage, model)
+
+  // Outside usage-based billing a time window limit is named, rather than why
+  // overage is unavailable
+  if (!usageBased && limits.overageDisabledReason && windowLimitText) {
+    return windowLimitText
+  }
 
   // if BOTH subscription (checked before this method) and overage are exhausted
   if (limits.overageStatus === 'rejected') {
@@ -245,6 +252,21 @@ function getLimitReachedText(limits: ClaudeAILimits, model: string): string {
     return formatLimitReachedText('limit', overageResetMessage, model)
   }
 
+  if (windowLimitText) return windowLimitText
+
+  if (usageBased) {
+    return formatLimitReachedText('usage limit', contactAdminMessage, model)
+  }
+
+  return formatLimitReachedText('usage limit', resetMessage, model)
+}
+
+// The message of a limit of a time window, or null for other limit types
+function getWindowLimitReachedText(
+  limits: ClaudeAILimits,
+  resetMessage: string,
+  model: string,
+): string | null {
   if (limits.rateLimitType === 'seven_day_sonnet') {
     const subscriptionType = getSubscriptionType()
     const isProOrEnterprise =
@@ -266,11 +288,7 @@ function getLimitReachedText(limits: ClaudeAILimits, model: string): string {
     return formatLimitReachedText('session limit', resetMessage, model)
   }
 
-  if (usageBased) {
-    return formatLimitReachedText('usage limit', contactAdminMessage, model)
-  }
-
-  return formatLimitReachedText('usage limit', resetMessage, model)
+  return null
 }
 
 function getEarlyWarningText(limits: ClaudeAILimits): string | null {
