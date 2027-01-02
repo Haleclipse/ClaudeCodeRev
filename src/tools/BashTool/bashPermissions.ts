@@ -18,6 +18,7 @@ import {
   nodeTypeId,
   type ParseForSecurityResult,
   parseForSecurityFromAst,
+  SAFE_SHELL_OPTION_NAMES,
   type SimpleCommand,
   TEST_ARITH_CMP_OPS,
 } from '../../utils/bash/ast.js'
@@ -1682,6 +1683,29 @@ const SUBSCRIPT_EVAL_BUILTINS = new Set([
   'read',
   'wait',
   'unset',
+  'declare',
+  'typeset',
+  'local',
+  'export',
+  'readonly',
+  'print',
+  'getopts',
+  'set',
+  'zparseopts',
+  'zformat',
+  'zstyle',
+  'autoload',
+  'shift',
+  'exit',
+  'return',
+  'break',
+  'continue',
+  'vared',
+  'private',
+  'getln',
+  'zregexparse',
+  'float',
+  'integer',
 ])
 // Wrappers that stripWrappersFromPathArgv normally removes; a command still
 // named one of these was not unwrapped
@@ -1766,6 +1790,28 @@ function trySandboxAutoAllowTooComplex(
     ) {
       return null
     }
+    // The same words with quotes and backslashes removed
+    const unquoted = argv.map(word => word.replace(/['"\\]/g, ''))
+    // Whether an argument could expand or splice into something other than
+    // what is written
+    const hasExpansionMarker = argv.some((word, index) => {
+      if (index === 0) return false
+      if (
+        (word.includes("$'") && !/^'[^']*\$'$/.test(word)) ||
+        (word.includes('$"') && !/^"[^"]*\$"$/.test(word))
+      ) {
+        return true
+      }
+      const bare = unquoted[index]!
+      return (
+        bare.includes('`') ||
+        /\$\((?!\()/.test(bare) ||
+        (/\$[^(\s]/.test(bare) && bare.includes('-')) ||
+        /\$\{[^}]*:?[+=]/.test(bare) ||
+        /\{[^\s]*(,|\.\.)/.test(word) ||
+        (bare.match(/\{/g) ?? []).length !== (bare.match(/\}/g) ?? []).length
+      )
+    })
     const name = argv[0]
     if (
       name === undefined ||
@@ -1773,11 +1819,35 @@ function trySandboxAutoAllowTooComplex(
       isNeverAutoAllowedCommand(name) ||
       UNSTRIPPED_WRAPPERS.has(name) ||
       (SUBSCRIPT_EVAL_BUILTINS.has(name) &&
-        argv.some(word => word.includes('['))) ||
+        (hasExpansionMarker ||
+          unquoted.some(word => word.includes('[') && /[$`]/.test(word)))) ||
       (name === 'test' &&
-        argv.some(word => word === '-t' || TEST_ARITH_CMP_OPS.has(word))) ||
+        (hasExpansionMarker ||
+          unquoted.some(
+            word => word === '-t' || TEST_ARITH_CMP_OPS.has(word),
+          ))) ||
       name === 'jq' ||
-      (name === 'find' && argv.some(word => FIND_ACTION_FLAGS.has(word)))
+      (name === 'find' &&
+        (hasExpansionMarker ||
+          unquoted.some(word => FIND_ACTION_FLAGS.has(word)))) ||
+      (name === 'jobs' &&
+        (hasExpansionMarker ||
+          unquoted.some(word => /^-[^-]*x/.test(word)))) ||
+      (name === 'set' &&
+        (hasExpansionMarker ||
+          unquoted.some((word, index) => {
+            const option = /^[-+][A-Za-z0-9]*?o(.*)$/.exec(word)
+            if (!option) return false
+            const optionName =
+              option[1] !== '' ? option[1]! : unquoted[index + 1]
+            return (
+              optionName !== undefined &&
+              optionName !== '' &&
+              !SAFE_SHELL_OPTION_NAMES.has(
+                optionName.toLowerCase().replace(/[_-]/g, ''),
+              )
+            )
+          })))
     ) {
       return null
     }
