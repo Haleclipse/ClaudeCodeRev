@@ -34,6 +34,7 @@ import {
   modelDisplayString,
   parseUserSpecifiedModel,
 } from '../utils/model/model.js'
+import { getModelNotice } from '../utils/model/modelNotices.js'
 import { getModelOptions } from '../utils/model/modelOptions.js'
 import {
   getSettingsForSource,
@@ -130,10 +131,17 @@ export function ModelPicker({
 
   const selectOptions = useMemo(
     () =>
-      optionsWithInitial.map(opt => ({
-        ...opt,
-        value: opt.value === null ? NO_PREFERENCE : opt.value,
-      })),
+      optionsWithInitial.map(opt => {
+        const value = opt.value === null ? NO_PREFERENCE : opt.value
+        const modelName = resolveOptionModel(value)
+        const notice = modelName ? getModelNotice(modelName) : undefined
+        const description = notice
+          ? opt.description
+            ? `${opt.description} · ${notice}`
+            : notice
+          : opt.description
+        return { ...opt, value, description }
+      }),
     [optionsWithInitial],
   )
   const initialFocusValue = useMemo(
