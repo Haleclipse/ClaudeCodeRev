@@ -168,7 +168,12 @@ import { useSSHSession } from '../hooks/useSSHSession.js'
 import { useAssistantHistory } from '../hooks/useAssistantHistory.js'
 import type { SSHSession } from '../ssh/createSSHSession.js'
 import { useMoreRight } from '../moreright/useMoreRight.js'
-import { SpinnerWithVerb, BriefIdleStatus } from '../components/Spinner.js'
+import {
+  applyStreamMetricsEvent,
+  BriefIdleStatus,
+  SpinnerWithVerb,
+  type StreamMetricsEvent,
+} from '../components/Spinner.js'
 import {
   applyCompactProgress,
   clearSpinnerOverrides,
@@ -2240,47 +2245,18 @@ export function REPL({
     },
     [addResponseLength, resetResponseLength],
   )
-  // Per-request API metrics from the stream: start (TTFT) and end (output
-  // tokens) events, matched by request id.
-  const onApiMetrics = useCallback(
-    (
-      event:
-        | { type: 'start'; id?: string; messageId?: string; ttftMs: number }
-        | { type: 'end'; id?: string; outputTokens: number },
-    ) => {
-      if (event.type === 'start') {
-        if (event.messageId != null) {
-          inFlightMessageIdRef.current = event.messageId
-        }
-        const now = Date.now()
-        const baseline = responseLengthRef.current
-        apiMetricsRef.current.push({
-          id: event.id,
-          ttftMs: event.ttftMs,
-          firstTokenTime: now,
-          lastTokenTime: now,
-          responseLengthBaseline: baseline,
-          endResponseLength: baseline,
-        })
-      } else {
-        const entry =
-          event.id != null
-            ? apiMetricsRef.current.find(e => e.id === event.id)
-            : apiMetricsRef.current.findLast(e => e.id == null)
-        if (entry) {
-          entry.outputTokens = event.outputTokens
-          entry.lastTokenTime = Date.now()
-          if (event.id == null) {
-            responseLengthRef.current = Math.max(
-              responseLengthRef.current,
-              entry.responseLengthBaseline + event.outputTokens * 4,
-            )
-          }
-        }
-      }
-    },
-    [],
-  )
+  // Per-request API metrics from the stream (start, thinking estimates and
+  // end events), matched by request id
+  const onApiMetrics = useCallback((event: StreamMetricsEvent) => {
+    if (event.type === 'start' && event.messageId != null) {
+      inFlightMessageIdRef.current = event.messageId
+    }
+    responseLengthRef.current = applyStreamMetricsEvent({
+      entries: apiMetricsRef.current,
+      responseLength: responseLengthRef.current,
+      event,
+    })
+  }, [])
 
   // Remote session hook - manages the event stream and message handling for --remote mode
   const remoteSession = useRemoteSession({
