@@ -192,7 +192,7 @@ import {
   clearSkillCaches,
   getDynamicSkills,
 } from './skills/loadSkillsDir.js'
-import { recordRemoteStartupPhase } from './utils/startup/remoteStartupTiming.js'
+import { recordRemoteStartupPhase } from './utils/telemetry/remoteStartupTiming.js'
 import { getBundledSkills } from './skills/bundledSkills.js'
 import { getBuiltinPluginSkillCommands } from './plugins/builtinPlugins.js'
 import {

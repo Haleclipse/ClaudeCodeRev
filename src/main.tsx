@@ -15,7 +15,7 @@ import {
 import {
   recordRemoteStartupPhase,
   recordSpawnToExecPhase,
-} from './utils/startup/remoteStartupTiming.js'
+} from './utils/telemetry/remoteStartupTiming.js'
 
 // SECURITY: Prevent Windows from executing commands from current directory
 // This must be set before ANY command execution to prevent PATH hijacking attacks

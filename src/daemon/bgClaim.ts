@@ -12,7 +12,7 @@ import {
 import { asSessionId } from '../types/ids.js'
 import { canonicalizePath } from '../utils/sessionStoragePortable.js'
 import { jsonParse } from '../utils/slowOperations.js'
-import { markWarmSpareClaimed } from '../utils/startup/remoteStartupTiming.js'
+import { markWarmSpareClaimed } from '../utils/telemetry/remoteStartupTiming.js'
 
 /** What a spare is told to become, sent as one line of JSON. */
 export type ClaimMessage = {
