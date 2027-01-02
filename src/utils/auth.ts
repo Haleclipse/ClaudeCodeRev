@@ -74,7 +74,7 @@ import {
   isEnvTruthy,
   isRunningOnHomespace,
 } from './envUtils.js'
-import { errorMessage } from './errors.js'
+import { errorMessage, isExpectedNetworkError } from './errors.js'
 import { execFileNoThrow, execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING } from './execFileNoThrow.js'
 import { fetchTlsFingerprint } from './gatewayTls.js'
 import * as lockfile from './lockfile.js'
@@ -1716,7 +1716,10 @@ export function oauthRefreshLockOptions(configDir: string) {
     lockfilePath: join(configDir, '.oauth_refresh.lock'),
     realpath: false,
     stale: 10000,
-    onCompromised: (error: Error) => logError(error),
+    onCompromised: (error: Error) =>
+      logForDebugging(`OAuth refresh lock compromised: ${error.message}`, {
+        level: 'error',
+      }),
   }
 }
 
@@ -1960,9 +1963,9 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     clearKeychainCache()
     return true
   } catch (error) {
-    if (isInvalidGrantError(error)) {
+    if (isInvalidGrantError(error) || isExpectedNetworkError(error)) {
       logForDebugging(
-        `OAuth refresh: invalid_grant (refresh token dead) — ${errorMessage(error)}`,
+        `OAuth refresh failed (expected): ${errorMessage(error)}`,
         { level: 'error' },
       )
     } else {

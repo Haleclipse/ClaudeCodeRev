@@ -68,6 +68,7 @@ import {
 import {
   isMediaSizeErrorMessage,
   isPromptTooLongMessage,
+  startsWithApiErrorPrefix,
 } from '../api/errors.js'
 import {
   isPromptCacheBreakDetectionEnabled,
@@ -301,8 +302,15 @@ export async function tryReactiveCompact(params: {
     event: { type: 'compact_start' },
   })
   const outcome = await summarize().catch((error): ReactiveCompactOutcome => {
-    logError(error)
-    return { ok: false, reason: 'error', detail: errorMessage(error) }
+    const detail = errorMessage(error)
+    if (startsWithApiErrorPrefix(detail)) {
+      logForDebugging(`Reactive compact API call failed: ${detail}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error)
+    }
+    return { ok: false, reason: 'error', detail }
   })
   toolUseContext.onCompactEvent?.({
     type: 'compact_progress',

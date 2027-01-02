@@ -207,7 +207,7 @@ async function generateTitleAndBranch(
       return { title: fallbackTitle, branchName: fallbackBranch }
     }
 
-    const parsed = safeParseJSON(stripCodeFence(firstBlock.text))
+    const parsed = safeParseJSON(stripCodeFence(firstBlock.text), false)
     const parseResult = z
       .object({ title: z.string(), branch: z.string() })
       .safeParse(parsed)

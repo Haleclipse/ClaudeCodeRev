@@ -4,6 +4,8 @@
 
 import { type ExecaError, execa } from 'execa'
 import { getCwd } from '../utils/cwd.js'
+import { logForDebugging } from './debug.js'
+import { getErrnoCode, isSystemError } from './errors.js'
 import { logError } from './log.js'
 import { resolveWindowsExecutable } from './windowsExecutable.js'
 
@@ -159,7 +161,14 @@ export function execFileNoThrowWithCwd(
         }
       })
       .catch((error: ExecaError) => {
-        logError(error)
+        if (isSystemError(error)) {
+          logForDebugging(
+            `execFileNoThrow spawn failed: ${getErrnoCode(error)} ${error.message}`,
+            { level: 'error' },
+          )
+        } else {
+          logError(error)
+        }
         void resolve({ stdout: '', stderr: '', code: 1 })
       })
   })

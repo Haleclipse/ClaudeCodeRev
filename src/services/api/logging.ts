@@ -325,10 +325,19 @@ export function logAPIError({
   }
 
   if (!isHandledPromptTooLong) {
-    if (errorType === 'connection_error' || errorType === 'server_overload') {
+    if (
+      errorType === 'connection_error' ||
+      errorType === 'server_overload' ||
+      errorType === 'api_timeout' ||
+      errorType === 'rate_limit'
+    ) {
       logForDebugging(`API ${errorType} after retries: ${errStr}`, {
         level: 'error',
       })
+    } else if (errorType === 'model_not_found') {
+      logForDebugging(`API model not found: ${errStr}`, { level: 'error' })
+    } else if (errorType === 'invalid_api_key') {
+      logForDebugging(`API invalid_api_key: ${errStr}`, { level: 'error' })
     } else {
       logError(error as Error)
     }

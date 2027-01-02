@@ -87,8 +87,9 @@ export async function readFileInRange(
   const stats = await fsStat(filePath)
 
   if (stats.isDirectory()) {
-    throw new Error(
-      `EISDIR: illegal operation on a directory, read '${filePath}'`,
+    throw Object.assign(
+      new Error(`EISDIR: illegal operation on a directory, read '${filePath}'`),
+      { code: 'EISDIR', errno: -21, syscall: 'read', path: filePath },
     )
   }
 

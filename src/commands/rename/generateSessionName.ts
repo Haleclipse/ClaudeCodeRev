@@ -45,7 +45,7 @@ export async function generateSessionName(
 
     const content = extractTextContent(result.message.content)
 
-    const response = safeParseJSON(stripCodeFence(content))
+    const response = safeParseJSON(stripCodeFence(content), false)
     if (
       response &&
       typeof response === 'object' &&

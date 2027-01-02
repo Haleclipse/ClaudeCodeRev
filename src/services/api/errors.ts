@@ -1246,7 +1246,8 @@ export function classifyAPIError(error: unknown): string {
   if (
     error instanceof APIConnectionTimeoutError ||
     (error instanceof APIConnectionError &&
-      error.message.toLowerCase().includes('timeout'))
+      error.message.toLowerCase().includes('timeout')) ||
+    (error instanceof Error && error.message.startsWith('Stream idle timeout'))
   ) {
     return 'api_timeout'
   }
@@ -1367,6 +1368,14 @@ export function classifyAPIError(error: unknown): string {
     error.message.toLowerCase().includes('invalid model name')
   ) {
     return 'invalid_model'
+  }
+  if (
+    error instanceof APIError &&
+    error.status === 404 &&
+    error.message.includes('not_found_error') &&
+    error.message.includes('"model: ')
+  ) {
+    return 'model_not_found'
   }
 
   // Credit/billing errors

@@ -9,8 +9,10 @@ import {
   cleanupOldMessageFilesInBackground,
   cleanupOldVersionsThrottled,
 } from './cleanup.js'
+import { logForDebugging } from './debug.js'
 import { ensureDeepLinkProtocolRegistered } from './deepLink/registerProtocol.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
+import { isSystemError } from './errors.js'
 import { logError } from './log.js'
 import { cleanupOldVersions } from './nativeInstaller/index.js'
 import { autoUpdateMarketplacesAndPluginsInBackground } from './plugins/pluginAutoupdate.js'
@@ -83,7 +85,14 @@ export async function startBackgroundHousekeeping(): Promise<void> {
       await writeFile(
         join(getClaudeConfigHomeDir(), '.last-cleanup'),
         new Date().toISOString(),
-      ).catch(logError)
+      ).catch(error =>
+        isSystemError(error)
+          ? logForDebugging(
+              `.last-cleanup write failed: ${error.code} ${error.message}`,
+              { level: 'error' },
+            )
+          : logError(error),
+      )
     }
 
     // If the user did something in the last minute, don't make them wait for these slow operations to run.

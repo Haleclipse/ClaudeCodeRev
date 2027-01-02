@@ -85,7 +85,9 @@ import {
   AbortError,
   errorMessage,
   getErrnoCode,
+  isEISDIR,
   isFsInaccessible,
+  MalformedCommandError,
   ShellError,
   TelemetrySafeError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from '../../utils/errors.js'
@@ -167,6 +169,16 @@ export const HOOK_TIMING_DISPLAY_THRESHOLD_MS = 500
 /** Log a debug warning when hooks/permission-decision block for this long. Matches
  * BashTool's PROGRESS_THRESHOLD_MS — the collapsed view feels stuck past this. */
 const SLOW_PHASE_LOG_THRESHOLD_MS = 2000
+/** Error names whose tool errors report as sad `tool_expected_error`. */
+const EXPECTED_TOOL_ERROR_NAMES = new Set([
+  'DomainBlockedError',
+  'DomainCheckFailedError',
+  'EgressBlockedError',
+  'RipgrepTimeoutError',
+  'FileTooLargeError',
+  'StreamableHTTPError',
+  'StopTaskError',
+])
 
 /**
  * Classify a tool execution error into a telemetry-safe string.
@@ -218,11 +230,26 @@ function getToolErrorCode(error: unknown): { code: string; isSad: boolean } {
   if (error instanceof McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) {
     return { code: 'tool_mcp_call_error', isSad: true }
   }
-  if (isFsInaccessible(error)) {
+  if (isFsInaccessible(error) || isEISDIR(error)) {
     return { code: 'tool_fs_error', isSad: true }
   }
   if (error instanceof MaxFileReadTokenExceededError) {
     return { code: 'tool_read_budget_exceeded', isSad: true }
+  }
+  if (
+    error instanceof TelemetrySafeError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  ) {
+    return { code: 'tool_telemetry_safe_error', isSad: true }
+  }
+  if (error instanceof MalformedCommandError) {
+    return { code: 'tool_malformed_command', isSad: true }
+  }
+  if (error instanceof Error) {
+    const name =
+      error.name !== 'Error' ? error.name : (error.constructor?.name ?? '')
+    if (EXPECTED_TOOL_ERROR_NAMES.has(name)) {
+      return { code: 'tool_expected_error', isSad: true }
+    }
   }
   return { code: 'tool_call_threw', isSad: false }
 }
@@ -2024,16 +2051,11 @@ async function checkPermissionsAndCallTool(
       logForDebugging(
         `${tool.name} tool error (${durationMs}ms): ${errorMsg.slice(0, 200)}`,
       )
-      if (
-        !(error instanceof ShellError) &&
-        !(error instanceof MaxFileReadTokenExceededError)
-      ) {
-        logError(error)
-      }
       const { code, isSad } = getToolErrorCode(error)
       if (isSad) {
         logFeatureSad(featureName, code)
       } else {
+        logError(error)
         logFeatureBad(featureName, code)
       }
       logEvent('tengu_tool_use_error', {

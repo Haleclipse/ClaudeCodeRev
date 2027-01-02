@@ -155,7 +155,7 @@ export async function generateSessionTitle(
     const text = extractTextContent(result.message.content)
 
     const parsed = titleSchema().safeParse(
-      safeParseJSON(stripCodeFence(text)),
+      safeParseJSON(stripCodeFence(text), false),
     )
     const title = parsed.success ? parsed.data.title.trim() || null : null
 

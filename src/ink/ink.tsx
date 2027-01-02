@@ -2138,10 +2138,10 @@ export default class Ink {
     const originals: Partial<Record<keyof Console, Console[keyof Console]>> = {}
     const toDebug = (...args: unknown[]) =>
       logForDebugging(`console.log: ${format(...args)}`)
-    // Only console.error and console.assert are errors; warn and trace are
-    // warning debug logs
+    // Only console.assert is logged as an error. console.error is an error-level
+    // debug log; warn and trace are warning debug logs
     const toError =
-      (method: 'error' | 'assert') =>
+      (method: 'assert') =>
       (...args: unknown[]) =>
         logError(new Error(`console.${method}: ${format(...args)}`))
     const toWarning =
@@ -2156,7 +2156,13 @@ export default class Ink {
     }
     for (const m of CONSOLE_STDERR_METHODS) {
       originals[m] = con[m]
-      con[m] = m === 'error' ? toError(m) : toWarning(m)
+      con[m] =
+        m === 'error'
+          ? (...args: unknown[]) =>
+              logForDebugging(`console.error: ${format(...args)}`, {
+                level: 'error',
+              })
+          : toWarning(m)
     }
     originals.assert = con.assert
     con.assert = (condition: unknown, ...args: unknown[]) => {
