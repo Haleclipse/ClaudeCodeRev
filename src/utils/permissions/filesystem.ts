@@ -1079,13 +1079,13 @@ export function matchingRuleForInput(
       fileAbsolutePath ?? getCwd(),
     )
 
-    if (relativePathStr.startsWith(`..${DIR_SEP}`)) {
-      // The path is outside the root, so ignore it
-      continue
-    }
-
+    // Skip a path outside the root (`..` itself or a `../` prefix).
     // Important: ig.test throws if you give it an empty string
-    if (!relativePathStr) {
+    if (
+      !relativePathStr ||
+      relativePathStr === '..' ||
+      relativePathStr.startsWith(`..${DIR_SEP}`)
+    ) {
       continue
     }
 
