@@ -662,7 +662,11 @@ export function getCurrentSessionFile(): string | null {
 type InternalEventWriter = (
   eventType: string,
   payload: Record<string, unknown>,
-  options?: { isCompaction?: boolean; agentId?: string },
+  options?: {
+    isCompaction?: boolean
+    agentId?: string
+    preservedEventIds?: string[]
+  },
 ) => Promise<void>
 
 /**
@@ -1679,7 +1683,11 @@ class Project {
           'transcript',
           entry as unknown as Record<string, unknown>,
           {
-            ...(isCompactBoundaryMessage(entry) && { isCompaction: true }),
+            ...(isCompactBoundaryMessage(entry) && {
+              isCompaction: true,
+              preservedEventIds:
+                entry.compactMetadata!.preservedMessages?.uuids,
+            }),
             ...(entry.agentId && { agentId: entry.agentId }),
           },
         )

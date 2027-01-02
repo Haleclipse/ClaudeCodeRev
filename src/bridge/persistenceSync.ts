@@ -13,6 +13,7 @@ import {
 import { SKIP_PRECOMPACT_THRESHOLD } from '../utils/sessionStoragePortable.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import type { Entry } from '../types/logs.js'
+import type { SystemCompactBoundaryMessage } from '../types/message.js'
 import type {
   InternalEventReaders,
   InternalEventWriter,
@@ -67,7 +68,11 @@ export async function syncTranscriptToServer(
   )
   for (const entry of mainEntries) {
     write('transcript', entry, {
-      ...(isCompactBoundaryMessage(entry as never) && { isCompaction: true }),
+      ...(isCompactBoundaryMessage(entry as never) && {
+        isCompaction: true,
+        preservedEventIds: (entry as unknown as SystemCompactBoundaryMessage)
+          .compactMetadata!.preservedMessages?.uuids,
+      }),
     }).catch(onWriteError)
   }
 
@@ -78,7 +83,11 @@ export async function syncTranscriptToServer(
     const entries = await readEntriesMissingOnServer(path, serverUuids)
     for (const entry of entries) {
       write('transcript', entry, {
-        ...(isCompactBoundaryMessage(entry as never) && { isCompaction: true }),
+        ...(isCompactBoundaryMessage(entry as never) && {
+          isCompaction: true,
+          preservedEventIds: (entry as unknown as SystemCompactBoundaryMessage)
+            .compactMetadata!.preservedMessages?.uuids,
+        }),
         agentId,
       }).catch(onWriteError)
     }

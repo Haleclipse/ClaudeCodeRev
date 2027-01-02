@@ -82,7 +82,11 @@ export type ReplBridgeTransport = {
 export type InternalEventWriter = (
   eventType: string,
   payload: Record<string, unknown>,
-  options?: { isCompaction?: boolean; agentId?: string },
+  options?: {
+    isCompaction?: boolean
+    agentId?: string
+    preservedEventIds?: string[]
+  },
 ) => Promise<void>
 
 export type InternalEventReaders = {

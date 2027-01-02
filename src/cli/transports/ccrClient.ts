@@ -246,6 +246,7 @@ type WorkerEvent = {
   payload: EventPayload
   is_compaction?: boolean
   agent_id?: string
+  preserved_event_ids?: string[]
 }
 
 export type InternalEvent = {
@@ -315,6 +316,8 @@ export class CCRClient {
     eventId: string
     status: 'received' | 'processing' | 'processed'
   }>
+  // Processing acks of one microtask, sent in one POST
+  private pendingProcessingAcks: string[] = []
 
   /**
    * Called when the server returns 409 (a newer worker epoch superseded ours),
@@ -898,9 +901,11 @@ export class CCRClient {
     {
       isCompaction = false,
       agentId,
+      preservedEventIds,
     }: {
       isCompaction?: boolean
       agentId?: string
+      preservedEventIds?: string[]
     } = {},
   ): Promise<void> {
     const event: WorkerEvent = {
@@ -911,6 +916,9 @@ export class CCRClient {
       } as EventPayload,
       ...(isCompaction && { is_compaction: true }),
       ...(agentId && { agent_id: agentId }),
+      ...(preservedEventIds?.length && {
+        preserved_event_ids: preservedEventIds,
+      }),
     }
     await this.internalEventUploader.enqueue(event)
   }
@@ -1073,11 +1081,36 @@ export class CCRClient {
   /**
    * Report delivery status for a client-to-worker event.
    * POST /v1/code/sessions/{id}/worker/events/delivery (batch endpoint)
+   * 'processing' acks are batched over a microtask and posted directly; the
+   * others go through the delivery uploader.
    */
   reportDelivery(
     eventId: string,
     status: 'received' | 'processing' | 'processed',
   ): void {
+    if (status === 'processing') {
+      if (this.closed) return
+      if (this.pendingProcessingAcks.push(eventId) === 1) {
+        queueMicrotask(() => {
+          const eventIds = this.pendingProcessingAcks
+          this.pendingProcessingAcks = []
+          if (this.closed || eventIds.length === 0) return
+          void this.request(
+            'post',
+            '/worker/events/delivery',
+            {
+              worker_epoch: this.workerEpoch,
+              updates: eventIds.map(id => ({
+                event_id: id,
+                status: 'processing',
+              })),
+            },
+            'processing ack',
+          )
+        })
+      }
+      return
+    }
     void this.deliveryUploader.enqueue({ eventId, status })
   }
 
@@ -1101,6 +1134,7 @@ export class CCRClient {
       this.streamEventTimer = null
     }
     this.streamEventBuffer = []
+    this.pendingProcessingAcks = []
     this.streamTextAccumulator.byMessage.clear()
     this.streamTextAccumulator.scopeToMessage.clear()
     this.workerState.close()
