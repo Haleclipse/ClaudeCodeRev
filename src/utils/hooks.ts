@@ -174,6 +174,7 @@ import type { AppState } from '../state/AppStateStore.js'
 import { jsonStringify, jsonParse } from './slowOperations.js'
 import { isEnvTruthy } from './envUtils.js'
 import { errorMessage, getErrnoCode } from './errors.js'
+import { logUnrecognizedHookKeys } from './hooks/unknownHookKeys.js'
 // Per-event executors live in hooks/events/*; re-exported here with the
 // event → executor table.
 export * from './hooks/hookEventRegistry.js'
@@ -522,6 +523,7 @@ function validateHookJson(
   const validation = hookJSONOutputSchema().safeParse(parsed)
   if (validation.success) {
     logForDebugging('Successfully parsed and validated hook JSON output')
+    logUnrecognizedHookKeys(parsed, validation.data)
     return { json: validation.data }
   }
   const issues = validation.error.issues
