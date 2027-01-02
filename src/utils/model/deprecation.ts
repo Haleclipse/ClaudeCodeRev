@@ -147,6 +147,21 @@ function getDeprecatedModelInfo(modelId: string): DeprecationInfo {
 }
 
 /**
+ * Whether `modelId` is deprecated and no longer served as asked: it is remapped
+ * to another model or its retirement date has passed.
+ */
+export function isModelOutOfService(modelId: string): boolean {
+  const info = getDeprecatedModelInfo(modelId)
+  if (!info.isDeprecated) return false
+  if (info.remappedTo) return true
+  if (info.retirementDate) {
+    const retirement = new Date(info.retirementDate)
+    return !Number.isNaN(retirement.getTime()) && retirement < new Date()
+  }
+  return false
+}
+
+/**
  * Get a deprecation warning message for a model, or null if not deprecated
  */
 export function getModelDeprecationWarning(

@@ -50,6 +50,7 @@ import { fileHistoryRestoreStateFromLog } from './fileHistory.js'
 import { registerMainThreadAgentHooks } from './mainThreadAgentHooks.js'
 import { createSystemMessage } from './messages.js'
 import { CANONICAL_MODEL_IDS } from './model/configs.js'
+import { isModelOutOfService } from './model/deprecation.js'
 import { getCanonicalName, parseUserSpecifiedModel } from './model/model.js'
 import { isModelAllowed } from './model/modelAllowlist.js'
 import { isFirstPartyLikeProvider } from './model/providers.js'
@@ -291,16 +292,13 @@ async function restorePermissionModeFromSession(
   return mode
 }
 
-// The model of the transcript's last reply, to resume on it, when nothing on
-// the launch side picked one. A reply from a model that is not built in or not
-// allowed gives up on restoring.
-function getTranscriptModel(
-  messages: Message[],
-  mainLoopModel: AppState['mainLoopModel'],
-): string | undefined {
+// The model of the transcript's last reply, to resume on it, when there is no
+// override and ANTHROPIC_MODEL is unset. A reply from a model that is not built
+// in, not allowed or no longer served gives up on restoring.
+export function getTranscriptModel(messages: Message[]): string | undefined {
   if (
-    mainLoopModel !== null ||
     getMainLoopModelOverride() ||
+    process.env.ANTHROPIC_MODEL ||
     !isFirstPartyLikeProvider()
   ) {
     return
@@ -316,7 +314,13 @@ function getTranscriptModel(
       continue
     }
     const model = message.message.model
-    if (!known.has(getCanonicalName(model)) || !isModelAllowed(model)) return
+    if (
+      !known.has(getCanonicalName(model)) ||
+      !isModelAllowed(model) ||
+      isModelOutOfService(model)
+    ) {
+      return
+    }
     return model
   }
   return
@@ -639,10 +643,7 @@ export async function processResumedConversation(
     result.permissionMode,
     context.permissionModeCliSet,
   )
-  const transcriptModel = getTranscriptModel(
-    result.messages,
-    context.initialState.mainLoopModel,
-  )
+  const transcriptModel = getTranscriptModel(result.messages)
   if (transcriptModel) {
     setMainLoopModelOverride(transcriptModel)
   }
