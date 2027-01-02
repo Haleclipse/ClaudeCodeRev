@@ -62,6 +62,7 @@ import {
   buildPluginDetailsMenuOptions,
   extractGitHubRepo,
   type InstallablePlugin,
+  PluginLastUpdated,
   PluginSelectionKeyHint,
 } from './pluginDetailsHelpers.js'
 import type { ViewState as ParentViewState } from './types.js'
@@ -822,6 +823,7 @@ export function BrowseMarketplace({
           {selectedPlugin.entry.version && (
             <Text dimColor>Version: {selectedPlugin.entry.version}</Text>
           )}
+          <PluginLastUpdated pluginId={selectedPlugin.pluginId} />
           {selectedPlugin.entry.description && (
             <Box marginTop={1}>
               <Text>{selectedPlugin.entry.description}</Text>

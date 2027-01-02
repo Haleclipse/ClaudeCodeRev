@@ -57,6 +57,7 @@ const PluginCatalogEntrySchema = lazySchema(() =>
         })
         .loose(),
       unique_installs: z.number().optional(),
+      last_updated: z.string().optional(),
       marketplace_entry: z.record(z.string(), z.unknown()),
     })
     .loose(),
@@ -253,7 +254,7 @@ export async function getUniqueInstallCounts(): Promise<Map<
   return counts
 }
 
-async function getPluginCatalogEntry(pluginId: string) {
+export async function getPluginCatalogEntry(pluginId: string) {
   return (await getInstallCounts())?.plugins[pluginId]
 }
 

@@ -5,9 +5,11 @@
  */
 
 import * as React from 'react'
+import { useEffect, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { Box, Text } from '../../ink.js'
+import { getPluginCatalogEntry } from '../../utils/plugins/installCounts.js'
 import type { PluginMarketplaceEntry } from '../../utils/plugins/schemas.js'
 
 /**
@@ -120,4 +122,45 @@ export function PluginSelectionKeyHint({
       </Text>
     </Box>
   )
+}
+
+/**
+ * "Last updated" line of a plugin's details, from the plugin catalog. Renders
+ * nothing while the entry is loading, when it has no usable date, or when the
+ * catalog cannot be read.
+ */
+export function PluginLastUpdated({
+  pluginId,
+}: {
+  pluginId: string
+}): React.ReactNode {
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null)
+  useEffect(() => {
+    setLastUpdated(null)
+    let cancelled = false
+    void getPluginCatalogEntry(pluginId)
+      .then(entry => {
+        if (!cancelled) setLastUpdated(entry?.last_updated ?? null)
+      })
+      .catch(ignoreCatalogError)
+    return () => {
+      cancelled = true
+    }
+  }, [pluginId])
+  if (lastUpdated === null) return null
+  const formatted = formatLastUpdated(lastUpdated)
+  if (formatted === undefined) return null
+  return <Text dimColor>Last updated: {formatted}</Text>
+}
+
+function ignoreCatalogError(): void {}
+
+function formatLastUpdated(timestamp: string): string | undefined {
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return
+  return date.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
 }
