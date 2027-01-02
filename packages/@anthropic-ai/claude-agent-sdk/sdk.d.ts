@@ -2505,7 +2505,7 @@ export declare type SDKAssistantMessage = {
     task_description?: string;
 };
 
-export declare type SDKAssistantMessageError = 'authentication_failed' | 'oauth_org_not_allowed' | 'billing_error' | 'rate_limit' | 'invalid_request' | 'server_error' | 'unknown' | 'max_output_tokens';
+export declare type SDKAssistantMessageError = 'authentication_failed' | 'oauth_org_not_allowed' | 'billing_error' | 'rate_limit' | 'invalid_request' | 'model_not_found' | 'server_error' | 'unknown' | 'max_output_tokens';
 
 export declare type SDKAuthStatusMessage = {
     type: 'auth_status';
@@ -3687,7 +3687,7 @@ export declare type SessionMessage = {
     uuid: string;
     session_id: string;
     message: unknown;
-    parent_tool_use_id: null;
+    parent_tool_use_id: string | null;
 };
 
 /**
