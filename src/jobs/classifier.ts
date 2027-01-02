@@ -877,6 +877,8 @@ async function classifySession(
       originCwd: latest?.originCwd,
       bridgeSessionId: latest?.bridgeSessionId,
       bridgeSessionSeq: latest?.bridgeSessionSeq,
+      bgIsolation: latest?.bgIsolation,
+      providerEnv: latest?.providerEnv,
       backend: latest?.backend ?? 'daemon',
       createdAt: latest?.createdAt ?? now,
       updatedAt: now,
