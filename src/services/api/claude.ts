@@ -232,6 +232,7 @@ import { jsonStringify } from '../../utils/slowOperations.js'
 import { logRawApiRequestBody } from '../../utils/telemetry/rawApiBodies.js'
 import {
   addLLMRequestAttemptEvent,
+  getSpanTraceparent,
   isBetaTracingEnabled,
   type LLMRequestNewContext,
   startLLMRequestSpan,
@@ -2208,16 +2209,24 @@ async function* queryModel(
           // First-party (and Claude Platform on AWS at its default endpoint)
           // only — 3P providers don't log it (inc-4029 class).
           const provider = getAPIProvider()
-          clientRequestId =
+          const isFirstPartyEndpoint =
             (provider === 'firstParty' && isFirstPartyAnthropicBaseUrl()) ||
             (provider === 'anthropicAws' && !process.env.ANTHROPIC_AWS_BASE_URL)
-              ? randomUUID()
-              : undefined
+          clientRequestId = isFirstPartyEndpoint ? randomUUID() : undefined
+          const traceparent = isFirstPartyEndpoint
+            ? getSpanTraceparent(llmSpan)
+            : undefined
           addLLMRequestAttemptEvent(llmSpan, {
             attempt: attemptStartTimes.length,
             clientRequestId,
           })
 
+          const requestHeaders = {
+            ...(clientRequestId && {
+              [CLIENT_REQUEST_ID_HEADER]: clientRequestId,
+            }),
+            ...(traceparent && { traceparent }),
+          }
           // Use raw stream instead of BetaMessageStream to avoid O(n²) partial JSON parsing
           // BetaMessageStream calls partialParse() on every input_json_delta, which we don't need
           // since we handle tool input accumulation ourselves
@@ -2227,8 +2236,8 @@ async function* queryModel(
               { ...params, stream: true },
               {
                 signal,
-                ...(clientRequestId && {
-                  headers: { [CLIENT_REQUEST_ID_HEADER]: clientRequestId },
+                ...(Object.keys(requestHeaders).length > 0 && {
+                  headers: requestHeaders,
                 }),
               },
             )

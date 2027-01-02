@@ -952,6 +952,19 @@ export function getCurrentSpan(): Span | null {
   )
 }
 
+/** W3C traceparent for `span` */
+export function getSpanTraceparent(span: Span): string | undefined {
+  if (!isAnyTracingEnabled()) return undefined
+  const spanCtx = span.spanContext()
+  if (!spanCtx.traceId || spanCtx.traceId === '00000000000000000000000000000000') {
+    return undefined
+  }
+  const ctx = trace.setSpan(otelContext.active(), span)
+  const carrier: Record<string, string> = {}
+  propagation.inject(ctx, carrier)
+  return carrier.traceparent
+}
+
 /**
  * W3C traceparent for the innermost active span (tool execution, tool, then
  * interaction) — injected into subprocess environments as TRACEPARENT.
@@ -963,14 +976,7 @@ export function getTraceparent(): string | undefined {
     toolContext.getStore()?.span ??
     interactionContext.getStore()?.span
   if (!span) return undefined
-  const spanCtx = span.spanContext()
-  if (!spanCtx.traceId || spanCtx.traceId === '00000000000000000000000000000000') {
-    return undefined
-  }
-  const ctx = trace.setSpan(otelContext.active(), span)
-  const carrier: Record<string, string> = {}
-  propagation.inject(ctx, carrier)
-  return carrier.traceparent
+  return getSpanTraceparent(span)
 }
 
 export async function executeInSpan<T>(
