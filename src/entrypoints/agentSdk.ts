@@ -681,7 +681,8 @@ export function query({
       .then(configDir => {
         if (configDir) {
           transport.updateResume(resumeSessionId!)
-          transport.updateEnv({ CLAUDE_CONFIG_DIR: configDir })
+          const env = { CLAUDE_CONFIG_DIR: configDir }
+          transport.updateEnv(env)
           processEnv.CLAUDE_CONFIG_DIR = configDir
           queryInstance.addCleanupCallback(() =>
             removeAfterExit(transport, configDir),
