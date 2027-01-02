@@ -63,6 +63,7 @@ import type { SystemPrompt } from './utils/systemPromptType.js'
 import type { ContentReplacementState } from './utils/toolResultStorage.js'
 import type { IsolationLatch } from './services/tools/toolIsolationLatch.js'
 import type { ApiConnectionStatus } from './services/api/connectionStatus.js'
+import type { PermissionLayer } from './utils/contextLayers.js'
 
 // Re-export progress types for backwards compatibility
 export type {
@@ -231,6 +232,12 @@ export type ToolUseContext = {
     activeSkill?: string
     /** Skill that was active when this subagent was spawned */
     spawnedBySkill?: string
+    /** The app state's autoCompactWindow when the context was built */
+    autoCompactWindow?: AppState['autoCompactWindow']
+    /** The app state's fastMode when the context was built */
+    fastMode?: AppState['fastMode']
+    /** The app state's cacheBreakerPhrase when the context was built */
+    cacheBreakerPhrase?: AppState['cacheBreakerPhrase']
   }
   abortController: AbortController
   /** The command queue this context reads queued commands from */
@@ -242,6 +249,12 @@ export type ToolUseContext = {
    * frameBannerHidden keys of an update reach the parent's state.
    */
   setAppState(f: (prev: AppState) => AppState): void
+  /**
+   * Layers that getPermissionContext and getEffortValue of
+   * utils/contextLayers apply, in order, on top of the app state's
+   * toolPermissionContext and effortValue.
+   */
+  permissionLayers?: PermissionLayer[]
   getToolPermissionContext: () => ToolPermissionContext
   getEffortValue: () => AppState['effortValue']
   getAutoCompactWindow: () => AppState['autoCompactWindow']
@@ -474,6 +487,8 @@ export type ToolResult<T> = {
   newTools?: Tools
   // contextModifier is only honored for tools that aren't concurrency safe.
   contextModifier?: (context: ToolUseContext) => ToolUseContext
+  /** Layers the tool adds to the context of the tool calls after it */
+  contextLayers?: PermissionLayer[]
   /** MCP protocol metadata (structuredContent, _meta) to pass through to SDK consumers */
   mcpMeta?: {
     _meta?: Record<string, unknown>
