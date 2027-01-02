@@ -37,7 +37,8 @@ export function useBgSessionStateFile(
     }
     try {
       watcher = watch(jobDir, (_event, filename) => {
-        if (filename && filename !== 'state.json') return
+        // state.json is replaced through state.json.tmp.* files
+        if (filename && !filename.startsWith('state.json')) return
         void syncName()
       })
       watcher.on('error', error =>

@@ -32,7 +32,8 @@ export function useBgSessionPr(): BgSessionPr | null {
     }
     try {
       watcher = watch(jobDir, (_event, filename) => {
-        if (filename && filename !== 'state.json') return
+        // state.json is replaced through state.json.tmp.* files
+        if (filename && !filename.startsWith('state.json')) return
         void refresh()
       })
       watcher.on('error', error =>
