@@ -56,7 +56,7 @@
       ],
       "env": [],
       "sites": [
-        "src/main.tsx:4104",
+        "src/main.tsx:4105",
         "src/utils/config.ts:39"
       ]
     },
@@ -1089,7 +1089,7 @@
       "sites": [
         "src/components/Messages.tsx:124",
         "src/constants/prompts.ts:85",
-        "src/main.tsx:2776",
+        "src/main.tsx:2777",
         "src/tools/ToolSearchTool/prompt.ts:12",
         "src/utils/attachments.ts:233",
         "src/utils/conversationRecovery.ts:68",
@@ -1114,8 +1114,8 @@
         "src/components/Messages.tsx:133",
         "src/components/Settings/Config.tsx:300",
         "src/constants/prompts.ts:90",
-        "src/main.tsx:2778",
-        "src/main.tsx:3302"
+        "src/main.tsx:2779",
+        "src/main.tsx:3303"
       ]
     },
     {
@@ -1605,7 +1605,7 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/main.tsx:6374"
+        "src/main.tsx:6375"
       ]
     },
     {
@@ -1691,7 +1691,7 @@
       ],
       "referencedFrom": [
         "src/dialogLaunchers.tsx:10",
-        "src/main.tsx:4556 (dynamic)"
+        "src/main.tsx:4557 (dynamic)"
       ]
     },
     {
@@ -1717,15 +1717,15 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:6276 (dynamic)",
-        "src/main.tsx:6292 (dynamic)",
-        "src/main.tsx:6316 (dynamic)",
-        "src/main.tsx:6335 (dynamic)",
-        "src/main.tsx:6352 (dynamic)",
-        "src/main.tsx:6362 (dynamic)",
-        "src/main.tsx:6393 (dynamic)",
-        "src/main.tsx:6403 (dynamic)",
-        "src/main.tsx:6417 (dynamic)"
+        "src/main.tsx:6277 (dynamic)",
+        "src/main.tsx:6293 (dynamic)",
+        "src/main.tsx:6317 (dynamic)",
+        "src/main.tsx:6336 (dynamic)",
+        "src/main.tsx:6353 (dynamic)",
+        "src/main.tsx:6363 (dynamic)",
+        "src/main.tsx:6394 (dynamic)",
+        "src/main.tsx:6404 (dynamic)",
+        "src/main.tsx:6418 (dynamic)"
       ]
     },
     {
@@ -1741,7 +1741,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:6239 (dynamic)"
+        "src/main.tsx:6240 (dynamic)"
       ]
     },
     {
@@ -1762,7 +1762,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:6215 (dynamic)"
+        "src/main.tsx:6216 (dynamic)"
       ]
     },
     {
@@ -2123,7 +2123,7 @@
       "exports": [],
       "referencedFrom": [
         "src/dialogLaunchers.tsx:39 (dynamic)",
-        "src/main.tsx:3404 (dynamic)"
+        "src/main.tsx:3405 (dynamic)"
       ]
     },
     {
@@ -2464,7 +2464,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5689 (dynamic)"
+        "src/main.tsx:5690 (dynamic)"
       ]
     },
     {
@@ -2472,7 +2472,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5846 (dynamic)"
+        "src/main.tsx:5847 (dynamic)"
       ]
     },
     {
@@ -2480,7 +2480,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5695 (dynamic)"
+        "src/main.tsx:5696 (dynamic)"
       ]
     },
     {
@@ -2488,7 +2488,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5818 (dynamic)",
+        "src/main.tsx:5819 (dynamic)",
         "src/main.tsx:950 (dynamic)"
       ]
     },
@@ -2497,7 +2497,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5687 (dynamic)"
+        "src/main.tsx:5688 (dynamic)"
       ]
     },
     {
@@ -2505,7 +2505,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5692 (dynamic)"
+        "src/main.tsx:5693 (dynamic)"
       ]
     },
     {
@@ -2513,7 +2513,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5693 (dynamic)"
+        "src/main.tsx:5694 (dynamic)"
       ]
     },
     {
@@ -2521,7 +2521,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5688 (dynamic)"
+        "src/main.tsx:5689 (dynamic)"
       ]
     },
     {
@@ -2811,7 +2811,7 @@
       ],
       "referencedFrom": [
         "src/hooks/useSSHSession.ts:11",
-        "src/main.tsx:4470 (dynamic)",
+        "src/main.tsx:4471 (dynamic)",
         "src/screens/REPL.tsx:169"
       ]
     },
@@ -2819,7 +2819,8 @@
       "path": "src/tasks/LocalWorkflowTask/LocalWorkflowTask.ts",
       "kind": "known-types",
       "exports": [
-        "LocalWorkflowTaskState"
+        "LocalWorkflowTaskState",
+        "pauseWorkflowTask"
       ],
       "referencedFrom": [
         "src/components/tasks/BackgroundTasksDialog.tsx:154 (dynamic)",
@@ -3457,7 +3458,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5063 (dynamic)"
+        "src/main.tsx:5064 (dynamic)"
       ]
     },
     {
@@ -3499,7 +3500,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:3962 (dynamic)"
+        "src/main.tsx:3963 (dynamic)"
       ]
     },
     {
@@ -3524,7 +3525,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:4292 (dynamic)"
+        "src/main.tsx:4293 (dynamic)"
       ]
     },
     {

@@ -1165,7 +1165,7 @@ if (!DRY_RUN) {
 
   const stubs = stubFiles.map(p => {
     const content = readFileSync(p, 'utf8')
-    const exports = [...content.matchAll(/^export\s+(?:default\b|(?:type\s+|const\s+|function\s+)([\w$]+))/gm)]
+    const exports = [...content.matchAll(/^export\s+(?:declare\s+)?(?:default\b|(?:type\s+|const\s+|function\s+)([\w$]+))/gm)]
       .map(m => m[1] ?? 'default')
     return {
       path: rel(p),

@@ -16,7 +16,7 @@ Reached only when a build-time gate is on: `feature(…)` flags, or `process.env
 |---|---|---|---|
 | `src/assistant/gate.ts` | stub | `feature('KAIROS')` | src/main.tsx:197 |
 | `src/assistant/index.ts` | stub | `feature('KAIROS')` | src/main.tsx:194 |
-| `src/bridge/bridgeEnabled.ts` | source | `feature('CCR_AUTO_CONNECT')`<br>`feature('CCR_MIRROR') && !fullRemoteControl` | src/main.tsx:4104<br>src/utils/config.ts:39 |
+| `src/bridge/bridgeEnabled.ts` | source | `feature('CCR_AUTO_CONNECT')`<br>`feature('CCR_MIRROR') && !fullRemoteControl` | src/main.tsx:4105<br>src/utils/config.ts:39 |
 | `src/bridge/peerSessions.ts` | stub | `(feature('UDS_INBOX') && typeof input.message === 'string') && (addr.scheme === 'bridge')` | src/tools/SendMessageTool/SendMessageTool.ts:682 |
 | `src/bridge/webhookSanitizer.ts` | stub | `feature('KAIROS_GITHUB_WEBHOOKS')` | src/hooks/useReplBridge.tsx:1158 |
 | `src/cli/fleetGate.ts` | source | `feature('DAEMON')` | src/utils/config.ts:43 |
@@ -79,8 +79,8 @@ Reached only when a build-time gate is on: `feature(…)` flags, or `process.env
 | `src/tasks/MonitorMcpTask/MonitorMcpTask.ts` | stub | `feature('MONITOR_MCP')` | src/components/tasks/BackgroundTasksDialog.tsx:164<br>src/tasks.ts:13<br>src/tools/AgentTool/runAgent.ts:1189 |
 | `src/tools/AgentTool/forkSubagent.ts` | source | `feature('FORK_SUBAGENT') && tool.name === AGENT_TOOL_NAME` | src/tools/ToolSearchTool/prompt.ts:65 |
 | `src/tools/AgentTool/loadAgentsDir.ts` | source | `(feature('COORDINATOR_MODE') && coordinatorModeModule) && (warning)`<br>`(feature('COORDINATOR_MODE')) && (warning)`<br>`(options.continue) && (result) && (feature('COORDINATOR_MODE') && coordinatorModeModule) && (warning)` | src/cli/print.ts:6377<br>src/cli/print.ts:6725<br>src/screens/REPL.tsx:2762<br>src/screens/ResumeConversation.tsx:315 |
-| `src/tools/BriefTool/prompt.ts` | source | `(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && baseTools.length > 0`<br>`feature('KAIROS') \|\| feature('KAIROS_BRIEF')` | src/components/Messages.tsx:124<br>src/constants/prompts.ts:85<br>src/main.tsx:2776<br>src/tools/ToolSearchTool/prompt.ts:12<br>src/utils/attachments.ts:233<br>src/utils/conversationRecovery.ts:68<br>src/utils/conversationRecovery.ts:74 |
-| `src/tools/BriefTool/status.ts` | source | `(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && !getIsNonInteractiveSession() && !getUserMsgOptIn() && getInitialSettings().defaultView === 'chat'`<br>`(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && baseTools.length > 0`<br>`feature('KAIROS') \|\| feature('KAIROS_BRIEF')` | src/components/Messages.tsx:133<br>src/components/Settings/Config.tsx:300<br>src/constants/prompts.ts:90<br>src/main.tsx:2778<br>src/main.tsx:3302 |
+| `src/tools/BriefTool/prompt.ts` | source | `(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && baseTools.length > 0`<br>`feature('KAIROS') \|\| feature('KAIROS_BRIEF')` | src/components/Messages.tsx:124<br>src/constants/prompts.ts:85<br>src/main.tsx:2777<br>src/tools/ToolSearchTool/prompt.ts:12<br>src/utils/attachments.ts:233<br>src/utils/conversationRecovery.ts:68<br>src/utils/conversationRecovery.ts:74 |
+| `src/tools/BriefTool/status.ts` | source | `(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && !getIsNonInteractiveSession() && !getUserMsgOptIn() && getInitialSettings().defaultView === 'chat'`<br>`(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && baseTools.length > 0`<br>`feature('KAIROS') \|\| feature('KAIROS_BRIEF')` | src/components/Messages.tsx:133<br>src/components/Settings/Config.tsx:300<br>src/constants/prompts.ts:90<br>src/main.tsx:2779<br>src/main.tsx:3303 |
 | `src/tools/CtxInspectTool/CtxInspectTool.ts` | stub | `feature('CONTEXT_COLLAPSE')` | src/tools.ts:112 |
 | `src/tools/DiscoverSkillsTool/prompt.ts` | stub | `feature( 'EXPERIMENTAL_SKILL_SEARCH', )` | src/constants/prompts.ts:96 |
 | `src/tools/ListPeersTool/ListPeersTool.ts` | stub | `feature('UDS_INBOX')` | src/tools.ts:132 |
@@ -111,7 +111,7 @@ Reached only when a build-time gate is on: `feature(…)` flags, or `process.env
 | `src/utils/protectedNamespace.ts` | stub | `process.env.USER_TYPE === 'ant'` | src/utils/envUtils.ts:180 |
 | `src/utils/redact.ts` | source | `feature('TEAMMEM')` | src/services/teamMemorySync/teamMemSecretGuard.ts:24 |
 | `src/utils/sessionStorage.ts` | source | `feature('COORDINATOR_MODE')` | src/commands/clear/conversation.ts:268<br>src/screens/REPL.tsx:2958<br>src/screens/ResumeConversation.tsx:354 |
-| `src/utils/tasks.ts` | source | `("external" === 'ant') && ("external" === 'ant')` | src/main.tsx:6374 |
+| `src/utils/tasks.ts` | source | `("external" === 'ant') && ("external" === 'ant')` | src/main.tsx:6375 |
 | `src/utils/teamMemoryOps.ts` | source | `feature('TEAMMEM')` | src/utils/collapseReadSearch.ts:42 |
 | `src/utils/udsClient.ts` | source | `(feature('UDS_INBOX') && typeof input.message === 'string') && (addr.scheme === 'uds')` | src/tools/SendMessageTool/SendMessageTool.ts:701 |
 | `src/utils/udsMessaging.ts` | stub | `feature('UDS_INBOX')` | src/cli/print.ts:3493<br>src/utils/messages/systemInit.ts:108 |
@@ -139,14 +139,14 @@ Imported by gated code but absent from the published module (stripped internal-o
 | `src/assistant/AssistantSessionChooser.ts` | inferred | — | src/dialogLaunchers.tsx:86 (dynamic) |
 | `src/assistant/gate.ts` | inferred | — | src/main.tsx:197 (dynamic)<br>src/main.tsx:197 (require) |
 | `src/assistant/index.ts` | inferred | — | src/main.tsx:194 (dynamic)<br>src/main.tsx:194 (require) |
-| `src/assistant/sessionDiscovery.ts` | known-types | AssistantSession | src/dialogLaunchers.tsx:10<br>src/main.tsx:4556 (dynamic) |
+| `src/assistant/sessionDiscovery.ts` | known-types | AssistantSession | src/dialogLaunchers.tsx:10<br>src/main.tsx:4557 (dynamic) |
 | `src/bridge/peerSessions.ts` | inferred | — | src/tools/SendMessageTool/SendMessageTool.ts:682 (dynamic)<br>src/tools/SendMessageTool/SendMessageTool.ts:682 (require) |
 | `src/bridge/webhookSanitizer.ts` | inferred | — | src/hooks/useReplBridge.tsx:1158 (dynamic)<br>src/hooks/useReplBridge.tsx:1158 (require) |
-| `src/cli/handlers/ant.ts` | inferred | — | src/main.tsx:6276 (dynamic)<br>src/main.tsx:6292 (dynamic)<br>src/main.tsx:6316 (dynamic)<br>src/main.tsx:6335 (dynamic)<br>src/main.tsx:6352 (dynamic)<br>src/main.tsx:6362 (dynamic)<br>src/main.tsx:6393 (dynamic)<br>src/main.tsx:6403 (dynamic)<br>src/main.tsx:6417 (dynamic) |
+| `src/cli/handlers/ant.ts` | inferred | — | src/main.tsx:6277 (dynamic)<br>src/main.tsx:6293 (dynamic)<br>src/main.tsx:6317 (dynamic)<br>src/main.tsx:6336 (dynamic)<br>src/main.tsx:6353 (dynamic)<br>src/main.tsx:6363 (dynamic)<br>src/main.tsx:6394 (dynamic)<br>src/main.tsx:6404 (dynamic)<br>src/main.tsx:6418 (dynamic) |
 | `src/cli/handlers/templateJobs.ts` | inferred | — | src/entrypoints/cli.tsx:567 (dynamic) |
-| `src/cli/rollback.ts` | inferred | — | src/main.tsx:6239 (dynamic) |
+| `src/cli/rollback.ts` | inferred | — | src/main.tsx:6240 (dynamic) |
 | `src/cli/transports/Transport.ts` | known-types | Transport | src/cli/remoteIO.ts:30<br>src/cli/transports/SSETransport.ts:10<br>src/cli/transports/WebSocketTransport.ts:14<br>src/cli/transports/transportUtils.ts:5 |
-| `src/cli/up.ts` | inferred | — | src/main.tsx:6215 (dynamic) |
+| `src/cli/up.ts` | inferred | — | src/main.tsx:6216 (dynamic) |
 | `src/commands/agents-platform/index.ts` | gated-inert | default | src/commands.ts:56 (require) |
 | `src/commands/ant-trace/index.ts` | inferred | default | src/commands.ts:174 |
 | `src/commands/assistant/assistant.ts` | inferred | — | src/dialogLaunchers.tsx:107 (dynamic) |
@@ -180,7 +180,7 @@ Imported by gated code but absent from the published module (stripped internal-o
 | `src/components/FeedbackSurvey/utils.ts` | known-types | FeedbackSurveyResponse, FeedbackSurveyType | src/components/FeedbackSurvey/FeedbackSurvey.tsx:22<br>src/components/FeedbackSurvey/FeedbackSurveyView.tsx:5<br>src/components/FeedbackSurvey/MemorySurveyView.tsx:7<br>src/components/FeedbackSurvey/useFeedbackSurvey.tsx:28<br>src/components/FeedbackSurvey/useMemorySurvey.tsx:28<br>src/components/FeedbackSurvey/usePostCompactSurvey.tsx:14<br>src/components/FeedbackSurvey/useSurveyState.tsx:5 |
 | `src/components/Spinner/types.ts` | known-types | RGBColor, SpinnerMode | src/components/Spinner/GlimmerMessage.tsx:6<br>src/components/Spinner/SpinnerAnimationRow.tsx:24<br>src/components/Spinner/index.ts:5<br>src/components/Spinner/spinnerStore.ts:5<br>src/components/Spinner/useShimmerAnimation.ts:4<br>src/components/Spinner/utils.ts:3<br>src/hooks/useRemoteSession.ts:7<br>src/services/api/loopEvents.ts:6<br>src/utils/handlePromptSubmit.ts:12 |
 | `src/components/UndercoverAutoCallout.ts` | gated-inert | UndercoverAutoCallout | src/screens/REPL.tsx:550 (require) |
-| `src/components/agents/SnapshotUpdateDialog.ts` | inferred | — | src/dialogLaunchers.tsx:39 (dynamic)<br>src/main.tsx:3404 (dynamic) |
+| `src/components/agents/SnapshotUpdateDialog.ts` | inferred | — | src/dialogLaunchers.tsx:39 (dynamic)<br>src/main.tsx:3405 (dynamic) |
 | `src/components/agents/new-agent-creation/types.ts` | known-types | AgentWizardData | src/components/agents/new-agent-creation/CreateAgentWizard.tsx:7<br>src/components/agents/new-agent-creation/wizard-steps/ColorStep.tsx:11<br>src/components/agents/new-agent-creation/wizard-steps/ConfirmStep.tsx:20<br>src/components/agents/new-agent-creation/wizard-steps/ConfirmStepWrapper.tsx:14<br>src/components/agents/new-agent-creation/wizard-steps/DescriptionStep.tsx:12<br>src/components/agents/new-agent-creation/wizard-steps/GenerateStep.tsx:16<br>src/components/agents/new-agent-creation/wizard-steps/LocationStep.tsx:10<br>src/components/agents/new-agent-creation/wizard-steps/MemoryStep.tsx:15<br>src/components/agents/new-agent-creation/wizard-steps/MethodStep.tsx:9<br>src/components/agents/new-agent-creation/wizard-steps/ModelStep.tsx:8<br>src/components/agents/new-agent-creation/wizard-steps/PromptStep.tsx:12<br>src/components/agents/new-agent-creation/wizard-steps/ToolsStep.tsx:9<br>src/components/agents/new-agent-creation/wizard-steps/TypeStep.tsx:13 |
 | `src/components/mcp/types.ts` | known-types | AgentMcpServerInfo, ClaudeAIServerInfo, HTTPServerInfo, MCPClientState, MCPViewState, SSEServerInfo, ServerInfo, StdioServerInfo | src/commands/plugin/ManagePlugins.tsx:16<br>src/components/mcp/MCPAgentServerMenu.tsx:19<br>src/components/mcp/MCPListPanel.tsx:26<br>src/components/mcp/MCPRemoteServerMenu.tsx:49<br>src/components/mcp/MCPSettings.tsx:22<br>src/components/mcp/MCPStdioServerMenu.tsx:26<br>src/components/mcp/MCPToolDetailView.tsx:12<br>src/components/mcp/MCPToolListView.tsx:17<br>src/components/mcp/index.ts:9<br>src/services/mcp/utils.ts:5 |
 | `src/components/messages/SnipBoundaryMessage.ts` | inferred | — | src/components/Message.tsx:221 (dynamic)<br>src/components/Message.tsx:221 (require) |
@@ -205,14 +205,14 @@ Imported by gated code but absent from the published module (stripped internal-o
 | `src/proactive/index.ts` | inferred | — | — |
 | `src/proactive/useProactive.ts` | gated-inert | useProactive | — |
 | `src/self-hosted-runner/main.ts` | inferred | — | src/entrypoints/cli.tsx:591 (dynamic) |
-| `src/server/backends/dangerousBackend.ts` | inferred | — | src/main.tsx:5689 (dynamic) |
-| `src/server/connectHeadless.ts` | inferred | — | src/main.tsx:5846 (dynamic) |
-| `src/server/lockfile.ts` | inferred | — | src/main.tsx:5695 (dynamic) |
-| `src/server/parseConnectUrl.ts` | inferred | — | src/main.tsx:5818 (dynamic)<br>src/main.tsx:950 (dynamic) |
-| `src/server/server.ts` | inferred | — | src/main.tsx:5687 (dynamic) |
-| `src/server/serverBanner.ts` | inferred | — | src/main.tsx:5692 (dynamic) |
-| `src/server/serverLog.ts` | inferred | — | src/main.tsx:5693 (dynamic) |
-| `src/server/sessionManager.ts` | inferred | — | src/main.tsx:5688 (dynamic) |
+| `src/server/backends/dangerousBackend.ts` | inferred | — | src/main.tsx:5690 (dynamic) |
+| `src/server/connectHeadless.ts` | inferred | — | src/main.tsx:5847 (dynamic) |
+| `src/server/lockfile.ts` | inferred | — | src/main.tsx:5696 (dynamic) |
+| `src/server/parseConnectUrl.ts` | inferred | — | src/main.tsx:5819 (dynamic)<br>src/main.tsx:950 (dynamic) |
+| `src/server/server.ts` | inferred | — | src/main.tsx:5688 (dynamic) |
+| `src/server/serverBanner.ts` | inferred | — | src/main.tsx:5693 (dynamic) |
+| `src/server/serverLog.ts` | inferred | — | src/main.tsx:5694 (dynamic) |
+| `src/server/sessionManager.ts` | inferred | — | src/main.tsx:5689 (dynamic) |
 | `src/services/compact/cachedMCConfig.ts` | inferred | — | src/constants/prompts.ts:78 (dynamic)<br>src/constants/prompts.ts:78 (require) |
 | `src/services/compact/cachedMicrocompact.ts` | inferred | — | src/services/api/claude.ts:1422 (dynamic)<br>src/services/compact/microCompact.ts:102 (dynamic)<br>src/services/compact/microCompact.ts:113 (dynamic)<br>src/services/compact/microCompact.ts:126 (dynamic)<br>src/services/compact/microCompact.ts:59 (dynamic)<br>src/services/compact/microCompact.ts:60 (dynamic)<br>src/services/compact/microCompact.ts:61 (dynamic)<br>src/services/compact/microCompact.ts:75 (dynamic)<br>src/services/compact/microCompact.ts:78 (dynamic)<br>src/services/compact/microCompact.ts:83 (dynamic) |
 | `src/services/compact/snipCompact.ts` | inferred | — | src/QueryEngine.ts:171 (dynamic)<br>src/QueryEngine.ts:171 (require)<br>src/components/Message.tsx:216 (dynamic)<br>src/components/Message.tsx:216 (require)<br>src/query.ts:178 (dynamic)<br>src/query.ts:178 (require)<br>src/utils/attachments.ts:4268 (dynamic)<br>src/utils/attachments.ts:4268 (require)<br>src/utils/messages.ts:2637 (dynamic)<br>src/utils/messages.ts:2637 (require)<br>src/utils/messages.ts:2743 (dynamic)<br>src/utils/messages.ts:2743 (require)<br>src/utils/messages.ts:4921 (dynamic)<br>src/utils/messages.ts:4921 (require) |
@@ -234,8 +234,8 @@ Imported by gated code but absent from the published module (stripped internal-o
 | `src/skills/bundled/runSkillGenerator.ts` | gated-inert | registerRunSkillGeneratorSkill | src/skills/bundled/index.ts:77 (require) |
 | `src/skills/mcpSkills.ts` | inferred | — | src/services/mcp/client.ts:178 (dynamic)<br>src/services/mcp/client.ts:178 (require)<br>src/services/mcp/useManageMCPConnections.ts:30 (dynamic)<br>src/services/mcp/useManageMCPConnections.ts:30 (require) |
 | `src/ssh/SSHSessionManager.ts` | known-types | SSHSessionManager | — |
-| `src/ssh/createSSHSession.ts` | known-types | SSHSession | src/hooks/useSSHSession.ts:11<br>src/main.tsx:4470 (dynamic)<br>src/screens/REPL.tsx:169 |
-| `src/tasks/LocalWorkflowTask/LocalWorkflowTask.ts` | known-types | LocalWorkflowTaskState | src/components/tasks/BackgroundTasksDialog.tsx:154 (dynamic)<br>src/components/tasks/BackgroundTasksDialog.tsx:154 (require)<br>src/components/tasks/BackgroundTasksDialog.tsx:33<br>src/tasks.ts:10 (require)<br>src/tasks/types.ts:9 |
+| `src/ssh/createSSHSession.ts` | known-types | SSHSession | src/hooks/useSSHSession.ts:11<br>src/main.tsx:4471 (dynamic)<br>src/screens/REPL.tsx:169 |
+| `src/tasks/LocalWorkflowTask/LocalWorkflowTask.ts` | known-types | LocalWorkflowTaskState, pauseWorkflowTask | src/components/tasks/BackgroundTasksDialog.tsx:154 (dynamic)<br>src/components/tasks/BackgroundTasksDialog.tsx:154 (require)<br>src/components/tasks/BackgroundTasksDialog.tsx:33<br>src/tasks.ts:10 (require)<br>src/tasks/types.ts:9 |
 | `src/tasks/MonitorMcpTask/MonitorMcpTask.ts` | known-types | MonitorMcpTaskState | src/components/tasks/BackgroundTasksDialog.tsx:164 (dynamic)<br>src/components/tasks/BackgroundTasksDialog.tsx:164 (require)<br>src/components/tasks/BackgroundTasksDialog.tsx:34<br>src/tasks.ts:13 (require)<br>src/tasks/types.ts:10<br>src/tools/AgentTool/runAgent.ts:1189 (dynamic)<br>src/tools/AgentTool/runAgent.ts:1189 (require) |
 | `src/tools/CtxInspectTool/CtxInspectTool.ts` | gated-inert | CtxInspectTool | src/tools.ts:112 (require) |
 | `src/tools/DiscoverSkillsTool/prompt.ts` | inferred | — | src/constants/prompts.ts:96 (dynamic)<br>src/constants/prompts.ts:96 (require) |
@@ -269,12 +269,12 @@ Imported by gated code but absent from the published module (stripped internal-o
 | `src/types/tools.ts` | known-types | AgentToolProgress, BashProgress, MCPProgress, PowerShellProgress, REPLToolProgress, SdkWorkflowProgress, ShellProgress, SkillToolProgress, TaskOutputProgress, ToolProgressData, WebSearchProgress | src/Tool.ts:47<br>src/components/BashModeProgress.tsx:4<br>src/tools/AgentTool/AgentTool.tsx:344<br>src/tools/AgentTool/UI.tsx:26<br>src/tools/BashTool/BashTool.tsx:490<br>src/tools/BashTool/BashTool.tsx:492<br>src/tools/MCPTool/MCPTool.ts:33<br>src/tools/MCPTool/UI.tsx:19<br>src/tools/PowerShellTool/PowerShellTool.tsx:382<br>src/tools/PowerShellTool/PowerShellTool.tsx:384<br>src/tools/PowerShellTool/UI.tsx:12<br>src/tools/SkillTool/SkillTool.ts:143<br>src/tools/SkillTool/SkillTool.ts:145<br>src/tools/TaskOutputTool/TaskOutputTool.tsx:69<br>src/tools/WebSearchTool/WebSearchTool.ts:76<br>src/tools/WebSearchTool/WebSearchTool.ts:78<br>src/utils/processUserInput/processBashCommand.tsx:12<br>src/utils/sdkEventQueue.ts:5<br>src/utils/task/sdkProgress.ts:1 |
 | `src/types/utils.ts` | known-types | DeepImmutable, Permutations | src/Tool.ts:86<br>src/components/tasks/AsyncAgentDetailDialog.tsx:2<br>src/components/tasks/BackgroundTask.tsx:4<br>src/components/tasks/BackgroundTasksDialog.tsx:44<br>src/components/tasks/DreamDetailDialog.tsx:2<br>src/components/tasks/InProcessTeammateDetailDialog.tsx:2<br>src/components/tasks/RemoteSessionDetailDialog.tsx:5<br>src/components/tasks/RemoteSessionProgress.tsx:3<br>src/components/tasks/ShellDetailDialog.tsx:7<br>src/components/tasks/ShellProgress.tsx:6<br>src/components/tasks/taskStatusUtils.tsx:10<br>src/state/AppStateStore.ts:35<br>src/utils/messageQueueManager.ts:3<br>src/utils/messages.ts:143<br>src/utils/messages/mappers.ts:21 |
 | `src/utils/attributionTrailer.ts` | inferred | — | src/utils/attribution.ts:383 (dynamic) |
-| `src/utils/ccshareResume.ts` | inferred | — | src/main.tsx:5063 (dynamic) |
+| `src/utils/ccshareResume.ts` | inferred | — | src/main.tsx:5064 (dynamic) |
 | `src/utils/filePersistence/types.ts` | known-types | DEFAULT_UPLOAD_CONCURRENCY, FILE_COUNT_LIMIT, FailedPersistence, FilesPersistedEventData, OUTPUTS_SUBDIR, PersistedFile, TurnStartTime | src/utils/filePersistence/filePersistence.ts:29<br>src/utils/filePersistence/outputsScanner.ts:14 |
 | `src/utils/postCommitAttribution.ts` | inferred | — | src/utils/worktree.ts:834 (dynamic) |
 | `src/utils/protectedNamespace.ts` | inferred | — | src/utils/envUtils.ts:180 (dynamic)<br>src/utils/envUtils.ts:180 (require) |
-| `src/utils/sdkHeapDumpMonitor.ts` | inferred | — | src/main.tsx:3962 (dynamic) |
+| `src/utils/sdkHeapDumpMonitor.ts` | inferred | — | src/main.tsx:3963 (dynamic) |
 | `src/utils/secureStorage/types.ts` | known-types | SecureStorage, SecureStorageData | src/services/mcp/authStorage.ts:5<br>src/utils/secureStorage/fallbackStorage.ts:6<br>src/utils/secureStorage/index.ts:4<br>src/utils/secureStorage/macOsKeychainHelpers.ts:21<br>src/utils/secureStorage/macOsKeychainStorage.ts:14<br>src/utils/secureStorage/plainTextStorage.ts:8<br>src/utils/secureStorage/writeLock.ts:9 |
-| `src/utils/sessionDataUploader.ts` | inferred | — | src/main.tsx:4292 (dynamic) |
+| `src/utils/sessionDataUploader.ts` | inferred | — | src/main.tsx:4293 (dynamic) |
 | `src/utils/taskSummary.ts` | inferred | — | — |
 | `src/utils/udsMessaging.ts` | inferred | — | src/cli/print.ts:3493 (require)<br>src/setup.ts:114 (dynamic)<br>src/utils/messages/systemInit.ts:108 (require) |
