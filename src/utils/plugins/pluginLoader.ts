@@ -3689,7 +3689,8 @@ async function findPluginRoot(dir: string): Promise<string> {
  * Load session-only plugins from the --plugin-dir and --plugin-url CLI flags.
  *
  * These plugins are loaded directly without going through the marketplace system.
- * They appear with source='plugin-name@inline' and are always enabled for the current session.
+ * They appear with source='plugin-name@inline' and are enabled for the current
+ * session unless settings set that id to false.
  * A URL is downloaded into the session plugin cache first and loaded from there
  * as a .zip archive.
  *
@@ -3706,6 +3707,14 @@ async function loadSessionOnlyPlugins(
   if (sessionPlugins.length === 0) {
     return { plugins: [], errors: [], warnings: [] }
   }
+
+  // `<name>@inline` set to false in the merged settings disables a session
+  // plugin; keys match case-insensitively
+  const enabledByKey = new Map(
+    Object.entries(getSettings_DEPRECATED().enabledPlugins ?? {}).map(
+      ([key, value]) => [key.toLowerCase(), value],
+    ),
+  )
 
   const results = await Promise.all(
     sessionPlugins.map(
@@ -3831,6 +3840,9 @@ async function loadSessionOnlyPlugins(
           // Update source to use the actual plugin name from manifest
           plugin.source = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
           plugin.repository = `${plugin.name}@${INLINE_MARKETPLACE_NAME}`
+          if (enabledByKey.get(plugin.source.toLowerCase()) === false) {
+            plugin.enabled = false
+          }
 
           logForDebugging(`Loaded inline plugin from path: ${plugin.name}`)
           return { plugin, errors: pluginErrors, warnings: pluginWarnings }
@@ -4069,9 +4081,9 @@ function isWorkspaceTrusted(): boolean {
 
 /**
  * Merge plugins from session (--plugin-dir / --plugin-url), marketplace
- * (installed), and builtin sources. Session plugins override marketplace
- * plugins with the same name — the user explicitly pointed at them for this
- * session.
+ * (installed), and builtin sources. Enabled session plugins override
+ * marketplace plugins with the same name — the user explicitly pointed at them
+ * for this session.
  *
  * Exception: marketplace plugins locked by managed settings (policySettings)
  * cannot be overridden. Enterprise admin intent beats local dev convenience.
@@ -4121,7 +4133,9 @@ export function mergePluginSources(sources: {
     return true
   })
 
-  const sessionNames = new Set(sessionPlugins.map(p => p.name))
+  const sessionNames = new Set(
+    sessionPlugins.filter(p => p.enabled !== false).map(p => p.name),
+  )
   const marketplacePlugins = sources.marketplace.filter(p => {
     if (sessionNames.has(p.name)) {
       logForDebugging(

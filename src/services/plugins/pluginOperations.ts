@@ -17,6 +17,7 @@ import { getOriginalCwd } from '../../bootstrap/state.js'
 import { isBuiltinPluginId } from '../../plugins/builtinPlugins.js'
 import type { LoadedPlugin, PluginManifest } from '../../types/plugin.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { uniq } from '../../utils/array.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import { errorMessage, isENOENT } from '../../utils/errors.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
@@ -107,17 +108,15 @@ import { plural } from '../../utils/stringUtils.js'
  */
 function formatDirectoryPluginRefusal(
   marketplace: string,
-  operation: 'install' | 'enable' | 'disable' | 'update' | 'uninstall',
+  operation: 'install' | 'update' | 'uninstall',
 ): string {
   const participle = {
     install: 'installed',
-    enable: 'enabled',
-    disable: 'disabled',
     update: 'updated',
     uninstall: 'uninstalled',
   }[operation]
   if (marketplace === INLINE_MARKETPLACE_NAME) {
-    return `This plugin is loaded via --plugin-dir for this session and is always on while present — it cannot be ${participle} via settings. Drop the --plugin-dir flag to stop loading it.`
+    return `This plugin is loaded via --plugin-dir for this session with no marketplace backing — it cannot be ${participle}. Drop the --plugin-dir flag to stop loading it, or \`claude plugin disable\` to turn it off.`
   }
   return `This plugin is loaded from ${shortenHomePath(join(getClaudeConfigHomeDir(), 'skills'))}/ with no marketplace backing — it cannot be ${participle}. Delete the directory to remove it; \`claude plugin disable\` to turn it off; edits there take effect after /reload-plugins.`
 }
@@ -245,6 +244,8 @@ export type PluginOperationResult = {
   scope?: PluginScope
   /** Plugins that declare this plugin as a dependency (warning on uninstall/disable) */
   reverseDependents?: string[]
+  /** The refused enable/disable found the plugin already in that state */
+  alreadyInGoalState?: boolean
 }
 
 /**
@@ -822,32 +823,30 @@ export async function setPluginEnabledOp(
   const operation = enabled ? 'enable' : 'disable'
   const { marketplace } = parsePluginIdentifier(plugin)
 
-  // --plugin-dir plugins are on while the flag is present
-  if (marketplace === INLINE_MARKETPLACE_NAME) {
-    return {
-      success: false,
-      message: formatDirectoryPluginRefusal(marketplace, operation),
-    }
-  }
-
-  // Built-in and skills-dir plugins are not installed: bypass the normal
-  // scope-resolution + installed_plugins lookup and write settings directly,
-  // at user scope for built-ins.
-  if (isBuiltinPluginId(plugin) || marketplace === SKILLS_DIR_MARKETPLACE_NAME) {
+  // Built-in, skills-dir and --plugin-dir plugins are not installed: bypass the
+  // normal scope-resolution + installed_plugins lookup and write settings
+  // directly, at user scope for built-ins.
+  if (
+    isBuiltinPluginId(plugin) ||
+    marketplace === SKILLS_DIR_MARKETPLACE_NAME ||
+    marketplace === INLINE_MARKETPLACE_NAME
+  ) {
     let targetScope: InstallableScope = 'user'
     let targetId = plugin
-    if (marketplace === SKILLS_DIR_MARKETPLACE_NAME) {
+    if (
+      marketplace === SKILLS_DIR_MARKETPLACE_NAME ||
+      marketplace === INLINE_MARKETPLACE_NAME
+    ) {
       const plugins = await loadAllPlugins()
       const loaded = findPluginByIdentifier(
         plugin,
         [...plugins.enabled, ...plugins.disabled].filter(
-          p =>
-            parsePluginIdentifier(p.source).marketplace ===
-            SKILLS_DIR_MARKETPLACE_NAME,
+          p => parsePluginIdentifier(p.source).marketplace === marketplace,
         ),
       )
       if (loaded) targetId = loaded.source
       const mentioned = findPluginInSettings(targetId)
+      targetId = mentioned?.pluginId ?? targetId
       if (scope) {
         if (
           getSettingsForSource(scopeToSettingSource(scope))?.enabledPlugins?.[
@@ -883,10 +882,12 @@ export async function setPluginEnabledOp(
       }
     }
     const targetSource = scopeToSettingSource(targetScope)
-    // Enabling a skills-dir plugin in the user settings removes its key
+    // Enabling a skills-dir or --plugin-dir plugin in the user settings removes
+    // its key
     const value =
       enabled &&
-      marketplace === SKILLS_DIR_MARKETPLACE_NAME &&
+      (marketplace === SKILLS_DIR_MARKETPLACE_NAME ||
+        marketplace === INLINE_MARKETPLACE_NAME) &&
       targetSource === 'userSettings'
         ? undefined
         : enabled
@@ -1007,6 +1008,7 @@ export async function setPluginEnabledOp(
   if (enabled === isCurrentlyEnabled) {
     return {
       success: false,
+      alreadyInGoalState: true,
       message: `Plugin "${plugin}" is already ${enabled ? 'enabled' : 'disabled'}${scope ? ` at ${scope} scope` : ''}`,
     }
   }
@@ -1065,23 +1067,37 @@ export async function setPluginEnabledOp(
         message: `${name} depends on ${blocked.join(', ')}, which ${plural(blocked.length, 'is', 'are')} blocked by your organization's plugin policy. Ask an admin to allow ${plural(blocked.length, 'it', 'them')}.`,
       }
     }
-    const overridden = closure.filter(id =>
-      VALID_INSTALLABLE_SCOPES.some(other => {
-        if (SCOPE_PRECEDENCE[other] <= SCOPE_PRECEDENCE[resolvedScope]) {
-          return false
-        }
-        return (
-          getSettingsForSource(scopeToSettingSource(other))?.enabledPlugins?.[
-            id
-          ] === false
-        )
-      }),
+    // For each dependency, the highest scope above the target that mentions it
+    // decides whether it stays disabled after the write
+    const scopesByPrecedence = [...VALID_INSTALLABLE_SCOPES].sort(
+      (a, b) => SCOPE_PRECEDENCE[b] - SCOPE_PRECEDENCE[a],
     )
+    const overridden: { dep: string; scope: InstallableScope }[] = []
+    for (const id of closure) {
+      for (const other of scopesByPrecedence) {
+        if (SCOPE_PRECEDENCE[other] <= SCOPE_PRECEDENCE[resolvedScope]) {
+          continue
+        }
+        const value = getSettingsForSource(scopeToSettingSource(other))
+          ?.enabledPlugins?.[id]
+        if (value === undefined) continue
+        if (value === false) overridden.push({ dep: id, scope: other })
+        break
+      }
+    }
     if (overridden.length > 0) {
       const { name } = parsePluginIdentifier(pluginId)
+      const dependencies = overridden
+        .map(item => `${item.dep} (${item.scope} scope)`)
+        .join(', ')
+      const scopes = uniq(overridden.map(item => item.scope))
+      const scopeHint =
+        scopes.length === 1
+          ? `, or use --scope ${scopes[0]} to write where the override lives`
+          : ''
       return {
         success: false,
-        message: `${name} depends on ${overridden.join(', ')}, which ${plural(overridden.length, 'is', 'are')} disabled at a higher-precedence scope. Enable ${plural(overridden.length, 'it', 'them')} there, or use --scope to write to that scope.`,
+        message: `${name} depends on ${dependencies}, which ${plural(overridden.length, 'is', 'are')} disabled there. Enable ${plural(overridden.length, 'it', 'them')} at that scope${scopeHint}.`,
       }
     }
     const enabledAtScope = getEnabledPluginIdsForScope(settingSource)
