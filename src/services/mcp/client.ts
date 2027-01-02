@@ -125,6 +125,7 @@ import { stripUrlSecrets } from '../../utils/redact.js'
 import { recursivelySanitizeUnicode } from '../../utils/sanitization.js'
 import { trackChildProcess } from '../../utils/sdkMemoryTelemetry.js'
 import { getSessionIngressAuthToken } from '../../utils/sessionIngressAuth.js'
+import { textBefore } from '../../utils/stringUtils.js'
 import {
   shouldUseMcpAllowlistEnv,
   subprocessEnv,
@@ -679,6 +680,16 @@ const IMAGE_MIME_TYPES = new Set([
   'image/gif',
   'image/webp',
 ])
+
+// Whether a MIME type is an image the API accepts as an image block
+function isSupportedImageMimeType(mimeType: string | undefined): boolean {
+  if (!mimeType) return false
+  const essence = textBefore(mimeType, ';').trim().toLowerCase()
+  return IMAGE_MIME_TYPES.has(essence === 'image/jpg' ? 'image/jpeg' : essence)
+}
+
+// The most tools/list pages that are followed
+const MAX_TOOLS_LIST_PAGES = 100
 
 /**
  * Default timeout for individual MCP requests (auth, tool calls, etc.)
@@ -2153,14 +2164,36 @@ export const fetchToolsForClient = memoizeWithLRU(
       }
 
       const listStartTime = Date.now()
-      let result: ListToolsResult
-      // A failed request is retried once, unless it timed out
+      // Follows nextCursor until the server stops returning one
+      const listAllTools = async () => {
+        const tools: ListToolsResult['tools'] = []
+        let cursor: string | undefined
+        let page = 0
+        do {
+          const result = (await client.client.request(
+            {
+              method: 'tools/list',
+              ...(cursor && { params: { cursor } }),
+            },
+            ListToolsResultSchema,
+            { timeout: getConnectionTimeoutMs() },
+          )) as ListToolsResult
+          tools.push(...result.tools)
+          cursor = result.nextCursor
+        } while (cursor && ++page < MAX_TOOLS_LIST_PAGES)
+        if (cursor) {
+          logMCPDebug(
+            client.name,
+            `tools/list still returning nextCursor after ${MAX_TOOLS_LIST_PAGES} pages; stopping`,
+          )
+        }
+        return tools
+      }
+      let listedTools: ListToolsResult['tools']
+      // A failed listing is retried once from the first page, unless a request
+      // timed out
       try {
-        result = (await client.client.request(
-          { method: 'tools/list' },
-          ListToolsResultSchema,
-          { timeout: getConnectionTimeoutMs() },
-        )) as ListToolsResult
+        listedTools = await listAllTools()
       } catch (error) {
         if (
           error instanceof McpError &&
@@ -2172,16 +2205,12 @@ export const fetchToolsForClient = memoizeWithLRU(
           client.name,
           `tools/list failed (${errorMessage(error)}); retrying once`,
         )
-        result = (await client.client.request(
-          { method: 'tools/list' },
-          ListToolsResultSchema,
-          { timeout: getConnectionTimeoutMs() },
-        )) as ListToolsResult
+        listedTools = await listAllTools()
       }
       client.toolsListError = undefined
 
       // Sanitize tool data from MCP server
-      const toolsToProcess = recursivelySanitizeUnicode(result.tools)
+      const toolsToProcess = recursivelySanitizeUnicode(listedTools)
       if (toolsToProcess.length === 0) {
         logEvent('tengu_mcp_degraded', {
           reason:
@@ -3239,13 +3268,22 @@ export async function transformResultContent(
       )
     }
     case 'image': {
-      // Resize and compress image data, enforcing API dimension limits
-      const { block } = await maybeResizeAndDownsampleImageBlock({
-        data: String(resultContent.data),
-        mediaType: resultContent.mimeType,
-        limits: imageLimits,
-      })
-      return [block]
+      if (isSupportedImageMimeType(resultContent.mimeType)) {
+        // Resize and compress image data, enforcing API dimension limits
+        const { block } = await maybeResizeAndDownsampleImageBlock({
+          data: String(resultContent.data),
+          mediaType: resultContent.mimeType,
+          limits: imageLimits,
+        })
+        return [block]
+      }
+      // Other types are saved to disk and referred to
+      return await persistBlobToTextBlock(
+        Buffer.from(String(resultContent.data), 'base64'),
+        resultContent.mimeType,
+        serverName,
+        `[Image from ${serverName}] `,
+      )
     }
     case 'resource': {
       const resource = resultContent.resource
@@ -3259,9 +3297,7 @@ export async function transformResultContent(
           },
         ]
       } else if ('blob' in resource) {
-        const isImage = IMAGE_MIME_TYPES.has(resource.mimeType ?? '')
-
-        if (isImage) {
+        if (isSupportedImageMimeType(resource.mimeType)) {
           // Resize and compress image blob, enforcing API dimension limits
           const { block } = await maybeResizeAndDownsampleImageBlock({
             data: resource.blob,
