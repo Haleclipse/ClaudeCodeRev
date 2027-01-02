@@ -55,7 +55,8 @@ export function SpinnerGlyph({
 
   const spinnerChar = SPINNER_FRAMES[frame % SPINNER_FRAMES.length]
 
-  // Interpolate from current color to red when stalled, in INTENSITY_STEPS steps
+  // Interpolate from current color to red when stalled, in steps
+  // (quantizeIntensity)
   if (stalledIntensity > 0) {
     const baseColorStr = theme[messageColor]
     const baseRGB = baseColorStr ? parseRGB(baseColorStr) : null

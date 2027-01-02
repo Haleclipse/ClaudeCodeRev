@@ -671,7 +671,8 @@ export async function copyPluginToVersionedCache(
   const cachePath = getVersionedCachePath(pluginId, version)
   const zipPath = getVersionedZipCachePath(pluginId, version)
 
-  // If cache already exists (directory or ZIP), return it
+  // An existing ZIP is returned as is; an existing directory may be removed and
+  // copied again (see below)
   if (zipCacheMode) {
     if (await pathExists(zipPath)) {
       logForDebugging(
@@ -2810,6 +2811,9 @@ async function loadPluginsFromMarketplaces({
  * installPath is looked up in the versioned and seed caches, and failing that
  * reported as 'plugin-cache-miss' or 'plugin-not-installed' depending on where
  * it is enabled. Still extracts ZIP-cached plugins (local, fast).
+ * Relative-path plugins of other marketplaces are read from the marketplace
+ * directory when installPath has no usable cache: none recorded, no content,
+ * or (for a directory) a component path the entry declares is missing.
  * Relative-path plugins of local (file / directory) marketplaces ignore
  * installPath and resolve against the marketplace directory; missing
  * directories there are reported as 'generic-error', as is a relative path
@@ -3899,7 +3903,8 @@ async function loadSessionOnlyPlugins(
               errorCode = getErrnoCode(error) ?? 'UNKNOWN'
             }
             const firstErrorCode = errorCode
-            // A failing /mnt path is tried once more (transient mount race)
+            // A /mnt path that fails with anything but ENOENT is tried once
+            // more (transient mount race)
             if (
               errorCode !== undefined &&
               errorCode !== 'ENOENT' &&

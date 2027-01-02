@@ -51,7 +51,7 @@ export async function performSetColor(
       ? AGENT_COLORS[Math.floor(Math.random() * AGENT_COLORS.length)]!
       : arg.toLowerCase()
 
-  // Handle reset to default (gray)
+  // Handle reset to default
   const isReset = RESET_ALIASES.includes(
     colorArg as (typeof RESET_ALIASES)[number],
   )

@@ -45,9 +45,9 @@ export type ParseForSecurityResult =
       kind: 'simple'
       commands: SimpleCommand[]
       /**
-       * Names the command line assigns outside a command's env prefix: bare
-       * and declaration assignments, loop variables and the targets of
-       * variable-writing builtins
+       * Names the command line assigns: bare and declaration assignments, loop
+       * variables, the targets of variable-writing builtins and the env prefix
+       * of a special builtin (not the env prefix of other commands)
        */
       bareAssignmentNames: string[]
     }
@@ -944,8 +944,8 @@ function collectCommands(
     // Sets a shell variable — no code execution, no filesystem I/O.
     // The value is validated via walkVariableAssignment → walkArgument,
     // so `VAR=$(evil)` still recursively extracts/rejects based on the
-    // inner command. Does NOT push to commands — a bare assignment needs
-    // no permission rule (it's inert). Common pattern: `VAR=x && cmd`
+    // inner command. Does NOT push to commands; the name is recorded in
+    // bareAssignmentNames instead. Common pattern: `VAR=x && cmd`
     // where cmd references $VAR. ~35% of too-complex in top-5k ant cmds.
     const ev = walkVariableAssignment(
       node,
@@ -2756,10 +2756,10 @@ function walkString(
     return tooComplex(node)
   }
   // SECURITY: tree-sitter-bash quirk — a double-quoted string containing
-  // ONLY whitespace (` "`, `" "`, `"\t"`) produces NO string_content child;
-  // the whitespace is attributed to the closing `"` node's text. Our loop
-  // only adds to `result` from string_content/expansion children, so we'd
-  // return "" when bash sees " ". Detect: we saw no content children
+  // ONLY whitespace (` "`, `" "`, `"\t"`) produces NO string_content child.
+  // Whitespace that is a gap before the closing `"` was added by the loop
+  // above; when it is part of the closing `"` node's text instead, `result` is
+  // "" although bash sees " ". Detect: we saw no content children
   // (all three flags false — no literal, placeholder or empty expansion) but the
   // source span is longer than bare `""`. Genuine `""` has text.length==2.
   // `"$V"` with V="" doesn't hit this — the simple_expansion child sets

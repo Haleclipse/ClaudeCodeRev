@@ -289,6 +289,7 @@ export function PreviewQuestionView({
   // 2: footer section (marginTop=1 + divider)
   // 1: "Chat about this" line
   // 2: help text (marginTop=1 + text)
+  // 1: spare
   const PREVIEW_OVERHEAD = 26
 
   // Cap the preview by terminal height to prevent overflow. We do NOT pad

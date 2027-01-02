@@ -27,7 +27,7 @@ export class ActionEvent extends TerminalEvent {
     this.origin = init?.origin ?? 'single'
   }
 
-  /** Handled: no further handlers, and the source event is consumed too. */
+  /** Handled: no other element gets the action, and the source event is consumed. */
   override consume(): void {
     this.stopPropagation()
     this.sourceEvent?.preventDefault()

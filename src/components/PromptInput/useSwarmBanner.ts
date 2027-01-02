@@ -49,7 +49,8 @@ const transformPrideGradient = void 0 as
  * - Viewing a background agent (CoordinatorTaskPanel): Returns agent name with its color
  * - Standalone agent: Returns agent name with their color background (no @team),
  *   falling back to the --agent type and its definition color
- * - --agent CLI flag: Returns "@agentName" with cyan background
+ * - --agent CLI flag: Returns the agent type with its definition color, else the
+ *   prompt border color
  */
 export function useSwarmBanner(): SwarmBannerInfo {
   const teamContext = useAppState(s => s.teamContext)

@@ -227,7 +227,7 @@ export type ToolUseContext = {
     forwardSubagentText?: boolean
     /** Tool-name aliases from the SDK `initialize` request, applied before name resolution */
     toolAliases?: Record<string, string>
-    /** Skill invoked in this turn (Skill tool or slash command) */
+    /** Skill invoked in this turn (Skill tool or slash command); a forked skill is set only while it runs */
     activeSkill?: string
     /** Skill that was active when this subagent was spawned */
     spawnedBySkill?: string

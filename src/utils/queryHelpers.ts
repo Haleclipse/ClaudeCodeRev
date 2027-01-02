@@ -599,8 +599,9 @@ export function extractReadFilesFromMessages(
                 // Not undefined: a defined offset makes this a Read entry. It
                 // is skipped by the changed-file attachment scan and the
                 // Edit/Write same-content fallback, takes part in the
-                // FileReadTool dedup (1 is Read's default offset) and counts
-                // as priorOp 'read' in tengu_file_read_reread.
+                // FileReadTool dedup unless it is a partial view (1 is Read's
+                // default offset) and counts as priorOp 'read' in
+                // tengu_file_read_reread.
                 offset: 1,
                 limit: undefined,
                 ...(isPartialView && { isPartialView: true }),

@@ -1369,6 +1369,8 @@ export function classifyAPIError(error: unknown): string {
   ) {
     return 'invalid_model'
   }
+
+  // Unknown model (404)
   if (
     error instanceof APIError &&
     error.status === 404 &&

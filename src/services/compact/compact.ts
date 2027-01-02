@@ -1616,9 +1616,9 @@ async function streamCompactSummary({
         )
         // Guard isApiErrorMessage: query() catches API errors (including
         // APIUserAbortError on ESC) and yields them as synthetic assistant
-        // messages. Without this check, an aborted compact "succeeds" with
-        // "Request was aborted." as the summary — the text doesn't start with
-        // "API Error" so the caller's startsWithApiErrorPrefix guard misses it.
+        // messages. getForkSummaryText skips those, so without this check a
+        // fork that ends in an error would still return the text of an earlier
+        // reply.
         if (assistantMsg && assistantText && !assistantMsg.isApiErrorMessage) {
           // Skip success logging for PTL error text — it's returned so the
           // caller's retry loop catches it, but it's not a successful summary.

@@ -574,7 +574,8 @@ export function endLLMRequestPerfettoSpan(
     // Each failed attempt runs from its start to the next attempt's start.
     if (attemptStartTimes && attemptStartTimes.length > 1) {
       // attemptStartTimes[0] is the reference point (first attempt).
-      // Convert wall-clock deltas into Perfetto-relative microseconds.
+      // Convert the deltas between attempt starts into Perfetto-relative
+      // microseconds.
       const baseWallMs = attemptStartTimes[0]!
       for (let i = 0; i < attemptStartTimes.length - 1; i++) {
         const attemptStartUs =

@@ -655,8 +655,8 @@ export const createAndSaveSnapshot = async (
 const ENV_KEY_LINE = /^([A-Za-z_][A-Za-z0-9_]*)=/
 
 /**
- * Runs `env` in the shell the way commands are spawned and records the variable
- * names it prints; records null when that fails.
+ * Runs `env` in the shell and records the variable names it prints; records
+ * null when that fails.
  */
 export async function probeSpawnEnvKeys(shellPath: string): Promise<void> {
   try {

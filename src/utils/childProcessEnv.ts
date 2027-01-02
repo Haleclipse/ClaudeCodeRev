@@ -1,6 +1,7 @@
 /**
- * Environment variables for the subprocesses Claude Code starts: Bash
- * commands, hook and status line commands, and the file suggestion command.
+ * Environment variables for the subprocesses Claude Code starts: shell
+ * commands, hook, status line and subagent status line commands, and the file
+ * suggestion command.
  */
 import { getTraceparent } from './telemetry/sessionTracing.js'
 import { getAiAgentName } from './userAgent.js'
@@ -8,7 +9,7 @@ import { getAiAgentName } from './userAgent.js'
 export type ChildProcessEnvParams = {
   sessionId: string
   effortLevel?: string
-  /** 'agent' for the commands the model runs, 'harness' for the rest */
+  /** 'agent' for commands run through Shell.exec, 'harness' for the others */
   source: 'agent' | 'harness'
 }
 

@@ -204,7 +204,7 @@ export function RateLimitMessage({
     spendLimitNudgePath,
   ])
 
-  // A message of a used up monthly spend limit says so instead of the API text
+  // A used up monthly spend limit is named in place of the message text
   const isSpendLimitReached = spendLimitNudgePath && isCurrentlyRateLimited
   const bodyText = isSpendLimitReached
     ? "You've hit your monthly spend limit."

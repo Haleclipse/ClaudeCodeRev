@@ -1614,7 +1614,8 @@ function buildSuggestions(
 
 /**
  * The peek panel of a job: its PRs, outputs or question, and a reply box.
- * Enter on an empty box (or →) attaches; space or Esc goes back.
+ * Enter on an empty box (or →) attaches; Esc goes back, and so does space on an
+ * empty box (with dictation on, after a moment and unless recording started).
  */
 function PeekPanel({
   job,

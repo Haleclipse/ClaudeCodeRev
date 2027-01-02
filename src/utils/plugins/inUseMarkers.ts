@@ -1,6 +1,8 @@
 /**
- * Markers that keep the orphan cleanup away from plugin versions a running
- * session still uses: each session writes <version>/.in_use/<pid>.
+ * Markers of the plugin versions running sessions use: each session writes
+ * <version>/.in_use/<pid>. The orphan cleanup skips versions with a live
+ * marker; the refresh of a stale cached version waits while another session
+ * has one.
  */
 
 import { mkdir, readdir, readFile, rm, writeFile } from 'fs/promises'

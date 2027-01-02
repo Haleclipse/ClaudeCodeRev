@@ -1432,9 +1432,9 @@ export async function runBridgeLoop(
     loop_duration_ms: loopDurationMs,
   })
 
-  // Graceful shutdown: kill active sessions, report them as interrupted,
-  // archive sessions, then deregister the environment so the web UI shows
-  // the bridge as offline.
+  // Graceful shutdown: kill active sessions, report them as interrupted, and,
+  // unless an early return below preserves them, archive sessions, then
+  // deregister the environment so the web UI shows the bridge as offline.
 
   // Collect all session IDs to archive on exit. This includes:
   // 1. Active sessions (snapshot before killing — onSessionDone clears maps)
@@ -1531,8 +1531,9 @@ export async function runBridgeLoop(
   // Skip when the loop exited fatally (env expired, auth failed, give-up) —
   // resume is impossible in those cases and the message would contradict the
   // error already printed.
-  // feature('KAIROS') gate: --session-id is ant-only; without the gate,
-  // revert to the pre-PR behavior (archive + deregister on every shutdown).
+  // feature('KAIROS') gate: --session-id is ant-only; without the gate, fall
+  // through to the preserveOnShutdown return below, or else archive +
+  // deregister.
   if (
     feature('KAIROS') &&
     config.spawnMode === 'single-session' &&

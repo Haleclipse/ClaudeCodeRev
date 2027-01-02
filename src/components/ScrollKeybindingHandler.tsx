@@ -845,8 +845,7 @@ function useDragToScroll(
       ticksRef.current = 0
       tick()
       // tick() may have hit a scroll boundary and called stop() (dir reset to
-      // 0). Only schedule the next ticks if we're still going — otherwise the
-      // timers would run forever with dir === 0 doing nothing useful.
+      // 0). Only schedule the next tick if we're still going.
       if (dirRef.current === dir) {
         const next = (): void => {
           tick()

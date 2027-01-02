@@ -63,7 +63,7 @@ export async function executeStopFailureHooks(
 
 /**
  * Execute stop hooks if configured
- * @param toolUseContext ToolUseContext for prompt-based hooks
+ * @param toolUseContext ToolUseContext for prompt-based hooks; without it the input has no background_tasks or session_crons
  * @param permissionMode permission mode from toolPermissionContext
  * @param signal AbortSignal to cancel hook execution
  * @param stopHookActive Whether this call is happening within another stop hook

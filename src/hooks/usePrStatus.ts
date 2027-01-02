@@ -37,7 +37,8 @@ const BLURRED_MIN_INTERVAL_MS = 300_000
  * Polls PR review status while the session is active: every 60s with
  * `gh pr view`; with the REST API, less often the longer the user is idle, the
  * longer no PR has been found, and while unfocused, and again at once when
- * focus returns or `prStatusChanged` fires. When no interaction is detected for
+ * focus returns. With either, polls again at once when `prStatusChanged` fires.
+ * When no interaction is detected for
  * 60 minutes, the loop stops — no timers remain. React re-runs the effect when
  * isLoading changes (turn starts/ends), restarting the loop. Effect setup
  * schedules the next poll relative to the last fetch time so turn boundaries
@@ -49,7 +50,7 @@ const BLURRED_MIN_INTERVAL_MS = 300_000
  */
 export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
   const [prStatus, setPrStatus] = useState<PrStatusState>(INITIAL_STATE)
-  // Bumped to restart the loop when focus returns or PR state changes
+  // Bumped to restart the loop when focus returns or `prStatusChanged` fires
   const [refreshNonce, setRefreshNonce] = useState(0)
   const timeoutRef = useRef<(() => void) | null>(null)
   const disabledRef = useRef(false)

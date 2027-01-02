@@ -1,9 +1,10 @@
 import type { AssistantMessage, Message } from '../../types/message.js'
 
 /**
- * The assistant message that holds a forked summarizer's summary: the last one
- * that is not an API error and has a text block with `<summary>`, else the last
- * one that is not an API error and has a text block.
+ * The assistant message that holds the summary in a summarizer's replies
+ * (forked or streamed): the last one that is not an API error and has a text
+ * block with `<summary>`, else the last one that is not an API error and has a
+ * text block.
  */
 export function getForkSummaryMessage(
   messages: Message[],

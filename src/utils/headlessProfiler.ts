@@ -2,6 +2,7 @@
  * Headless mode profiling utility for measuring per-turn latency in -p (print) mode.
  *
  * Tracks key timing phases per turn:
+ * - Loading initial messages and building the system prompt (turn 0 only)
  * - Time to system message output (turn 0 only)
  * - Time to first query started
  * - Time to first API response (TTFT)

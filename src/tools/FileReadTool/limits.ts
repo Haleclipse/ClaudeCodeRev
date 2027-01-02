@@ -1,10 +1,10 @@
 /**
  * Read tool output limits.  Two caps apply to text reads:
  *
- *   | limit         | default | checks                    | cost          | on overflow     |
- *   |---------------|---------|---------------------------|---------------|-----------------|
- *   | maxSizeBytes  | 256 KB  | TOTAL FILE SIZE (not out) | 1 stat        | throws pre-read |
- *   | maxTokens     | 25000   | actual output tokens      | API roundtrip | throws post-read|
+ *   | limit         | default | checks                    | cost          | on overflow                                             |
+ *   |---------------|---------|---------------------------|---------------|---------------------------------------------------------|
+ *   | maxSizeBytes  | 256 KB  | TOTAL FILE SIZE (not out) | 1 stat        | throws pre-read                                         |
+ *   | maxTokens     | 25000   | actual output tokens      | API roundtrip | first page for a whole-file read, else throws post-read |
  *
  * Known mismatch: maxSizeBytes gates on total file size, not the slice.
  * Tested truncating instead of throwing for explicit-limit reads that

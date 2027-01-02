@@ -134,7 +134,8 @@ export function getTeamArtifactAuthor(
 
 /**
  * Whether the team tip applies: starts a scan in the background and answers
- * from the value the last scan stored for this project.
+ * from the value stored for this project (by the last scan, or cleared when the
+ * tip was shown).
  */
 export function isTeamArtifactTipRelevant(): boolean {
   if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_tussock_oriole', false)) {

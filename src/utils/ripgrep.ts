@@ -470,7 +470,8 @@ export async function ripGrep(
       }
 
       // If we timed out with no results, throw an error so Claude knows the search
-      // didn't complete rather than thinking there were no matches
+      // didn't complete rather than thinking there were no matches. A caller abort
+      // (other than AbortSignal.timeout) rejects with AbortError instead.
       if (isTimeout && lines.length === 0) {
         if (abortSignal.aborted && abortSignal.reason?.name !== 'TimeoutError') {
           reject(new AbortError())

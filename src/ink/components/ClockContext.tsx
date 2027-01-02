@@ -92,7 +92,7 @@ export const setCancellableTimeout: Clock['setTimeout'] = (fn, ms) => {
   return () => clearTimeout(timer)
 }
 
-/** A subscribe function that never notifies, for hooks that are not animating. */
+/** A subscribe function that never notifies, for hooks that are paused or have no clock. */
 export const subscribeNothing = () => () => {}
 
 /** A snapshot that never changes, for stores used only for their subscription. */

@@ -392,8 +392,9 @@ export async function validatePluginManifest(
     }
   }
 
-  // Validate against the schema. It strips unknown keys, as the load path
-  // does; those are reported below as warnings.
+  // Validate against the schema. Unknown top-level keys are stripped, as on the
+  // load path; they and unknown `experimental` keys are reported below as
+  // warnings.
   const result = PluginManifestSchema().safeParse(parsed)
 
   if (!result.success) {
@@ -585,8 +586,9 @@ export async function validateMarketplaceManifest(
     }
   }
 
-  // Validate against the schema. It strips unknown keys, as the load path
-  // does; those are reported below as warnings.
+  // Validate against the schema. Unknown keys are stripped, as on the load path;
+  // those at the top level, in `metadata` and in plugin entries (with their
+  // `experimental` and `relevance`) are reported below as warnings.
   // `relevance` is held to its limits here: at load time an invalid one turns
   // the whole entry into a placeholder.
   const relevanceSchema = PluginRelevanceSchema()

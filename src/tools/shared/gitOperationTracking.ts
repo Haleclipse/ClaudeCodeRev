@@ -3,7 +3,8 @@
  *
  * Detects `git commit`, `git push`, `gh pr create`, `glab mr create`, and
  * curl-based PR creation in command strings, then increments OTLP counters
- * and fires analytics events. The regexes operate on raw command text so they
+ * and fires analytics events. A successful push or PR command also emits
+ * prStatusChanged. The regexes operate on raw command text so they
  * work identically for Bash and PowerShell (both invoke git/gh/glab/curl as
  * external binaries with the same argv syntax).
  */

@@ -181,8 +181,9 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
                   // Desktop cowork app sends "cowork"; we send a distinct value.
                   metadata: { worker_type: config.workerType },
                   // Idempotent re-registration: if we have a backend-issued
-                  // environment_id from a prior session (--session-id resume),
-                  // send it back so the backend reattaches instead of creating
+                  // environment_id from a prior session (--session-id resume
+                  // or the bridge pointer), send it back so the backend
+                  // reattaches instead of creating
                   // a new env. The backend may still hand back a fresh ID if
                   // the old one expired — callers must compare the response.
                   ...(config.reuseEnvironmentId && {

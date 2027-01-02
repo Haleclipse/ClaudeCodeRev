@@ -2135,7 +2135,7 @@ export function useTypeahead({
     [setSuggestionsState],
   )
 
-  // Stable across renders, for the memoized suggestion overlay
+  // Keeps selectSuggestion the same function across renders
   const handleEnterRef = useRef(handleEnter)
   handleEnterRef.current = handleEnter
   const selectSuggestion = useCallback(

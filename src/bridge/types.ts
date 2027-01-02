@@ -97,7 +97,8 @@ export type BridgeConfig = {
    * Backend-issued environment_id to reuse on re-register. When set, the
    * backend treats registration as a reconnect to the existing environment
    * instead of creating a new one. Used by `claude remote-control
-   * --session-id` resume. Must be a backend-format ID — client UUIDs are
+   * --session-id` resume, and by a restart to reuse the environment named in
+   * the bridge pointer. Must be a backend-format ID — client UUIDs are
    * rejected with 400.
    */
   reuseEnvironmentId?: string

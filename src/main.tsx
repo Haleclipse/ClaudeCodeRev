@@ -1,6 +1,8 @@
 import { registerMemorySummaryOnExit } from './utils/sdkMemoryTelemetry.js'
 // These side-effects must run before the imports that follow them:
-// 1. profileCheckpoint marks entry before heavy module evaluation begins
+// 1. profileCheckpoint marks entry before heavy module evaluation begins;
+//    recordRemoteStartupPhase and recordSpawnToExecPhase record the process's
+//    boot timings
 // 2. startMdmRawRead fires MDM subprocesses (plutil/reg query) so they run in
 //    parallel with the remaining ~135ms of imports below
 // 3. startKeychainPrefetch fires both macOS keychain reads (OAuth + legacy API
