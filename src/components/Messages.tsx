@@ -75,7 +75,6 @@ import { renderableSearchText } from '../utils/transcriptSearch.js'
 import { Divider } from './design-system/Divider.js'
 import type { UnseenDivider } from './FullscreenLayout.js'
 import { LogoV2 } from './LogoV2/LogoV2.js'
-import { WarmResumeHint } from './LogoV2/WarmResumeHint.js'
 import { StreamingMarkdown } from './Markdown.js'
 import { hasContentAfterIndex, MessageRow } from './MessageRow.js'
 import { AssistantThinkingMessage } from './messages/AssistantThinkingMessage.js'
@@ -108,7 +107,6 @@ const LogoHeader = React.memo(function LogoHeader({
         <LogoV2 />
         {/* Gated; contents not visible. */}
         {false ? <></> : null}
-        <WarmResumeHint />
         <React.Suspense fallback={null}>
           <StatusNotices agentDefinitions={agentDefinitions} />
         </React.Suspense>
