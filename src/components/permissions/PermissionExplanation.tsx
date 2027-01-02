@@ -139,7 +139,7 @@ export function usePermissionExplainerUI(
 
 /**
  * Inner component that uses React 19's use() to read the promise.
- * Suspends while loading, returns null on error.
+ * Suspends while loading; shows "Explanation unavailable" when it resolved to null.
  */
 function ExplanationResult({
   promise,

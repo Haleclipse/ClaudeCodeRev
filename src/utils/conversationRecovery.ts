@@ -590,7 +590,7 @@ export async function loadConversationForResume(
       const logs = await logsPromise
       log =
         logs.find(l => {
-          // --bg/daemon transcripts are listed by /resume but not continued
+          // bg transcripts are listed by /resume but not continued
           if (l.sessionKind) return false
           const id = getSessionIdFromLog(l)
           return !id || !skip.has(id)

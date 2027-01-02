@@ -460,8 +460,8 @@ export function convertToSandboxRuntimeConfig(
 
 let initializationPromise: Promise<void> | undefined
 let settingsSubscriptionCleanup: (() => void) | undefined
-// Set when initialization failed and sandboxing is not required; cleared by
-// reset()
+// Set when initialization on first use failed and sandboxing is not required;
+// cleared by reset()
 let disabledForSession = false
 // Error text of the last failed initialization
 let lastInitializationError: string | undefined
@@ -625,7 +625,8 @@ function isPlatformInEnabledList(): boolean {
 
 /**
  * Check if sandboxing is enabled
- * This checks the user's enabled setting, platform support, and enabledPlatforms restriction
+ * This checks the user's enabled setting, platform support, and enabledPlatforms restriction.
+ * False once a failed first use disabled sandboxing for the session.
  */
 function isSandboxingEnabled(): boolean {
   // Scrub mode on Linux with sandbox.enabled not set to true: bwrap

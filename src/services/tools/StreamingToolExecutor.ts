@@ -567,7 +567,7 @@ export class StreamingToolExecutor {
   }
 
   /**
-   * Get the current tool use context (may have been modified by context modifiers)
+   * Get the current tool use context (may carry layers added by the tools that ran)
    */
   getUpdatedContext(): ToolUseContext {
     return this.toolUseContext

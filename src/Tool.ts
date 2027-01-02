@@ -412,6 +412,8 @@ export type HostEvent =
   | { type: 'open_message_selector' }
   | { type: 'apply_flag_settings'; settings: FlagSettingsPatch }
   | { type: 'interruptible_tool_in_progress'; inProgress: boolean }
+  /** A subagent's API request: a start entry, then an end entry with its output
+   * token count; `id` pairs them */
   | { type: 'api_metrics'; event: ApiMetricsEvent & { id: string } }
   | {
       type: 'command_lifecycle'
@@ -475,7 +477,7 @@ export type ToolResult<T> = {
     | SystemMessage
   )[]
   newTools?: Tools
-  // contextLayers is only honored for tools that aren't concurrency safe.
+  // StreamingToolExecutor only applies contextLayers of tools that aren't concurrency safe.
   /** Layers the tool adds to the context of the tool calls after it */
   contextLayers?: PermissionLayer[]
   /** MCP protocol metadata (structuredContent, _meta) to pass through to SDK consumers */

@@ -579,7 +579,7 @@ export function failOrphanedJobs(
 }
 
 export function toFailedJob(record: JobState): JobState {
-  // A job waiting on the user stays blocked; an exec job has nobody to answer
+  // A job waiting on the user stays blocked, unless it is an exec job
   if (record.state === 'blocked' && !isExecJob(record)) {
     return { ...record, tempo: 'blocked', inFlight: undefined }
   }
@@ -724,10 +724,9 @@ export function isExecJob(record: {
  * Record the end of a session's job as `state`, unless it has already settled.
  * The supervisor records failed for a worker it finds gone and for a session it
  * reaps from a roster gap; a blocked job is not marked failed unless it is an
- * exec job, and a failed job
- * keeps its detail, with `reason` when it has none. `daemon stop` records
- * stopped for the sessions it reaps, after trying to kill them and whether or
- * not that succeeded; the detail is then "stopped".
+ * exec job, and a failed job keeps its detail, with `reason` when it has none.
+ * `daemon stop` records stopped for the sessions it reaps, after trying to kill
+ * them and whether or not that succeeded; the detail is then "stopped".
  */
 export function settleJob(
   short: string,

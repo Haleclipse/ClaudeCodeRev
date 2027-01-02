@@ -1740,7 +1740,8 @@ function trySandboxAutoAllowTooComplex(
   ) {
     return null
   }
-  // A rejection without a node type comes from the pre-parse checks
+  // A rejection without a node type comes from the checks on the command text
+  // or on how much of it the parser covered
   if (
     nodeType === undefined ||
     nodeType === 'PARSE_ABORT' ||

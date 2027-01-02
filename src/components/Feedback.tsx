@@ -561,7 +561,8 @@ export function Feedback({
             </Box>
           ))}
 
-        {/* Gated; contents not visible. */}
+        {/* Gated; contents not visible. The element and its props are placeholders
+            that keep the two callbacks and readFileState referenced. */}
         {(false as any) ? (
           <ink-box
             values={[

@@ -1,5 +1,5 @@
 /**
- * Inline /extra-usage dialog: turns extra usage on, buys credits, and sets
+ * Inline /usage-credits dialog: turns usage credits on, buys credits, and sets
  * auto-reload and the monthly spend limit without leaving the terminal.
  */
 

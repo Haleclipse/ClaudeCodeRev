@@ -188,6 +188,8 @@ export function drainSdkEvents(): Array<
  * Call this from any exit path that sets a task terminal WITHOUT going
  * through enqueuePendingNotification-with-<task-id> (print.ts parses that
  * XML into the same SDK event, so paths that do both would double-emit).
+ * Notifications addressed to a subagent are the exception: print.ts only
+ * drains main-thread ones, so enqueueShellNotification calls this for them too.
  * Paths that suppress the XML notification (notified:true pre-set, kill
  * paths, abort branches) must call this directly so SDK consumers
  * (Scuttle's bg-task dot, VS Code subagent panel) see the task close.

@@ -54,7 +54,8 @@ export type { FeedbackScope } from './recentSessionTranscripts.js'
 
 /**
  * What /feedback does in this session: upload the report, save it as a local
- * bundle (no upload channel), or nothing
+ * bundle (no upload channel), or nothing. `share` is never returned by
+ * getFeedbackAvailability.
  */
 export type FeedbackAvailability =
   | { kind: 'post' }

@@ -685,7 +685,8 @@ export type StreamMetricsEvent =
 
 /**
  * Applies a stream event to the per-request metrics and returns the response
- * length, advanced by thinking content the stream only reports as estimates.
+ * length, advanced by estimated thinking content and, at the end event, up to
+ * the reported output tokens.
  */
 export function applyStreamMetricsEvent({
   entries,

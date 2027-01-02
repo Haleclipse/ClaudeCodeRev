@@ -77,9 +77,8 @@ export function Notifications({
 }: Props): ReactNode {
   const autoUpdaterStatus = useAppState(s => s.autoUpdaterResult?.status)
 
-  // AppState-sourced model — same source as API requests. getMainLoopModel()
-  // re-reads settings.json on every call, so another session's /model write
-  // would leak into this session's display (anthropics/claude-code#37596).
+  // AppState-sourced model — same source as API requests
+  // (anthropics/claude-code#37596).
   const mainLoopModel = useMainLoopModel()
   const autoCompactWindow = useAppState(s => s.autoCompactWindow)
   const isShowingCompactMessage =

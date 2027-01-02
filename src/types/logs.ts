@@ -34,7 +34,7 @@ export type LogOption = {
   isAlias?: boolean // Listed through a .session-aliases entry
   sessionId?: string // Session ID for lite logs
   teamName?: string // Team name if this is a spawned agent session
-  sessionKind?: SessionKind // Set for bg/daemon sessions (hidden from /resume)
+  sessionKind?: SessionKind // Set for bg/daemon sessions (the daemon kinds are hidden from /resume)
   agentName?: string // Agent's custom name (from /rename or swarm)
   agentColor?: string // Agent's color (from /rename or swarm)
   agentSetting?: string // Agent definition used (from --agent flag or settings.agent)

@@ -519,7 +519,8 @@ export function isBigQueryMetricsEnabled() {
 export async function initializeTelemetry() {
   profileCheckpoint('telemetry_init_start')
   bootstrapTelemetry()
-  // W3C trace-context propagation (TRACEPARENT for Bash subprocesses)
+  // W3C trace-context propagation (TRACEPARENT for subprocesses, traceparent
+  // request headers)
   propagation.setGlobalPropagator(new W3CTraceContextPropagator())
 
   // Console exporters call console.dir on a timer (5s logs/traces, 60s

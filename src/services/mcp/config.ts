@@ -1407,7 +1407,7 @@ export function parseMcpConfig(params: {
     .object({ mcpServers: z.record(z.string(), z.unknown()) })
     .safeParse(configObject)
   if (!schemaResult.success) {
-    // A top-level "servers" key (the VS Code spelling) gets its own message
+    // A top-level "servers" key without "mcpServers" gets its own message
     const hasServersKey =
       configObject !== null &&
       typeof configObject === 'object' &&

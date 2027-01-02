@@ -103,7 +103,8 @@ const GIT_AUTHOR_FILTER_FLAGS: Record<string, FlagArgType> = {
 }
 
 // Format placeholders that make git verify a commit or tag signature: %G* and
-// %(signature...), each optionally padded (`%-G`, `%+G`, `% G`, `%(*signature`)
+// %(signature...), each with an optional modifier (`%-G`, `%+G`, `% G`,
+// `%(*signature`)
 const GIT_SIGNATURE_FORMAT_RE = /%[-+ ]?G|%\(\*?signature/
 
 // The word also covers --sort keys such as `signature` / `-signature:grade`
@@ -821,10 +822,10 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       _rawCommand: string,
       args: string[],
     ) => {
+      if (gitSignatureFormatIsDangerous(args)) return true
       // Safe uses: `git tag` (list), `git tag -l pattern` (list filtered),
       // `git tag --contains <ref>` (list containing). A bare positional arg
       // without -l/--list is a tag name to CREATE — dangerous.
-      if (gitSignatureFormatIsDangerous(args)) return true
       const flagsWithArgs = new Set([
         '--contains',
         '--no-contains',
@@ -934,10 +935,10 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       _rawCommand: string,
       args: string[],
     ) => {
+      if (gitSignatureFormatIsDangerous(args)) return true
       // Block branch creation: "git branch <name>" or "git branch <name> <start-point>"
       // Only safe uses are: "git branch" (list), "git branch -flags" (list with options),
       // or "git branch --contains/--merged/etc <ref>" (filtering)
-      if (gitSignatureFormatIsDangerous(args)) return true
       // Flags that require an argument
       const flagsWithArgs = new Set([
         '--contains',

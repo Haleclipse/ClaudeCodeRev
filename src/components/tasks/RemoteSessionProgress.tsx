@@ -108,8 +108,8 @@ function ReviewRainbowLine({
   const targetVerified = p?.bugsVerified ?? 0
   const targetRefuted = p?.bugsRefuted ?? 0
   // snap when the clock isn't advancing (reduced motion, or not running) —
-  // useAnimationFrame(null) freezes `time` at its mount value, which would
-  // leave the tick-gate permanently false.
+  // useAnimationFrame(null) freezes `time` at the last value it reached (0 if
+  // it never ran), which would leave the tick-gate permanently false.
   const snap = reducedMotion || !running
   const found = useSmoothCount(targetFound, time, snap)
   const verified = useSmoothCount(targetVerified, time, snap)

@@ -734,6 +734,9 @@ function getMcpRequestTimeoutMs(): number {
  * long-lived SSE streams meant to stay open indefinitely. (Auth-related GETs use
  * a separate fetch wrapper with its own timeout in auth.ts.)
  *
+ * The other requests also carry the current span's traceparent, unless the
+ * caller set one.
+ *
  * @param baseFetch - The fetch function to wrap
  */
 export function wrapFetchWithTimeout(baseFetch: FetchLike): FetchLike {

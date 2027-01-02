@@ -337,8 +337,9 @@ export function extractCompoundStructure(
             listChild.type === 'negated_command' ||
             controlTypes.has(listChild.type)
           ) {
-            // Nested list, or redirected_statement wrapping a list/pipeline —
-            // recurse so inner operators/pipelines are detected. For
+            // Nested list, pipeline, negated command or control structure, or
+            // redirected_statement wrapping a list/pipeline — recurse so inner
+            // operators/pipelines are detected. For
             // `cmd1 && cmd2 2>/dev/null && cmd3`, the redirected_statement
             // wraps `list(cmd1 && cmd2)` — the inner `&&` would be missed
             // without recursion.

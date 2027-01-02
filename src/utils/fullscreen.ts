@@ -172,7 +172,7 @@ export function isFullscreenEnvEnabled(
   if (getKnownEntrypoint() === 'local-agent') return false
   // Background sessions are always fullscreen, ahead of the env opt-outs.
   if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return true
-  // Explicit user opt-out always wins.
+  // Explicit user opt-out comes before everything below.
   if (isFullscreenDisabledByEnv()) return false
   // Explicit opt-in overrides auto-detection (escape hatch).
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return true

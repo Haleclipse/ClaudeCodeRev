@@ -112,6 +112,10 @@ function extractFirstUserMessageText(messages: MessageParam[]): string {
  * - Model string normalization (strips [1m] suffix for API)
  *
  * @example
+ * // Permission explainer
+ * await sideQuery({ querySource: 'permission_explainer', model, system: SYSTEM_PROMPT, messages, tools, tool_choice })
+ *
+ * @example
  * // Session search
  * await sideQuery({ querySource: 'session_search', model, system: SEARCH_PROMPT, messages })
  *

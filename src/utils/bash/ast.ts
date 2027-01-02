@@ -645,7 +645,7 @@ function collectCommands(
   if (STRUCTURAL_TYPES.has(node.type)) {
     // SECURITY: `||`, `|`, `|&`, `&` must NOT carry varScope linearly. In bash:
     //   `||` RHS runs conditionally → vars set there MAY not be set
-    //   `|`/`|&` stages run in subshells → vars set there are NEVER visible after
+    //   `|`/`|&` stages run in subshells → values set there are NEVER visible after
     //   `&` LHS runs in a background subshell → same as above
     // Flag-omission attack: `true || FLAG=--dry-run && cmd $FLAG` — bash skips
     // the `||` RHS (FLAG unset → $FLAG empty), runs `cmd` WITHOUT --dry-run.
@@ -662,7 +662,8 @@ function collectCommands(
     // NOTE: `scope` and `varScope` diverge after the first `||`/`|`/`&`. The
     // caller's varScope is only mutated for the `&&`/`;` prefix — this is
     // conservative (vars set in `A && B | C && D` leak A+B into caller, not
-    // C+D) but safe.
+    // C+D) but safe. After a pipeline, names its last stage changed or unset
+    // become placeholders there too.
     //
     // Efficiency: snapshot is only needed if we hit `||`/`|`/`|&`/`&`. For
     // the dominant case (`ls`, `git status` — no such separators), skip the
@@ -680,9 +681,9 @@ function collectCommands(
       }
     }
     const snapshot = needsSnapshot ? new Map(varScope) : null
-    // For `pipeline`, ALL stages run in subshells — start with a copy so
-    // nothing mutates caller's scope. For `list`/`program`, the `&&`/`;`
-    // chain mutates caller's scope (sequential); fork only on `||`/`&`.
+    // For `pipeline`, ALL stages run in subshells — start with a copy so no
+    // value set in a stage reaches caller's scope. For `list`/`program`, the
+    // `&&`/`;` chain mutates caller's scope (sequential); fork only on `||`/`&`.
     let scope = isPipeline ? new Map(varScope) : varScope
     // SECURITY: vars known when an `||` is crossed. The `||` RHS may or may
     // not run, and a command there (`unset`, `read`, a function) may change
@@ -728,8 +729,8 @@ function collectCommands(
     if (orTainted !== null) {
       for (const name of orTainted) varScope.set(name, VAR_PLACEHOLDER)
     }
-    // The stages of a pipeline run in subshells: names they changed are
-    // unknown afterwards
+    // `scope` restarts at each `|`, so only the last stage is merged: names it
+    // changed or unset are unknown afterwards
     if (isPipeline) mergeBranchScope(varScope, scope)
     return null
   }
@@ -1626,6 +1627,7 @@ function walkHeredocRedirect(node: Node): ParseForSecurityResult | null {
       }
     }
   }
+
   // SECURITY: bash can end a heredoc early, at a body line that begins with the
   // delimiter and continues with a metacharacter. Reject such bodies, and a
   // tab-prefixed delimiter with <<-.
@@ -1714,7 +1716,7 @@ const ASSIGNING_DECLARATION_BUILTINS = new Set([
   'readonly',
 ])
 
-/** Builtins before which a `VAR=value` prefix stays set after the command. */
+/** POSIX special builtins; a `VAR=value` prefix before one counts as a write to VAR. */
 const ENV_KEEPING_BUILTINS = new Set([
   ':',
   'break',
@@ -1732,9 +1734,10 @@ const ENV_KEEPING_BUILTINS = new Set([
 /**
  * The names a simple command writes (`read`, `printf -v`, `getopts`, `set -A`,
  * `declare`-style assignments, an assignment without a command, …), after
- * `command` / `builtin` / `noglob` / `nocorrect` / `time` / `!` and leading
- * assignments are skipped. Writing an execution-affecting variable makes the
- * command too-complex; any other written name is unknown from here on.
+ * `command` / `builtin` / `noglob` / `nocorrect` / `time` / `!` are skipped and
+ * leading assignments are recorded and skipped. Writing an execution-affecting
+ * variable makes the command too-complex; any other written name is unknown
+ * from here on.
  */
 function checkWrittenVariables(
   argv: string[],
@@ -2521,7 +2524,7 @@ function walkString(
   // the whitespace is attributed to the closing `"` node's text. Our loop
   // only adds to `result` from string_content/expansion children, so we'd
   // return "" when bash sees " ". Detect: we saw no content children
-  // (both flags false — neither literal nor placeholder added) but the
+  // (all three flags false — no literal, placeholder or empty expansion) but the
   // source span is longer than bare `""`. Genuine `""` has text.length==2.
   // `"$V"` with V="" doesn't hit this — the simple_expansion child sets
   // sawEmptyExpansion.
@@ -3098,7 +3101,8 @@ function tooComplex(node: Node): ParseForSecurityResult {
  * Zsh module builtins. These are not binaries on PATH — they're zsh
  * internals loaded via zmodload. Since BashTool runs via the user's default
  * shell (often zsh), and these parse as plain `command` nodes with no
- * distinguishing syntax, we can only catch them by name.
+ * distinguishing syntax, we can only catch them by name. The commands at the
+ * end of the list are not from modules.
  */
 const ZSH_DANGEROUS_BUILTINS = new Set([
   'zmodload',
@@ -3118,7 +3122,8 @@ const ZSH_DANGEROUS_BUILTINS = new Set([
   'zf_mkdir',
   'zf_rmdir',
   'zf_chgrp',
-  // zsh commands that run shell code or change how later commands are parsed
+  // Shell commands (zsh's, and bash's `shopt`) that run shell code or change
+  // how later commands are parsed
   'repeat',
   'foreach',
   'zcompile',
@@ -3339,8 +3344,9 @@ export const INTEGER_LITERAL_RE =
  * the same (though tree-sitter's unset_command handler currently rejects
  * raw_string children before reaching here — this is defense-in-depth).
  * NOT printf (positional args are FORMAT/data), NOT test/[ (operands are
- * values, only -v/-R take a NAME). declare/typeset/local handled in
- * declaration_command since they never reach here as plain commands.
+ * values, only -v/-R take a NAME). declare/typeset/local are handled in
+ * declaration_command; reached as plain commands (via a wrapper or quoting)
+ * they go through SUBSCRIPT_OPERAND_BUILTINS below.
  */
 const BARE_SUBSCRIPT_NAME_BUILTINS = new Set(['read', 'unset'])
 
@@ -3375,8 +3381,8 @@ const SUBSCRIPT_OPERAND_BUILTINS = new Set([
 ])
 
 /**
- * `set -o` / `set +o` option names (lower-cased, without `_` and `-`) that do
- * not change how later commands are parsed or expanded.
+ * Option names `set -o` / `set +o` may use (lower-cased, without `_` and `-`);
+ * any other one is not accepted.
  */
 export const SAFE_SHELL_OPTION_NAMES = new Set([
   'pipefail',

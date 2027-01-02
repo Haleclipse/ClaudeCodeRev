@@ -3837,7 +3837,7 @@ async function loadSessionOnlyPlugins(
           } = await createPluginFromPath(
             resolvedPath,
             `${dirName}@${INLINE_MARKETPLACE_NAME}`, // temporary, will be updated after we know the real name
-            true, // always enabled
+            true, // enabled unless the settings turn it off, below
             dirName,
           )
 
@@ -4184,14 +4184,14 @@ export function mergePluginSources(sources: {
  * multiple sources and returns categorized results.
  *
  * Loading order and precedence (see mergePluginSources):
- * 1. Session-only plugins (from --plugin-dir CLI flag) — override
+ * 1. Enabled session-only plugins (from --plugin-dir CLI flag) — override
  *    installed plugins with the same name, UNLESS that plugin is
  *    locked by managed settings (policySettings, either force-enabled
  *    or force-disabled)
  * 2. Marketplace-based plugins (plugin@marketplace format from settings)
  * 3. Built-in plugins shipped with the CLI
  *
- * Name collision: session plugin wins over installed. The user explicitly
+ * Name collision: an enabled session plugin wins over installed. The user explicitly
  * pointed at a directory for this session — that intent beats whatever
  * is installed. Exception: managed settings (enterprise policy) win over
  * --plugin-dir. Admin intent beats local dev convenience.
@@ -4225,8 +4225,9 @@ export const loadAllPlugins = memoize(async (): Promise<PluginLoadResult> => {
  *
  * Same merge/dependency/settings logic, but the marketplace loader never
  * hits the network (no cachePlugin, no copyPluginToVersionedCache). Reads
- * from installed_plugins.json's installPath. Plugins not on disk emit
- * 'plugin-cache-miss' and are skipped.
+ * from installed_plugins.json's installPath, or, for an external plugin
+ * without one, from the versioned and seed caches. Plugins that are not found
+ * are reported and skipped (see loadPluginFromMarketplaceEntryCacheOnly).
  *
  * Use this in startup consumers (getCommands, loadPluginAgents, MCP/LSP
  * config) so interactive startup never blocks on git clones for ref-tracked
@@ -4312,7 +4313,7 @@ async function assemblePluginLoadResult(
   // 3. Load built-in plugins that ship with the CLI
   const builtinResult = getBuiltinPlugins()
 
-  // Session plugins (--plugin-dir / --plugin-url) override installed ones by name,
+  // Enabled session plugins (--plugin-dir / --plugin-url) override installed ones by name,
   // UNLESS the installed plugin is locked by managed settings
   // (policySettings). See mergePluginSources() for details.
   const { plugins: allPlugins, errors: mergeErrors } = mergePluginSources({

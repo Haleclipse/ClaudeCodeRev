@@ -476,7 +476,7 @@ export function setMockRateLimitScenario(scenario: MockScenario): void {
 
     case 'org-zero-credit-limit': {
       // Org service has zero credit limit - admin set org-level spend cap to $0
-      // Non-admin Team/Enterprise users should not see "Request extra usage" option
+      // Non-admin Team/Enterprise users should not see "Request usage credits" option
       if (exceededLimits.length === 0) {
         exceededLimits = [{ type: 'five_hour', resetsAt: fiveHoursFromNow }]
       }
@@ -496,7 +496,7 @@ export function setMockRateLimitScenario(scenario: MockScenario): void {
 
     case 'org-spend-cap-hit': {
       // Org spend cap hit for the month - org overages temporarily disabled
-      // Non-admin Team/Enterprise users should not see "Request extra usage" option
+      // Non-admin Team/Enterprise users should not see "Request usage credits" option
       if (exceededLimits.length === 0) {
         exceededLimits = [{ type: 'five_hour', resetsAt: fiveHoursFromNow }]
       }
@@ -516,7 +516,7 @@ export function setMockRateLimitScenario(scenario: MockScenario): void {
 
     case 'member-zero-credit-limit': {
       // Member has zero credit limit - admin set this user's individual limit to $0
-      // Non-admin Team/Enterprise users SHOULD see "Request extra usage" (admin can allocate more)
+      // Non-admin Team/Enterprise users SHOULD see "Request usage credits" (admin can allocate more)
       if (exceededLimits.length === 0) {
         exceededLimits = [{ type: 'five_hour', resetsAt: fiveHoursFromNow }]
       }
@@ -536,7 +536,7 @@ export function setMockRateLimitScenario(scenario: MockScenario): void {
 
     case 'seat-tier-zero-credit-limit': {
       // Seat tier has zero credit limit - admin set this seat tier's limit to $0
-      // Non-admin Team/Enterprise users SHOULD see "Request extra usage" (admin can allocate more)
+      // Non-admin Team/Enterprise users SHOULD see "Request usage credits" (admin can allocate more)
       if (exceededLimits.length === 0) {
         exceededLimits = [{ type: 'five_hour', resetsAt: fiveHoursFromNow }]
       }

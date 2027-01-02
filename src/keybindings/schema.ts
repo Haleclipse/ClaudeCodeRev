@@ -158,7 +158,7 @@ export const KEYBINDING_ACTIONS = [
   'diff:viewDetails',
   'diff:previousFile',
   'diff:nextFile',
-  // Model picker actions (ant-only)
+  // Model picker actions
   'modelPicker:decreaseEffort',
   'modelPicker:increaseEffort',
   'modelPicker:setAsDefault',

@@ -181,7 +181,7 @@ When done, return your result using the ${SYNTHETIC_OUTPUT_TOOL_NAME} tool with:
         toolUseContext: agentToolUseContext,
         querySource: 'hook_agent',
       })) {
-        // Process stream events to update response length in the spinner
+        // Every handler is a no-op: the hook agent's stream is not rendered
         handleMessageFromStream(message, {
           onMessage: () => {}, // we handle messages below
           onUpdateLength: () => {},

@@ -125,7 +125,8 @@ export function holdDaemonLease(label: string): () => void {
 
 /**
  * Subscribe to a worker: every frame goes to `onFrame`; an error response, a
- * socket error, the connection closing or failing to start goes to `onClose`.
+ * socket error, the connection closing or failing to start, or no line within
+ * 10s goes to `onClose`.
  * Returns a function that unsubscribes.
  */
 export function subscribeToWorker(

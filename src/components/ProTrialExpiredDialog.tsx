@@ -20,7 +20,7 @@ type Props = {
 
 /**
  * Choices offered when the Pro plan Claude Code trial has ended: upgrade to
- * Max (unless hidden), or continue with extra usage. The chosen command's view
+ * Max (unless hidden), or continue with usage credits. The chosen command's view
  * replaces the dialog.
  */
 export function ProTrialExpiredDialog({

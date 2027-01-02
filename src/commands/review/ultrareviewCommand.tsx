@@ -86,7 +86,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
           gate.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       const actionLink = gate.actionUrl ? `\n  → ${gate.actionUrl}` : ''
-      // admin-settings link + extra usage allowed + no billing access:
+      // admin-settings link + usage credits allowed + no billing access:
       // point at /usage-credits.
       const adminHint =
         gate.actionUrl?.includes('/admin-settings/') &&

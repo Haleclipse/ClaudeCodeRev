@@ -348,7 +348,7 @@ function getWarningUpsellText(
 
   // 5-hour session limit warning
   if (rateLimitType === 'five_hour') {
-    // Teams/Enterprise with overages disabled: prompt to request extra usage
+    // Teams/Enterprise with overages disabled: prompt to request usage credits
     // Only show if overage provisioning is allowed for this org type (e.g., not AWS marketplace)
     if (subscriptionType === 'team' || subscriptionType === 'enterprise') {
       if (!hasExtraUsageEnabled && isOverageProvisioningAllowed()) {

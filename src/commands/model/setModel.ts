@@ -134,7 +134,7 @@ function applyModel(
   }
 
   if (wasFastModeToggledOn === false) {
-    // Fast mode was toggled off, show suffix after extra usage billing
+    // Fast mode was toggled off, show suffix after the usage credits one
     message += ` · Fast mode OFF`
   }
 

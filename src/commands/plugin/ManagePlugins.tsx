@@ -1274,7 +1274,6 @@ export function ManagePlugins({
               ? 'Updated'
               : 'Uninstalled'
 
-      // Single-line warning — notification timeout is ~8s, multi-line would scroll off.
       // The persistent record is in the Errors tab (dependency-unsatisfied after reload).
       const depWarn =
         reverseDependents && reverseDependents.length > 0

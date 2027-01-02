@@ -334,7 +334,8 @@ export async function* withRetry<T>(
             getAuthTokenSource().source !== 'apiKeyHelper' &&
             !isRemoteAuthError(lastError)
           ) {
-            // The host holds the credential, so the same request would fail again
+            // Host-managed first-party credentials (no WIF, no apiKeyHelper): fail
+            // without another attempt
             logFeatureBad(
               'api_request',
               'api_request_host_managed_auth_fail',

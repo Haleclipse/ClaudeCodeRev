@@ -160,8 +160,8 @@ export function createSkillChangeDetector(
         pollInterval,
       },
       // Ignore special file types (sockets, FIFOs, devices) - they cannot be watched
-      // and will error with EOPNOTSUPP on macOS. Only allow regular files,
-      // directories and symlinks.
+      // and will error with EOPNOTSUPP on macOS. Only .md files, directories and
+      // symlinks are watched.
       ignored: (path, stats) => {
         if (
           stats &&
@@ -172,7 +172,7 @@ export function createSkillChangeDetector(
           return true
         // Ignore .git directories
         if (path.split(/[/\\]/).some(dir => dir === '.git')) return true
-        // Skills are markdown files; other files need no watch
+        // Of regular files, only .md files are watched
         if (stats?.isFile()) return !path.endsWith('.md')
         return false
       },

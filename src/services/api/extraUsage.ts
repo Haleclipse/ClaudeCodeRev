@@ -1,6 +1,6 @@
 /**
- * Extra usage and prepaid credit endpoints of the claude.ai organization,
- * used by the /extra-usage dialog. Each request has a mock branch.
+ * Usage credit and prepaid credit endpoints of the claude.ai organization,
+ * used by the /usage-credits dialog. Each request has a mock branch.
  */
 
 import { logForDebugging } from '../../utils/debug.js'

@@ -1320,7 +1320,8 @@ export async function runHeadless(
   if (feature('EXTRACT_MEMORIES') && isExtractModeActive()) {
     await extractMemoriesModule!.drainPendingExtraction()
   }
-  // Let asyncRewake hooks finish, so their wake-ups and metrics are not lost
+  // Wait (up to ASYNC_REWAKE_FLUSH_TIMEOUT_MS) for asyncRewake hooks still
+  // running; their metrics are reported when they end
   await flushPendingAsyncRewakeHooks()
 
   const transportClosedPermanently =
@@ -2593,7 +2594,7 @@ function runHeadlessStreaming(
     try {
       let command: QueuedCommand | undefined
       let waitingForAgents = false
-      // MCP pre-wait runs once per run(), before the first command
+      // The MCP pre-wait is awaited once per run(), before the first command
       let isFirstCommand = true
 
       // An orphaned permission response goes before anything else queued
@@ -2676,7 +2677,8 @@ function runHeadlessStreaming(
             isFirstCommand = false
             headlessProfilerCheckpoint('before_mcp_prewait')
             const prewaitStartedAt = performance.now()
-            // Wait again only for clients added since the early pre-wait
+            // Clients were added since the early pre-wait: wait again, for every
+            // client still pending. Its event is skipped if the early one covered any.
             if (getAppState().mcp.clients.length > mcpClientCountAtStart) {
               await waitForPendingMcpBeforeFirstCommand(
                 getAppState,

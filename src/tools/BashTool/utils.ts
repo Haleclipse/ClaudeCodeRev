@@ -71,7 +71,8 @@ export function parseDataUri(
 
 /**
  * Build an image tool_result block from shell stdout containing a data URI.
- * Returns null if parse fails so callers can fall through to text handling.
+ * Returns null if parse fails or the bytes are not a known image format, so
+ * callers can fall through to text handling.
  */
 export function buildImageToolResult(
   stdout: string,

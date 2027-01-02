@@ -2971,8 +2971,9 @@ async function* queryModel(
           return
         }
 
-        // If the stream was aborted by our idle timeout watchdog, fall back to
-        // non-streaming retry rather than treating it as a completed stream.
+        // If the stream was aborted by our idle timeout watchdog, throw so the
+        // catch below retries (streaming once if nothing had arrived, else
+        // non-streaming) rather than treating it as a completed stream.
         if (streamIdleAborted) {
           // Instrumentation: proves the for-await exited after the watchdog fired
           // (vs. hung forever). exit_delay_ms measures abort propagation latency:

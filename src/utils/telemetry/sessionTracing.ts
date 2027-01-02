@@ -967,7 +967,8 @@ export function getSpanTraceparent(span: Span): string | undefined {
 
 /**
  * W3C traceparent for the innermost active span (tool execution, tool, then
- * interaction) — injected into subprocess environments as TRACEPARENT.
+ * interaction) — injected into subprocess environments as TRACEPARENT, and into
+ * MCP requests as the traceparent header.
  */
 export function getTraceparent(): string | undefined {
   if (!isAnyTracingEnabled()) return undefined

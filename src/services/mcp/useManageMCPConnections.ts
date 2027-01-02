@@ -109,7 +109,7 @@ const MAX_BACKOFF_MS = 30000
 const MAX_INITIAL_CONNECT_RETRIES = 3
 
 /**
- * Create a unique key for a plugin error to enable deduplication
+ * Create a unique key for a plugin error or warning to enable deduplication
  */
 function getErrorKey(error: PluginError | PluginWarning): string {
   const plugin = 'plugin' in error ? error.plugin : 'no-plugin'

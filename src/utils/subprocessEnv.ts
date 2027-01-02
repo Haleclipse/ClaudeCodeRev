@@ -279,6 +279,8 @@ export function enforceScriptCaps(command: string): void {
  *
  * The parent claude process keeps these vars (needed for API calls, lazy
  * credential reads). Only child processes (bash, shell snapshot, MCP stdio, LSP, hooks) are scrubbed.
+ * Command hooks of credentialed official plugins get Anthropic credentials
+ * written back afterwards (getAnthropicCredentialsForOfficialPluginHook).
  *
  * GITHUB_TOKEN / GH_TOKEN are intentionally NOT scrubbed — wrapper scripts
  * (gh.sh) need them to call the GitHub API. That token is job-scoped and

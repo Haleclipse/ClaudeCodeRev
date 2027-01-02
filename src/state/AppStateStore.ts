@@ -271,8 +271,7 @@ export type AppState = DeepImmutable<{
     queue: Notification[]
   }
   autoUpdaterResult: AutoUpdaterResult | null
-  // Reset along with the conversation; no reader or writer of entries is
-  // visible.
+  // Reset along with the conversation; no writer of entries is visible.
   frameUrls: Record<string, string>
   // Reset along with the conversation.
   frameBannerHidden: boolean

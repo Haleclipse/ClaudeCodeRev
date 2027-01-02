@@ -314,9 +314,8 @@ function StatusLineInner({
   const setAppState = useSetAppState()
   const settings = useSettings()
   const { addNotification } = useNotifications()
-  // AppState-sourced model — same source as API requests. getMainLoopModel()
-  // re-reads settings.json on every call, so another session's /model write
-  // would leak into this session's statusline (anthropics/claude-code#37596).
+  // AppState-sourced model — same source as API requests
+  // (anthropics/claude-code#37596).
   const mainLoopModel = useMainLoopModel()
   const fastMode = useAppState(s => s.fastMode ?? false)
   const effortValue = useAppState(s => s.effortValue)

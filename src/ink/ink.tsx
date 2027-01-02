@@ -258,7 +258,7 @@ export default class Ink {
   // previous frame. A change in the signature makes the frame contaminated
   // (the overlay cells written last frame no longer match).
   private prevOverlaySig = ''
-  // Set by handleResize: prepend ERASE_SCREEN to the next onRender's patches
+  // Set by syncTerminalSize: prepend ERASE_SCREEN to the next onRender's patches
   // INSIDE the BSU/ESU block so clear+paint is atomic. Writing ERASE_SCREEN
   // synchronously in handleResize would leave the screen blank for the ~80ms
   // render() takes; deferring into the atomic block means old content stays
@@ -481,12 +481,6 @@ export default class Ink {
     this.nativeCursorVisible = this.accessibilityMode
   }
 
-  // NOT debounced. A debounce opens a window where stdout.columns is NEW
-  // but this.terminalColumns/Yoga are OLD — any scheduleRender during that
-  // window (spinner, clock) makes log-update detect a width change and
-  // clear the screen, then the debounce fires and clears again (double
-  // blank→paint flicker). useVirtualScroll's height scaling already bounds
-  // the per-resize cost; synchronous handling keeps dimensions consistent.
   private hasStaleTerminalSize(): boolean {
     return (
       (this.options.stdout.columns || 80) !== this.terminalColumns ||
@@ -516,7 +510,7 @@ export default class Ink {
     // buffer clear even when already in alt — that's the blank flicker.
     // Self-healing re-entry (if something kicked us out of alt) is handled
     // by handleResume (SIGCONT); resize itself doesn't exit alt-screen. Do NOT
-    // write ERASE_SCREEN: render() below can take ~80ms; erasing first leaves
+    // write ERASE_SCREEN: render() after this can take ~80ms; erasing first leaves
     // the screen blank that whole time.
     if (this.altScreenActive && !this.isPaused && this.options.stdout.isTTY) {
       if (this.altScreenMouseTracking) {
@@ -528,6 +522,12 @@ export default class Ink {
     return true
   }
 
+  // NOT debounced. A debounce opens a window where stdout.columns is NEW
+  // but this.terminalColumns/Yoga are OLD — any scheduleRender during that
+  // window (spinner, clock) makes log-update detect a width change and
+  // clear the screen, then the debounce fires and clears again (double
+  // blank→paint flicker). useVirtualScroll's height scaling already bounds
+  // the per-resize cost; synchronous handling keeps dimensions consistent.
   private handleResize = () => {
     if (!this.syncTerminalSize()) {
       return
@@ -882,7 +882,7 @@ export default class Ink {
     }
 
     // Alt-screen: anchor the physical cursor to (0,0) before every diff.
-    // All cursor moves in log-update are RELATIVE to prev.cursor; if tmux
+    // Row moves in log-update are RELATIVE to prev.cursor; if tmux
     // (or any emulator) perturbs the physical cursor out-of-band (status
     // bar refresh, pane redraw, Cmd+K wipe), the relative moves drift and
     // content creeps up 1 row/frame. CSI H resets the physical cursor;

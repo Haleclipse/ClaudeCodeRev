@@ -624,7 +624,6 @@ import {
   getAutoRunCommand,
   type AutoRunIssueReason,
 } from '../utils/autoRunIssue.js'
-// Side-effect import; no visible usage.
 import type { HookProgress } from '../types/hooks.js'
 import { TungstenLiveMonitor } from '../tools/TungstenTool/TungstenLiveMonitor.js'
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -4039,7 +4038,8 @@ export function REPL({
           : null
         // Skip synthetic breadcrumbs — slash-command output, prompt-skill
         // expansions (/commit → <command-message>), local-command headers
-        // (/help → <command-name>), and bash-mode (!cmd → <bash-input>).
+        // (/help → <command-name>), bash-mode (!cmd → <bash-input>) and task
+        // notifications (→ <task-notification>).
         // None of these are the user's topic; wait for real prose.
         if (text && !isCommandBreadcrumbText(text)) {
           haikuTitleAttemptedRef.current = true

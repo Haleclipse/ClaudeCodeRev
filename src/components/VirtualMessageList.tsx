@@ -1071,7 +1071,7 @@ type SiblingKeyCache = {
   uuids: string[]
   seen: Map<string, number>
   itemKey: (msg: RenderableMessage) => string
-  /** Duplicate keys already reported */
+  /** Duplicate keys met so far; none is reported again */
   loggedDups: Set<string>
 }
 
@@ -1095,9 +1095,10 @@ function describeMessageType(msg: RenderableMessage): string {
 }
 
 // Duplicate keys are renamed `${key}#n` so every item stays a distinct
-// sibling; each duplicated key is reported via logError once, the first few
-// met in a pass. While itemKey is unchanged and the cached uuids are still a prefix of
-// messages, only the appended tail is keyed; otherwise all keys are rebuilt.
+// sibling; a duplicated key is reported via logError at most once, and only the
+// first three newly met in a pass. While itemKey is unchanged and the cached
+// uuids are still a prefix of messages, only the appended tail is keyed;
+// otherwise all keys are rebuilt.
 function computeSiblingKeys(
   messages: RenderableMessage[],
   itemKey: (msg: RenderableMessage) => string,

@@ -570,9 +570,10 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
 }
 
 /**
- * hasPermissionsToUseTool with two more arguments: a value handed on to the
- * inner check, which does not read it, and the setter that shows the
- * classifier's progress (absent where nothing renders it).
+ * hasPermissionsToUseTool with two more arguments: useCanUseTool's
+ * addNotification (undefined from the other callers), handed on to the inner
+ * check, which does not read it, and the setter that shows the classifier's
+ * progress (absent where nothing renders it).
  */
 export const hasPermissionsToUseToolWithSink = async (
   tool: Parameters<CanUseToolFn>[0],
