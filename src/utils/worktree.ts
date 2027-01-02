@@ -46,10 +46,10 @@ import {
   getDefaultBranch,
   gitExe,
 } from './git.js'
+import { hasWorktreeCreateHook } from './hooks/hasWorktreeCreateHook.js'
 import {
   executeWorktreeCreateHook,
   executeWorktreeRemoveHook,
-  hasWorktreeCreateHook,
 } from './hooks.js'
 import { containsPathTraversal } from './path.js'
 import { getPlatform } from './platform.js'

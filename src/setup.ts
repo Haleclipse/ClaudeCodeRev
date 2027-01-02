@@ -44,11 +44,11 @@ import {
   isLinkedWorktree,
 } from './utils/git.js'
 import { initializeFileChangedWatcher } from './utils/hooks/fileChangedWatcher.js'
+import { hasWorktreeCreateHook } from './utils/hooks/hasWorktreeCreateHook.js'
 import {
   captureHooksConfigSnapshot,
   updateHooksConfigSnapshot,
 } from './utils/hooks/hooksConfigSnapshot.js'
-import { hasWorktreeCreateHook } from './utils/hooks.js'
 import { checkAndRestoreITerm2Backup } from './utils/iTermBackup.js'
 import { logError } from './utils/log.js'
 import { lockCurrentVersion } from './utils/nativeInstaller/index.js'

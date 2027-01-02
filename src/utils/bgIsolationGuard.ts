@@ -7,6 +7,7 @@ import { sep } from 'path'
 import { ENTER_WORKTREE_TOOL_NAME } from '../tools/EnterWorktreeTool/constants.js'
 import { getCwd } from './cwd.js'
 import { findGitRoot, isLinkedWorktree } from './git.js'
+import { hasWorktreeCreateHook } from './hooks/hasWorktreeCreateHook.js'
 import { getInitialSettings } from './settings/settings.js'
 import { getCurrentWorktreeSession } from './worktreeSession.js'
 
@@ -23,9 +24,9 @@ export function getBgIsolationMode(): 'worktree' | 'none' | undefined {
 /**
  * Why `filePath` (already expanded) may not be edited, or null when it may.
  * Once the session is in a worktree only the pre-worktree directory is
- * off limits; before that, a git checkout at the working directory is,
- * unless it is a linked worktree (its canonical root differs) or the isolation
- * mode is `none`.
+ * off limits; before that, a git checkout at the working directory is (or any
+ * directory when a WorktreeCreate hook is configured), unless it is a linked
+ * worktree (its canonical root differs) or the isolation mode is `none`.
  */
 export function checkBgIsolation(
   filePath: string,
@@ -44,7 +45,9 @@ export function checkBgIsolation(
     if (getBgIsolationMode() === 'none') return null
     const cwd = getCwd()
     if (!filePath.startsWith(cwd + sep)) return null
-    if (!findGitRoot(cwd) || isLinkedWorktree(cwd)) return null
+    // Outside git, a configured WorktreeCreate hook can still isolate
+    if (!findGitRoot(cwd) && !hasWorktreeCreateHook()) return null
+    if (isLinkedWorktree(cwd)) return null
     return `This background session hasn't isolated its changes yet. Call ${ENTER_WORKTREE_TOOL_NAME} first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path. (To disable this guard for this repo, set \`"worktree": {"bgIsolation": "none"}\` in .claude/settings.json.)`
   }
   return null
