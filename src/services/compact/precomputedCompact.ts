@@ -31,6 +31,7 @@ import {
 } from './autoCompact.js'
 import type { CompactionResult } from './compact.js'
 import {
+  type GroupedSummaryFailureReason,
   type GroupedSummaryResult,
   summarizeGroupsForReactiveCompact,
 } from './compactGroupSummary.js'
@@ -52,7 +53,23 @@ type ReadyEntry = EntryBase & {
   result: GroupedSummary
   readyDurationMs: number
 }
-type PrecomputeEntry = PendingEntry | ReadyEntry
+type FailedEntry = EntryBase & {
+  status: 'failed'
+  failure: PrecomputeFailure
+  readyDurationMs?: never
+}
+type PrecomputeEntry = PendingEntry | ReadyEntry | FailedEntry
+
+/** Why a background run produced no summary */
+export type PrecomputeFailure = {
+  reason: GroupedSummaryFailureReason
+  /** 'timeout' or 'api_error' for an 'error' reason, else the reason */
+  cause: Exclude<GroupedSummaryFailureReason, 'error'> | 'timeout' | 'api_error'
+  attempts: number
+  status: number | undefined
+  detail: string | undefined
+  durationMs: number
+}
 
 /** A finished precomputed summary, ready to be applied */
 export type PrecomputedSwap = {
@@ -67,10 +84,43 @@ export type PrecomputedSwap = {
   borrowed: boolean
 }
 
+/** What became of the precompute when the prompt was rejected */
+export type PrecomputeOutcome =
+  | { kind: 'applied'; swap: PrecomputedSwap }
+  | {
+      kind: 'failed'
+      failure: PrecomputeFailure
+      statusAtPTL: PrecomputeEntry['status']
+    }
+  | { kind: 'aborted' }
+  | { kind: 'none' }
+
 // One entry per agent, 'main' for the main thread
 const precomputes = new Map<string, PrecomputeEntry>()
 // Background runs started for each of those keys; cleared when a subagent exits
 const precomputeAttemptCounts = new Map<string, number>()
+
+type GroupedSummaryFailure = Extract<GroupedSummaryResult, { ok: false }>
+
+function describePrecomputeFailure(
+  summary: GroupedSummaryFailure,
+  durationMs: number,
+): PrecomputeFailure {
+  const cause =
+    summary.reason === 'error'
+      ? summary.isTimeout
+        ? 'timeout'
+        : 'api_error'
+      : summary.reason
+  return {
+    reason: summary.reason,
+    cause,
+    attempts: summary.attempts,
+    status: summary.status,
+    detail: summary.detail,
+    durationMs,
+  }
+}
 
 function precomputeKey(agentId: string | undefined): string {
   return agentId ?? 'main'
@@ -136,7 +186,8 @@ export function startPrecompute(params: {
   const key = precomputeKey(toolUseContext.agentId)
   if (!isPrecomputedCompactEnabled()) return false
   if (isPrecomputeSkippedSource(querySource)) return false
-  if (precomputes.has(key)) return false
+  const existing = precomputes.get(key)
+  if (existing !== undefined && existing.status !== 'failed') return false
   const lastUuid = messages.at(-1)?.uuid
   if (lastUuid === undefined) return false
   const abortController = new AbortController()
@@ -187,6 +238,8 @@ export function startPrecompute(params: {
       attempts: 0,
       totalGroups: 0,
       detail: errorMessage(error),
+      status: undefined,
+      isTimeout: false,
     }))
     const durationMs = Math.round(performance.now() - startedAt)
     logForDebugging(
@@ -199,9 +252,16 @@ export function startPrecompute(params: {
         typeof abortController.signal.reason === 'string'
           ? abortController.signal.reason
           : undefined
+      const failure = describePrecomputeFailure(
+        summary as GroupedSummaryFailure,
+        durationMs,
+      )
       logEvent('tengu_precomputed_compact_failed', {
         reason:
           summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        cause:
+          failure.cause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        status: failure.status,
         durationMs,
         querySource: querySourceForEvent,
         preCompactTokens,
@@ -219,7 +279,11 @@ export function startPrecompute(params: {
           `compact_precomputed_${summary.reason}`,
         )
       }
-      updatePendingPrecompute(key, abortController, null)
+      updatePendingPrecompute(key, abortController, entry => ({
+        ...entry,
+        status: 'failed',
+        failure,
+      }))
       return
     }
     logEvent('tengu_precomputed_compact_ready', {
@@ -280,14 +344,24 @@ function getPrecompute(
   return precomputes.get(precomputeKey(agentId))
 }
 
+type ConsumedPrecompute =
+  | {
+      kind: 'ready'
+      ready: ReadyEntry
+      statusAtPTL: PrecomputeEntry['status']
+    }
+  | {
+      kind: 'failed'
+      failure: PrecomputeFailure
+      statusAtPTL: PrecomputeEntry['status']
+    }
+  | { kind: 'turn_aborted'; statusAtPTL: PrecomputeEntry['status'] }
+
 // Like consumePrecompute (below), for another agent's entry, which stays in place
 async function borrowPrecompute(
   key: string,
   signal: AbortSignal,
-): Promise<{
-  ready: ReadyEntry
-  statusAtPTL: PrecomputeEntry['status']
-} | null> {
+): Promise<Exclude<ConsumedPrecompute, { kind: 'failed' }> | null> {
   const entry = precomputes.get(key)
   if (entry === undefined || signal.aborted) return null
   const statusAtPTL = entry.status
@@ -303,14 +377,16 @@ async function borrowPrecompute(
       logForDebugging(
         `precomputed compact: turn aborted while borrowing (${key}) — leaving entry`,
       )
-      return null
+      return { kind: 'turn_aborted', statusAtPTL }
     }
   }
   const current = precomputes.get(key)
   logForDebugging(
     `precomputed compact: borrowed (${key}, ${current?.status ?? 'gone'})`,
   )
-  return current?.status === 'ready' ? { ready: current, statusAtPTL } : null
+  return current?.status === 'ready'
+    ? { kind: 'ready', ready: current, statusAtPTL }
+    : null
 }
 
 // Takes the entry out, first waiting for a running summary. An abort of the
@@ -318,10 +394,7 @@ async function borrowPrecompute(
 async function consumePrecompute(
   agentId: string | undefined,
   signal: AbortSignal,
-): Promise<{
-  ready: ReadyEntry
-  statusAtPTL: PrecomputeEntry['status']
-} | null> {
+): Promise<ConsumedPrecompute | null> {
   const key = precomputeKey(agentId)
   const entry = precomputes.get(key)
   if (entry === undefined || signal.aborted) return null
@@ -338,7 +411,7 @@ async function consumePrecompute(
       logForDebugging(
         `precomputed compact: turn aborted while awaiting (${key}) — leaving entry`,
       )
-      return null
+      return { kind: 'turn_aborted', statusAtPTL }
     }
   }
   const current = precomputes.get(key)
@@ -346,14 +419,23 @@ async function consumePrecompute(
   logForDebugging(
     `precomputed compact: consumed (${key}, ${current?.status ?? 'gone'})`,
   )
-  return current?.status === 'ready' ? { ready: current, statusAtPTL } : null
+  switch (current?.status) {
+    case 'ready':
+      return { kind: 'ready', ready: current, statusAtPTL }
+    case 'failed':
+      return { kind: 'failed', failure: current.failure, statusAtPTL }
+    case 'pending':
+    case undefined:
+      return null
+  }
 }
 
 /**
  * Called after a withheld prompt-too-long: hands over the precomputed summary
- * if there is one. emittedEarlyCompactStart tells the caller that
- * compact_start was already sent while waiting. With borrowFrom, the summary
- * precomputed under that key is tried first, then the agent's own.
+ * if there is one, and reports what became of it. emittedEarlyCompactStart
+ * tells the caller that compact_start was already sent while waiting. With
+ * borrowFrom, the summary precomputed under that key is tried first, then the
+ * agent's own.
  */
 export async function takePrecomputedSwap(params: {
   toolUseContext: ToolUseContext
@@ -364,17 +446,64 @@ export async function takePrecomputedSwap(params: {
   borrowFrom?: string
   querySource?: QuerySource
 }): Promise<{
+  outcome: PrecomputeOutcome
   swap: PrecomputedSwap | undefined
   emittedEarlyCompactStart: boolean
 }> {
   const { toolUseContext, messages, ptlDetectedAt, borrowFrom, querySource } =
     params
+  const querySourceForEvent = normalizeQuerySourceForTelemetry(
+    querySource,
+  ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  // Reports the outcome and gives the caller its result
+  const settle = (
+    outcome: PrecomputeOutcome,
+    emittedEarlyCompactStart: boolean,
+  ) => {
+    const waitedMs = Math.round(performance.now() - ptlDetectedAt)
+    const statusAtPTL =
+      outcome.kind === 'applied'
+        ? outcome.swap.statusAtPTL
+        : outcome.kind === 'failed'
+          ? outcome.statusAtPTL
+          : undefined
+    logEvent('tengu_precomputed_compact_consumed', {
+      kind: outcome.kind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      querySource: querySourceForEvent,
+      waitedMs,
+      statusAtPTL:
+        statusAtPTL as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...(outcome.kind === 'applied' && {
+        borrowed: outcome.swap.borrowed,
+        precomputeTotalMs: Math.round(outcome.swap.totalMs),
+      }),
+      ...(outcome.kind === 'failed' && {
+        failureReason:
+          outcome.failure.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        failureCause:
+          outcome.failure.cause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        failureStatus: outcome.failure.status,
+        failureAttempts: outcome.failure.attempts,
+        failureDurationMs: outcome.failure.durationMs,
+      }),
+    })
+    return {
+      outcome,
+      swap: outcome.kind === 'applied' ? outcome.swap : undefined,
+      emittedEarlyCompactStart,
+    }
+  }
   const eligible =
     params.isWithheld413 &&
     !params.hasAttemptedReactiveCompact &&
+    !isPrecomputeSkippedSource(querySource) &&
     isPrecomputedCompactEnabled()
   if (!eligible) {
-    return { swap: undefined, emittedEarlyCompactStart: false }
+    return {
+      outcome: { kind: 'none' },
+      swap: undefined,
+      emittedEarlyCompactStart: false,
+    }
   }
   const signal = toolUseContext.abortController.signal
   const isPending =
@@ -392,15 +521,26 @@ export async function takePrecomputedSwap(params: {
       status: 'compacting',
     })
   }
-  let consumed: Awaited<ReturnType<typeof consumePrecompute>> = null
+  let consumed: ConsumedPrecompute | null = null
   let borrowed = false
   if (borrowFrom !== undefined) {
     consumed = await borrowPrecompute(borrowFrom, signal)
     borrowed = consumed !== null
   }
   consumed ??= await consumePrecompute(toolUseContext.agentId, signal)
-  if (!consumed) {
-    return { swap: undefined, emittedEarlyCompactStart: isPending }
+  if (consumed === null) return settle({ kind: 'none' }, isPending)
+  if (consumed.kind === 'turn_aborted') {
+    return settle({ kind: 'aborted' }, isPending)
+  }
+  if (consumed.kind === 'failed') {
+    return settle(
+      {
+        kind: 'failed',
+        failure: consumed.failure,
+        statusAtPTL: consumed.statusAtPTL,
+      },
+      isPending,
+    )
   }
   const messagesSince = messagesAfter(
     messages,
@@ -409,9 +549,7 @@ export async function takePrecomputedSwap(params: {
   if (messagesSince === null) {
     if (borrowed) {
       logEvent('tengu_precompute_borrow_boundary_miss', {
-        querySource: normalizeQuerySourceForTelemetry(
-          querySource,
-        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        querySource: querySourceForEvent,
       })
     } else {
       logPrecomputeDiscarded(
@@ -420,20 +558,24 @@ export async function takePrecomputedSwap(params: {
         querySource,
       )
     }
-    return { swap: undefined, emittedEarlyCompactStart: isPending }
+    return settle({ kind: 'none' }, isPending)
   }
-  return {
-    swap: {
-      compactResult: consumed.ready.result,
-      preCompactHookDisplay: consumed.ready.preCompactHookDisplay,
-      messagesSince,
-      statusAtPTL: consumed.statusAtPTL,
-      leadMs: ptlDetectedAt - consumed.ready.startedAt,
-      totalMs: consumed.ready.readyDurationMs,
-      borrowed,
+  const statusAtPTL = consumed.statusAtPTL === 'pending' ? 'pending' : 'ready'
+  return settle(
+    {
+      kind: 'applied',
+      swap: {
+        compactResult: consumed.ready.result,
+        preCompactHookDisplay: consumed.ready.preCompactHookDisplay,
+        messagesSince,
+        statusAtPTL,
+        leadMs: ptlDetectedAt - consumed.ready.startedAt,
+        totalMs: consumed.ready.readyDurationMs,
+        borrowed,
+      },
     },
-    emittedEarlyCompactStart: isPending,
-  }
+    isPending,
+  )
 }
 
 // What came after the message the summary was started at, without progress

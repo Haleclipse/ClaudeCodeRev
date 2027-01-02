@@ -31,6 +31,7 @@ import {
 } from '../analytics/index.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
 import {
+  API_TIMEOUT_ERROR_MESSAGE,
   getPromptTooLongTokenGap,
   isMediaSizeErrorMessage,
   isPromptTooLongMessage,
@@ -51,7 +52,14 @@ type SummarizeResult =
       totalUsage: ForkedAgentResult['totalUsage']
       messages: UserMessage[]
     }
-  | { ok: false; reason: 'error'; detail: string }
+  | {
+      ok: false
+      reason: 'error'
+      detail: string
+      /** HTTP status of an API error reply */
+      status: number | undefined
+      isTimeout: boolean
+    }
   | { ok: false; reason: 'aborted' }
   | { ok: false; reason: 'prompt_too_long'; tokenGap: number | undefined }
   | { ok: false; reason: 'media_too_large' }
@@ -82,6 +90,8 @@ export type GroupedSummaryResult =
       attempts: number
       totalGroups: number
       detail?: string
+      status?: number
+      isTimeout?: boolean
     }
 
 type StepPlan = {
@@ -124,7 +134,13 @@ async function summarizeMessages(
     })
   } catch (error) {
     logError(error)
-    return { ok: false, reason: 'error', detail: errorMessage(error) }
+    return {
+      ok: false,
+      reason: 'error',
+      detail: errorMessage(error),
+      status: undefined,
+      isTimeout: false,
+    }
   }
 
   if (cacheSafeParams.toolUseContext.abortController.signal.aborted) {
@@ -142,6 +158,8 @@ async function summarizeMessages(
       ok: false,
       reason: 'error',
       detail: 'no assistant message in summarization response',
+      status: undefined,
+      isTimeout: false,
     }
   }
   if (isPromptTooLongMessage(assistantMsg)) {
@@ -160,7 +178,13 @@ async function summarizeMessages(
       `Reactive compact: summarization returned API error: ${detail}`,
       { level: 'error' },
     )
-    return { ok: false, reason: 'error', detail }
+    return {
+      ok: false,
+      reason: 'error',
+      detail,
+      status: assistantMsg.apiErrorStatus,
+      isTimeout: detail === API_TIMEOUT_ERROR_MESSAGE,
+    }
   }
 
   const summaryText = getAssistantMessageText(assistantMsg)
@@ -172,6 +196,8 @@ async function summarizeMessages(
       ok: false,
       reason: 'error',
       detail: 'summarization produced empty response',
+      status: undefined,
+      isTimeout: false,
     }
   }
 
@@ -354,6 +380,8 @@ export async function summarizeGroupsForReactiveCompact(
           attempts: attempt,
           totalGroups,
           detail: summary.detail,
+          status: summary.status,
+          isTimeout: summary.isTimeout,
         }
       case 'media_too_large':
         if (!strippedMedia) {

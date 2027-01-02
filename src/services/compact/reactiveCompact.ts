@@ -97,7 +97,11 @@ import {
 } from './compactGroupSummary.js'
 import { suppressCompactWarning } from './compactWarningState.js'
 import { runPostCompactCleanup } from './postCompactCleanup.js'
-import type { PrecomputedSwap } from './precomputedCompact.js'
+import type {
+  PrecomputedSwap,
+  PrecomputeFailure,
+  PrecomputeOutcome,
+} from './precomputedCompact.js'
 
 type GroupedSummary = Extract<GroupedSummaryResult, { ok: true }>['result']
 
@@ -158,6 +162,8 @@ export async function tryReactiveCompact(params: {
   messages: Message[]
   cacheSafeParams: CacheSafeParams
   precomputed?: PrecomputedSwap
+  /** What became of the precompute, for telemetry */
+  precomputeOutcome?: PrecomputeOutcome
   /** When the query loop started on the rejection (performance.now()) */
   userWaitStartedAt?: number
   /** Tokens over the limit, from the rejection; seeds the first split */
@@ -170,8 +176,14 @@ export async function tryReactiveCompact(params: {
     messages,
     cacheSafeParams,
     precomputed,
+    precomputeOutcome,
     initialTokenGap,
   } = params
+  const precomputedKind = precomputeOutcome?.kind
+  const precomputedFailureCause =
+    precomputeOutcome?.kind === 'failed'
+      ? precomputeOutcome.failure.cause
+      : undefined
   const shouldAttempt =
     !hasAttempted &&
     querySource !== 'compact' &&
@@ -194,6 +206,10 @@ export async function tryReactiveCompact(params: {
       querySource,
     ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     precomputed: precomputed !== undefined,
+    precomputedKind:
+      precomputedKind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    precomputedFailureCause:
+      precomputedFailureCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 
   void logPermissionContextForAnts(
@@ -263,6 +279,8 @@ export async function tryReactiveCompact(params: {
               userWaitStartedAt: startTime,
               querySource,
               initialTokenGap,
+              precomputedKind,
+              precomputedFailureCause,
             }),
         }
       })()
@@ -355,6 +373,8 @@ export async function summarizeForReactiveCompact(
     userWaitStartedAt?: number
     querySource?: QuerySource
     initialTokenGap?: number
+    precomputedKind?: PrecomputeOutcome['kind']
+    precomputedFailureCause?: PrecomputeFailure['cause']
   },
 ): Promise<ReactiveCompactOutcome> {
   const preCompactTokens = tokenCountWithEstimation(messages)
@@ -390,6 +410,10 @@ export async function summarizeForReactiveCompact(
       attempts: summary.attempts,
       totalGroups: summary.totalGroups,
       durationMs: Math.round(performance.now() - startTime),
+      precomputedKind:
+        options?.precomputedKind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      precomputedFailureCause:
+        options?.precomputedFailureCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     if (summary.reason === 'aborted') {
       logFeatureSad('compact_reactive', `compact_reactive_${summary.reason}`)
