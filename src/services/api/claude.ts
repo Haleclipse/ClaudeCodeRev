@@ -26,10 +26,7 @@ import {
   getAPIProviderForStatsig,
   isFirstPartyAnthropicBaseUrl,
 } from 'src/utils/model/providers.js'
-import {
-  getAttributionHeader,
-  getCLISyspromptPrefix,
-} from '../../constants/system.js'
+import { getCLISyspromptPrefix } from '../../constants/system.js'
 import {
   getEmptyToolPermissionContext,
   type QueryChainTracking,
@@ -64,6 +61,7 @@ import {
   getMergedBetas,
   getModelBetas,
 } from '../../utils/betas.js'
+import { getAttributionHeader } from '../../utils/billingHeader.js'
 import { getOrCreateUserID } from '../../utils/config.js'
 import {
   getModelMaxOutputTokens,

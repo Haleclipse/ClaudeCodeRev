@@ -7,11 +7,12 @@ import {
   getAnthropicApiKey,
   getApiKeyFromApiKeyHelper,
   getClaudeAIOAuthTokens,
-  isClaudeAISubscriber,
+  isAnthropicAuthEnabled,
   refreshAndGetAwsCredentials,
   refreshGcpCredentialsIfNeeded,
   shouldUseWIFAuth,
 } from 'src/utils/auth.js'
+import { isClaudeAISubscriberAuth } from 'src/utils/billingHeader.js'
 import { isBgSession } from 'src/utils/concurrentSessions.js'
 import { getUserAgent } from 'src/utils/http.js'
 import {
@@ -171,7 +172,12 @@ export async function getAnthropicClient({
   await checkAndRefreshOAuthTokenIfNeeded()
   logForDebugging('[API:auth] OAuth token check complete')
 
-  if (!isClaudeAISubscriber() && !getGatewayAuth()) {
+  const oauthTokens = getClaudeAIOAuthTokens()
+  const isSubscriber = isClaudeAISubscriberAuth({
+    anthropicAuthEnabled: isAnthropicAuthEnabled(),
+    oauthScopes: oauthTokens?.scopes,
+  })
+  if (!isSubscriber && !getGatewayAuth()) {
     await configureApiKeyHeaders(defaultHeaders, getIsNonInteractiveSession())
   }
 
@@ -480,10 +486,8 @@ export async function getAnthropicClient({
   }
 
   const clientConfig: ConstructorParameters<typeof Anthropic>[0] = {
-    apiKey: isClaudeAISubscriber() ? null : resolvedApiKey,
-    authToken: isClaudeAISubscriber()
-      ? getClaudeAIOAuthTokens()?.accessToken
-      : undefined,
+    apiKey: isSubscriber ? null : resolvedApiKey,
+    authToken: isSubscriber ? oauthTokens?.accessToken : undefined,
     // Set baseURL from OAuth config when using staging OAuth
     ...(process.env.USER_TYPE === 'ant' &&
       isEnvTruthy(process.env.USE_STAGING_OAUTH) && {

@@ -10,10 +10,7 @@ import {
   toHeaderStrings,
 } from '../constants/betas.js'
 import type { QuerySource } from '../constants/querySource.js'
-import {
-  getAttributionHeader,
-  getCLISyspromptPrefix,
-} from '../constants/system.js'
+import { getCLISyspromptPrefix } from '../constants/system.js'
 import { logEvent } from '../services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/metadata.js'
 import { getAPIMetadata, should1hCacheTTL } from '../services/api/claude.js'
@@ -24,6 +21,7 @@ import {
   modelSupportsTemperature,
   shouldIncludeFirstPartyOnlyBetas,
 } from './betas.js'
+import { getAttributionHeader } from './billingHeader.js'
 import { computeFingerprint } from './fingerprint.js'
 import {
   getAnalyticsAttribution,
