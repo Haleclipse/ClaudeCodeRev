@@ -13,6 +13,8 @@ import { isLocalShellTask } from './guards.js'
 
 export function killTask(taskId: string, taskRegistry: TaskRegistry): void {
   let killed: { toolUseId?: string; description: string } | undefined
+  // Set when the termination event was already sent with the notification
+  let wasNotified = false
   taskRegistry.update(taskId, task => {
     if (task.status !== 'running' || !isLocalShellTask(task)) {
       return task
@@ -30,6 +32,7 @@ export function killTask(taskId: string, taskRegistry: TaskRegistry): void {
       clearTimeout(task.cleanupTimeoutId)
     }
 
+    wasNotified = task.notified
     killed = { toolUseId: task.toolUseId, description: task.description }
     return {
       ...task,
@@ -40,7 +43,7 @@ export function killTask(taskId: string, taskRegistry: TaskRegistry): void {
       endTime: Date.now(),
     }
   })
-  if (killed) {
+  if (killed && !wasNotified) {
     emitTaskTerminatedSdk(taskId, 'stopped', {
       toolUseId: killed.toolUseId,
       summary: killed.description,
