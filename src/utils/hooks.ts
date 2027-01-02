@@ -1736,6 +1736,27 @@ function isOfficialMarketplacePluginId(pluginId: string): boolean {
   return false
 }
 
+/**
+ * Build a map of {sanitizedPluginName: hookCount} from matched hooks.
+ * Only logs actual names for official marketplace plugins; others become 'third-party'.
+ */
+export function getPluginHookCounts(
+  hooks: MatchedHook[],
+): Record<string, number> | undefined {
+  const pluginHooks = hooks.filter(h => h.pluginId)
+  if (pluginHooks.length === 0) {
+    return undefined
+  }
+  const counts: Record<string, number> = {}
+  for (const h of pluginHooks) {
+    const key = isOfficialMarketplacePluginId(h.pluginId!)
+      ? h.pluginId!
+      : 'third-party'
+    counts[key] = (counts[key] || 0) + 1
+  }
+  return counts
+}
+
 /** True for official plugins whose name the tengu_amber_lattice list holds */
 function isCredentialedOfficialPlugin(pluginId: string): boolean {
   if (!isOfficialMarketplacePluginId(pluginId)) return false
@@ -1802,28 +1823,6 @@ export function emitHookMetrics(
     hook_event: hookEvent,
   })
 }
-
-/**
- * Build a map of {sanitizedPluginName: hookCount} from matched hooks.
- * Only logs actual names for official marketplace plugins; others become 'third-party'.
- */
-export function getPluginHookCounts(
-  hooks: MatchedHook[],
-): Record<string, number> | undefined {
-  const pluginHooks = hooks.filter(h => h.pluginId)
-  if (pluginHooks.length === 0) {
-    return undefined
-  }
-  const counts: Record<string, number> = {}
-  for (const h of pluginHooks) {
-    const key = isOfficialMarketplacePluginId(h.pluginId!)
-      ? h.pluginId!
-      : 'third-party'
-    counts[key] = (counts[key] || 0) + 1
-  }
-  return counts
-}
-
 
 /**
  * Build a map of {hookType: count} from matched hooks.

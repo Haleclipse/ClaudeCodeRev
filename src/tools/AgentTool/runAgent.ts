@@ -321,11 +321,11 @@ export async function* runAgent({
   cwd,
   description,
   name,
+  toolUseId,
   transcriptSubdir,
   onQueryProgress,
   isTeammate = false,
   resumePersistedCount,
-  toolUseId,
 }: {
   agentDefinition: AgentDefinition
   promptMessages: Message[]

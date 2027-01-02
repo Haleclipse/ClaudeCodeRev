@@ -3,6 +3,10 @@
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
 
+export function isBackgroundAgentsDisabled(): boolean {
+  return getBackgroundAgentsDisabledReason() !== null
+}
+
 /** Why background agents are turned off for this process, or null if they are not. */
 export function getBackgroundAgentsDisabledReason(): string | null {
   if (isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_AGENT_VIEW)) {
@@ -12,8 +16,4 @@ export function getBackgroundAgentsDisabledReason(): string | null {
     return "is disabled by the 'disableAgentView' setting"
   }
   return null
-}
-
-export function isBackgroundAgentsDisabled(): boolean {
-  return getBackgroundAgentsDisabledReason() !== null
 }

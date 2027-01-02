@@ -2327,8 +2327,8 @@ function walkString(
   // solo-placeholder strings; placeholders mixed with literal content
   // (`"prefix: $(cmd)"`) are safe — runtime value can't equal a bare path.
   let sawDynamicPlaceholder = false
-  let sawEmptyExpansion = false
   let sawLiteralContent = false
+  let sawEmptyExpansion = false
   for (const child of node.children) {
     if (!child) continue
     // Index gap between this child and the previous one = text no child

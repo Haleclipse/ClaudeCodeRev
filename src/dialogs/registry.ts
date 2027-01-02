@@ -130,14 +130,14 @@ if (workflowPermissionComponent) {
     React.createElement(Component, { payload, answer })
 }
 
-const PERMISSION_NOTIFICATION = 'Claude needs your permission'
-
 /** Where a dialog kind is shown; kinds not listed are shown inline. */
 export type DialogLayout = 'inline' | 'modal'
 
 export const DIALOG_LAYOUTS: Record<string, DialogLayout> = {
   [exitPlanModePermissionDialog.kind]: 'modal',
 }
+
+const PERMISSION_NOTIFICATION = 'Claude needs your permission'
 
 /**
  * The system notification sent when a dialog of a kind stays unanswered; kinds

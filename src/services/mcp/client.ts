@@ -350,6 +350,9 @@ const MAX_TIMER_DELAY_MS = 2147483647
  */
 const MAX_MCP_DESCRIPTION_LENGTH = 2048
 
+// The most tools/list pages that are followed
+const MAX_TOOLS_LIST_PAGES = 100
+
 /**
  * Gets the timeout for MCP tool calls in milliseconds.
  * Uses MCP_TOOL_TIMEOUT environment variable if set, otherwise defaults to ~27.8 hours.
@@ -688,9 +691,6 @@ function isSupportedImageMimeType(mimeType: string | undefined): boolean {
   const essence = textBefore(mimeType, ';').trim().toLowerCase()
   return IMAGE_MIME_TYPES.has(essence === 'image/jpg' ? 'image/jpeg' : essence)
 }
-
-// The most tools/list pages that are followed
-const MAX_TOOLS_LIST_PAGES = 100
 
 /**
  * Default timeout for individual MCP requests (auth, tool calls, etc.)
@@ -3306,7 +3306,8 @@ export async function transformResultContent(
           },
         ]
       } else if ('blob' in resource) {
-        if (isSupportedImageMimeType(resource.mimeType)) {
+        const isImage = isSupportedImageMimeType(resource.mimeType)
+        if (isImage) {
           // Resize and compress image blob, enforcing API dimension limits
           const { block } = await maybeResizeAndDownsampleImageBlock({
             data: resource.blob,

@@ -268,11 +268,11 @@ export function memoizeWithLRU<
   return memoized
 }
 
-// Entries a memoizeAsync cache keeps when the caller gives no maxSize
-const DEFAULT_MEMOIZE_ASYNC_MAX_SIZE = 128
-
 // Every cache made by memoizeAsync
 const memoizeAsyncCaches = new Set<Map<unknown, Promise<unknown>>>()
+
+// Entries a memoizeAsync cache keeps when the caller gives no maxSize
+const DEFAULT_MEMOIZE_ASYNC_MAX_SIZE = 128
 
 /**
  * Memoize an async function, caching the in-flight promise under the first

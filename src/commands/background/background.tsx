@@ -20,7 +20,6 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { useAppState } from '../../state/appStoreContext.js'
-import type { AppState } from '../../state/AppStateStore.js'
 import type {
   LocalJSXCommandCall,
   LocalJSXCommandOnDone,
@@ -203,10 +202,6 @@ export function deriveBackgroundSeed(
   }
 }
 
-function selectAdditionalWorkingDirectories(s: AppState) {
-  return s.toolPermissionContext.additionalWorkingDirectories
-}
-
 type Props = {
   onDone: LocalJSXCommandOnDone
   prompt: string
@@ -227,7 +222,7 @@ function BackgroundConfirm({
   const effort = useAppState(s => s.effortValue)
   const permissionMode = useAppState(s => s.toolPermissionContext.mode)
   const additionalWorkingDirectories = useAppState(
-    selectAdditionalWorkingDirectories,
+    s => s.toolPermissionContext.additionalWorkingDirectories,
   )
   const tasks = useAppState(s => s.tasks)
   const inflight = summarizeBackgroundWork(tasks)

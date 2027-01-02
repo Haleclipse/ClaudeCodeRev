@@ -12,6 +12,7 @@ import { getKairosActive, getUserMsgOptIn } from '../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { count } from '../utils/array.js'
+import { shouldExcludeDefaultTips } from '../services/tips/spinnerTipsOverride.js'
 import sample from 'lodash-es/sample.js'
 import {
   formatDuration,
@@ -19,7 +20,6 @@ import {
   formatSecondsShort,
 } from '../utils/format.js'
 import type { Theme } from 'src/utils/theme.js'
-import { shouldExcludeDefaultTips } from '../services/tips/spinnerTipsOverride.js'
 import { activityManager } from '../utils/activityManager.js'
 import { getSpinnerVerbs } from '../constants/spinnerVerbs.js'
 import { MessageResponse } from './MessageResponse.js'
@@ -655,23 +655,6 @@ export function Spinner(): React.ReactNode {
 }
 
 
-function findNextPendingTask(tasks: Task[] | undefined): Task | undefined {
-  if (!tasks) {
-    return undefined
-  }
-  const pendingTasks = tasks.filter(t => t.status === 'pending')
-  if (pendingTasks.length === 0) {
-    return undefined
-  }
-  const unresolvedIds = new Set(
-    tasks.filter(t => t.status !== 'completed').map(t => t.id),
-  )
-  return (
-    pendingTasks.find(t => !t.blockedBy.some(id => unresolvedIds.has(id))) ??
-    pendingTasks[0]
-  )
-}
-
 /** One API request's streaming metrics, for the spinner's TTFT and OTPS */
 export type StreamMetricsEntry = {
   id?: string
@@ -773,3 +756,19 @@ export function applyStreamMetricsEvent({
   return responseLength
 }
 
+function findNextPendingTask(tasks: Task[] | undefined): Task | undefined {
+  if (!tasks) {
+    return undefined
+  }
+  const pendingTasks = tasks.filter(t => t.status === 'pending')
+  if (pendingTasks.length === 0) {
+    return undefined
+  }
+  const unresolvedIds = new Set(
+    tasks.filter(t => t.status !== 'completed').map(t => t.id),
+  )
+  return (
+    pendingTasks.find(t => !t.blockedBy.some(id => unresolvedIds.has(id))) ??
+    pendingTasks[0]
+  )
+}

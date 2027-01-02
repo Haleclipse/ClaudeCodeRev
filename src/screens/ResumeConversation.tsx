@@ -144,14 +144,14 @@ export function ResumeConversation({
     agentColor?: AgentColorName
     mainThreadAgentDefinition?: AgentDefinition
   } | null>(null)
-  const [crossProjectCommand, setCrossProjectCommand] = useState<
-    string | null
-  >(null)
   // Set when the selected session still runs as a background agent
   const [liveBgSession, setLiveBgSession] = useState<{
     sessionId: string
     projectPath: string | undefined
   } | null>(null)
+  const [crossProjectCommand, setCrossProjectCommand] = useState<
+    string | null
+  >(null)
   const sessionLogResultRef = useRef<SessionLogResult | null>(null)
   const [reloadGeneration, setReloadGeneration] = useState(0)
   // Mirror of logs.length so loadMoreLogs can compute value indices outside
