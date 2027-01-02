@@ -1826,6 +1826,10 @@ export async function createPluginFromPath(
         manifestFields.push('experimental.themes')
       }
       if (manifest.themes) manifestFields.push('themes')
+    } else if (key === 'outputStyles') {
+      declared = manifest.outputStyles
+      manifestFields = []
+      if (manifest.outputStyles) manifestFields.push('outputStyles')
     } else {
       declared = manifest[key]
     }
@@ -2175,7 +2179,7 @@ export async function createPluginFromPath(
         loadedHookPaths.add(standardHooksPath)
       }
       logForDebugging(
-        `Loaded hooks from standard location for plugin ${manifest.name}: ${standardHooksPath}`,
+        `Read hooks.json for plugin ${manifest.name} (enabled=${enabled}${enabled ? '' : '; will NOT register, plugin is disabled'}): ${standardHooksPath}`,
       )
     } catch (error) {
       const errorMsg = errorMessage(error)
@@ -2271,7 +2275,7 @@ export async function createPluginFromPath(
             mergedHooks = mergeHooksSettings(mergedHooks, additionalHooks)
             loadedHookPaths.add(normalizedPath)
             logForDebugging(
-              `Loaded and merged hooks from manifest for plugin ${manifest.name}: ${hookSpec}`,
+              `Read manifest hooks for plugin ${manifest.name} (enabled=${enabled}${enabled ? '' : '; will NOT register, plugin is disabled'}): ${hookSpec}`,
             )
           } catch (mergeError) {
             const mergeErrorMsg = errorMessage(mergeError)
