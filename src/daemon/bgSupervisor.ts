@@ -232,10 +232,11 @@ export async function startBgSupervisor(
         log(`bg: low memory — skipping spare dispatch ${entry.short}`)
         return
       }
-      // A restart for an upgrade is not handed to the spare
+      // A restart for an upgrade is not handed to the spare, nor is an exec job
       if (
         spare &&
         !afterUpgrade &&
+        entry.launch.mode !== 'exec' &&
         spare.cliVersion === MACRO.VERSION &&
         getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_spare_enable', true)
       ) {
@@ -547,12 +548,16 @@ function watchWorker(
         readJobState(jobDir)
           .then(current => {
             // A job waiting on the user stays blocked when its session ends
-            // well. A crash is recorded even over a settled state, and leaves a
-            // state file behind for a job that had none
+            // well (an exec job is recorded done). A settled state is kept,
+            // except that a crash rewrites a failed one, and leaves a state
+            // file behind for a job that had none
             if (
               current
-                ? (outcome !== 'crashed' && isSettledJob(current)) ||
-                  (outcome === 'done' && current.state === 'blocked')
+                ? (isSettledJob(current) &&
+                    !(outcome === 'crashed' && current.state === 'failed')) ||
+                  (outcome === 'done' &&
+                    current.state === 'blocked' &&
+                    worker.dispatch.launch.mode !== 'exec')
                 : outcome !== 'crashed'
             ) {
               return
@@ -566,7 +571,9 @@ function watchWorker(
               children: null,
               linkScanOffset: 0,
               template:
-                worker.dispatch.agent ?? worker.dispatch.routine ?? 'bg',
+                worker.dispatch.launch.mode === 'exec'
+                  ? 'exec'
+                  : (worker.dispatch.agent ?? worker.dispatch.routine ?? 'bg'),
               routine: worker.dispatch.routine,
               respawnFlags: [...worker.dispatch.respawnFlags],
               intent: worker.record.intent,
@@ -621,6 +628,25 @@ function watchWorker(
         track(unlink(getPtyErrorPath(entry.ptySock)).catch(() => {}))
       }
     }
+    // A finished exec job stays listed for a while, so its output can still be
+    // attached to
+    if (worker.dispatch.launch.mode === 'exec' && outcome !== 'killed') {
+      onChange()
+      setTimeout(
+        (
+          handles: Map<string, BgWorker>,
+          short: string,
+          finished: BgWorker,
+        ) => {
+          if (handles.get(short) === finished) handles.delete(short)
+        },
+        300_000,
+        workers,
+        worker.record.short,
+        worker,
+      ).unref()
+      return
+    }
     workers.delete(worker.record.short)
     onChange()
   })
@@ -638,6 +664,7 @@ function watchWorker(
       readJobState(jobDir)
         .then(current => {
           if (
+            worker.record.outcome ||
             !current ||
             isSettledJob(current) ||
             current.state === 'blocked'

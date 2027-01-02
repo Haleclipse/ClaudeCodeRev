@@ -64,6 +64,8 @@ export const sessionStateRecordSchema = lazySchema(() =>
       template: z.string(),
       routine: z.string().optional(),
       respawnFlags: z.array(z.string()).default([]),
+      bgIsolation: z.enum(['none', 'worktree']).optional(),
+      providerEnv: z.record(z.string(), z.string()).optional(),
       intent: z.string(),
       initialPrompt: z.string().optional(),
       name: z.string().optional(),
@@ -577,8 +579,8 @@ export function failOrphanedJobs(
 }
 
 export function toFailedJob(record: JobState): JobState {
-  // A job waiting on the user stays blocked
-  if (record.state === 'blocked') {
+  // A job waiting on the user stays blocked; an exec job has nobody to answer
+  if (record.state === 'blocked' && !isExecJob(record)) {
     return { ...record, tempo: 'blocked', inFlight: undefined }
   }
   return {
@@ -597,6 +599,8 @@ export function createJobRecord(opts: {
   template: { name: string; description?: string; initialPrompt?: string }
   routine?: string
   respawnFlags?: string[]
+  bgIsolation?: JobState['bgIsolation']
+  providerEnv?: Record<string, string>
   intent: string
   name?: string
   nameSource?: JobState['nameSource']
@@ -623,6 +627,8 @@ export function createJobRecord(opts: {
     template: opts.template.name,
     routine: opts.routine,
     respawnFlags: opts.respawnFlags ?? [],
+    bgIsolation: opts.bgIsolation,
+    providerEnv: opts.providerEnv,
     intent: opts.intent,
     name: opts.name,
     nameSource: opts.nameSource,
@@ -706,10 +712,19 @@ export function isSettledJob(record: {
   return isTerminalJobState(record.state) && record.tempo !== 'active'
 }
 
+/** A job that runs a shell command (`--exec`) instead of a claude session. */
+export function isExecJob(record: {
+  template: string
+  respawnFlags: string[]
+}): boolean {
+  return record.template === 'exec' && record.respawnFlags.length === 0
+}
+
 /**
  * Record the end of a session's job as `state`, unless it has already settled.
  * The supervisor records failed for a worker it finds gone and for a session it
- * reaps from a roster gap; a blocked job is not marked failed, and a failed job
+ * reaps from a roster gap; a blocked job is not marked failed unless it is an
+ * exec job, and a failed job
  * keeps its detail, with `reason` when it has none. `daemon stop` records
  * stopped for the sessions it reaps, after trying to kill them and whether or
  * not that succeeded; the detail is then "stopped".
@@ -725,7 +740,9 @@ export function settleJob(
       if (
         !current ||
         isSettledJob(current) ||
-        (state === 'failed' && current.state === 'blocked')
+        (state === 'failed' &&
+          current.state === 'blocked' &&
+          !isExecJob(current))
       ) {
         return
       }
