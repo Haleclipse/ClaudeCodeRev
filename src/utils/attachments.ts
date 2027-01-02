@@ -251,7 +251,6 @@ import {
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { isThinkingReminderEnabled } from './thinkingReminder.js'
 import {
-  emitHookMetrics,
   hasInstructionsLoadedHook,
   executeInstructionsLoadedHooks,
   type HookBlockingError,
@@ -3784,11 +3783,6 @@ async function getAsyncHookResponseAttachments(): Promise<Attachment[]> {
     }) => {
       logForDebugging(
         `Hooks: Creating attachment for ${processId} (${hookName}): ${jsonStringify(response)}`,
-      )
-      emitHookMetrics(
-        (response as { metrics?: Record<string, unknown> }).metrics,
-        pluginId,
-        hookEvent,
       )
       return {
         type: 'async_hook_response' as const,
