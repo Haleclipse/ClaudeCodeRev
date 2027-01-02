@@ -816,8 +816,12 @@ function moveCursorTo(screen: VirtualScreen, targetX: number, targetY: number) {
       ]
     }
 
-    // Standard same-line cursor move
-    return [[{ type: 'cursorMove', x: dx, y: dy }], { dx, dy }]
+    // Same line: set the column absolutely
+    if (dx !== 0) {
+      return [[{ type: 'cursorTo', col: targetX + 1 }], { dx, dy }]
+    }
+
+    return [[], { dx: 0, dy: 0 }]
   })
 }
 

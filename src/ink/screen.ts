@@ -172,13 +172,16 @@ export class StylePool {
     if (id === undefined) {
       const rawId = this.styles.length
       // A packed cell keeps only 15 bits of the style ID
-      if (rawId > MAX_STYLE_INDEX && !this.overflowWarned) {
-        this.overflowWarned = true
-        logForDebugging(
-          `StylePool exceeded ${MAX_STYLE_INDEX} unique styles — packed style IDs ` +
-            'overflow the 15-bit budget in packWord1, hyperlink/width fields may be corrupt',
-          { level: 'warn' },
-        )
+      if (rawId > MAX_STYLE_INDEX) {
+        if (!this.overflowWarned) {
+          this.overflowWarned = true
+          logForDebugging(
+            `StylePool exhausted ${MAX_STYLE_INDEX} unique styles — further ` +
+              'style combinations render unstyled to avoid packed-cell aliasing',
+            { level: 'warn' },
+          )
+        }
+        return this.none
       }
       this.styles.push(styles.length === 0 ? [] : styles)
       id =
