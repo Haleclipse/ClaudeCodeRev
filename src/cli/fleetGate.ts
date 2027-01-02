@@ -8,7 +8,10 @@ import {
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
 import { capitalize } from '../utils/stringUtils.js'
-import { isBackgroundAgentsDisabled } from './fleetOptOut.js'
+import {
+  getBackgroundAgentsDisabledReason,
+  isBackgroundAgentsDisabled,
+} from './fleetOptOut.js'
 
 export function isAgentsFleetEnabled(): boolean {
   return !isBackgroundAgentsDisabled()
@@ -71,8 +74,12 @@ export function daemonHint(command: string): string {
   return isDaemonCliEnabled() ? ` — run 'claude daemon ${command}'` : ''
 }
 
-export function fleetGateRejected(command: string): never {
-  process.stderr.write(`'${command}' is not available in this environment.\n`)
+export function fleetGateRejected(command: string, reason?: string): never {
+  const detail =
+    reason ??
+    getBackgroundAgentsDisabledReason() ??
+    'is not available in this environment'
+  process.stderr.write(`'${command}' ${detail}.\n`)
   process.exit(1)
 }
 
