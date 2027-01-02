@@ -47,10 +47,12 @@ export async function writeInUseMarker(versionPath: string): Promise<void> {
 
 /**
  * Whether a marker names a live process (pid 1 always counts) with the recorded
- * start time. Unreadable and stale markers are removed.
+ * start time. Unreadable and stale markers are removed. With `excludeSelf`,
+ * a marker of this process is left alone and does not count.
  */
 export async function hasLiveInUseMarker(
   versionPath: string,
+  options?: { excludeSelf?: boolean },
 ): Promise<boolean> {
   const markerDir = join(versionPath, IN_USE_DIR_NAME)
   let entries: string[]
@@ -68,6 +70,13 @@ export async function hasLiveInUseMarker(
       content = await readFile(markerPath, 'utf-8')
     } catch {}
     const marker = InUseMarkerSchema().safeParse(safeParseJSON(content, false))
+    if (
+      options?.excludeSelf &&
+      marker.success &&
+      marker.data.pid === process.pid
+    ) {
+      continue
+    }
     if (
       marker.success &&
       (marker.data.pid === 1 || isProcessRunning(marker.data.pid)) &&

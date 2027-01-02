@@ -132,7 +132,11 @@ import {
   getInMemoryInstalledPlugins,
   isInstallationRelevantToCurrentProject,
 } from './installedPluginsManager.js'
-import { IN_USE_DIR_NAME, writeInUseMarker } from './inUseMarkers.js'
+import {
+  hasLiveInUseMarker,
+  IN_USE_DIR_NAME,
+  writeInUseMarker,
+} from './inUseMarkers.js'
 import { getManagedPluginNames } from './managedPlugins.js'
 import { formatSourceForDisplay } from './marketplaceHelpers.js'
 import {
@@ -278,6 +282,66 @@ export async function cacheDirHasPluginContent(dirPath: string): Promise<boolean
     throw error
   }
   return entries.some(entry => !NON_CONTENT_CACHE_ENTRIES.has(entry))
+}
+
+/**
+ * Whether a directory has the component paths its marketplace entry declares
+ * (agents, skills as directories, commands). A path that leaves the directory
+ * counts as present. True without an entry or a declaration.
+ */
+export async function cacheMatchesDeclaredPaths(
+  cachePath: string,
+  entry: PluginMarketplaceEntry | undefined,
+  pluginId: string,
+): Promise<boolean> {
+  if (!entry) return true
+  const declared: { relPath: string; mustBeDirectory: boolean }[] = []
+
+  function addPaths(value: unknown, mustBeDirectory: boolean): void {
+    if (!value) return
+    for (const relPath of Array.isArray(value) ? value : [value]) {
+      if (typeof relPath === 'string') {
+        declared.push({ relPath, mustBeDirectory })
+      }
+    }
+  }
+
+  addPaths(entry.agents, false)
+  addPaths(entry.skills, true)
+  if (typeof entry.commands === 'string' || Array.isArray(entry.commands)) {
+    addPaths(entry.commands, false)
+  } else if (entry.commands && typeof entry.commands === 'object') {
+    for (const command of Object.values(entry.commands)) {
+      if (command && typeof command === 'object' && command.source) {
+        declared.push({ relPath: command.source, mustBeDirectory: false })
+      }
+    }
+  }
+  if (declared.length === 0) return true
+
+  const missing = (
+    await Promise.all(
+      declared.map(async ({ relPath, mustBeDirectory }) => {
+        const fullPath = resolveContainedPluginPath(cachePath, relPath)
+        if (fullPath === null) return { relPath, ok: true }
+        try {
+          const stats = await stat(fullPath)
+          return { relPath, ok: mustBeDirectory ? stats.isDirectory() : true }
+        } catch {
+          return { relPath, ok: false }
+        }
+      }),
+    )
+  )
+    .filter(check => !check.ok)
+    .map(check => check.relPath)
+  if (missing.length > 0) {
+    logForDebugging(
+      `Cache at ${cachePath} for ${pluginId} is missing entry-declared component paths (${missing.join(', ')}); treating as stale`,
+    )
+    return false
+  }
+  return true
 }
 
 // A version loaded from the cache is in use: drop its orphan marker
@@ -618,17 +682,47 @@ export async function copyPluginToVersionedCache(
       return zipPath
     }
   } else if (await pathExists(cachePath)) {
-    if (await cacheDirHasPluginContent(cachePath)) {
+    const hasContent = await cacheDirHasPluginContent(cachePath)
+    if (
+      hasContent &&
+      (await cacheMatchesDeclaredPaths(cachePath, entry, pluginId))
+    ) {
       await removeOrphanedMarker(cachePath)
       logForDebugging(
         `Plugin ${pluginId} version ${version} already cached at ${cachePath}`,
       )
       return cachePath
     }
-    // Nothing but installed dependencies or the orphan marker: remove the
-    // directory so it is recreated with content
+    if (hasContent) {
+      const sourceDir =
+        entry && typeof entry.source === 'string' && marketplaceDir
+          ? validatePathWithinBase(marketplaceDir, entry.source)
+          : sourcePath
+      if (!(await cacheMatchesDeclaredPaths(sourceDir, entry, pluginId))) {
+        logForDebugging(
+          `Source for ${pluginId} at ${sourceDir} is also missing ` +
+            'entry-declared component paths — catalog bug, not stale ' +
+            'cache; keeping cache to avoid a re-copy loop',
+        )
+        return cachePath
+      }
+      let inUse = false
+      try {
+        inUse = await hasLiveInUseMarker(cachePath, { excludeSelf: true })
+      } catch {
+        inUse = true
+      }
+      if (inUse) {
+        logForDebugging(
+          `Stale cache for ${pluginId} at ${cachePath} is in use by another session; deferring refresh until it exits`,
+        )
+        return cachePath
+      }
+    }
+    // Nothing but installed dependencies or the orphan marker, or declared
+    // component paths are missing: remove the directory so it is recreated
     logForDebugging(
-      `Removing incomplete cache directory for ${pluginId} at ${cachePath}`,
+      `Removing incomplete or stale cache directory for ${pluginId} at ${cachePath}`,
     )
     await rm(cachePath, { recursive: true, force: true })
   }
@@ -2747,7 +2841,8 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
       installPath &&
       (installPath.endsWith('.zip')
         ? await pathExists(installPath)
-        : await cacheDirHasPluginContent(installPath))
+        : (await cacheDirHasPluginContent(installPath)) &&
+          (await cacheMatchesDeclaredPaths(installPath, entry, pluginId)))
     ) {
       pluginPath = installPath
     } else {
