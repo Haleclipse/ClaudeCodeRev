@@ -2140,6 +2140,10 @@ async function* queryModel(
   // sent again
   const MAX_STALE_CONNECTION_RETRIES = 2
   let staleConnectionRetries = 0
+  // Times a stream that the idle watchdog aborted before its first event is
+  // sent again
+  const MAX_WATCHDOG_RETRIES = 1
+  let watchdogRetries = 0
 
   try {
     startSessionActivity('api_call')
@@ -2780,6 +2784,7 @@ async function* queryModel(
                     contentBlock.signature = delta.signature
                     break
                   case 'thinking_delta':
+                    if (contentBlock.type === 'redacted_thinking') break
                     if (contentBlock.type !== 'thinking') {
                       logEvent('tengu_streaming_error', {
                         error_type:
@@ -3253,6 +3258,28 @@ async function* queryModel(
           releaseStreamResources()
           streamRequestId = null
           await sleep(100 * staleConnectionRetries, signal)
+          continue streamingAttempts
+        }
+        // The stream idled out before anything arrived: send the request again
+        if (
+          streamIdleAborted &&
+          !hasStreamEvent &&
+          watchdogRetries < MAX_WATCHDOG_RETRIES
+        ) {
+          watchdogRetries++
+          logForDebugging(
+            `Stream idle timeout before first event — retrying streaming (${watchdogRetries}/${MAX_WATCHDOG_RETRIES})`,
+            { level: 'warn' },
+          )
+          logEvent('tengu_streaming_watchdog_retry', {
+            model:
+              options.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            retry_attempt: watchdogRetries,
+            request_id: (streamRequestId ??
+              'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
+          releaseStreamResources()
+          streamRequestId = null
           continue streamingAttempts
         }
 
