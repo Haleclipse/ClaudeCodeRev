@@ -104,7 +104,7 @@ function RateLimitOptionsMenu({
           claudeAiLimits.overageStatus === 'rejected' ||
           claudeAiLimits.overageStatus === 'allowed_warning'
 
-        const usageName = isUsageBased ? 'usage' : 'extra usage'
+        const usageName = isUsageBased ? 'usage' : 'usage credits'
         let label: string
         if (needsToRequestFromAdmin) {
           label = isOverageState ? 'Request more' : `Request ${usageName}`

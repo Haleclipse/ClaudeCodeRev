@@ -66,7 +66,7 @@ export function GuestPassesUpsell(): React.ReactNode {
       <Text color="claude">[✻]</Text> <Text color="claude">[✻]</Text>{' '}
       <Text color="claude">[✻]</Text> ·{' '}
       {reward
-        ? `Share Claude Code and earn ${formatCreditAmount(reward)} of extra usage · /passes`
+        ? `Share Claude Code and earn ${formatCreditAmount(reward)} in usage credits · /passes`
         : '3 guest passes at /passes'}
     </Text>
   )

@@ -43,12 +43,12 @@ export function getUpsellMessage({
     return 'Opening your options\u2026'
   }
 
-  // /extra-usage is only offered when the server doesn't hide overage
+  // /usage-credits is only offered when the server doesn't hide overage
   const canUseExtraUsage = isExtraUsageCommandEnabled && !serverHidesOverage
 
   if (isMax20x) {
     if (canUseExtraUsage) {
-      return '/extra-usage to finish what you\u2019re working on.'
+      return '/usage-credits to finish what you\u2019re working on.'
     }
     return '/login to switch to an API usage-billed account.'
   }
@@ -57,15 +57,15 @@ export function getUpsellMessage({
     if (!canUseExtraUsage) return null
 
     if (hasBillingAccess) {
-      return '/extra-usage to finish what you\u2019re working on.'
+      return '/usage-credits to finish what you\u2019re working on.'
     }
 
-    return '/extra-usage to request more usage from your admin.'
+    return '/usage-credits to request more usage from your admin.'
   }
 
   if (serverHidesUpgrade) {
     if (canUseExtraUsage) {
-      return '/extra-usage to finish what you\u2019re working on.'
+      return '/usage-credits to finish what you\u2019re working on.'
     }
     return null
   }
@@ -74,7 +74,7 @@ export function getUpsellMessage({
     return '/upgrade to increase your usage limit.'
   }
 
-  return '/upgrade or /extra-usage to finish what you\u2019re working on.'
+  return '/upgrade or /usage-credits to finish what you\u2019re working on.'
 }
 
 type RateLimitMessageProps = {
@@ -107,7 +107,7 @@ export function RateLimitMessage({
     () => upgradePaths !== undefined && !upgradePaths.includes('upgrade_plan'),
     [upgradePaths],
   )
-  // Without 'overage' the /extra-usage upsell is hidden.
+  // Without 'overage' the /usage-credits upsell is hidden.
   const serverHidesOverage = useMemo(
     () => upgradePaths !== undefined && !upgradePaths.includes('overage'),
     [upgradePaths],
@@ -127,7 +127,7 @@ export function RateLimitMessage({
   const hasBillingAccess = hasClaudeAiBillingAccess()
   // When the server lists upgrade paths, auto-open only if one of them is
   // available here: upgrade_plan (upgrade command not disabled, not
-  // enterprise) or overage (with /extra-usage enabled).
+  // enterprise) or overage (with /usage-credits enabled).
   const serverOffersActionableOption =
     upgradePaths !== undefined &&
     ((upgradePaths.includes('upgrade_plan') &&

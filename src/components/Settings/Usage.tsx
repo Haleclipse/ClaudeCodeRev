@@ -414,7 +414,7 @@ function ExtraUsageSection({
   if (!extraUsage.is_enabled) {
     if (extraUsageCommand.isEnabled()) {
       return (
-        <Heading subtitle="Extra usage not enabled · /extra-usage to enable">
+        <Heading subtitle="Usage credits are off · /usage-credits to turn them on">
           {EXTRA_USAGE_SECTION_TITLE}
         </Heading>
       )

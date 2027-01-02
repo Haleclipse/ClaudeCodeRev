@@ -87,12 +87,12 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
       })
       const actionLink = gate.actionUrl ? `\n  → ${gate.actionUrl}` : ''
       // admin-settings link + extra usage allowed + no billing access:
-      // point at /extra-usage.
+      // point at /usage-credits.
       const adminHint =
         gate.actionUrl?.includes('/admin-settings/') &&
         isExtraUsageAllowed() &&
         !hasClaudeAiBillingAccess()
-          ? '\n  Run /extra-usage to request this from your admin.'
+          ? '\n  Run /usage-credits to request this from your admin.'
           : ''
       onDone(`${gate.message}${actionLink}${adminHint}`, { display: 'system' })
       return null

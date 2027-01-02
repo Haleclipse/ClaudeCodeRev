@@ -16,8 +16,8 @@ export function isExtraUsageAllowed(): boolean {
 
 export const extraUsage = {
   type: 'local-jsx',
-  name: 'extra-usage',
-  description: 'Configure extra usage to keep working when limits are hit',
+  name: 'usage-credits',
+  description: 'Configure usage credits to keep working when you hit a limit',
   isEnabled: () => isExtraUsageAllowed() && !getIsNonInteractiveSession(),
   requires: { ink: true },
   load: () => import('./extra-usage.js'),
@@ -25,12 +25,35 @@ export const extraUsage = {
 
 export const extraUsageNonInteractive = {
   type: 'local',
-  name: 'extra-usage',
+  name: 'usage-credits',
   supportsNonInteractive: true,
-  description: 'Configure extra usage to keep working when limits are hit',
+  description: 'Configure usage credits to keep working when you hit a limit',
   isEnabled: () => isExtraUsageAllowed() && getIsNonInteractiveSession(),
   get isHidden() {
     return !getIsNonInteractiveSession()
   },
   load: () => import('./extra-usage-noninteractive.js'),
+} satisfies Command
+
+export const extraUsageAlias = {
+  type: 'local-jsx',
+  name: 'extra-usage',
+  description: 'Renamed to /usage-credits',
+  isHidden: true,
+  isEnabled: () => isExtraUsageAllowed() && !getIsNonInteractiveSession(),
+  requires: { ink: true },
+  load: () => import('./usage-credits-alias.js'),
+} satisfies Command
+
+export const extraUsageAliasNonInteractive = {
+  type: 'local',
+  name: 'extra-usage',
+  supportsNonInteractive: true,
+  description: 'Renamed to /usage-credits',
+  isHidden: true,
+  isEnabled: () => isExtraUsageAllowed() && getIsNonInteractiveSession(),
+  load: () =>
+    import('./usage-credits-alias.js').then(module => ({
+      call: module.callNonInteractive,
+    })),
 } satisfies Command

@@ -29,19 +29,23 @@ const FEEDBACK_CHANNEL_ANT = '#briarpatch-cc'
 export const RATE_LIMIT_ERROR_PREFIXES = [
   "You've hit your",
   "You've used",
-  "You're now using extra usage",
+  "You're now using usage credits",
   "You're close to",
-  "You're out of extra usage",
+  "You're out of usage credits",
   'Your org is out of usage · add funds to continue',
   'Your org is out of usage · contact your admin',
   "You're now using your usage allocation",
   'Now using your usage allocation',
-  'Now using extra usage',
-  "Your seat type doesn't include extra usage",
+  'Now using usage credits',
+  "Your seat type doesn't include usage credits",
   "Your seat type doesn't include usage",
   'This service is disabled for your org',
   'Your usage allocation has been disabled by your admin',
   "Your group's usage limit is set to $0",
+  "You're now using extra usage",
+  "You're out of extra usage",
+  'Now using extra usage',
+  "Your seat type doesn't include extra usage",
 ] as const
 
 function isUsageBasedBilling(): boolean {
@@ -74,7 +78,7 @@ export function getRateLimitMessage(
     // Show warning if approaching overage spending limit
     if (limits.overageStatus === 'allowed_warning') {
       return {
-        message: `You're close to your ${isUsageBasedBilling() ? 'usage limit' : 'extra usage spending limit'}`,
+        message: `You're close to your ${isUsageBasedBilling() ? 'usage limit' : 'usage credit limit'}`,
         severity: 'warning',
       }
     }
@@ -198,7 +202,7 @@ function getLimitReachedText(limits: ClaudeAILimits, model: string): string {
           ? 'Your org is out of usage · add funds to continue'
           : 'Your org is out of usage · contact your admin'
       }
-      return `You're out of extra usage${overageResetMessage}`
+      return `You're out of usage credits${overageResetMessage}`
     }
 
     if (limits.overageDisabledReason === 'org_level_disabled_until') {
@@ -216,7 +220,7 @@ function getLimitReachedText(limits: ClaudeAILimits, model: string): string {
       limits.overageDisabledReason === 'seat_tier_level_disabled' ||
       limits.overageDisabledReason === 'seat_tier_zero_credit_limit'
     ) {
-      return `Your seat type doesn't include ${usageBased ? 'usage' : 'extra usage'}`
+      return `Your seat type doesn't include ${usageBased ? 'usage' : 'usage credits'}`
     }
 
     if (limits.overageDisabledReason === 'org_service_level_disabled') {
@@ -285,7 +289,7 @@ function getEarlyWarningText(limits: ClaudeAILimits): string | null {
       limitName = 'Sonnet limit'
       break
     case 'overage':
-      limitName = isUsageBasedBilling() ? 'usage' : 'extra usage'
+      limitName = isUsageBasedBilling() ? 'usage' : 'usage credits'
       break
     case undefined:
       return null
@@ -317,8 +321,8 @@ function getEarlyWarningText(limits: ClaudeAILimits): string | null {
   }
 
   if (limits.rateLimitType === 'overage') {
-    // For the "Approaching <x>" verbiage, "extra usage limit" makes more sense than "extra usage"
-    limitName += ' limit'
+    // For the "Approaching <x>" verbiage, "usage credit limit" makes more sense than "usage credits"
+    limitName = isUsageBasedBilling() ? 'usage limit' : 'usage credit limit'
   }
 
   if (resetTime) {
@@ -348,7 +352,7 @@ function getWarningUpsellText(
     // Only show if overage provisioning is allowed for this org type (e.g., not AWS marketplace)
     if (subscriptionType === 'team' || subscriptionType === 'enterprise') {
       if (!hasExtraUsageEnabled && isOverageProvisioningAllowed()) {
-        return '/extra-usage to request more'
+        return '/usage-credits to request more'
       }
       // Teams/Enterprise with overages enabled or unsupported billing type don't need upsell
       return null
@@ -367,7 +371,7 @@ function getWarningUpsellText(
   if (rateLimitType === 'overage') {
     if (subscriptionType === 'team' || subscriptionType === 'enterprise') {
       if (!hasExtraUsageEnabled && isOverageProvisioningAllowed()) {
-        return '/extra-usage to request more'
+        return '/usage-credits to request more'
       }
     }
   }
@@ -428,7 +432,7 @@ export function getUsingOverageText(limits: ClaudeAILimits): string {
   }
 
   const usageBased = isUsageBasedBilling()
-  const usageName = usageBased ? 'your usage allocation' : 'extra usage'
+  const usageName = usageBased ? 'your usage allocation' : 'usage credits'
   if (!limitName) {
     return `Now using ${usageName}`
   }

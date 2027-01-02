@@ -110,7 +110,7 @@ export function FastModePicker({
   return (
     <Dialog
       title={title}
-      subtitle={`High-speed mode for ${getFastModeModelDisplay()}. Billed as extra usage at a premium rate. Separate rate limits apply.`}
+      subtitle={`High-speed mode for ${getFastModeModelDisplay()}. Draws from usage credits at a higher rate. Separate rate limits apply.`}
       onCancel={handleCancel}
       color="fastMode"
       inputGuide={

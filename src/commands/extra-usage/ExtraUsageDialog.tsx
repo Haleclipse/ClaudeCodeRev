@@ -158,7 +158,7 @@ function ExtraUsageFlow({
         if (!extraUsage && utilization === null) {
           setStep({
             s: 'error',
-            msg: 'Could not load extra usage status — try /login if your session expired.',
+            msg: "Couldn't load usage credit status — try /login if your session expired.",
           })
           return
         }
@@ -177,7 +177,7 @@ function ExtraUsageFlow({
         logForDebugging(`Failed to load extra usage status: ${error}`, {
           level: 'error',
         })
-        setStep({ s: 'error', msg: 'Failed to load extra usage status' })
+        setStep({ s: 'error', msg: "Couldn't load usage credit status" })
       }
     },
     [setStep],
@@ -226,7 +226,7 @@ function ExtraUsageFlow({
 
   function handleEnableDone(success: boolean): void {
     if (!success) {
-      setStep({ s: 'error', msg: 'Failed to turn on extra usage' })
+      setStep({ s: 'error', msg: "Couldn't turn on usage credits" })
     }
   }
 
@@ -236,7 +236,7 @@ function ExtraUsageFlow({
   ): void {
     switch (action) {
       case 'continue':
-        onDone('Continuing with extra usage')
+        onDone('Continuing with usage credits')
         break
       case 'buy':
         if (!enabled.pm) {
@@ -412,13 +412,13 @@ function ExtraUsageFlow({
     case 'loading':
       return (
         <Box paddingTop={1}>
-          <LoadingState message="Loading extra usage status…" />
+          <LoadingState message="Loading usage credit status…" />
         </Box>
       )
     case 'enabling':
       return (
         <CelebrationWaitView
-          message="Turning on extra usage…"
+          message="Turning on usage credits…"
           work={step.work}
           onDone={handleEnableDone}
         />
@@ -451,8 +451,8 @@ function ExtraUsageFlow({
       const amount = formatMinorUnits(step.credit, currency)
       return (
         <SuccessView
-          message={`Added ${amount} of extra usage`}
-          onDone={() => onDone(`Added ${amount} of extra usage`)}
+          message={`Added ${amount} of usage credits`}
+          onDone={() => onDone(`Added ${amount} of usage credits`)}
         />
       )
     }
@@ -576,7 +576,7 @@ function ErrorView({
   )
   return (
     <Dialog
-      title="Extra usage"
+      title="Usage credits"
       onCancel={onClose}
       color="error"
       inputGuide={
@@ -611,7 +611,7 @@ function EnableView({
 }): React.ReactNode {
   return (
     <Dialog
-      title="Turn on extra usage"
+      title="Turn on usage credits"
       onCancel={onCancel}
       color="suggestion"
     >
@@ -623,7 +623,7 @@ function EnableView({
             : `No card on file — add one at ${USAGE_SETTINGS_URL} before buying.`}
         </Text>
         <Text dimColor>
-          By turning on, you agree to turn on extra usage as defined in our Help
+          By turning on, you agree to turn on usage credits as defined in our Help
           Center article:{'\n'}
           {HELP_ARTICLE_URL}
         </Text>
@@ -678,12 +678,12 @@ function OverviewView({
       value: 'auto_reload',
     },
     { label: 'Buy more', value: 'buy' },
-    { label: 'Continue with extra usage', value: 'continue' },
+    { label: 'Continue with usage credits', value: 'continue' },
     { label: 'Adjust monthly limit', value: 'adjust' },
     { label: 'Manage on claude.ai', value: 'manage' },
   ]
   return (
-    <Dialog title="Extra usage" onCancel={onCancel} color="suggestion">
+    <Dialog title="Usage credits" onCancel={onCancel} color="suggestion">
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           <Box flexDirection="row" gap={1}>
@@ -754,7 +754,7 @@ function BundleSelectView({
     onConfirm(presets[index]!)
   }
   return (
-    <Dialog title="Buy extra usage" onCancel={onCancel} color="suggestion">
+    <Dialog title="Buy usage credits" onCancel={onCancel} color="suggestion">
       <Box flexDirection="column" gap={1}>
         <Text dimColor>Payment: {formatCard(pm)}</Text>
         <Select
@@ -851,7 +851,7 @@ function ConfirmPurchaseView({
   const rule = <Text dimColor>{'─'.repeat(lineWidth)}</Text>
 
   return (
-    <Dialog title="Buy extra usage" onCancel={onCancel} color="suggestion">
+    <Dialog title="Buy usage credits" onCancel={onCancel} color="suggestion">
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column" width={lineWidth}>
           <PriceRow
@@ -937,7 +937,7 @@ function CustomAmountView({
 }): React.ReactNode {
   return (
     <AmountInputView
-      title="Buy extra usage"
+      title="Buy usage credits"
       subtitle={`Payment: ${formatCard(pm)}`}
       initial={initialCents ? String(initialCents / 100) : '75'}
       minCents={currency === 'USD' ? MIN_CUSTOM_PURCHASE_CENTS : undefined}
@@ -1027,7 +1027,7 @@ function SpendLimitView({
         onKeyDown={handleKeyDown}
       >
         <Text>
-          You can set a maximum amount you can spend on extra usage per month.
+          You can set a maximum amount you can spend on usage credits per month.
         </Text>
         <Box
           borderStyle="single"
@@ -1174,12 +1174,12 @@ function AutoReloadView({
         onKeyDown={handleKeyDown}
       >
         <Text>
-          Automatically buy more extra usage when your balance is low.
+          Automatically buy more usage credits when your balance is low.
           {isOn && <Text color="success"> · Currently on</Text>}
         </Text>
         <Text dimColor>Card on file: {formatCard(pm)}</Text>
         <Box flexDirection="column">
-          <Text dimColor>When extra usage balance falls below:</Text>
+          <Text dimColor>When usage credit balance falls below:</Text>
           <Box
             borderStyle="single"
             borderColor={focusRow === 0 ? 'suggestion' : 'inactive'}

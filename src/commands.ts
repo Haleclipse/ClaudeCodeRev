@@ -45,7 +45,6 @@ import review, { ultrareview } from './commands/review.js'
 import session from './commands/session/index.js'
 import share from './commands/share/index.js'
 import scrollSpeed from './commands/scroll-speed/index.js'
-import internalStubA from './commands/internal-stub-a/index.js'
 import skills from './commands/skills/index.js'
 import status from './commands/status/index.js'
 import tasks from './commands/tasks/index.js'
@@ -219,6 +218,8 @@ import upgrade from './commands/upgrade/index.js'
 import {
   extraUsage,
   extraUsageNonInteractive,
+  extraUsageAlias,
+  extraUsageAliasNonInteractive,
 } from './commands/extra-usage/index.js'
 import proTrialExpired from './commands/pro-trial-expired/index.js'
 import rateLimitOptions from './commands/rate-limit-options/index.js'
@@ -286,7 +287,6 @@ export const INTERNAL_ONLY_COMMANDS = [
   resetLimitsNonInteractive,
   onboarding,
   share,
-  internalStubA,
   antTrace,
   perfIssue,
   gatedStub,
@@ -364,6 +364,8 @@ const COMMANDS = memoize((): Command[] => [
   upgrade,
   extraUsage,
   extraUsageNonInteractive,
+  extraUsageAlias,
+  extraUsageAliasNonInteractive,
   rateLimitOptions,
   proTrialExpired,
   usage,
@@ -800,6 +802,7 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   powerup,
   passes,
   extraUsage,
+  extraUsageAlias,
   resetLimits,
   resetLimitsNonInteractive,
   ...(agentsPlatform ? [agentsPlatform] : []),
@@ -848,6 +851,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   ...(stopCmdNonInteractive ? [stopCmdNonInteractive] : []),
   versionNonInteractive,
   extraUsageNonInteractive,
+  extraUsageAliasNonInteractive,
   renameNonInteractive,
   colorNonInteractive,
   ...(prideNonInteractive ? [prideNonInteractive] : []),

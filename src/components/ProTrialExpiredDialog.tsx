@@ -38,7 +38,7 @@ export function ProTrialExpiredDialog({
       ? []
       : [{ label: 'Upgrade to Max', value: 'upgrade' }]),
     {
-      label: 'Add funds to continue with extra usage',
+      label: 'Add funds to continue with usage credits',
       value: 'extra-usage',
     },
   ]

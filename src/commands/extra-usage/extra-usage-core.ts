@@ -63,7 +63,7 @@ export async function runExtraUsage(
       return {
         type: 'message',
         value:
-          'Your organization already has unlimited extra usage. No request needed.',
+          'Your organization already has unlimited usage credits. No request needed.',
       }
     }
 
@@ -72,7 +72,7 @@ export async function runExtraUsage(
       if (eligibility?.is_allowed === false) {
         return {
           type: 'message',
-          value: 'Please contact your admin to manage extra usage settings.',
+          value: 'Contact your admin to manage usage credit settings.',
         }
       }
     } catch (error) {
@@ -91,7 +91,7 @@ export async function runExtraUsage(
         return {
           type: 'message',
           value:
-            'You have already submitted a request for extra usage to your admin.',
+            "You've already sent a usage credit request to your admin.",
         }
       }
     } catch (error) {
@@ -109,8 +109,8 @@ export async function runExtraUsage(
       return {
         type: 'message',
         value: extraUsage?.is_enabled
-          ? 'Request sent to your admin to increase extra usage.'
-          : 'Request sent to your admin to enable extra usage.',
+          ? 'Request sent to your admin to increase your usage credit limit.'
+          : 'Request sent to your admin to turn on usage credits.',
       }
     } catch (error) {
       const serverMessage = getServerErrorMessage(error)
@@ -132,7 +132,7 @@ export async function runExtraUsage(
 
     return {
       type: 'message',
-      value: 'Please contact your admin to manage extra usage settings.',
+      value: 'Contact your admin to manage usage credit settings.',
     }
   }
 
@@ -153,7 +153,7 @@ export async function runExtraUsage(
     })
     return {
       type: 'message',
-      value: `Failed to open browser. Please visit ${url} to manage extra usage.`,
+      value: `Couldn't open your browser. Visit ${url} to manage usage credits.`,
     }
   }
 }

@@ -283,7 +283,9 @@ function getMaxOpusOption(showPricing = false): ModelOption {
 
 export function getMaxSonnet46_1MOption(): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
-  const billingInfo = isClaudeAISubscriber() ? ' · Billed as extra usage' : ''
+  const billingInfo = isClaudeAISubscriber()
+    ? ' · Draws from usage credits'
+    : ''
   return {
     value: 'sonnet[1m]',
     label: 'Sonnet (1M context)',
@@ -293,7 +295,9 @@ export function getMaxSonnet46_1MOption(): ModelOption {
 
 export function getMaxOpus46_1MOption(): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
-  const billingInfo = isClaudeAISubscriber() ? ' · Billed as extra usage' : ''
+  const billingInfo = isClaudeAISubscriber()
+    ? ' · Draws from usage credits'
+    : ''
   const showPricing = billingInfo !== '' && !is3P
   return {
     value: 'opus[1m]',

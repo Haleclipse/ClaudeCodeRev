@@ -226,7 +226,7 @@ export async function checkOverageGate(): Promise<OverageGate> {
       }
       return {
         kind: 'needs-confirm',
-        body: `This review bills as Extra Usage (${getUltrareviewCostNote()}).`,
+        body: `This review bills as usage credits (${getUltrareviewCostNote()}).`,
         billingNote,
       }
     }

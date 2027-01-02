@@ -736,16 +736,17 @@ export function getAssistantMessageFromError(
 
     // No quota headers — this is NOT a quota limit. Surface what the API actually
     // said instead of a generic "Rate limit reached". Entitlement rejections
-    // (e.g. 1M context without Extra Usage) and infra capacity 429s land here.
+    // (e.g. 1M context without usage credits) and infra capacity 429s land here.
     if (
       shouldProcess &&
-      error.message.includes('Extra usage is required for long context')
+      (error.message.includes('Extra usage is required for long context') ||
+        error.message.includes('Usage credits are required for long context'))
     ) {
       const hint = getIsNonInteractiveSession()
-        ? 'enable extra usage at claude.ai/settings/usage, or use --model to switch to standard context'
-        : 'run /extra-usage to enable, or /model to switch to standard context'
+        ? 'turn on usage credits at claude.ai/settings/usage, or use --model to switch to standard context'
+        : 'run /usage-credits to turn them on, or /model to switch to standard context'
       return createAssistantAPIErrorMessage({
-        content: `${API_ERROR_MESSAGE_PREFIX}: Extra usage is required for 1M context · ${hint}`,
+        content: `${API_ERROR_MESSAGE_PREFIX}: Usage credits required for 1M context · ${hint}`,
         error: 'rate_limit',
       })
     }
@@ -1136,7 +1137,7 @@ export function getAssistantMessageFromError(
       content: fallbackSuggestion
         ? `${API_ERROR_MESSAGE_PREFIX} (${model}): ${error.message}. Try ${switchCmd} to switch to ${fallbackSuggestion}.`
         : `${API_ERROR_MESSAGE_PREFIX} (${model}): ${error.message}. Run ${switchCmd} to pick a different model.`,
-      error: 'invalid_request',
+      error: 'model_not_found',
     })
   }
 
@@ -1150,7 +1151,7 @@ export function getAssistantMessageFromError(
       content: fallbackSuggestion
         ? `The model ${model} is not available on your ${getAPIProvider()} deployment. Try ${switchCmd} to switch to ${fallbackSuggestion}, or ask your admin to enable this model.`
         : `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run ${switchCmd} to pick a different model.`,
-      error: 'invalid_request',
+      error: 'model_not_found',
     })
   }
 

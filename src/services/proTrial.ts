@@ -86,7 +86,7 @@ export function formatTrialBadge(state: ProTrialState): string | null {
       return `Trial: ${days} ${days === 1 ? 'day' : 'days'} left`
     }
     case 'expired':
-      return 'Extra usage'
+      return 'Usage credits'
     case 'ineligible':
     case 'not_started':
       return null
