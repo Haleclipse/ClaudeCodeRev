@@ -45,10 +45,10 @@ export function useDebouncedDigitInput<T extends string = string>({
   const hasTriggeredRef = useRef(false)
   const debounceRef = useRef<(() => void) | null>(null)
   // When the input became enabled; restarted each time it is re-enabled
-  const enabledAtRef = useRef<number | null>(enabled ? Date.now() : null)
+  const enabledAtRef = useRef<number | null>(enabled ? clock.now() : null)
   const wasEnabledRef = useRef(enabled)
   if (enabled && !wasEnabledRef.current) {
-    enabledAtRef.current = Date.now()
+    enabledAtRef.current = clock.now()
   }
   wasEnabledRef.current = enabled
 
@@ -86,7 +86,7 @@ export function useDebouncedDigitInput<T extends string = string>({
       }
       if (
         enabledAtRef.current !== null &&
-        Date.now() - enabledAtRef.current < mountDelayMs
+        clock.now() - enabledAtRef.current < mountDelayMs
       ) {
         return
       }
@@ -119,7 +119,7 @@ export function useDebouncedDigitInput<T extends string = string>({
 
     if (
       enabledAtRef.current !== null &&
-      Date.now() - enabledAtRef.current < mountDelayMs
+      clock.now() - enabledAtRef.current < mountDelayMs
     ) {
       return
     }

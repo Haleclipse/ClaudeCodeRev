@@ -704,7 +704,7 @@ export function logAPISuccessAndDuration({
   globalCacheStrategy?: GlobalCacheStrategy
   /** Time spent in pre-request setup before the successful attempt */
   requestSetupMs?: number
-  /** Timestamps (Date.now()) of each attempt start — used for retry sub-spans in Perfetto */
+  /** Timestamps (performance.now()) of each attempt start — used for retry sub-spans in Perfetto */
   attemptStartTimes?: number[]
   fastMode?: boolean
   /** Request ID from the previous API call in this session */
@@ -779,8 +779,11 @@ export function logAPISuccessAndDuration({
       connectorCount > 0 ? connectorLength : undefined
   }
 
-  const durationMs = Date.now() - start
-  const durationMsIncludingRetries = Date.now() - startIncludingRetries
+  const durationMs = Math.max(0, Math.round(performance.now() - start))
+  const durationMsIncludingRetries = Math.max(
+    0,
+    Math.round(performance.now() - startIncludingRetries),
+  )
   addToTotalDurationState(durationMsIncludingRetries, durationMs)
 
   logAPISuccess({

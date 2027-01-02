@@ -1778,8 +1778,8 @@ async function* queryModel(
     isFastMode,
   )
 
-  const startIncludingRetries = Date.now()
-  let start = Date.now()
+  const startIncludingRetries = performance.now()
+  let start = performance.now()
   let attemptNumber = 0
   const attemptStartTimes: number[] = []
   let stream: Stream<BetaRawMessageStreamEvent> | undefined = undefined
@@ -2154,7 +2154,7 @@ async function* queryModel(
         async (anthropic, attempt, context) => {
           attemptNumber = attempt
           isFastModeRequest = context.fastMode ?? false
-          start = Date.now()
+          start = performance.now()
           attemptStartTimes.push(start)
           // Client has been created by withRetry's getClient() call. This fires
           // once per attempt; on retries the client is usually cached (withRetry
@@ -2182,7 +2182,7 @@ async function* queryModel(
             parseInt(process.env.CLAUDE_SLOW_FIRST_BYTE_MS || '', 10) || 30_000
           slowFirstByteTimer = setTimeout(() => {
             slowFirstByteTimer = null
-            const elapsedMs = Date.now() - start
+            const elapsedMs = performance.now() - start
             logForDebugging(
               `Slow first byte: no stream chunk ${(elapsedMs / 1000).toFixed(1)}s after request sent (attempt ${attempt})`,
               { level: 'warn' },
@@ -2192,7 +2192,7 @@ async function* queryModel(
                 options.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
               provider: getAPIProviderForStatsig(),
               attempt,
-              elapsed_ms: elapsedMs,
+              elapsed_ms: Math.round(elapsedMs),
             })
           }, slowFirstByteMs)
 
@@ -2605,7 +2605,7 @@ async function* queryModel(
           switch (part.type) {
             case 'message_start': {
               partialMessage = part.message
-              ttftMs = Date.now() - start
+              ttftMs = Math.max(0, Math.round(performance.now() - start))
               usage = updateUsage(usage, part.message?.usage)
               cacheMissReason = (part.message as DiagnosedResponse).diagnostics
                 ?.cache_miss_reason
@@ -3567,8 +3567,11 @@ async function* queryModel(
           model: errorModel,
           messageCount: messagesForAPI.length,
           messageTokens: tokenCountFromLastAPIResponse(messagesForAPI),
-          durationMs: Date.now() - start,
-          durationMsIncludingRetries: Date.now() - startIncludingRetries,
+          durationMs: Math.max(0, Math.round(performance.now() - start)),
+          durationMsIncludingRetries: Math.max(
+            0,
+            Math.round(performance.now() - startIncludingRetries),
+          ),
           attempt: attemptNumber,
           requestId,
           clientRequestId,
@@ -3634,8 +3637,11 @@ async function* queryModel(
         model: errorModel,
         messageCount: messagesForAPI.length,
         messageTokens: tokenCountFromLastAPIResponse(messagesForAPI),
-        durationMs: Date.now() - start,
-        durationMsIncludingRetries: Date.now() - startIncludingRetries,
+        durationMs: Math.max(0, Math.round(performance.now() - start)),
+        durationMsIncludingRetries: Math.max(
+          0,
+          Math.round(performance.now() - startIncludingRetries),
+        ),
         attempt: attemptNumber,
         requestId,
         clientRequestId,

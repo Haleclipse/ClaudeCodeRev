@@ -231,7 +231,7 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
       )
     : messages
   const normalizedModel = normalizeModelStringForAPI(model)
-  const start = Date.now()
+  const start = performance.now()
   // biome-ignore lint/plugin: this IS the wrapper that handles OAuth attribution
   const response = await client.beta.messages.create(
     {
@@ -257,6 +257,7 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
 
   const requestId =
     (response as { _request_id?: string | null })._request_id ?? undefined
+  const end = performance.now()
   const now = Date.now()
   const lastCompletion = getLastApiCompletionTimestamp()
   logEvent('tengu_api_success', {
@@ -270,11 +271,13 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     outputTokens: response.usage.output_tokens,
     cachedInputTokens: response.usage.cache_read_input_tokens ?? 0,
     uncachedInputTokens: response.usage.cache_creation_input_tokens ?? 0,
-    durationMsIncludingRetries: now - start,
+    durationMsIncludingRetries: Math.max(0, Math.round(end - start)),
     stop_reason: (response.stop_reason ??
       undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     timeSinceLastApiCallMs:
-      lastCompletion !== null ? now - lastCompletion : undefined,
+      lastCompletion !== null
+        ? Math.max(0, Math.round(now - lastCompletion))
+        : undefined,
     ...getAnalyticsAttribution(
       opts.querySource,
       getMessageAttributionSafe(opts.querySource, undefined, undefined),

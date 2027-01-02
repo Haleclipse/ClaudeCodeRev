@@ -117,7 +117,7 @@ function ensureCleanupInterval(): void {
   if (_cleanupIntervalStarted) return
   _cleanupIntervalStarted = true
   const interval = setInterval(() => {
-    const cutoff = Date.now() - SPAN_TTL_MS
+    const cutoff = performance.now() - SPAN_TTL_MS
     for (const [spanId, weakRef] of activeSpans) {
       const ctx = weakRef.deref()
       if (ctx === undefined) {
@@ -213,7 +213,7 @@ export function startInteractionSpan(userPrompt: string): Span {
       const spanId = getSpanId(dummySpan)
       const spanContextObj: SpanContext = {
         span: dummySpan,
-        startTime: Date.now(),
+        startTime: performance.now(),
         attributes: { 'span.type': 'interaction' },
         perfettoSpanId,
       }
@@ -261,7 +261,7 @@ export function startInteractionSpan(userPrompt: string): Span {
   const spanId = getSpanId(span)
   const spanContextObj: SpanContext = {
     span,
-    startTime: Date.now(),
+    startTime: performance.now(),
     attributes,
     perfettoSpanId,
   }
@@ -329,7 +329,10 @@ export function endInteractionSpan(): void {
     return
   }
 
-  const duration = Date.now() - spanContext.startTime
+  const duration = Math.max(
+      0,
+      Math.round(performance.now() - spanContext.startTime),
+    )
   spanContext.span.setAttributes({
     'interaction.duration_ms': duration,
   })
@@ -364,7 +367,7 @@ export function startLLMRequestSpan(
       const spanId = getSpanId(dummySpan)
       const spanContextObj: SpanContext = {
         span: dummySpan,
-        startTime: Date.now(),
+        startTime: performance.now(),
         attributes: { model },
         perfettoSpanId,
       }
@@ -415,7 +418,7 @@ export function startLLMRequestSpan(
   const spanId = getSpanId(span)
   const spanContextObj: SpanContext = {
     span,
-    startTime: Date.now(),
+    startTime: performance.now(),
     attributes,
     perfettoSpanId,
   }
@@ -492,7 +495,7 @@ export function endLLMRequestSpan(
     ttftMs?: number
     /** Time spent in pre-request setup before the successful attempt */
     requestSetupMs?: number
-    /** Timestamps (Date.now()) of each attempt start — used to emit retry sub-spans */
+    /** Timestamps (performance.now()) of each attempt start — used to emit retry sub-spans */
     attemptStartTimes?: number[]
     /** The `traceresponse` header of the response, linked from the span */
     traceresponse?: string
@@ -523,7 +526,10 @@ export function endLLMRequestSpan(
     return
   }
 
-  const duration = Date.now() - llmSpanContext.startTime
+  const duration = Math.max(
+      0,
+      Math.round(performance.now() - llmSpanContext.startTime),
+    )
 
   // End Perfetto span with full metadata
   if (llmSpanContext.perfettoSpanId) {
@@ -631,7 +637,7 @@ export function startToolSpan(
       const spanId = getSpanId(dummySpan)
       const spanContextObj: SpanContext = {
         span: dummySpan,
-        startTime: Date.now(),
+        startTime: performance.now(),
         attributes: { 'span.type': 'tool', tool_name: toolName },
         perfettoSpanId,
       }
@@ -673,7 +679,7 @@ export function startToolSpan(
   const spanId = getSpanId(span)
   const spanContextObj: SpanContext = {
     span,
-    startTime: Date.now(),
+    startTime: performance.now(),
     attributes,
     perfettoSpanId,
   }
@@ -698,7 +704,7 @@ export function startToolBlockedOnUserSpan(): Span {
       const spanId = getSpanId(dummySpan)
       const spanContextObj: SpanContext = {
         span: dummySpan,
-        startTime: Date.now(),
+        startTime: performance.now(),
         attributes: { 'span.type': 'tool.blocked_on_user' },
         perfettoSpanId,
       }
@@ -726,7 +732,7 @@ export function startToolBlockedOnUserSpan(): Span {
   const spanId = getSpanId(span)
   const spanContextObj: SpanContext = {
     span,
-    startTime: Date.now(),
+    startTime: performance.now(),
     attributes,
     perfettoSpanId,
   }
@@ -765,7 +771,10 @@ export function endToolBlockedOnUserSpan(
     return
   }
 
-  const duration = Date.now() - blockedSpanContext.startTime
+  const duration = Math.max(
+      0,
+      Math.round(performance.now() - blockedSpanContext.startTime),
+    )
   const attributes: Record<string, string | number | boolean> = {
     duration_ms: duration,
   }
@@ -807,7 +816,7 @@ export function startToolExecutionSpan(): Span {
   const spanId = getSpanId(span)
   const spanContextObj: SpanContext = {
     span,
-    startTime: Date.now(),
+    startTime: performance.now(),
     attributes,
   }
   activeSpans.set(spanId, new WeakRef(spanContextObj))
@@ -831,7 +840,10 @@ export function endToolExecutionSpan(metadata?: {
     return
   }
 
-  const duration = Date.now() - executionSpanContext.startTime
+  const duration = Math.max(
+      0,
+      Math.round(performance.now() - executionSpanContext.startTime),
+    )
   const attributes: Record<string, string | number | boolean> = {
     duration_ms: duration,
   }
@@ -897,7 +909,10 @@ export function endToolSpan(
     return
   }
 
-  const duration = Date.now() - toolSpanContext.startTime
+  const duration = Math.max(
+      0,
+      Math.round(performance.now() - toolSpanContext.startTime),
+    )
   const endAttributes: Record<string, string | number | boolean> = {
     duration_ms: duration,
   }
@@ -1020,7 +1035,7 @@ export async function executeInSpan<T>(
   const spanId = getSpanId(span)
   const spanContextObj: SpanContext = {
     span,
-    startTime: Date.now(),
+    startTime: performance.now(),
     attributes: finalAttributes,
   }
   activeSpans.set(spanId, new WeakRef(spanContextObj))
@@ -1083,7 +1098,7 @@ export function startHookSpan(
   const spanId = getSpanId(span)
   const spanContextObj: SpanContext = {
     span,
-    startTime: Date.now(),
+    startTime: performance.now(),
     attributes,
   }
   activeSpans.set(spanId, new WeakRef(spanContextObj))
@@ -1118,7 +1133,10 @@ export function endHookSpan(
     return
   }
 
-  const duration = Date.now() - spanContext.startTime
+  const duration = Math.max(
+      0,
+      Math.round(performance.now() - spanContext.startTime),
+    )
   const endAttributes: Record<string, string | number | boolean> = {
     duration_ms: duration,
   }

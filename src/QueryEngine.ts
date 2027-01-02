@@ -336,7 +336,7 @@ export class QueryEngine {
     this.discoveredSkillNames = {}
     setCwd(cwd)
     const persistSession = !isSessionPersistenceDisabled()
-    const startTime = Date.now()
+    const startTime = performance.now()
     // First assistant message of this turn (tengu_sdk_ttft)
     let firstAssistantMessageAt = 0
 
@@ -595,7 +595,10 @@ export class QueryEngine {
           type: 'result',
           subtype: 'success',
           is_error: true,
-          duration_ms: Date.now() - startTime,
+          duration_ms: Math.max(
+            0,
+            Math.round(performance.now() - startTime),
+          ),
           duration_api_ms: getTotalAPIDuration(),
           num_turns: this.mutableMessages.length,
           result: '',
@@ -643,7 +646,10 @@ export class QueryEngine {
           type: 'result',
           subtype: 'success',
           is_error: false,
-          duration_ms: Date.now() - startTime,
+          duration_ms: Math.max(
+            0,
+            Math.round(performance.now() - startTime),
+          ),
           duration_api_ms: getTotalAPIDuration(),
           num_turns: this.mutableMessages.length,
           result: '',
@@ -1028,7 +1034,10 @@ export class QueryEngine {
         type: 'result',
         subtype: 'success',
         is_error: false,
-        duration_ms: Date.now() - startTime,
+        duration_ms: Math.max(
+          0,
+          Math.round(performance.now() - startTime),
+        ),
         duration_api_ms: getTotalAPIDuration(),
         num_turns: 0,
         result: resultText ?? '',
@@ -1110,7 +1119,7 @@ export class QueryEngine {
         (message.type === 'system' && message.subtype === 'compact_boundary')
       ) {
         if (message.type === 'assistant' && !firstAssistantMessageAt) {
-          firstAssistantMessageAt = Date.now()
+          firstAssistantMessageAt = performance.now()
         }
         // Before writing a compact boundary, flush any in-memory-only
         // messages up through the preserved tail. Attachments and
@@ -1520,7 +1529,10 @@ export class QueryEngine {
         yield {
           type: 'result',
           subtype: 'error_max_budget_usd',
-          duration_ms: Date.now() - startTime,
+          duration_ms: Math.max(
+            0,
+            Math.round(performance.now() - startTime),
+          ),
           duration_api_ms: getTotalAPIDuration(),
           is_error: true,
           num_turns: turnCount,
@@ -1569,7 +1581,10 @@ export class QueryEngine {
           yield {
             type: 'result',
             subtype: 'error_max_structured_output_retries',
-            duration_ms: Date.now() - startTime,
+            duration_ms: Math.max(
+              0,
+              Math.round(performance.now() - startTime),
+            ),
             duration_api_ms: getTotalAPIDuration(),
             is_error: true,
             num_turns: turnCount,
@@ -1633,7 +1648,10 @@ export class QueryEngine {
         type: 'result',
         subtype: 'success',
         is_error: false,
-        duration_ms: Date.now() - startTime,
+        duration_ms: Math.max(
+          0,
+          Math.round(performance.now() - startTime),
+        ),
         duration_api_ms: getTotalAPIDuration(),
         num_turns: turnCount,
         result: '',
@@ -1659,7 +1677,10 @@ export class QueryEngine {
       yield {
         type: 'result',
         subtype: 'error_max_turns',
-        duration_ms: Date.now() - startTime,
+        duration_ms: Math.max(
+          0,
+          Math.round(performance.now() - startTime),
+        ),
         duration_api_ms: getTotalAPIDuration(),
         is_error: true,
         num_turns: maxTurnsReached.turnCount,
@@ -1687,7 +1708,10 @@ export class QueryEngine {
       yield {
         type: 'result',
         subtype: 'error_during_execution',
-        duration_ms: Date.now() - startTime,
+        duration_ms: Math.max(
+          0,
+          Math.round(performance.now() - startTime),
+        ),
         duration_api_ms: getTotalAPIDuration(),
         is_error: true,
         num_turns: turnCount,
@@ -1742,7 +1766,7 @@ export class QueryEngine {
 
     if (!isApiError && firstAssistantMessageAt) {
       logEvent('tengu_sdk_ttft', {
-        ttft_ms: firstAssistantMessageAt - startTime,
+        ttft_ms: Math.max(0, Math.round(firstAssistantMessageAt - startTime)),
         model: String(
           mainLoopModel,
         ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1754,11 +1778,14 @@ export class QueryEngine {
       subtype: 'success',
       is_error: isApiError,
       api_error_status: apiErrorStatus,
-      duration_ms: Date.now() - startTime,
+      duration_ms: Math.max(
+        0,
+        Math.round(performance.now() - startTime),
+      ),
       duration_api_ms: getTotalAPIDuration(),
       ttft_ms:
         !isApiError && firstAssistantMessageAt
-          ? firstAssistantMessageAt - startTime
+          ? Math.max(0, Math.round(firstAssistantMessageAt - startTime))
           : undefined,
       num_turns: turnCount,
       result: textResult,

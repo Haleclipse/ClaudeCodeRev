@@ -481,7 +481,7 @@ export function endLLMRequestPerfettoSpan(
     error?: string
     /** Time spent in pre-request setup (client creation, retries) before the successful attempt */
     requestSetupMs?: number
-    /** Timestamps (Date.now()) of each attempt start — used to emit retry sub-spans */
+    /** Timestamps (performance.now()) of each attempt start — used to emit retry sub-spans */
     attemptStartTimes?: number[]
   },
 ): void {
