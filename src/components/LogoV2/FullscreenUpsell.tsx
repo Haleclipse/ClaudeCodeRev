@@ -77,7 +77,7 @@ export function FullscreenSwitchNotice(): React.ReactNode {
           <Text>
             <StatusIcon status="success" withSpace />
             <Text color="success">Using flicker-free rendering</Text>
-            <Text dimColor> · go back with /tui default</Text>
+            <Text dimColor> · if you want to go back, use /tui default</Text>
           </Text>
           <Text dimColor>{'  '}· Click to move your cursor in the text input</Text>
           <Text dimColor>{'  '}· Click to expand collapsed tool results</Text>
