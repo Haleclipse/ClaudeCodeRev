@@ -999,6 +999,7 @@ export async function runHeadless(
   }
 
   headlessProfilerCheckpoint('before_loadInitialMessages')
+  profileCheckpoint('before_loadInitialMessages', { once: true })
   const appState = getAppState()
   const {
     messages: initialMessages,
@@ -1198,6 +1199,7 @@ export async function runHeadless(
   }
 
   headlessProfilerCheckpoint('after_loadInitialMessages')
+  profileCheckpoint('after_loadInitialMessages', { once: true })
   logStartupPhase('transcript_hydrated', `messages=${initialMessages.length}`)
 
   // Ensure model strings are initialized before generating model options.

@@ -17,6 +17,7 @@ import { getFsImplementation, safeResolvePath } from '../fsOperations.js'
 import { safeParseJSON } from '../json.js'
 import { writeFileSync_DEPRECATED } from '../slowOperations.js'
 import { profileCheckpoint } from '../startupProfiler.js'
+import { recordRemoteStartupPhase } from '../startup/remoteStartupTiming.js'
 import { generateTempFilePath } from '../tempfile.js'
 import { parseSettingSourcesFlag } from './constants.js'
 import { resetSettingsCache } from './settingsCache.js'
@@ -116,6 +117,7 @@ export function loadSettingSourcesFromFlag(settingSourcesArg: string): void {
  * This ensures settings are filtered from the start of initialization
  */
 export function eagerLoadSettings(): void {
+  const startedAt = performance.now()
   profileCheckpoint('eagerLoadSettings_start')
   // Parse --settings flag early to ensure settings are loaded before init()
   const settingsFile = eagerParseCliFlag('--settings')
@@ -134,4 +136,5 @@ export function eagerLoadSettings(): void {
     loadSettingSourcesFromFlag(settingSourcesArg)
   }
   profileCheckpoint('eagerLoadSettings_end')
+  recordRemoteStartupPhase('settings_load_ms', performance.now() - startedAt)
 }

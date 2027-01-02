@@ -128,6 +128,26 @@ export function logHeadlessProfilerTurn(): void {
     turn_number: currentTurnNumber,
   }
 
+  // Startup phases of the first turn, between pairs of checkpoints
+  if (currentTurnNumber === 0) {
+    for (const [key, [start, end]] of Object.entries<[string, string]>({
+      load_initial_messages_ms: [
+        'before_loadInitialMessages',
+        'after_loadInitialMessages',
+      ],
+      system_prompt_ms: [
+        'before_getSystemPrompt',
+        'after_getSystemPrompt',
+      ],
+    })) {
+      const startTime = checkpointTimes.get(start)
+      const endTime = checkpointTimes.get(end)
+      if (startTime !== undefined && endTime !== undefined) {
+        metadata[key] = Math.round(endTime - startTime)
+      }
+    }
+  }
+
   // Time to system message from process start (only meaningful for turn 0)
   // Use absolute time since perf_hooks startTime is relative to process start
   const systemMessageTime = checkpointTimes.get('system_message_yielded')

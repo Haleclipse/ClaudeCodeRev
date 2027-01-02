@@ -12,7 +12,10 @@ import {
   profileCheckpoint,
   profileReport,
 } from './utils/startupProfiler.js'
-import { recordRemoteStartupPhase } from './utils/startup/remoteStartupTiming.js'
+import {
+  recordRemoteStartupPhase,
+  recordSpawnToExecPhase,
+} from './utils/startup/remoteStartupTiming.js'
 
 // SECURITY: Prevent Windows from executing commands from current directory
 // This must be set before ANY command execution to prevent PATH hijacking attacks
@@ -23,6 +26,10 @@ process.env.NoDefaultCurrentDirectoryInExePath = '1'
 
 // eslint-disable-next-line custom-rules/no-top-level-side-effects
 profileCheckpoint('main_tsx_entry')
+// eslint-disable-next-line custom-rules/no-top-level-side-effects
+recordRemoteStartupPhase('node_boot_ms', process.uptime() * 1000)
+// eslint-disable-next-line custom-rules/no-top-level-side-effects
+recordSpawnToExecPhase()
 
 import { startMdmRawRead } from './utils/settings/mdm/rawRead.js'
 
@@ -3849,14 +3856,23 @@ async function run(): Promise<CommanderCommand> {
         // undefined and the ?? fallback runs). Also skip when setupTrigger is
         // set — those paths run setup hooks first (print.ts:544), and session
         // start hooks must wait until setup completes.
+        const hooksStartedAt = performance.now()
         const sessionStartHooksPromise =
           options.continue || options.resume || teleport || setupTrigger
             ? undefined
             : runLifecycleHooks({ kind: 'session-start', source: 'startup' })
-        // Suppress transient unhandledRejection if this rejects before
+        // A run that succeeds records how long the hooks took. Also suppress
+        // transient unhandledRejection if this rejects before
         // loadInitialMessages awaits it. Downstream await still observes the
         // rejection — this just prevents the spurious global handler fire.
-        sessionStartHooksPromise?.catch(() => {})
+        sessionStartHooksPromise?.then(
+          () =>
+            recordRemoteStartupPhase(
+              'hooks_init_ms',
+              performance.now() - hooksStartedAt,
+            ),
+          () => {},
+        )
 
         profileCheckpoint('before_validateForceLoginOrg')
         // Validate org restriction for non-interactive sessions

@@ -66,6 +66,10 @@ const PHASE_DEFINITIONS = {
   growthbook_init: ['before_growthbook_init', 'after_growthbook_init'],
   prewait: ['after_connectMcp_claudeai', 'after_print_import'],
   sandbox_init: ['before_sandbox_init', 'after_sandbox_init'],
+  load_initial_messages: [
+    'before_loadInitialMessages',
+    'after_loadInitialMessages',
+  ],
   process_user_input: ['before_processUserInput', 'after_processUserInput'],
   total_time: ['cli_entry', 'main_after_run'],
 } as const
