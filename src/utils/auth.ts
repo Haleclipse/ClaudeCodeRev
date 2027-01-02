@@ -244,7 +244,7 @@ export function isAnthropicAuthEnabled(): boolean {
   const settings = getSettings_DEPRECATED() || {}
   const apiKeyHelper = settings.apiKeyHelper
   const hasExternalAuthToken =
-    process.env.ANTHROPIC_AUTH_TOKEN ||
+    (isRunningOnHomespace() ? undefined : process.env.ANTHROPIC_AUTH_TOKEN) ||
     apiKeyHelper ||
     process.env.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR
 
@@ -303,7 +303,11 @@ export function getAuthTokenSource() {
     return { source: 'none' as const, hasToken: false }
   }
 
-  if (process.env.ANTHROPIC_AUTH_TOKEN && !isManagedOAuthContext()) {
+  if (
+    process.env.ANTHROPIC_AUTH_TOKEN &&
+    !isManagedOAuthContext() &&
+    !isRunningOnHomespace()
+  ) {
     return { source: 'ANTHROPIC_AUTH_TOKEN' as const, hasToken: true }
   }
 
@@ -2531,7 +2535,7 @@ export async function isAnthropicAuthEnabledAsync(): Promise<boolean> {
   const settings = getSettings_DEPRECATED() || {}
   const apiKeyHelper = settings.apiKeyHelper
   const hasExternalAuthToken =
-    process.env.ANTHROPIC_AUTH_TOKEN ||
+    (isRunningOnHomespace() ? undefined : process.env.ANTHROPIC_AUTH_TOKEN) ||
     apiKeyHelper ||
     process.env.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR
 
@@ -2557,7 +2561,11 @@ export async function getAuthTokenSourceAsync() {
     return { source: 'none' as const, hasToken: false }
   }
 
-  if (process.env.ANTHROPIC_AUTH_TOKEN && !isManagedOAuthContext()) {
+  if (
+    process.env.ANTHROPIC_AUTH_TOKEN &&
+    !isManagedOAuthContext() &&
+    !isRunningOnHomespace()
+  ) {
     return { source: 'ANTHROPIC_AUTH_TOKEN' as const, hasToken: true }
   }
 

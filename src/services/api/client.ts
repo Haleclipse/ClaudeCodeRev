@@ -48,6 +48,7 @@ import {
   getVertexRegionForModel,
   isEnvDefinedFalsy,
   isEnvTruthy,
+  isRunningOnHomespace,
 } from '../../utils/envUtils.js'
 import { refreshGatewayAuthIfNeeded } from '../../utils/gatewayRefresh.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
@@ -500,7 +501,7 @@ async function configureApiKeyHeaders(
   isNonInteractiveSession: boolean,
 ): Promise<void> {
   const token =
-    process.env.ANTHROPIC_AUTH_TOKEN ||
+    (isRunningOnHomespace() ? undefined : process.env.ANTHROPIC_AUTH_TOKEN) ||
     (await getApiKeyFromApiKeyHelper(isNonInteractiveSession))
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
