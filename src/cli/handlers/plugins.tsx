@@ -98,6 +98,7 @@ import {
 } from '../../utils/plugins/scaffoldPlugin.js'
 import type { PluginSource } from '../../utils/plugins/schemas.js'
 import {
+  summarizeValidationResults,
   type ValidationResult,
   validateManifest,
   validatePluginContents,
@@ -151,7 +152,7 @@ function printValidationResult(result: ValidationResult): string[] {
 export async function pluginValidateHandler(
   root: Root,
   manifestPath: string,
-  options: { cowork?: boolean },
+  options: { cowork?: boolean; strict?: boolean },
 ): Promise<void> {
   if (options.cowork) setUseCoworkPlugins(true)
   let result: ValidationResult
@@ -187,10 +188,10 @@ export async function pluginValidateHandler(
     return
   }
 
-  const allSuccess = result.success && contentResults.every(r => r.success)
-  const hasWarnings =
-    result.warnings.length > 0 ||
-    contentResults.some(r => r.warnings.length > 0)
+  const { allSuccess, noErrors, hasWarnings } = summarizeValidationResults(
+    [result, ...contentResults],
+    options,
+  )
 
   const lines = [
     `Validating ${result.fileType} manifest: ${result.filePath}`,
@@ -201,13 +202,19 @@ export async function pluginValidateHandler(
     lines.push(`Validating ${r.fileType}: ${r.filePath}`, '')
     lines.push(...printValidationResult(r))
   }
-  lines.push(
-    allSuccess
-      ? hasWarnings
+  if (allSuccess) {
+    lines.push(
+      hasWarnings
         ? `${figures.tick} Validation passed with warnings`
-        : `${figures.tick} Validation passed`
-      : `${figures.cross} Validation failed`,
-  )
+        : `${figures.tick} Validation passed`,
+    )
+  } else if (noErrors && hasWarnings) {
+    lines.push(
+      `${figures.cross} Validation failed (--strict treats warnings as errors)`,
+    )
+  } else {
+    lines.push(`${figures.cross} Validation failed`)
+  }
   if (allSuccess) {
     logFeatureOk('cli_plugin_validate')
   } else {

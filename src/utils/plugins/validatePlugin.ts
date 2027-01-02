@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from 'fs/promises'
 import * as path from 'path'
 import { z } from 'zod/v4'
 import { errorMessage, getErrnoCode, isENOENT } from '../errors.js'
+import { editDistance } from '../findClosestCommand.js'
 import { FRONTMATTER_REGEX } from '../frontmatterParser.js'
 import { jsonParse } from '../slowOperations.js'
 import { parseYaml } from '../yaml.js'
@@ -34,8 +35,56 @@ const MARKETPLACE_ONLY_MANIFEST_FIELDS = new Set([
   'relevance',
 ])
 
+// Keys of other manifest formats, with the format they come from
+const OTHER_FORMAT_KEYS = new Map([
+  ['publisher', 'a VS Code/Cursor extension manifest'],
+  ['engines', 'a VS Code/Cursor extension manifest'],
+  ['categories', 'a VS Code/Cursor extension manifest'],
+  ['icon', 'a VS Code/Cursor extension manifest'],
+  ['contributes', 'a VS Code/Cursor extension manifest'],
+  ['activationEvents', 'a VS Code/Cursor extension manifest'],
+  ['preview', 'a VS Code/Cursor extension manifest'],
+  ['main', 'an npm package.json'],
+  ['type', 'an npm package.json'],
+  ['files', 'an npm package.json'],
+  ['bin', 'an npm package.json'],
+  ['scripts', 'an npm package.json'],
+  ['private', 'an npm package.json'],
+  ['bugs', 'an npm package.json'],
+  ['contributors', 'an npm package.json'],
+  ['dxt_version', 'an MCPB/DXT manifest'],
+  ['mcpb_version', 'an MCPB/DXT manifest'],
+  ['user_config', 'an MCPB/DXT manifest'],
+  ['compatibility', 'an MCPB/DXT manifest'],
+  ['server', 'an MCP server manifest'],
+  ['tools', 'an MCP server manifest'],
+  ['prompts', 'an MCP server manifest'],
+  ['resources', 'an MCP server manifest'],
+  ['logo', 'manifests across many tools'],
+  ['readme', 'manifests across many tools'],
+  ['changelog', 'manifests across many tools'],
+  ['support', 'manifests across many tools'],
+  ['privacy_policy', 'manifests across many tools'],
+  ['privacy_policies', 'manifests across many tools'],
+  ['terms_of_service', 'manifests across many tools'],
+  ['_comment', 'manifests across many tools'],
+  ['$id', 'a JSON Schema document'],
+  ['$comment', 'a JSON Schema document'],
+])
+
+// Keys that other tools spell differently from Claude Code
+const CROSS_TOOL_KEY_RENAMES = new Map([['user_config', 'userConfig']])
+
 /** Components declared under `experimental` rather than at the top level. */
 const EXPERIMENTAL_COMPONENT_KEYS = ['monitors', 'themes']
+
+// The keys recognized under `experimental`
+const KNOWN_EXPERIMENTAL_KEYS = new Set([
+  'themes',
+  'monitors',
+  'outputStyles',
+  'evals',
+])
 
 export type ValidationResult = {
   success: boolean
@@ -56,6 +105,23 @@ export type ValidationWarning = {
   message: string
 }
 
+/**
+ * The outcome of a set of validation results. With `strict`, warnings make
+ * `allSuccess` false as well.
+ */
+export function summarizeValidationResults(
+  results: ValidationResult[],
+  options: { strict?: boolean },
+): { noErrors: boolean; hasWarnings: boolean; allSuccess: boolean } {
+  const noErrors = results.every(r => r.success)
+  const hasWarnings = results.some(r => r.warnings.length > 0)
+  return {
+    noErrors,
+    hasWarnings,
+    allSuccess: options.strict ? noErrors && !hasWarnings : noErrors,
+  }
+}
+
 function isValidRegExp(source: string): boolean {
   try {
     new RegExp(source)
@@ -63,6 +129,10 @@ function isValidRegExp(source: string): boolean {
   } catch {
     return false
   }
+}
+
+function describeValueType(value: unknown): string {
+  return value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
 }
 
 /**
@@ -95,6 +165,79 @@ function formatZodErrors(zodError: z.ZodError): ValidationError[] {
     message: error.message,
     code: error.code,
   }))
+}
+
+/**
+ * The known key closest to `key`, for a "did you mean" suggestion. Keys of
+ * other manifest formats get none.
+ */
+function findSimilarKey(
+  key: string,
+  knownKeys: Set<string>,
+): string | undefined {
+  if (OTHER_FORMAT_KEYS.has(key)) return
+  const maxDistance = key.length <= 3 ? 1 : 2
+  const lowerKey = key.toLowerCase()
+  let best: string | undefined
+  let bestDistance = maxDistance + 1
+  for (const candidate of knownKeys) {
+    if (Math.abs(candidate.length - key.length) > maxDistance) continue
+    if (candidate.toLowerCase() === lowerKey) return candidate
+    const distance = editDistance(key, candidate)
+    if (distance < bestDistance) {
+      bestDistance = distance
+      best = candidate
+    }
+  }
+  return best
+}
+
+function unknownFieldMessage(
+  key: string,
+  knownKeys: Set<string>,
+  marketplaceOnlyKeys?: Set<string>,
+): string {
+  if (marketplaceOnlyKeys?.has(key)) {
+    return (
+      `Field '${key}' belongs in the marketplace entry (marketplace.json), ` +
+      `not plugin.json. It's harmless here but unused — Claude Code ` +
+      `ignores it at load time.`
+    )
+  }
+  const similarKey = findSimilarKey(key, knownKeys)
+  if (similarKey) {
+    return `Unknown field '${key}' — did you mean '${similarKey}'? Claude Code ignores unrecognized fields at load time, so this field has no effect.`
+  }
+  const renamedKey = CROSS_TOOL_KEY_RENAMES.get(key)
+  if (renamedKey && knownKeys.has(renamedKey)) {
+    return (
+      `Field '${key}' is the cross-tool spelling of Claude Code's '${renamedKey}'. Rename it to '${renamedKey}' for Claude Code to read it (the option ` +
+      'shapes differ slightly — re-run validate after renaming to check). ' +
+      'As-is, Claude Code ignores it at load time.'
+    )
+  }
+  const otherFormat = OTHER_FORMAT_KEYS.get(key)
+  if (otherFormat) {
+    return `Unknown field '${key}' (commonly seen in ${otherFormat}). Claude Code ignores unrecognized fields at load time, so it's safe to keep.`
+  }
+  return `Unknown field '${key}'. Claude Code ignores it at load time.`
+}
+
+/** Adds a warning for each key of `object` that is not a known one. */
+function warnUnknownKeys(
+  object: Record<string, unknown>,
+  knownKeys: Set<string>,
+  pathPrefix: string,
+  warnings: ValidationWarning[],
+  marketplaceOnlyKeys?: Set<string>,
+): void {
+  for (const key of Object.keys(object)) {
+    if (knownKeys.has(key)) continue
+    warnings.push({
+      path: pathPrefix ? `${pathPrefix}.${key}` : key,
+      message: unknownFieldMessage(key, knownKeys, marketplaceOnlyKeys),
+    })
+  }
 }
 
 /**
@@ -248,32 +391,23 @@ export async function validatePluginManifest(
     }
   }
 
-  // Surface marketplace-only fields as a warning BEFORE validation flags
-  // them. `claude plugin validate` is a developer tool — authors running it
-  // want to know these fields don't belong here. But it's a warning, not an
-  // error: the plugin loads fine at runtime (the base schema strips unknown
-  // keys). We strip them here so the .strict() call below doesn't double-
-  // report them as unrecognized-key errors on top of the targeted warnings.
-  let toValidate = parsed
-  if (typeof parsed === 'object' && parsed !== null) {
+  // Validate against the schema. It strips unknown keys, as the load path
+  // does; those are reported below as warnings.
+  const result = PluginManifestSchema().safeParse(parsed)
+
+  if (!result.success) {
+    errors.push(...formatZodErrors(result.error))
+  }
+
+  if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
     const obj = parsed as Record<string, unknown>
-    const strayKeys = Object.keys(obj).filter(k =>
-      MARKETPLACE_ONLY_MANIFEST_FIELDS.has(k),
+    warnUnknownKeys(
+      obj,
+      new Set(Object.keys(PluginManifestSchema().shape)),
+      '',
+      warnings,
+      MARKETPLACE_ONLY_MANIFEST_FIELDS,
     )
-    if (strayKeys.length > 0) {
-      const stripped = { ...obj }
-      for (const key of strayKeys) {
-        delete stripped[key]
-        warnings.push({
-          path: key,
-          message:
-            `Field '${key}' belongs in the marketplace entry (marketplace.json), ` +
-            `not plugin.json. It's harmless here but unused — Claude Code ` +
-            `ignores it at load time.`,
-        })
-      }
-      toValidate = stripped
-    }
     for (const key of EXPERIMENTAL_COMPONENT_KEYS) {
       if (key in obj) {
         warnings.push({
@@ -285,33 +419,25 @@ export async function validatePluginManifest(
         })
       }
     }
-    if (
-      'experimental' in obj &&
-      (typeof obj.experimental !== 'object' ||
-        obj.experimental === null ||
-        Array.isArray(obj.experimental))
-    ) {
-      warnings.push({
-        path: 'experimental',
-        message: `'experimental' must be an object containing component declarations; got ${
-          obj.experimental === null
-            ? 'null'
-            : Array.isArray(obj.experimental)
-              ? 'array'
-              : typeof obj.experimental
-        }. It will be ignored at load time.`,
-      })
+    if ('experimental' in obj) {
+      if (
+        typeof obj.experimental === 'object' &&
+        obj.experimental !== null &&
+        !Array.isArray(obj.experimental)
+      ) {
+        warnUnknownKeys(
+          obj.experimental as Record<string, unknown>,
+          KNOWN_EXPERIMENTAL_KEYS,
+          'experimental',
+          warnings,
+        )
+      } else {
+        warnings.push({
+          path: 'experimental',
+          message: `'experimental' must be an object containing component declarations; got ${describeValueType(obj.experimental)}. It will be ignored at load time.`,
+        })
+      }
     }
-  }
-
-  // Validate against schema (post-strip, so marketplace fields don't fail it).
-  // We call .strict() locally here even though the base schema is lenient —
-  // the runtime load path silently strips unknown keys for resilience, but
-  // this is a developer tool and authors running it want typo feedback.
-  const result = PluginManifestSchema().strict().safeParse(toValidate)
-
-  if (!result.success) {
-    errors.push(...formatZodErrors(result.error))
   }
 
   // Check for common issues and add warnings
@@ -458,87 +584,172 @@ export async function validateMarketplaceManifest(
     }
   }
 
-  // Validate against schema.
-  // The base schemas are lenient (strip unknown keys) for runtime resilience,
-  // but this is a developer tool — authors want typo feedback. We rebuild the
-  // schema with .strict() here. Note .strict() on the outer object does NOT
-  // propagate into z.array() elements, so we also override the plugins array
-  // with strict entries to catch typos inside individual plugin entries too.
+  // Validate against the schema. It strips unknown keys, as the load path
+  // does; those are reported below as warnings.
   // `relevance` is held to its limits here: at load time an invalid one turns
   // the whole entry into a placeholder.
-  const strictMarketplaceSchema = PluginMarketplaceSchema()
+  const relevanceSchema = PluginRelevanceSchema()
     .extend({
-      plugins: z.array(
-        PluginMarketplaceEntrySchema()
-          .extend({
-            relevance: PluginRelevanceSchema()
-              .extend({
-                topic: z.string().min(1).max(64).optional(),
-                signals: PluginRelevanceSignalsSchema()
-                  .extend({
-                    cli: z
-                      .array(z.string().min(1).max(64))
-                      .max(10)
-                      .optional(),
-                    filePath: z
-                      .string()
-                      .min(1)
-                      .max(256)
-                      .refine(isValidRegExp, 'must be a valid regular expression')
-                      .optional(),
-                    manifestDeps: z
-                      .array(
-                        z.object({
-                          file: z
-                            .string()
-                            .min(1)
-                            .max(256)
-                            .refine(
-                              isValidRegExp,
-                              'must be a valid regular expression',
-                            ),
-                          pattern: z
-                            .string()
-                            .min(1)
-                            .max(256)
-                            .refine(
-                              isValidRegExp,
-                              'must be a valid regular expression',
-                            ),
-                        }),
-                      )
-                      .min(1)
-                      .max(10)
-                      .optional(),
-                  })
-                  .strict()
-                  .refine(
-                    signals =>
-                      (signals.cli?.length ?? 0) > 0 ||
-                      !!signals.filePath ||
-                      (signals.manifestDeps?.length ?? 0) > 0,
-                    'must declare at least one signal (cli, filePath, or manifestDeps)',
-                  ),
-              })
-              .strict()
-              .optional(),
-          })
-          .strict()
-          .refine(
-            p =>
-              typeof p.source === 'string' || p.source.source !== 'unsupported',
-            {
-              message:
-                "source.source: 'unsupported' is a parse-time placeholder and cannot be authored",
-            },
-          ),
+      topic: z.string().min(1).max(64).optional(),
+      signals: PluginRelevanceSignalsSchema()
+        .extend({
+          cli: z.array(z.string().min(1).max(64)).max(10).optional(),
+          filePath: z
+            .string()
+            .min(1)
+            .max(256)
+            .refine(isValidRegExp, 'must be a valid regular expression')
+            .optional(),
+          manifestDeps: z
+            .array(
+              z.object({
+                file: z
+                  .string()
+                  .min(1)
+                  .max(256)
+                  .refine(isValidRegExp, 'must be a valid regular expression'),
+                pattern: z
+                  .string()
+                  .min(1)
+                  .max(256)
+                  .refine(isValidRegExp, 'must be a valid regular expression'),
+              }),
+            )
+            .min(1)
+            .max(10)
+            .optional(),
+        })
+        .refine(
+          signals =>
+            (signals.cli?.length ?? 0) > 0 ||
+            !!signals.filePath ||
+            (signals.manifestDeps?.length ?? 0) > 0,
+          'must declare at least one signal (cli, filePath, or manifestDeps)',
+        ),
+    })
+    .optional()
+  const entrySchema = PluginMarketplaceEntrySchema()
+    .extend({
+      // A `relevance` that is not an object is treated as absent
+      relevance: z.preprocess(
+        value =>
+          typeof value === 'object' && value !== null && !Array.isArray(value)
+            ? value
+            : undefined,
+        relevanceSchema,
       ),
     })
-    .strict()
-  const result = strictMarketplaceSchema.safeParse(parsed)
+    .refine(
+      p => typeof p.source === 'string' || p.source.source !== 'unsupported',
+      {
+        message:
+          "source.source: 'unsupported' is a parse-time placeholder and cannot be authored",
+      },
+    )
+  const result = PluginMarketplaceSchema()
+    .extend({
+      plugins: z.array(entrySchema),
+    })
+    .safeParse(parsed)
 
   if (!result.success) {
     errors.push(...formatZodErrors(result.error))
+  }
+
+  if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+    const obj = parsed as Record<string, unknown>
+    warnUnknownKeys(
+      obj,
+      new Set(Object.keys(PluginMarketplaceSchema().shape)),
+      '',
+      warnings,
+    )
+    const metadata = obj.metadata
+    if (
+      typeof metadata === 'object' &&
+      metadata !== null &&
+      !Array.isArray(metadata)
+    ) {
+      warnUnknownKeys(
+        metadata as Record<string, unknown>,
+        new Set(
+          Object.keys(
+            PluginMarketplaceSchema().shape.metadata.unwrap().shape,
+          ),
+        ),
+        'metadata',
+        warnings,
+      )
+    }
+    if (Array.isArray(obj.plugins)) {
+      const entryKeys = new Set(
+        Object.keys(PluginMarketplaceEntrySchema().shape),
+      )
+      const relevanceKeys = new Set(Object.keys(PluginRelevanceSchema().shape))
+      const signalKeys = new Set(
+        Object.keys(PluginRelevanceSignalsSchema().shape),
+      )
+      obj.plugins.forEach((plugin: unknown, i: number) => {
+        if (
+          typeof plugin !== 'object' ||
+          plugin === null ||
+          Array.isArray(plugin)
+        ) {
+          return
+        }
+        const entry = plugin as Record<string, unknown>
+        warnUnknownKeys(entry, entryKeys, `plugins[${i}]`, warnings)
+        const experimental = entry.experimental
+        if (
+          typeof experimental === 'object' &&
+          experimental !== null &&
+          !Array.isArray(experimental)
+        ) {
+          warnUnknownKeys(
+            experimental as Record<string, unknown>,
+            KNOWN_EXPERIMENTAL_KEYS,
+            `plugins[${i}].experimental`,
+            warnings,
+          )
+        } else if (experimental !== undefined) {
+          warnings.push({
+            path: `plugins[${i}].experimental`,
+            message: `'experimental' must be an object containing component declarations; got ${describeValueType(experimental)}. It will be ignored at load time.`,
+          })
+        }
+        const relevance = entry.relevance
+        if (
+          typeof relevance === 'object' &&
+          relevance !== null &&
+          !Array.isArray(relevance)
+        ) {
+          warnUnknownKeys(
+            relevance as Record<string, unknown>,
+            relevanceKeys,
+            `plugins[${i}].relevance`,
+            warnings,
+          )
+          const signals = (relevance as Record<string, unknown>).signals
+          if (
+            typeof signals === 'object' &&
+            signals !== null &&
+            !Array.isArray(signals)
+          ) {
+            warnUnknownKeys(
+              signals as Record<string, unknown>,
+              signalKeys,
+              `plugins[${i}].relevance.signals`,
+              warnings,
+            )
+          }
+        } else if (relevance !== undefined) {
+          warnings.push({
+            path: `plugins[${i}].relevance`,
+            message: `'relevance' must be an object containing topic and signals; got ${describeValueType(relevance)}. It will be ignored at load time.`,
+          })
+        }
+      })
+    }
   }
 
   // Check for common issues and add warnings

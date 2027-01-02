@@ -23,7 +23,7 @@ export function findClosestCommand(
 }
 
 /** Edit distance where swapping two adjacent characters counts as one edit. */
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   if (a === b) return 0
   const aLength = a.length
   const bLength = b.length
