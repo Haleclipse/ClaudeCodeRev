@@ -342,6 +342,10 @@ export default class App extends PureComponent<Props, State> {
         stdin.ref()
         safeSetRawMode(stdin, true)
         stdin.addListener('readable', this.handleReadable)
+        if (getPlatform() === 'windows') {
+          stdin.resume()
+          stdin.pause()
+        }
         // Enable bracketed paste mode
         this.props.stdout.write(EBP)
         // Enable terminal focus reporting (DECSET 1004)
