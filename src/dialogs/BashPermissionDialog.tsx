@@ -9,6 +9,10 @@ import { Byline } from '../components/design-system/Byline.js'
 import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortcutHint.js'
 import { bashToolUseOptions } from '../components/permissions/BashPermissionRequest/bashToolUseOptions.js'
 import { PermissionDialog } from '../components/permissions/PermissionDialog.js'
+import {
+  PermissionExplainerContent,
+  usePermissionExplainerUI,
+} from '../components/permissions/PermissionExplanation.js'
 import { PermissionRuleExplanation } from '../components/permissions/PermissionRuleExplanation.js'
 import { ShimmerChar } from '../components/Spinner/ShimmerChar.js'
 import { useShimmerAnimation } from '../components/Spinner/useShimmerAnimation.js'
@@ -126,6 +130,11 @@ export function BashPermissionDialog({
   const command = payload.command
   const decisionReason = payload.permissionResult.decisionReason
   const suggestions = payload.permissionResult.suggestions ?? []
+  const explainer = usePermissionExplainerUI({
+    toolName: payload.toolName,
+    toolInput: payload.input,
+    toolDescription: payload.description,
+  })
   const [acceptFeedback, setAcceptFeedback] = useState('')
   const [rejectFeedback, setRejectFeedback] = useState('')
   const [yesInputMode, setYesInputMode] = useState(false)
@@ -384,8 +393,14 @@ export function BashPermissionDialog({
       workerBadge={payload.workerBadge}
     >
       <Box flexDirection="column" paddingX={2} paddingY={1}>
-        <Text>{payload.renderedToolUseMessage}</Text>
-        <Text dimColor>{payload.description}</Text>
+        <Text dimColor={explainer.visible}>
+          {payload.renderedToolUseMessage}
+        </Text>
+        {!explainer.visible && <Text dimColor>{payload.description}</Text>}
+        <PermissionExplainerContent
+          visible={explainer.visible}
+          promise={explainer.promise}
+        />
       </Box>
       <Box flexDirection="column">
         <PermissionRuleExplanation
@@ -414,6 +429,12 @@ export function BashPermissionDialog({
             {((focusedOption === 'yes' && !yesInputMode) ||
               (focusedOption === 'no' && !noInputMode)) && (
               <KeyboardShortcutHint chord="tab" action="amend" />
+            )}
+            {explainer.enabled && (
+              <KeyboardShortcutHint
+                chord={explainer.chord}
+                action={explainer.visible ? 'hide' : 'explain'}
+              />
             )}
           </Byline>
         </Text>
