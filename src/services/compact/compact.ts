@@ -216,7 +216,7 @@ function stripAttachmentMedia(attachment: Attachment): Attachment {
 export function stripImagesFromMessages(messages: Message[]): Message[] {
   return messages.map(message => {
     if (message.type === 'attachment') {
-      const attachment = stripAttachmentMedia(message.attachment)
+      const attachment = stripAttachmentMedia(message.attachment as Attachment)
       return attachment === message.attachment
         ? message
         : { ...message, attachment }
