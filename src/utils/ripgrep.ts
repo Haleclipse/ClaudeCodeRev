@@ -8,6 +8,7 @@ import { isInBundledMode } from './bundledMode.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy } from './envUtils.js'
+import { AbortError } from './errors.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { findExecutable } from './findExecutable.js'
 import { logError } from './log.js'
@@ -187,7 +188,9 @@ function ripGrepRaw(
     // escalate to SIGKILL which cannot be caught or ignored.
     // On Windows, child.kill('SIGTERM') throws; use default signal.
     let killTimeoutId: ReturnType<typeof setTimeout> | undefined
+    let timedOut = false
     const timeoutId = setTimeout(() => {
+      timedOut = true
       if (process.platform === 'win32') {
         child.kill()
       } else {
@@ -212,7 +215,7 @@ function ripGrepRaw(
           `ripgrep exited with code ${code}`,
         )
         error.code = code ?? undefined
-        error.signal = signal ?? undefined
+        error.signal = signal ?? (timedOut ? 'SIGTERM' : undefined)
         callback(error, stdout, stderr)
       }
     })
@@ -287,7 +290,7 @@ async function ripGrepFileCount(
     child.on('close', code => {
       if (settled) return
       settled = true
-      if (code === 0 || code === 1) resolve(lines)
+      if (code === 0 || code === 1 || code === null) resolve(lines)
       else reject(new Error(`rg --files exited ${code}`))
     })
     child.on('error', (err: NodeJS.ErrnoException) => {
@@ -469,6 +472,10 @@ export async function ripGrep(
       // If we timed out with no results, throw an error so Claude knows the search
       // didn't complete rather than thinking there were no matches
       if (isTimeout && lines.length === 0) {
+        if (abortSignal.aborted && abortSignal.reason?.name !== 'TimeoutError') {
+          reject(new AbortError())
+          return
+        }
         reject(
           new RipgrepTimeoutError(
             `Ripgrep search timed out after ${getPlatform() === 'wsl' ? 60 : 20} seconds. The search may have matched files but did not complete in time. Try searching a more specific path or pattern.`,
