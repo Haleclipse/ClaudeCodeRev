@@ -137,6 +137,7 @@ import {
   hashPluginId,
   isAnthropicControlledScope,
 } from '../../utils/telemetry/pluginTelemetry.js'
+import { getTraceparent } from '../../utils/telemetry/sessionTracing.js'
 import {
   isPersistError,
   persistToolResult,
@@ -753,6 +754,12 @@ export function wrapFetchWithTimeout(baseFetch: FetchLike): FetchLike {
     const headers = new Headers(init?.headers)
     if (!headers.has('accept')) {
       headers.set('accept', MCP_STREAMABLE_HTTP_ACCEPT)
+    }
+
+    // Carry the current span unless the caller already set one
+    const traceparent = getTraceparent()
+    if (traceparent && !headers.has('traceparent')) {
+      headers.set('traceparent', traceparent)
     }
 
     // Use setTimeout instead of AbortSignal.timeout() so we can clearTimeout on
@@ -3039,7 +3046,9 @@ export async function getMcpToolsCommandsAndResources(
               await readMcpOAuthTokens(),
             )))
       ) {
-        logMCPDebug(name, `Skipping connection (cached needs-auth)`)
+        if (config.type !== 'claudeai-proxy') {
+          logMCPDebug(name, `Skipping connection (cached needs-auth)`)
+        }
         onConnectionAttempt({
           client: { name, type: 'needs-auth' as const, config },
           tools: [
