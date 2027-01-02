@@ -91,7 +91,6 @@ import {
 } from '../../utils/plugins/pluginFlagging.js'
 import {
   type PersistablePluginScope,
-  INLINE_MARKETPLACE_NAME,
   isDirectoryMarketplaceName,
   parsePluginIdentifier,
 } from '../../utils/plugins/pluginIdentifier.js'
@@ -405,6 +404,26 @@ export function ManagePlugins({
   const [pendingToggles, setPendingToggles] = useState<
     Map<string, 'will-enable' | 'will-disable'>
   >(new Map())
+  const [isProcessing, setIsProcessing] = useState(false)
+  const [processError, setProcessError] = useState<string | null>(null)
+  // Shown above the list after an operation that keeps the dialog open
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  // Bumped after such an operation to load the plugins again
+  const [reloadCount, setReloadCount] = useState(0)
+
+  // Back to the list with a message. onManageComplete → markPluginsChanged →
+  // the persistent "run /reload-plugins" notice.
+  const returnToList = useCallback(
+    (message: string) => {
+      setSuccessMessage(message)
+      setIsProcessing(false)
+      setSelectedPlugin(null)
+      setViewState('plugin-list')
+      setReloadCount(n => n + 1)
+      void onManageComplete()
+    },
+    [onManageComplete],
+  )
 
   // Guard to prevent auto-navigation from re-triggering after the user
   // navigates away (targetPlugin is never cleared by the parent).
@@ -436,11 +455,17 @@ export function ManagePlugins({
       setConfigNeeded(null)
     } else if (
       typeof viewState === 'object' &&
-      (viewState.type === 'plugin-options' ||
-        viewState.type === 'configuring-options')
+      viewState.type === 'plugin-options'
     ) {
       // Cancel mid-sequence — plugin is already enabled, just bail to list.
       // User can configure later via the Configure options menu if they want.
+      returnToList(
+        'Plugin enabled. Configuration skipped — run /reload-plugins to apply.',
+      )
+    } else if (
+      typeof viewState === 'object' &&
+      viewState.type === 'configuring-options'
+    ) {
       setViewState('plugin-list')
       setSelectedPlugin(null)
       setResult(
@@ -476,7 +501,7 @@ export function ManagePlugins({
       }
       setParentViewState({ type: 'menu' })
     }
-  }, [viewState, setParentViewState, pendingToggles, setResult])
+  }, [viewState, setParentViewState, pendingToggles, setResult, returnToList])
 
   // Escape when not in search mode - go back.
   // Excludes confirm-project-uninstall (has its own confirm:no handler in
@@ -572,7 +597,7 @@ export function ManagePlugins({
           pendingToggle: pendingToggles.get(pluginId),
         },
         originalScope,
-        childMcps: pluginMcpMap.get(state.plugin.name) || [],
+        childMcps: isEnabled ? pluginMcpMap.get(state.plugin.name) || [] : [],
       })
     }
 
@@ -892,8 +917,6 @@ export function ManagePlugins({
 
   // Details view state
   const [detailsMenuIndex, setDetailsMenuIndex] = useState(0)
-  const [isProcessing, setIsProcessing] = useState(false)
-  const [processError, setProcessError] = useState<string | null>(null)
 
   // Configuration state
   const [configNeeded, setConfigNeeded] =
@@ -962,8 +985,10 @@ export function ManagePlugins({
 
   // Load installed plugins grouped by marketplace
   useEffect(() => {
+    // A reload after an operation keeps the list and the cursor in place
+    const isReload = reloadCount > 0
     async function loadInstalledPlugins() {
-      setLoading(true)
+      if (!isReload) setLoading(true)
       try {
         const { enabled, disabled } = await loadAllPlugins()
         const mergedSettings = getSettings_DEPRECATED() // Use merged settings to respect all layers
@@ -1028,14 +1053,14 @@ export function ManagePlugins({
           }
         }
         setPluginStates(allStates)
-        setSelectedIndex(0)
+        if (!isReload) setSelectedIndex(0)
       } finally {
         setLoading(false)
       }
     }
 
     void loadInstalledPlugins()
-  }, [])
+  }, [reloadCount])
 
   // Auto-navigate to target plugin if specified (once only)
   useEffect(() => {
@@ -1256,11 +1281,13 @@ export function ManagePlugins({
           ? ` · required by ${reverseDependents.join(', ')}`
           : ''
       const message = `✓ ${operationName} ${getPluginDisplayName(selectedPlugin.plugin)}${depWarn}. Run /reload-plugins to apply.`
-      setResult(message)
-
-      await onManageComplete()
-
-      setParentViewState({ type: 'menu' })
+      if (operation === 'update') {
+        setResult(message)
+        await onManageComplete()
+        setParentViewState({ type: 'menu' })
+      } else {
+        returnToList(message)
+      }
     } catch (error) {
       setIsProcessing(false)
       const errorMessage =
@@ -1302,7 +1329,6 @@ export function ManagePlugins({
     const item = row.item
     if (item.type === 'flagged-plugin') return
     if (item.type === 'plugin') {
-      if (item.marketplace === INLINE_MARKETPLACE_NAME) return
       const pluginId = item.id
       const mergedSettings = getSettings_DEPRECATED()
       const currentPending = pendingToggles.get(pluginId)
@@ -1315,14 +1341,21 @@ export function ManagePlugins({
         if (currentPending) {
           // Cancel: reverse the operation back to the original state
           newPending.delete(pluginId)
+          setProcessError(null)
           void (async () => {
             try {
               const result =
                 currentPending === 'will-disable'
                   ? await enablePluginOp(pluginId)
                   : await disablePluginOp(pluginId)
-              if (!result.success) {
+              if (!result.success && !result.alreadyInGoalState) {
+                setPendingToggles(prev => {
+                  const next = new Map(prev)
+                  next.set(pluginId, currentPending)
+                  return next
+                })
                 setProcessError(result.message)
+                return
               }
               clearAllCaches()
             } catch (err) {
@@ -1385,6 +1418,7 @@ export function ManagePlugins({
         setViewState('plugin-details')
         setDetailsMenuIndex(0)
         setProcessError(null)
+        setSuccessMessage(null)
       }
     } else if (item.type === 'flagged-plugin') {
       setViewState({
@@ -1486,17 +1520,14 @@ export function ManagePlugins({
     const isDirectoryPlugin = isDirectoryMarketplaceName(
       selectedPlugin.marketplace,
     )
-    const isInline = selectedPlugin.marketplace === INLINE_MARKETPLACE_NAME
 
     const menuItems: Array<{ label: string; action: () => void }> = []
 
-    if (!isInline) {
-      menuItems.push({
-        label: isEnabled ? 'Disable plugin' : 'Enable plugin',
-        action: () =>
-          void handleSingleOperation(isEnabled ? 'disable' : 'enable'),
-      })
-    }
+    menuItems.push({
+      label: isEnabled ? 'Disable plugin' : 'Enable plugin',
+      action: () =>
+        void handleSingleOperation(isEnabled ? 'disable' : 'enable'),
+    })
 
     menuItems.push({
       label: favoriteIds.has(pluginId)
@@ -1780,11 +1811,9 @@ export function ManagePlugins({
           return
         }
         clearAllCaches()
-        setResult(
+        returnToList(
           `✓ Disabled ${getPluginDisplayName(selectedPlugin.plugin)} in .claude/settings.local.json. Run /reload-plugins to apply.`,
         )
-        void onManageComplete()
-        setParentViewState({ type: 'menu' })
       },
       'confirm:no': () => {
         setViewState('plugin-details')
@@ -1832,9 +1861,7 @@ export function ManagePlugins({
         if (!result.success) throw new Error(result.message)
         clearAllCaches()
         const suffix = deleteDataDir ? '' : ' · data preserved'
-        setResult(`${figures.tick} ${result.message}${suffix}`)
-        void onManageComplete()
-        setParentViewState({ type: 'menu' })
+        returnToList(`${figures.tick} ${result.message}${suffix}`)
       } catch (e) {
         setIsProcessing(false)
         setProcessError(e instanceof Error ? e.message : String(e))
@@ -1905,6 +1932,11 @@ export function ManagePlugins({
         <Box marginBottom={1}>
           <Text bold>Manage plugins</Text>
         </Box>
+        {successMessage && (
+          <Box marginBottom={1} paddingLeft={2}>
+            <Text color="success">{successMessage}</Text>
+          </Box>
+        )}
         <EmptyState>No plugins or MCP servers installed.</EmptyState>
         <Box marginTop={1}>
           <Text dimColor>
@@ -1926,14 +1958,6 @@ export function ManagePlugins({
     selectedPlugin
   ) {
     const pluginId = selectedPluginId!
-    function finish(msg: string): void {
-      setResult(msg)
-      // Plugin is enabled regardless of whether config was saved or
-      // skipped — onManageComplete → markPluginsChanged → the
-      // persistent "run /reload-plugins" notice.
-      void onManageComplete()
-      setParentViewState({ type: 'menu' })
-    }
     return (
       <PluginOptionsFlow
         plugin={selectedPlugin.plugin}
@@ -1941,17 +1965,22 @@ export function ManagePlugins({
         onDone={(outcome, detail) => {
           switch (outcome) {
             case 'configured':
-              finish(
+              returnToList(
                 `✓ Enabled and configured ${getPluginDisplayName(selectedPlugin.plugin)}. Run /reload-plugins to apply.`,
               )
               break
             case 'skipped':
-              finish(
+              returnToList(
                 `✓ Enabled ${getPluginDisplayName(selectedPlugin.plugin)}. Run /reload-plugins to apply.`,
               )
               break
             case 'error':
-              finish(`Failed to save configuration: ${detail}`)
+              // Plugin is enabled even though the configuration was not saved
+              setProcessError(`Failed to save configuration: ${detail}`)
+              setIsProcessing(false)
+              setReloadCount(n => n + 1)
+              setViewState('plugin-details')
+              void onManageComplete()
               break
           }
         }}
@@ -2708,6 +2737,12 @@ export function ManagePlugins({
           onFocus={() => setIsSearchMode(true)}
         />
       </Box>
+
+      {successMessage && (
+        <Box marginBottom={1} paddingLeft={2}>
+          <Text color="success">{successMessage}</Text>
+        </Box>
+      )}
 
       {/* No search results */}
       {rows.length === 0 && searchQuery && (
