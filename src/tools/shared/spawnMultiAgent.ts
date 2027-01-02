@@ -12,6 +12,7 @@ import {
   getSessionId,
 } from '../../bootstrap/state.js'
 import { it2SetupDialog } from '../../dialogs/it2SetupKind.js'
+import { logFeatureBad } from '../../services/analytics/featureHealth.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { InProcessTeammateTaskState } from '../../tasks/InProcessTeammateTask/types.js'
@@ -178,6 +179,7 @@ async function ensureSession(sessionName: string): Promise<void> {
       sessionName,
     ])
     if (result.code !== 0) {
+      logFeatureBad('subagent_launch', 'subagent_teammate_tmux_session_failed')
       throw new Error(
         `Failed to create tmux session '${sessionName}': ${result.stderr || 'Unknown error'}`,
       )
@@ -309,6 +311,7 @@ async function reserveTeammateIdentity<T>(
     return { sanitizedName, teammateId, teammateColor }
   })
   if (!identity) {
+    logFeatureBad('subagent_launch', 'subagent_teammate_internal_invariant')
     throw new Error(
       'reserveTeammateIdentity: updateTeamFile returned undefined',
     )
@@ -412,6 +415,7 @@ async function handleSpawnSplitPane(
   const model = resolveTeammateModel(input.model, getAppState().mainLoopModel)
 
   if (!name || !prompt) {
+    logFeatureBad('subagent_launch', 'subagent_teammate_missing_params')
     throw new Error('name and prompt are required for spawn operation')
   }
 
@@ -420,6 +424,7 @@ async function handleSpawnSplitPane(
   const teamName = input.team_name || appState.teamContext?.teamName
 
   if (!teamName) {
+    logFeatureBad('subagent_launch', 'subagent_teammate_no_team_name')
     throw new Error(
       'team_name is required for spawn operation. Either provide team_name in input or call spawnTeam first to establish team context.',
     )
@@ -456,6 +461,7 @@ async function handleSpawnSplitPane(
         })
 
         if (setupResult === 'cancelled') {
+          logFeatureBad('subagent_launch', 'subagent_teammate_iterm_cancelled')
           throw new Error('Teammate spawn cancelled - iTerm2 setup required')
         }
 
@@ -637,6 +643,7 @@ async function handleSpawnSeparateWindow(
   const model = resolveTeammateModel(input.model, getAppState().mainLoopModel)
 
   if (!name || !prompt) {
+    logFeatureBad('subagent_launch', 'subagent_teammate_missing_params')
     throw new Error('name and prompt are required for spawn operation')
   }
 
@@ -645,6 +652,7 @@ async function handleSpawnSeparateWindow(
   const teamName = input.team_name || appState.teamContext?.teamName
 
   if (!teamName) {
+    logFeatureBad('subagent_launch', 'subagent_teammate_no_team_name')
     throw new Error(
       'team_name is required for spawn operation. Either provide team_name in input or call spawnTeam first to establish team context.',
     )
@@ -686,6 +694,7 @@ async function handleSpawnSeparateWindow(
       ])
 
       if (createWindowResult.code !== 0) {
+        logFeatureBad('subagent_launch', 'subagent_teammate_tmux_window_failed')
         throw new Error(
           `Failed to create tmux window: ${createWindowResult.stderr}`,
         )
@@ -768,6 +777,7 @@ async function handleSpawnSeparateWindow(
       ])
 
       if (sendKeysResult.code !== 0) {
+        logFeatureBad('subagent_launch', 'subagent_teammate_tmux_sendkeys_failed')
         throw new Error(
           `Failed to send command to tmux window: ${sendKeysResult.stderr}`,
         )
@@ -932,6 +942,7 @@ async function handleSpawnInProcess(
   const model = resolveTeammateModel(input.model, getAppState().mainLoopModel)
 
   if (!name || !prompt) {
+    logFeatureBad('subagent_launch', 'subagent_teammate_missing_params')
     throw new Error('name and prompt are required for spawn operation')
   }
 
@@ -940,6 +951,7 @@ async function handleSpawnInProcess(
   const teamName = input.team_name || appState.teamContext?.teamName
 
   if (!teamName) {
+    logFeatureBad('subagent_launch', 'subagent_teammate_no_team_name')
     throw new Error(
       'team_name is required for spawn operation. Either provide team_name in input or call spawnTeam first to establish team context.',
     )
@@ -989,6 +1001,7 @@ async function handleSpawnInProcess(
       const result = await spawnInProcessTeammate(config, context)
 
       if (!result.success) {
+        logFeatureBad('subagent_launch', 'subagent_teammate_inprocess_failed')
         throw new Error(result.error ?? 'Failed to spawn in-process teammate')
       }
       commit()
@@ -1129,6 +1142,7 @@ async function handleSpawn(
     // teammateMode: 'tmux', let the error propagate so they see the actionable
     // install instructions from getTmuxInstallInstructions().
     if (getTeammateModeFromSnapshot() !== 'auto') {
+      logFeatureBad('subagent_launch', 'subagent_teammate_pane_unavailable')
       throw error
     }
     logForDebugging(
