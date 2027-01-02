@@ -125,6 +125,7 @@ import {
   claimSpareSession,
   discardSpareSession,
   type DispatchDefaults,
+  dispatchExecJob,
   dispatchFleetViewJob,
   FLEET_VIEW_DEFAULT_AGENT,
   type FleetViewAgent,
@@ -162,6 +163,7 @@ import {
   createJobRecord,
   failOrphanedJobs,
   getJobDir,
+  isExecJob,
   isSettledJob,
   jobOutcome,
   type JobState,
@@ -253,6 +255,7 @@ import {
   canonicalizePath,
   getProjectDir,
 } from '../utils/sessionStoragePortable.js'
+import { safeSetRawMode } from '../utils/setRawMode.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import {
   countCharInString,
@@ -316,6 +319,8 @@ type ParsedDispatch = {
   matched: boolean
   cwd?: string
   routine?: string
+  /** A shell command to run as an exec job. */
+  exec?: string
 }
 
 type LoopKicks = { count: number; nextAt: number | null; mtimeMs: number }
@@ -630,7 +635,9 @@ export function stateBucket(
 export function needsRespawn(state: JobState): boolean {
   const outcome = jobOutcome(state.state)
   return (
-    (outcome === 'failure' || outcome === 'stopped') && isSettledJob(state)
+    (outcome === 'failure' || outcome === 'stopped') &&
+    isSettledJob(state) &&
+    !isExecJob(state)
   )
 }
 
@@ -1561,7 +1568,7 @@ function buildSuggestions(
             .filter(s => s.name.toLowerCase().startsWith(firstWord))
             .sort((a, b) => a.name.localeCompare(b.name)),
         ],
-    suggestions = !parsed
+    suggestions = !parsed || parsed.exec !== undefined
       ? []
       : atMatch
         ? atSuggestions
@@ -2092,7 +2099,9 @@ function JobRow({
     isOrigin && isFocused
       ? originReason
         ? `${flattenDetail(originReason)} · ${figures.arrowRight}`
-        : `${figures.arrowRight} to return`
+        : isExecJob(job.state) && job.state.detail
+          ? `${flattenDetail(job.state.detail)} · ${figures.arrowRight} to return`
+          : `${figures.arrowRight} to return`
       : outcome === 'success'
         ? flattenDetail(resultText || job.state.detail)
         : (job.state.tempo === 'active' && flattenDetail(lastEvent ?? '')) ||
@@ -2392,7 +2401,16 @@ export function FleetView({
     focusedRowRef = useRef<DOMElement>(null),
     rootRef = useRef<DOMElement>(null)
   useKeepFocus(rootRef, jobs !== null && !isPeeking)
-  const {
+  // 'bash' is the shell mode of the prompt; nothing here switches it on
+  const [inputMode, setInputModeState] = useState<'bash' | 'prompt'>(
+      () => 'prompt',
+    ),
+    inputModeRef = useRef(inputMode),
+    setInputMode = (next: 'bash' | 'prompt') => {
+      inputModeRef.current = next
+      setInputModeState(next)
+    },
+    {
       query,
       queryRef,
       setQuery,
@@ -2407,6 +2425,7 @@ export function FleetView({
       onExit: () => {},
       onCancel: jobs === null ? handleCtrlC : undefined,
       onSpaceOnEmpty: () => {
+        if (inputModeRef.current === 'bash') return
         setShowAgentList(false)
         setIsPeeking(peeking => {
           if (!peeking && focusedJobRef.current) {
@@ -2461,22 +2480,25 @@ export function FleetView({
   useEffect(() => {
     if (voiceState !== 'recording') resetVoiceCursor()
   }, [voiceState])
-  // Keep the prompt and the folded groups as a draft for the next run
+  // Keep the prompt and the folded groups as a draft for the next run; shell
+  // mode is kept as a leading `!`
+  const draftText = () =>
+    inputModeRef.current === 'bash' ? `!${queryRef.current}` : queryRef.current
   useTimeout(
     () => {
-      const text = queryRef.current,
+      const text = draftText(),
         collapsed = [...collapsedGroupsRef.current]
       void (text || collapsed.length
         ? saveDraft(canonicalCwd, { q: text, collapsed })
         : deleteDraft(canonicalCwd))
     },
     300,
-    [query, collapsedGroups, canonicalCwd],
+    [query, inputMode, collapsedGroups, canonicalCwd],
   )
   useEffect(
     () =>
       onExit(() => {
-        const text = queryRef.current,
+        const text = draftText(),
           collapsed = [...collapsedGroupsRef.current]
         if (text || collapsed.length) {
           saveDraftSync(canonicalCwd, { q: text, collapsed })
@@ -2587,7 +2609,7 @@ export function FleetView({
     skills = skillsByDir.get(targetDir) ?? skillsByDir.get(cwd) ?? NO_SUGGESTIONS,
     routines =
       routinesByDir.get(targetDir) ?? routinesByDir.get(cwd) ?? NO_SUGGESTIONS,
-    queryPr = parsePrRef(query),
+    queryPr = inputMode === 'bash' ? null : parsePrRef(query),
     queryPrRe = queryPr ? buildPrRefRe(queryPr) : undefined,
     queryFrame =
       queryPr || /\s/.test(query.trim())
@@ -2609,9 +2631,15 @@ export function FleetView({
       () =>
         matchedJobId
           ? null
-          : parseDispatch(query, agents, mentionRepos, routines),
-      [matchedJobId, query, agents, mentionRepos, routines],
+          : parseDispatch(
+              inputMode === 'bash' ? `!${query}` : query,
+              agents,
+              mentionRepos,
+              routines,
+            ),
+      [inputMode, matchedJobId, query, agents, mentionRepos, routines],
     ),
+    isShellPrompt = inputMode === 'bash' || parsed?.exec !== undefined,
     canDispatch = !!(parsed?.intent || parsed?.routine || parsed?.matched),
     // The prompt names what to run, or where: the group it goes to is marked
     isDispatchMode = !!(
@@ -2619,7 +2647,8 @@ export function FleetView({
       (parsed.intent ||
         parsed.routine ||
         parsed.matched ||
-        parsed.cwd !== undefined)
+        parsed.cwd !== undefined ||
+        parsed.exec !== undefined)
     ),
     parsedRef = useRef(parsed)
   parsedRef.current = parsed
@@ -3006,11 +3035,12 @@ export function FleetView({
     replyingRef = useRef(new Set<string>()),
     // When a peek reply to a session last failed
     replyFailedAtRef = useRef(new Map<string, number>()),
-    statusOf = (state: {
-      sessionId: string
-      resumeSessionId?: string
-    }): SessionStatus | undefined => {
+    statusOf = (state: JobState): SessionStatus | undefined => {
       const { sessionId, resumeSessionId } = state
+      // An exec job is busy while its command prints
+      if (isExecJob(state)) {
+        return state.tempo === 'active' ? 'busy' : undefined
+      }
       if (replyingRef.current.has(resumeSessionId ?? sessionId)) return 'busy'
       if (dispatchingJobs.some(job => job.state.sessionId === sessionId)) {
         return 'busy'
@@ -3850,6 +3880,7 @@ export function FleetView({
           return
         }
         if (queryRef.current) setQuery('')
+        if (inputModeRef.current === 'bash') setInputMode('prompt')
         handleCtrlC()
         return
       }
@@ -3860,6 +3891,7 @@ export function FleetView({
         else if (showDetails) setShowDetails(false)
         else if (showAgentList) setShowAgentList(false)
         else if (queryRef.current) setQuery('')
+        else if (inputModeRef.current === 'bash') setInputMode('prompt')
         else if (deleteArmedRef.current) armDelete(null)
         else exit()
         return
@@ -4063,14 +4095,24 @@ export function FleetView({
       }
       if (e.key === 'tab') {
         consume()
-        if (!queryRef.current && agents.length > 0) {
+        if (
+          !queryRef.current &&
+          inputModeRef.current === 'prompt' &&
+          agents.length > 0
+        ) {
           setShowAgentList(shown => !shown)
         } else if (suggestions.length > 0) {
           acceptSuggestion(suggestions[selectedSuggestion] ?? suggestions[0]!)
         }
         return
       }
-      if (e.key === 'right' && !e.shift && !queryRef.current && !isPeeking) {
+      if (
+        e.key === 'right' &&
+        !e.shift &&
+        !queryRef.current &&
+        inputModeRef.current === 'prompt' &&
+        !isPeeking
+      ) {
         consume()
         openJob(focusedJob)
         return
@@ -4097,7 +4139,10 @@ export function FleetView({
           return
         }
         consume()
-        const command = queryRef.current.trim().toLowerCase(),
+        const command =
+            inputModeRef.current === 'bash'
+              ? '!'
+              : queryRef.current.trim().toLowerCase(),
           clearPrompt = () => {
             skipQueryResetRef.current = true
             setQuery('')
@@ -4121,10 +4166,16 @@ export function FleetView({
           return
         }
         const text = queryRef.current,
+          isBash = inputModeRef.current === 'bash',
           dispatch =
-            text === query
+            text === query && !isBash
               ? parsed
-              : parseDispatch(text, agents, mentionRepos, routines)
+              : parseDispatch(
+                  isBash ? `!${text}` : text,
+                  agents,
+                  mentionRepos,
+                  routines,
+                )
         if (dispatch?.intent || dispatch?.routine || dispatch?.matched) {
           const intent = expandPastedTextRefs(
             dispatch.intent,
@@ -4162,14 +4213,23 @@ export function FleetView({
             short = sessionId.slice(0, 8)
           followIdRef.current = short
           skipQueryResetRef.current = true
-          const agentName = dispatch.matched ? dispatch.template.name : null
+          const agentName =
+              dispatch.matched && !dispatch.exec
+                ? dispatch.template.name
+                : null,
+            pasted = pastedContentsRef.current,
+            execCommand = dispatch.exec
+              ? expandPastedTextRefs(dispatch.exec, pasted)
+              : undefined
           let optimistic: Job = {
               id: short,
               state: createJobRecord({
-                template: (dispatch.routine
-                  ? { name: dispatch.routine, description: '' }
-                  : dispatch.template) as FleetViewAgent,
-                intent,
+                template: (execCommand
+                  ? { name: 'exec', description: '' }
+                  : dispatch.routine
+                    ? { name: dispatch.routine, description: '' }
+                    : dispatch.template) as FleetViewAgent,
+                intent: execCommand ?? intent,
                 sessionId,
                 cwd: dispatchCwd,
                 originCwd: dispatchCwd,
@@ -4178,12 +4238,13 @@ export function FleetView({
             }
           setDispatchingJobs(prev => [...prev, optimistic])
           const draft = text,
-            pasted = pastedContentsRef.current,
+            savedMode = inputModeRef.current,
             savedJobId = dispatchJobIdRef.current,
             savedGroup = followGroupRef.current
           dispatchJobIdRef.current = null
           followGroupRef.current = null
           setQuery('')
+          setInputMode('prompt')
           void saveDraft(canonicalCwd, {
             q: '',
             collapsed: [...collapsedGroupsRef.current],
@@ -4198,6 +4259,7 @@ export function FleetView({
                 pastedContentsRef.current = pasted
                 dispatchJobIdRef.current = savedJobId
                 followGroupRef.current = savedGroup
+                setInputMode(savedMode)
                 setQuery(draft)
                 setShowShortcuts(false)
               }
@@ -4206,18 +4268,21 @@ export function FleetView({
             setError(message)
           }
           void (
-            useSpare
-              ? claimSpareSession(intent)
-              : replaceImageRefsWithPaths(intent, pasted, short).then(prompt =>
-                  dispatchFleetViewJob(
-                    dispatch.template,
-                    prompt,
-                    sessionId,
-                    dispatchCwd,
-                    dispatch.routine,
-                    dispatchDefaults,
-                  ),
-                )
+            execCommand
+              ? dispatchExecJob(execCommand, sessionId, dispatchCwd)
+              : useSpare
+                ? claimSpareSession(intent)
+                : replaceImageRefsWithPaths(intent, pasted, short).then(
+                    prompt =>
+                      dispatchFleetViewJob(
+                        dispatch.template,
+                        prompt,
+                        sessionId,
+                        dispatchCwd,
+                        dispatch.routine,
+                        dispatchDefaults,
+                      ),
+                  )
           ).then(
             result => {
               if (useSpare) {
@@ -4299,7 +4364,7 @@ export function FleetView({
               fail(errorMessage(err))
             },
           )
-        } else if (!dispatch?.cwd) {
+        } else if (!dispatch?.cwd && dispatch?.exec === undefined) {
           if (focusedRow?.kind === 'fold') {
             followGroupRef.current = null
             followIdRef.current = null
@@ -4350,13 +4415,27 @@ export function FleetView({
       }
       // Reads the modifier and the key and acts on neither
       e.ctrl && e.key
-      if (e.key === '?' && queryRef.current === '') {
+      if (
+        e.key === '?' &&
+        queryRef.current === '' &&
+        inputModeRef.current === 'prompt'
+      ) {
         consume()
         setShowShortcuts(shown => !shown)
         logEvent('tengu_bg_agent_action', {
           action:
             'help_toggled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
+        return
+      }
+      // Backspace on an empty prompt leaves shell mode
+      if (
+        e.name === 'backspace' &&
+        !queryRef.current &&
+        inputModeRef.current === 'bash'
+      ) {
+        consume()
+        setInputMode('prompt')
         return
       }
       handleKeyDown(e)
@@ -4450,9 +4529,10 @@ export function FleetView({
       ...routines.map(routine => routine.name.toLowerCase()),
       ...repoNames.map(name => name.toLowerCase()),
     ]),
-    mentions = mentionRanges(query, mentionNames),
-    highlights: [number, number][] =
-      parsed?.matched && firstWord === parsed.template.name.toLowerCase()
+    mentions = isShellPrompt ? [] : mentionRanges(query, mentionNames),
+    highlights: [number, number][] = isShellPrompt
+      ? []
+      : parsed?.matched && firstWord === parsed.template.name.toLowerCase()
         ? [[0, firstWord.length], ...mentions]
         : isSlashQuery
           ? [[0, firstWord.length], ...mentions]
@@ -4510,6 +4590,7 @@ export function FleetView({
         ref={scrollRef}
         flexGrow={1}
         flexDirection="column"
+        paddingTop={1}
         stickyScroll
       >
         <Box gap={2} marginBottom={1}>
@@ -4711,15 +4792,19 @@ export function FleetView({
           borderStyle="round"
           borderLeft={false}
           borderRight={false}
-          borderDimColor
+          borderColor={isShellPrompt ? 'bashBorder' : undefined}
+          borderDimColor={!isShellPrompt}
         >
           <SearchBox
             query={query}
             cursorOffset={cursorOffset}
             onCursorOffsetChange={setCursorOffset}
-            placeholder="start a task in the background"
-            prefix={parsed ? figures.pointer : undefined}
-            prefixDim={!canDispatch}
+            placeholder={isShellPrompt ? '' : 'start a task in the background'}
+            prefix={
+              inputMode === 'bash' ? '!' : parsed ? figures.pointer : undefined
+            }
+            prefixDim={!canDispatch && !isShellPrompt}
+            prefixColor={isShellPrompt ? 'bashBorder' : undefined}
             highlights={highlights}
             dimRange={
               voice.interimRange
@@ -4802,7 +4887,8 @@ export function FleetView({
                   <FleetDispatchDefaultsByline defaults={dispatchDefaults} />
                 )}
                 {((focusedJob && !isFocusedPending) || canDispatch) &&
-                  !waitingForPrompt && (
+                  !waitingForPrompt &&
+                  !isShellPrompt && (
                     <KeyboardShortcutHint
                       chord="enter"
                       action={enterAction}
@@ -4827,7 +4913,7 @@ export function FleetView({
                     format={{ keyCase: 'lower' }}
                   />
                 )}
-                {focusedJob && query === '' && columns >= 55 && (
+                {focusedJob && query === '' && !isShellPrompt && columns >= 55 && (
                   <KeyboardShortcutHint
                     chord=" "
                     action="reply"
@@ -4840,14 +4926,17 @@ export function FleetView({
                   ) : !isDispatchMode && focusedGroupJobs.length > 0 ? (
                     <KeyboardShortcutHint chord="ctrl+x" action="delete all" />
                   ) : null)}
-                {query !== '' && (
+                {isShellPrompt ? (
+                  <Text color="bashBorder">! for shell mode</Text>
+                ) : query !== '' ? (
                   <KeyboardShortcutHint
                     chord="escape"
                     action="clear"
                     format={{ keyCase: 'lower' }}
                   />
+                ) : (
+                  <Text>? for shortcuts</Text>
                 )}
-                {query === '' && <Text>? for shortcuts</Text>}
               </Byline>
             </Text>
           ) : null}
@@ -5223,12 +5312,8 @@ export async function mountFleetView(
     error = undefined
     if (action.type === 'done') break
     // Windows: back to raw mode, with stdin referenced, before the attach
-    if (
-      getPlatform() === 'windows' &&
-      process.stdin.isTTY &&
-      'setRawMode' in process.stdin
-    ) {
-      process.stdin.setRawMode(true)
+    if (getPlatform() === 'windows' && process.stdin.isTTY) {
+      safeSetRawMode(process.stdin, true)
       process.stdin.ref()
     }
     // Leave the alternate screen if the process dies while attached
@@ -5289,7 +5374,12 @@ export async function mountFleetView(
           )
       let result = await attach(respawned.short ?? action.job.id),
         recovered = false
-      if (result.kind === 'error' && result.orphaned) {
+      // An exec job is not run again on its own
+      if (
+        result.kind === 'error' &&
+        result.orphaned &&
+        !isExecJob(action.job.state)
+      ) {
         const forced = await respawnOrError(action.job.id, {
           force: true,
           knownState: action.job.state,
@@ -5330,15 +5420,6 @@ export async function mountFleetView(
     if (fullscreen) process.stdout.write(enterAltScreenSequence())
     currentRoot = await createRoot({ exitOnCtrlC: false })
     logForDebugging('[PERF:bg-remount-start]')
-    // On Windows, resume and pause stdin once more before the exit handler goes
-    if (
-      getPlatform() === 'windows' &&
-      'resume' in process.stdin &&
-      'pause' in process.stdin
-    ) {
-      process.stdin.resume()
-      process.stdin.pause()
-    }
     removeExitHandler()
   }
 }
