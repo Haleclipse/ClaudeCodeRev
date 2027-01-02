@@ -1,5 +1,6 @@
+import { useSyncExternalStore } from 'react'
 import supportsHyperlinksLib from 'supports-hyperlinks'
-import { getAttacherCaps } from '../bootstrap/state.js'
+import { getAttacherCaps, onAttacherCapsChange } from '../bootstrap/state.js'
 
 // Additional terminals that support OSC 8 hyperlinks but aren't detected by supports-hyperlinks.
 // Checked against both TERM_PROGRAM and LC_TERMINAL (the latter is preserved inside tmux).
@@ -76,4 +77,12 @@ export function supportsHyperlinks(
   }
 
   return false
+}
+
+/**
+ * supportsHyperlinks, re-rendering when an attaching client reports its
+ * capabilities.
+ */
+export function useSupportsHyperlinks(): boolean {
+  return useSyncExternalStore(onAttacherCapsChange, supportsHyperlinks)
 }

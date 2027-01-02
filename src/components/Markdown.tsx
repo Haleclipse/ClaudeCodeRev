@@ -2,6 +2,7 @@ import chalk from 'chalk'
 import { marked, type Token, type Tokens } from 'marked'
 import React, { useMemo, useRef } from 'react'
 import { useSettings } from '../hooks/useSettings.js'
+import { useSupportsHyperlinks } from '../ink/supports-hyperlinks.js'
 import { Ansi, Box, useTheme } from '../ink.js'
 import {
   type CliHighlight,
@@ -95,6 +96,7 @@ function MarkdownBody({
 }: Props & { highlight: CliHighlight | null }): React.ReactNode {
   const [theme] = useTheme()
   configureMarked()
+  const linkCap = useSupportsHyperlinks()
 
   const elements = useMemo(() => {
     const tokens = cachedLexer(stripPromptXMLTags(children))
@@ -120,6 +122,7 @@ function MarkdownBody({
             key={elements.length}
             token={token as Tokens.Table}
             highlight={highlight}
+            linkCap={linkCap}
           />,
         )
       } else if (token.type === 'blockquote') {
@@ -131,16 +134,26 @@ function MarkdownBody({
             theme={theme}
             highlight={highlight}
             dimColor={dimColor}
+            linkCap={linkCap}
           />,
         )
       } else {
-        nonTableContent += formatToken(token, theme, 0, null, null, highlight)
+        nonTableContent += formatToken(
+          token,
+          theme,
+          0,
+          null,
+          null,
+          highlight,
+          false,
+          linkCap,
+        )
       }
     }
 
     flushNonTableContent()
     return elements
-  }, [children, dimColor, highlight, theme])
+  }, [children, dimColor, highlight, linkCap, theme])
 
   return (
     <Box flexDirection="column" gap={1}>
@@ -154,15 +167,17 @@ function MarkdownBlockquote({
   theme,
   highlight,
   dimColor,
+  linkCap,
 }: {
   token: Tokens.Blockquote
   theme: ReturnType<typeof useTheme>[0]
   highlight: CliHighlight | null
   dimColor?: boolean
+  linkCap: boolean
 }): React.ReactNode {
   const text = chalk.italic(
     token.tokens
-      .map(t => formatToken(t, theme, 0, null, null, highlight))
+      .map(t => formatToken(t, theme, 0, null, null, highlight, false, linkCap))
       .join('')
       .replace(/^\n+/, '')
       .trimEnd(),

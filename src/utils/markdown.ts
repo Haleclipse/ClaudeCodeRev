@@ -68,11 +68,12 @@ export function formatToken(
   parent: Token | null = null,
   highlight: CliHighlight | null = null,
   inListItem = false,
+  linkCap: boolean = supportsHyperlinks(),
 ): string {
   switch (token.type) {
     case 'blockquote': {
       const inner = (token.tokens ?? [])
-        .map(_ => formatToken(_, theme, 0, null, null, highlight))
+        .map(_ => formatToken(_, theme, 0, null, null, highlight, false, linkCap))
         .join('')
       // Prefix each line with a dim vertical bar. Keep text italic but at
       // normal brightness — chalk.dim is nearly invisible on dark themes.
@@ -108,7 +109,16 @@ export function formatToken(
       return chalk.italic(
         (token.tokens ?? [])
           .map(_ =>
-            formatToken(_, theme, 0, null, parent, highlight, inListItem),
+            formatToken(
+              _,
+              theme,
+              0,
+              null,
+              parent,
+              highlight,
+              inListItem,
+              linkCap,
+            ),
           )
           .join(''),
       )
@@ -116,7 +126,16 @@ export function formatToken(
       return chalk.bold(
         (token.tokens ?? [])
           .map(_ =>
-            formatToken(_, theme, 0, null, parent, highlight, inListItem),
+            formatToken(
+              _,
+              theme,
+              0,
+              null,
+              parent,
+              highlight,
+              inListItem,
+              linkCap,
+            ),
           )
           .join(''),
       )
@@ -126,7 +145,7 @@ export function formatToken(
           return (
             chalk.bold.italic.underline(
               (token.tokens ?? [])
-                .map(_ => formatToken(_, theme, 0, null, null, highlight))
+                .map(_ => formatToken(_, theme, 0, null, null, highlight, false, linkCap))
                 .join(''),
             ) +
             EOL +
@@ -136,7 +155,7 @@ export function formatToken(
           return (
             chalk.bold(
               (token.tokens ?? [])
-                .map(_ => formatToken(_, theme, 0, null, null, highlight))
+                .map(_ => formatToken(_, theme, 0, null, null, highlight, false, linkCap))
                 .join(''),
             ) +
             EOL +
@@ -146,7 +165,7 @@ export function formatToken(
           return (
             chalk.bold(
               (token.tokens ?? [])
-                .map(_ => formatToken(_, theme, 0, null, null, highlight))
+                .map(_ => formatToken(_, theme, 0, null, null, highlight, false, linkCap))
                 .join(''),
             ) +
             EOL +
@@ -166,17 +185,25 @@ export function formatToken(
       }
       // Extract display text from the link's child tokens
       const linkText = (token.tokens ?? [])
-        .map(_ => formatToken(_, theme, 0, null, token, highlight))
+        .map(_ =>
+          formatToken(_, theme, 0, null, token, highlight, false, linkCap),
+        )
         .join('')
       const plainLinkText = stripAnsi(linkText)
       // If the link has meaningful display text (different from the URL),
       // show it as a clickable hyperlink. In terminals that support OSC 8,
       // users see the text and can hover/click to see the URL.
       if (plainLinkText && plainLinkText !== token.href) {
-        return createHyperlink(token.href, linkText, { themeName: theme })
+        return createHyperlink(token.href, linkText, {
+          themeName: theme,
+          supportsHyperlinks: linkCap,
+        })
       }
       // When the display text matches the URL (or is empty), just show the URL
-      return createHyperlink(token.href, undefined, { themeName: theme })
+      return createHyperlink(token.href, undefined, {
+        themeName: theme,
+        supportsHyperlinks: linkCap,
+      })
     }
     case 'list': {
       return token.items
@@ -188,6 +215,8 @@ export function formatToken(
             token.ordered ? token.start + index : null,
             token,
             highlight,
+            false,
+            linkCap,
           ),
         )
         .join('')
@@ -202,6 +231,8 @@ export function formatToken(
             orderedListNumber,
             token,
             highlight,
+            false,
+            linkCap,
           )
           // Code blocks, quotes and rules are not indented with the list, so
           // copying them picks up no leading spaces
@@ -218,7 +249,7 @@ export function formatToken(
     case 'paragraph':
       return (
         (token.tokens ?? [])
-          .map(_ => formatToken(_, theme, 0, null, null, highlight))
+          .map(_ => formatToken(_, theme, 0, null, null, highlight, false, linkCap))
           .join('') + EOL
       )
     case 'space':
@@ -245,17 +276,20 @@ export function formatToken(
                   token,
                   highlight,
                   true,
+                  linkCap,
                 ),
               )
               .join('')
           : keepNumberWithPreviousWord(
-              linkifyIssueReferences(token.text, theme),
+              linkifyIssueReferences(token.text, theme, linkCap),
             )
         return `${orderedListNumber === null ? '-' : getListNumber(listDepth, orderedListNumber) + '.'} ${text}${EOL}`
       }
       return inListItem
-        ? keepNumberWithPreviousWord(linkifyIssueReferences(token.text, theme))
-        : linkifyIssueReferences(token.text, theme)
+        ? keepNumberWithPreviousWord(
+            linkifyIssueReferences(token.text, theme, linkCap),
+          )
+        : linkifyIssueReferences(token.text, theme, linkCap)
     case 'table': {
       const tableToken = token as Tokens.Table
 
@@ -263,7 +297,7 @@ export function formatToken(
       function getDisplayText(tokens: Token[] | undefined): string {
         return stripAnsi(
           tokens
-            ?.map(_ => formatToken(_, theme, 0, null, null, highlight))
+            ?.map(_ => formatToken(_, theme, 0, null, null, highlight, false, linkCap))
             .join('') ?? '',
         )
       }
@@ -283,7 +317,7 @@ export function formatToken(
       tableToken.header.forEach((header, index) => {
         const content =
           header.tokens
-            ?.map(_ => formatToken(_, theme, 0, null, null, highlight))
+            ?.map(_ => formatToken(_, theme, 0, null, null, highlight, false, linkCap))
             .join('') ?? ''
         const displayText = getDisplayText(header.tokens)
         const width = columnWidths[index]!
@@ -308,7 +342,7 @@ export function formatToken(
         row.forEach((cell, index) => {
           const content =
             cell.tokens
-              ?.map(_ => formatToken(_, theme, 0, null, null, highlight))
+              ?.map(_ => formatToken(_, theme, 0, null, null, highlight, false, linkCap))
               .join('') ?? ''
           const displayText = getDisplayText(cell.tokens)
           const width = columnWidths[index]!
@@ -411,8 +445,12 @@ const NON_GITHUB_HOSTS = new Set([
  * the current repository's host (github.com when it is unknown or not a
  * GitHub host).
  */
-function linkifyIssueReferences(text: string, themeName: ThemeName): string {
-  if (!supportsHyperlinks()) {
+function linkifyIssueReferences(
+  text: string,
+  themeName: ThemeName,
+  linkCap: boolean = supportsHyperlinks(),
+): string {
+  if (!linkCap) {
     return text
   }
   const repoHost = getCachedRepositoryHost()
@@ -425,7 +463,7 @@ function linkifyIssueReferences(text: string, themeName: ThemeName): string {
       createHyperlink(
         `https://${host}/${repo}/issues/${num}`,
         `${repo}#${num}`,
-        { themeName },
+        { themeName, supportsHyperlinks: linkCap },
       ),
   )
 }

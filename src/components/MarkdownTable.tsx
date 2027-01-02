@@ -33,6 +33,8 @@ type Props = {
   highlight: CliHighlight | null
   /** Override terminal width (useful for testing) */
   forceWidth?: number
+  /** Whether links may be written as OSC 8 hyperlinks */
+  linkCap: boolean
 }
 
 /**
@@ -76,6 +78,7 @@ export function MarkdownTable({
   token,
   highlight,
   forceWidth,
+  linkCap,
 }: Props): React.ReactNode {
   const [theme] = useTheme()
   const { columns: actualTerminalWidth } = useTerminalSize()
@@ -85,7 +88,9 @@ export function MarkdownTable({
   function formatCell(tokens: Token[] | undefined): string {
     return (
       tokens
-        ?.map(_ => formatToken(_, theme, 0, null, null, highlight))
+        ?.map(_ =>
+          formatToken(_, theme, 0, null, null, highlight, false, linkCap),
+        )
         .join('') ?? ''
     )
   }
