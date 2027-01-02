@@ -21,6 +21,10 @@ import {
 import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 import { extractTextContent, getLastAssistantMessage } from '../../messages.js'
 import { getAgentTranscriptPath } from '../../sessionPaths.js'
+import {
+  summarizeBackgroundTasks,
+  summarizeSessionCrons,
+} from '../stopHookSummaries.js'
 
 export async function executeStopFailureHooks(
   lastMessage: AssistantMessage,
@@ -94,6 +98,14 @@ export async function* executeStopHooks(
       undefined
     : undefined
 
+  const sessionWork = toolUseContext
+    ? {
+        background_tasks: summarizeBackgroundTasks(
+          toolUseContext.taskRegistry.all(),
+        ),
+        session_crons: summarizeSessionCrons(),
+      }
+    : undefined
   const hookInput: StopHookInput | SubagentStopHookInput = subagentId
     ? {
         ...createBaseHookInput(permissionMode, undefined, toolUseContext),
@@ -103,12 +115,14 @@ export async function* executeStopHooks(
         agent_transcript_path: getAgentTranscriptPath(subagentId),
         agent_type: agentType ?? '',
         last_assistant_message: lastAssistantText,
+        ...sessionWork,
       }
     : {
         ...createBaseHookInput(permissionMode, undefined, toolUseContext),
         hook_event_name: 'Stop',
         stop_hook_active: stopHookActive,
         last_assistant_message: lastAssistantText,
+        ...sessionWork,
       }
   // Gated state; holds its initial value.
   let extendedHookInput: Record<string, unknown> | undefined

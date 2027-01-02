@@ -354,3 +354,13 @@ export function truncateToLines(text: string, maxLines: number): string {
   }
   return lines.slice(0, maxLines).join('\n') + '…'
 }
+
+/**
+ * `str` cut to `max` UTF-16 units without splitting a surrogate pair, followed
+ * by the number of units cut off; unchanged when it fits.
+ */
+export function truncateWithCharCount(str: string, max: number): string {
+  if (str.length <= max) return str
+  const head = headSurrogateSafe(str, max)
+  return `${head}… [+${str.length - head.length} chars]`
+}
