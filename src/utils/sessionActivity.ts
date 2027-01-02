@@ -61,6 +61,11 @@ function getSessionActivityState(): SessionActivityState {
   return state
 }
 
+// The existing state, without creating one
+function peekSessionActivityState(): SessionActivityState | null {
+  return sessionActivityStates.get(getOwnerKey()) ?? null
+}
+
 function startHeartbeatTimer(state: SessionActivityState): void {
   clearIdleTimer(state)
   state.heartbeatTimer = setInterval(
@@ -109,7 +114,8 @@ export function registerSessionActivityCallback(cb: () => void): void {
 }
 
 export function unregisterSessionActivityCallback(): void {
-  const state = getSessionActivityState()
+  const state = peekSessionActivityState()
+  if (!state) return
   state.activityCallback = null
   // Stop timer if the callback is removed
   if (state.heartbeatTimer !== null) {
@@ -120,14 +126,17 @@ export function unregisterSessionActivityCallback(): void {
 }
 
 export function sendSessionActivitySignal(): void {
-  const state = getSessionActivityState()
-  if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE_SEND_KEEPALIVES)) {
+  const state = peekSessionActivityState()
+  if (
+    state &&
+    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE_SEND_KEEPALIVES)
+  ) {
     state.activityCallback?.()
   }
 }
 
 export function isSessionActivityTrackingActive(): boolean {
-  return getSessionActivityState().activityCallback !== null
+  return (peekSessionActivityState()?.activityCallback ?? null) !== null
 }
 
 /**
@@ -169,7 +178,8 @@ export function startSessionActivity(reason: SessionActivityReason): void {
  * and start an idle timer that logs after 30s of inactivity.
  */
 export function stopSessionActivity(reason: SessionActivityReason): void {
-  const state = getSessionActivityState()
+  const state = peekSessionActivityState()
+  if (!state) return
   if (state.refcount > 0) {
     state.refcount--
   }
