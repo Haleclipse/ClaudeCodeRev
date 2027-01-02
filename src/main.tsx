@@ -65,7 +65,7 @@ import {
   resolveAgentsDispatchPaths,
   serializeAgentsDispatchArgs,
 } from './cli/agentsDispatchArgs.js'
-import { cliError, cliWarn } from './cli/exit.js'
+import { cliError, cliOk, cliWarn } from './cli/exit.js'
 import { validateSdkUrlHost } from './cli/sdkUrlGuard.js'
 import {
   resolveFallbackModelOption,
@@ -6035,7 +6035,21 @@ async function run(): Promise<CommanderCommand> {
       '--effort <level>',
       'Default effort level for sessions dispatched from agent view',
     )
+    .option(
+      '--json',
+      'Print live sessions as a JSON array and exit (for scripting; does not require a TTY)',
+    )
     .action(async options => {
+      if (options.json) {
+        await ensureFleetGateHydrated()
+        if (!isAgentsFleetEnabled()) {
+          fleetGateRejected('claude agents --json', undefined)
+          return
+        }
+        const { printAgentsJson } = await import('./cli/handlers/agentsJson.js')
+        await printAgentsJson(options.cwd)
+        cliOk()
+      }
       if (process.stdout.isTTY) {
         await ensureFleetGateHydrated()
         if (isAgentsFleetEnabled()) {
@@ -6072,7 +6086,7 @@ async function run(): Promise<CommanderCommand> {
         'claude agents',
         process.stdout.isTTY
           ? undefined
-          : 'requires an interactive terminal (stdout is not a TTY) \u2014 open a new terminal and run it there',
+          : "requires an interactive terminal (stdout is not a TTY) \u2014 use 'claude agents --json' for a machine-readable listing",
       )
     })
 
