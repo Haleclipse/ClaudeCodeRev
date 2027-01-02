@@ -49,11 +49,7 @@ import {
   logPermissionDecision,
   type PermissionDecisionArgs,
 } from './permissionLogging.js'
-import {
-  needsInputSignal,
-  type PendingAction,
-  type PendingQuestion,
-} from './permissionQueueSignal.js'
+import type { PendingAction, PendingQuestion } from './permissionQueueSignal.js'
 
 type PermissionApprovalSource =
   | { type: 'hook'; permanent: boolean }
