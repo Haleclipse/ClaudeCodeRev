@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { VimMode, PromptInputMode } from '../../types/textInputTypes.js'
 import type { TerminalFocusState } from '../../ink/terminal-focus-state.js'
 import type { ToolPermissionContext } from '../../Tool.js'
-import type { PrReviewState } from '../../utils/ghPrStatus.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import { isVimModeEnabled } from './utils.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import {
@@ -255,11 +255,7 @@ type ModeIndicatorProps = {
   teammateFooterIndex?: number
   onOpenTasksDialog?: (taskId?: string) => void
   /** The pull request of the PR badge, if any */
-  displayedPr: {
-    number: number
-    url: string
-    reviewState?: PrReviewState
-  } | null
+  displayedPr: AppState['prStatus']
   /** No PR to show for want of a token for the remote's host */
   prNeedsAuth: boolean
 }

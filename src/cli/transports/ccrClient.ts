@@ -314,7 +314,7 @@ export class CCRClient {
   private readonly internalEventUploader: SerialBatchEventUploader<WorkerEvent>
   private readonly deliveryUploader: SerialBatchEventUploader<{
     eventId: string
-    status: 'received' | 'processing' | 'processed'
+    status: 'received' | 'processed'
   }>
   // Processing acks of one microtask, sent in one POST
   private pendingProcessingAcks: string[] = []
@@ -443,7 +443,7 @@ export class CCRClient {
 
     this.deliveryUploader = new SerialBatchEventUploader<{
       eventId: string
-      status: 'received' | 'processing' | 'processed'
+      status: 'received' | 'processed'
     }>({
       maxBatchSize: 64,
       maxQueueSize: 64,

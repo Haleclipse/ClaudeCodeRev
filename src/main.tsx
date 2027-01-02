@@ -3850,6 +3850,7 @@ async function run(): Promise<CommanderCommand> {
         // otelHeadersHelper (which requires trust to execute) are available.
         initializeTelemetryAfterTrust()
 
+        const hooksStartedAt = performance.now()
         // Kick SessionStart hooks now so the subprocess spawn overlaps with
         // MCP connect + plugin init + print.ts import below. loadInitialMessages
         // joins this at print.ts:4397. Guarded same as loadInitialMessages —
@@ -3858,7 +3859,6 @@ async function run(): Promise<CommanderCommand> {
         // undefined and the ?? fallback runs). Also skip when setupTrigger is
         // set — those paths run setup hooks first (print.ts:544), and session
         // start hooks must wait until setup completes.
-        const hooksStartedAt = performance.now()
         const sessionStartHooksPromise =
           options.continue || options.resume || teleport || setupTrigger
             ? undefined

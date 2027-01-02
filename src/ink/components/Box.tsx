@@ -2,11 +2,11 @@ import '../global.d.ts'
 import React, { type PropsWithChildren, type Ref } from 'react'
 import type { Except, Writable } from 'type-fest'
 import type { DOMElement } from '../dom.js'
+import type { ActionEvent } from '../events/action-event.js'
 import type { ClickEvent } from '../events/click-event.js'
 import type { FocusEvent } from '../events/focus-event.js'
 import type { KeyboardEvent } from '../events/keyboard-event.js'
 import type { PasteEvent } from '../events/paste-event.js'
-import type { TerminalEvent } from '../events/terminal-event.js'
 import type { WheelEvent } from '../events/wheel-event.js'
 import type { Styles } from '../styles.js'
 import * as warn from '../warn.js'
@@ -51,8 +51,8 @@ export type Props = Except<Styles, 'textWrap'> & {
    */
   keybindingScope?: string
   /** Handlers of `action` events, which KeybindingRoot dispatches. */
-  onAction?: (event: TerminalEvent) => void
-  onActionCapture?: (event: TerminalEvent) => void
+  onAction?: (event: ActionEvent) => void
+  onActionCapture?: (event: ActionEvent) => void
   /**
    * Fired when the mouse moves into this Box's rendered rect. Like DOM
    * `mouseenter`, does NOT bubble — moving between children does not

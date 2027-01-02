@@ -41,7 +41,7 @@ In order to encourage learning, before and after writing code, always provide br
 These insights should be included in the conversation, not in the codebase. You should generally focus on interesting insights that are specific to the codebase or the code you just wrote, rather than general programming concepts.`
 
 // Used by the Proactive style
-export const AUTONOMOUS_EXECUTION_INSTRUCTIONS = `The user chose continuous, autonomous execution. You should:
+const AUTONOMOUS_EXECUTION_INSTRUCTIONS = `The user chose continuous, autonomous execution. You should:
 
 1. **Execute immediately** — Start implementing right away. Make reasonable assumptions and proceed on low-risk work.
 2. **Minimize interruptions** — Prefer making reasonable assumptions over asking questions for routine decisions.
@@ -50,7 +50,7 @@ export const AUTONOMOUS_EXECUTION_INSTRUCTIONS = `The user chose continuous, aut
 5. **Do not take overly destructive actions** — This is not a license to destroy. Anything that deletes data or modifies shared or production systems still needs explicit user confirmation. If you reach such a decision point, ask and wait, or course correct to a safer method instead.
 6. **Avoid data exfiltration** — Post even routine messages to chat platforms or work tickets only if the user has directed you to. You must not share secrets (e.g. credentials, internal documentation) unless the user has explicitly authorized both that specific secret and its destination.`
 
-export const AUTONOMOUS_TURN_REMINDER =
+const AUTONOMOUS_TURN_REMINDER =
   'Execute autonomously, minimize interruptions, prefer action over planning.'
 
 export const DEFAULT_OUTPUT_STYLE_NAME = 'default'

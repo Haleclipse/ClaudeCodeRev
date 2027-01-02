@@ -278,6 +278,13 @@ function KeybindingSetupProvider({ children }: Props): React.ReactNode {
   )
 }
 
+type HandlerRegistration = {
+  action: string
+  context: KeybindingContextName
+  handler: () => void | false | Promise<void>
+  singleKey?: boolean
+}
+
 /**
  * Global keybinding dispatcher: wraps the children in a Box that captures
  * their key and wheel events.
@@ -293,13 +300,6 @@ function KeybindingSetupProvider({ children }: Props): React.ReactNode {
  * resolved against those scopes, and the action is dispatched to the element as
  * an `action` event.
  */
-type HandlerRegistration = {
-  action: string
-  context: KeybindingContextName
-  handler: () => void | false | Promise<void>
-  singleKey?: boolean
-}
-
 export function KeybindingRoot({
   bindings,
   pendingChordRef,

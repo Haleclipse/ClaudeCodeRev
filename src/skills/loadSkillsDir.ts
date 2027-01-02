@@ -79,11 +79,11 @@ import { getManagedFilePath } from '../utils/settings/managedPath.js'
 import { isRestrictedToPluginOnly } from '../utils/settings/pluginOnlyPolicy.js'
 import { HooksSchema, type HooksSettings } from '../utils/settings/types.js'
 import { createSignal } from '../utils/signal.js'
-import { sleep } from '../utils/sleep.js'
 import {
   isSkillShellExecutionDisabled,
   replaceShellCommandsWithPlaceholder,
 } from '../utils/skillShellPolicy.js'
+import { sleep } from '../utils/sleep.js'
 import { logPluginNameCollisions } from '../utils/telemetry/pluginTelemetry.js'
 import { registerMCPSkillBuilders } from './mcpSkillBuilders.js'
 import { internSkillContent } from '../utils/skills/contentIntern.js'

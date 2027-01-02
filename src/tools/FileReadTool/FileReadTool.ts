@@ -1143,13 +1143,12 @@ async function callInner(
         ? countCharInString(page, '\n') + 1
         : pageLines
       effectiveLimit = returnedLineCount
-      const hasNextPage =
-        !isCharacterSlice && returnedLineCount < totalLines
+      const hasNextPage = !isCharacterSlice && returnedLineCount < totalLines
       partialViewNotice = hasNextPage
-          ? PARTIAL_VIEW_NOTICE_PREFIX +
-            `showing lines 1-${returnedLineCount} of ${totalLines} total (${error.tokenCount} tokens, cap ${maxTokens}). Call ${FILE_READ_TOOL_NAME} with offset=${returnedLineCount + 1} limit=${returnedLineCount} for the next page, or ${GREP_TOOL_NAME} to find a specific section. Do NOT answer from this page alone if the answer may be further in the file.]`
-          : PARTIAL_VIEW_NOTICE_PREFIX +
-            `showing the first ${page.length} of ${content.length} characters (${error.tokenCount} tokens, cap ${maxTokens}); this file has very long lines and cannot be paginated by line. Use ${GREP_TOOL_NAME} to find a specific section, or ${FILE_READ_TOOL_NAME} with offset/limit to page through it. Do NOT answer from this excerpt alone if the answer may be elsewhere in the file.]`
+        ? PARTIAL_VIEW_NOTICE_PREFIX +
+          `showing lines 1-${returnedLineCount} of ${totalLines} total (${error.tokenCount} tokens, cap ${maxTokens}). Call ${FILE_READ_TOOL_NAME} with offset=${returnedLineCount + 1} limit=${returnedLineCount} for the next page, or ${GREP_TOOL_NAME} to find a specific section. Do NOT answer from this page alone if the answer may be further in the file.]`
+        : PARTIAL_VIEW_NOTICE_PREFIX +
+          `showing the first ${page.length} of ${content.length} characters (${error.tokenCount} tokens, cap ${maxTokens}); this file has very long lines and cannot be paginated by line. Use ${GREP_TOOL_NAME} to find a specific section, or ${FILE_READ_TOOL_NAME} with offset/limit to page through it. Do NOT answer from this excerpt alone if the answer may be elsewhere in the file.]`
     } else {
       throw error
     }

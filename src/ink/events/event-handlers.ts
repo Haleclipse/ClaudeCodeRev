@@ -1,9 +1,9 @@
+import type { ActionEvent } from './action-event.js'
 import type { ClickEvent } from './click-event.js'
 import type { FocusEvent } from './focus-event.js'
 import type { KeyboardEvent } from './keyboard-event.js'
 import type { PasteEvent } from './paste-event.js'
 import type { ResizeEvent } from './resize-event.js'
-import type { TerminalEvent } from './terminal-event.js'
 import type { WheelEvent } from './wheel-event.js'
 
 type KeyboardEventHandler = (event: KeyboardEvent) => void
@@ -12,7 +12,7 @@ type PasteEventHandler = (event: PasteEvent) => void
 type WheelEventHandler = (event: WheelEvent) => void
 type ResizeEventHandler = (event: ResizeEvent) => void
 type ClickEventHandler = (event: ClickEvent) => void
-type ActionEventHandler = (event: TerminalEvent) => void
+type ActionEventHandler = (event: ActionEvent) => void
 type HoverEventHandler = () => void
 
 /**
