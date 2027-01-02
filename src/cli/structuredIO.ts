@@ -40,6 +40,7 @@ import type { Tool, ToolPermissionContext, ToolUseContext } from 'src/Tool.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from 'src/tools/AskUserQuestionTool/prompt.js'
 import { suggestionForExactCommand } from 'src/tools/BashTool/bashPermissions.js'
 import { BASH_TOOL_NAME } from 'src/tools/BashTool/toolName.js'
+import { CONNECT_GITHUB_TOOL_NAME } from 'src/tools/ConnectGitHubTool/constants.js'
 import { EXIT_PLAN_MODE_TOOL_NAME } from 'src/tools/ExitPlanModeTool/constants.js'
 import { POWERSHELL_TOOL_NAME } from 'src/tools/PowerShellTool/toolName.js'
 import { WEB_FETCH_TOOL_NAME } from 'src/tools/WebFetchTool/prompt.js'
@@ -164,6 +165,8 @@ function describeInteractiveToolForPush(
     }
     case EXIT_PLAN_MODE_TOOL_NAME:
       return { label: 'Plan', body: 'Plan ready for review' }
+    case CONNECT_GITHUB_TOOL_NAME:
+      return { label: formatToolDisplayName(tool.name), body: '' }
     default:
       return { label: formatToolDisplayName(tool.name), body: '' }
   }

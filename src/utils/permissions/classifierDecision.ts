@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/AskUserQuestionTool/prompt.js'
+import { CONNECT_GITHUB_TOOL_NAME } from '../../tools/ConnectGitHubTool/constants.js'
 import { ENTER_PLAN_MODE_TOOL_NAME } from '../../tools/EnterPlanModeTool/constants.js'
 import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/ExitPlanModeTool/constants.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
@@ -68,6 +69,7 @@ const SAFE_YOLO_ALLOWLISTED_TOOLS = new Set([
   TASK_OUTPUT_TOOL_NAME,
   // Plan mode / UI
   ASK_USER_QUESTION_TOOL_NAME,
+  CONNECT_GITHUB_TOOL_NAME,
   ENTER_PLAN_MODE_TOOL_NAME,
   EXIT_PLAN_MODE_TOOL_NAME,
   // Swarm coordination (internal mailbox/team state only — teammates have
