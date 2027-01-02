@@ -41,7 +41,16 @@ export type SimpleCommand = {
 }
 
 export type ParseForSecurityResult =
-  | { kind: 'simple'; commands: SimpleCommand[] }
+  | {
+      kind: 'simple'
+      commands: SimpleCommand[]
+      /**
+       * Names the command line assigns outside a command's env prefix: bare
+       * and declaration assignments, loop variables and the targets of
+       * variable-writing builtins
+       */
+      bareAssignmentNames: string[]
+    }
   | { kind: 'too-complex'; reason: string; nodeType?: string }
 
 /**
@@ -350,7 +359,8 @@ function hasUnquotedGlobChar(text: string): boolean {
         i++
       }
     } else if (c === '\\' && i + 1 < text.length) {
-      atWordStart = false
+      // A line continuation leaves the word-start state as it is
+      if (text[i + 1] !== '\n') atWordStart = false
       i += 2
     } else if (c === '#' && atWordStart) {
       while (i < text.length && text[i] !== '\n') i++
@@ -425,7 +435,8 @@ function maskBracesInQuotedContexts(cmd: string): string {
       // Unquoted: `\` escapes any next char.
       if (c === '\\' && i + 1 < cmd.length) {
         out.push(c, cmd[i + 1]!)
-        atWordStart = false
+        // A line continuation leaves the word-start state as it is
+        if (cmd[i + 1] !== '\n') atWordStart = false
         i += 2
       } else if (c === '#' && atWordStart) {
         while (i < cmd.length && cmd[i] !== '\n') {
@@ -468,10 +479,12 @@ export async function parseForSecurity(
   // parseCommandRaw('') returns null (falsy check), so short-circuit here.
   // Don't use .trim() — it strips Unicode whitespace (\u00a0 etc.) which the
   // pre-checks in parseForSecurityFromAst need to see and reject.
-  if (cmd === '') return { kind: 'simple', commands: [] }
+  if (cmd === '') {
+    return { kind: 'simple', commands: [], bareAssignmentNames: [] }
+  }
   const root = await parseCommandRaw(cmd)
   return root === null
-    ? { kind: 'simple', commands: [] }
+    ? { kind: 'simple', commands: [], bareAssignmentNames: [] }
     : parseForSecurityFromAst(cmd, root)
 }
 
@@ -531,7 +544,7 @@ export function parseForSecurityFromAst(
 
   const trimmed = cmd.trim()
   if (trimmed === '') {
-    return { kind: 'simple', commands: [] }
+    return { kind: 'simple', commands: [], bareAssignmentNames: [] }
   }
 
   if (root === PARSE_ABORTED) {
@@ -611,9 +624,10 @@ function walkProgram(root: Node): ParseForSecurityResult {
   // `NOW=$(date) && jq --arg now "$NOW" ...` — $NOW is known to be the
   // $(date) output (already extracted as inner command).
   const varScope = new Map<string, string>()
-  const err = collectCommands(root, commands, varScope)
+  const bareAssignmentNames: string[] = []
+  const err = collectCommands(root, commands, varScope, bareAssignmentNames)
   if (err) return err
-  return { kind: 'simple', commands }
+  return { kind: 'simple', commands, bareAssignmentNames }
 }
 
 /**
@@ -624,18 +638,30 @@ function collectCommands(
   node: Node,
   commands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): ParseForSecurityResult | null {
   if (node.type === 'command') {
     // Pass `commands` as the innerCommands accumulator — any $() extracted
     // during walkCommand gets appended alongside the outer command.
-    const result = walkCommand(node, [], commands, varScope)
+    const result = walkCommand(
+      node,
+      [],
+      commands,
+      varScope,
+      bareAssignmentNames,
+    )
     if (result.kind !== 'simple') return result
     commands.push(...result.commands)
     return null
   }
 
   if (node.type === 'redirected_statement') {
-    return walkRedirectedStatement(node, commands, varScope)
+    return walkRedirectedStatement(
+      node,
+      commands,
+      varScope,
+      bareAssignmentNames,
+    )
   }
 
   if (node.type === 'comment') {
@@ -723,7 +749,7 @@ function collectCommands(
         }
         continue
       }
-      const err = collectCommands(child, commands, scope)
+      const err = collectCommands(child, commands, scope, bareAssignmentNames)
       if (err) return err
     }
     if (orTainted !== null) {
@@ -743,7 +769,12 @@ function collectCommands(
     for (const child of node.children) {
       if (!child) continue
       if (child.type === '!') continue
-      const err = collectCommands(child, commands, varScope)
+      const err = collectCommands(
+        child,
+        commands,
+        varScope,
+        bareAssignmentNames,
+      )
       if (err) return err
     }
     // Nothing collected: stand in with `true`
@@ -786,7 +817,12 @@ function collectCommands(
           // (`declare -i 42`). Mirrors walkCommand's argv handling — before
           // this, `export "FOO=bar"` hit tooComplex on the `string` child.
           // walkArgument validates each (expansions still reject).
-          const arg = walkArgument(child, commands, varScope)
+          const arg = walkArgument(
+            child,
+            commands,
+            varScope,
+            bareAssignmentNames,
+          )
           if (typeof arg !== 'string') return arg
           // SECURITY: declare/typeset/local flags that change assignment
           // semantics break our static model. -n (nameref): `declare -n X=Y`
@@ -844,15 +880,17 @@ function collectCommands(
               const lhs = arg.slice(0, eq)
               if (/^[A-Za-z_][A-Za-z0-9_]*\+?$/.test(lhs)) {
                 const isAppend = lhs.endsWith('+')
+                const varName = isAppend ? lhs.slice(0, -1) : lhs
                 applyVarToScope(
                   varScope,
                   {
-                    name: isAppend ? lhs.slice(0, -1) : lhs,
+                    name: varName,
                     value: arg.slice(eq + 1),
                     isAppend,
                   },
                   commands.length > 0,
                 )
+                bareAssignmentNames.push(varName)
               }
             }
           }
@@ -860,10 +898,16 @@ function collectCommands(
           break
         }
         case 'variable_assignment': {
-          const ev = walkVariableAssignment(child, commands, varScope)
+          const ev = walkVariableAssignment(
+            child,
+            commands,
+            varScope,
+            bareAssignmentNames,
+          )
           if ('kind' in ev) return ev
           // export/declare assignments populate the scope so later $VAR refs resolve.
           applyVarToScope(varScope, ev, commands.length > 0)
+          bareAssignmentNames.push(ev.name)
           argv.push(`${ev.name}=${ev.value}`)
           break
         }
@@ -903,7 +947,12 @@ function collectCommands(
     // inner command. Does NOT push to commands — a bare assignment needs
     // no permission rule (it's inert). Common pattern: `VAR=x && cmd`
     // where cmd references $VAR. ~35% of too-complex in top-5k ant cmds.
-    const ev = walkVariableAssignment(node, commands, varScope)
+    const ev = walkVariableAssignment(
+      node,
+      commands,
+      varScope,
+      bareAssignmentNames,
+    )
     if ('kind' in ev) return ev
     if (altersCommandExecution(ev.name)) {
       return {
@@ -921,6 +970,7 @@ function collectCommands(
     }
     // Populate scope so later `$VAR` references resolve.
     applyVarToScope(varScope, ev, commands.length > 0)
+    bareAssignmentNames.push(ev.name)
     return null
   }
 
@@ -961,7 +1011,12 @@ function collectCommands(
         continue // structural tokens
       } else if (child.type === 'command_substitution') {
         // `for i in $(seq 1 3)` — inner cmd IS extracted and rule-checked.
-        const err = collectCommandSubstitution(child, commands, varScope)
+        const err = collectCommandSubstitution(
+          child,
+          commands,
+          varScope,
+          bareAssignmentNames,
+        )
         if (err) return err
       } else {
         // Iteration values — validated via walkArgument. Value discarded:
@@ -969,7 +1024,7 @@ function collectCommands(
         // and bare `$i` in body → too-complex (see SECURITY comment above).
         // We still validate to reject e.g. `for i in $(cmd); do ...; done`
         // where the iteration word itself is a disallowed expansion.
-        const arg = walkArgument(child, commands, varScope)
+        const arg = walkArgument(child, commands, varScope, bareAssignmentNames)
         if (typeof arg !== 'string') return arg
       }
     }
@@ -994,12 +1049,13 @@ function collectCommands(
     // set in the REAL scope (bash semantics: $i still set after loop)
     // and copied into the body scope. ALWAYS VAR_PLACEHOLDER — see above.
     varScope.set(loopVar, VAR_PLACEHOLDER)
+    bareAssignmentNames.push(loopVar)
     const bodyScope = new Map(varScope)
     markLoopAssignments(bodyScope, doGroup)
     for (const c of doGroup.children) {
       if (!c) continue
       if (c.type === 'do' || c.type === 'done' || c.type === ';') continue
-      const err = collectCommands(c, commands, bodyScope)
+      const err = collectCommands(c, commands, bodyScope, bareAssignmentNames)
       if (err) return err
     }
     // The body may run zero or more times: vars it changed or unset are
@@ -1063,7 +1119,12 @@ function collectCommands(
         for (const c of child.children) {
           if (!c) continue
           if (c.type === 'do' || c.type === 'done' || c.type === ';') continue
-          const err = collectCommands(c, commands, bodyScope)
+          const err = collectCommands(
+            c,
+            commands,
+            bodyScope,
+            bareAssignmentNames,
+          )
           if (err) return err
         }
         mergeBranchScope(varScope, bodyScope)
@@ -1083,7 +1144,12 @@ function collectCommands(
           ) {
             continue
           }
-          const err = collectCommands(c, commands, branchScope)
+          const err = collectCommands(
+            c,
+            commands,
+            branchScope,
+            bareAssignmentNames,
+          )
           if (err) return err
         }
         mergeBranchScope(varScope, branchScope)
@@ -1097,7 +1163,12 @@ function collectCommands(
       // inherits it.
       const targetScope = new Map(varScope)
       const before = commands.length
-      const err = collectCommands(child, commands, targetScope)
+      const err = collectCommands(
+        child,
+        commands,
+        targetScope,
+        bareAssignmentNames,
+      )
       if (err) return err
       // If condition included `read VAR...`, track vars in REAL scope.
       // read var value is UNKNOWN (stdin input) → use VAR_PLACEHOLDER
@@ -1175,7 +1246,12 @@ function collectCommands(
     for (const child of node.children) {
       if (!child) continue
       if (child.type === '(' || child.type === ')') continue
-      const err = collectCommands(child, commands, innerScope)
+      const err = collectCommands(
+        child,
+        commands,
+        innerScope,
+        bareAssignmentNames,
+      )
       if (err) return err
     }
     return null
@@ -1210,7 +1286,13 @@ function collectCommands(
       // Recurse into test expression structure: unary_expression,
       // binary_expression, parenthesized_expression, negated_expression.
       // The leaves are test_operator (-f, -d, ==) and operand words.
-      const err = walkTestExpr(child, argv, commands, varScope)
+      const err = walkTestExpr(
+        child,
+        argv,
+        commands,
+        varScope,
+        bareAssignmentNames,
+      )
       if (err) return err
     }
     commands.push({ argv, envVars: [], redirects: [], text: node.text })
@@ -1238,7 +1320,12 @@ function collectCommands(
           varScope.delete(child.text)
           break
         case 'word': {
-          const arg = walkArgument(child, commands, varScope)
+          const arg = walkArgument(
+            child,
+            commands,
+            varScope,
+            bareAssignmentNames,
+          )
           if (typeof arg !== 'string') return arg
           argv.push(arg)
           // `unset "VAR"` / `unset 'VAR'` resolve to a plain name too.
@@ -1266,6 +1353,7 @@ function walkTestExpr(
   argv: string[],
   innerCommands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): ParseForSecurityResult | null {
   switch (node.type) {
     case 'unary_expression':
@@ -1274,7 +1362,13 @@ function walkTestExpr(
     case 'parenthesized_expression': {
       for (const c of node.children) {
         if (!c) continue
-        const err = walkTestExpr(c, argv, innerCommands, varScope)
+        const err = walkTestExpr(
+          c,
+          argv,
+          innerCommands,
+          varScope,
+          bareAssignmentNames,
+        )
         if (err) return err
       }
       return null
@@ -1327,7 +1421,12 @@ function walkTestExpr(
       return null
     default: {
       // Operand — word, string, number, etc. Validate via walkArgument.
-      const arg = walkArgument(node, innerCommands, varScope)
+      const arg = walkArgument(
+        node,
+        innerCommands,
+        varScope,
+        bareAssignmentNames,
+      )
       if (typeof arg !== 'string') return arg
       // A `]]` followed by a separator inside an operand may mean the parser
       // and the shell disagree about where the quotes end
@@ -1355,6 +1454,7 @@ function walkRedirectedStatement(
   node: Node,
   commands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): ParseForSecurityResult | null {
   const redirects: Redirect[] = []
   let innerCommand: Node | null = null
@@ -1385,7 +1485,7 @@ function walkRedirectedStatement(
     for (const child of fileRedirects) {
       // Thread `commands` so $() in redirect targets (e.g., `> $(mktemp)`)
       // extracts the inner command for permission checking.
-      const r = walkFileRedirect(child, commands, varScope)
+      const r = walkFileRedirect(child, commands, varScope, bareAssignmentNames)
       if ('kind' in r) return r
       redirects.push(r)
     }
@@ -1406,11 +1506,21 @@ function walkRedirectedStatement(
     ? null
     : new Map(varScope)
   const before = commands.length
-  const err = collectCommands(innerCommand, commands, varScope)
+  const err = collectCommands(
+    innerCommand,
+    commands,
+    varScope,
+    bareAssignmentNames,
+  )
   if (err) return err
   const redirectScope = scopeBefore ?? varScope
   for (const child of fileRedirects) {
-    const r = walkFileRedirect(child, commands, redirectScope)
+    const r = walkFileRedirect(
+      child,
+      commands,
+      redirectScope,
+      bareAssignmentNames,
+    )
     if ('kind' in r) return r
     redirects.push(r)
   }
@@ -1438,10 +1548,50 @@ function walkFileRedirect(
   node: Node,
   innerCommands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): Redirect | ParseForSecurityResult {
   let op: Redirect['op'] | null = null
   let target: string | null = null
   let fd: number | undefined
+
+  // Between the children and after them only blanks and line continuations may
+  // remain. Offsets are UTF-8 byte offsets.
+  {
+    let cursor = node.startIndex
+    for (const child of node.children) {
+      if (!child) continue
+      if (child.startIndex > cursor) {
+        const gap = Buffer.from(node.text, 'utf8')
+          .subarray(
+            cursor - node.startIndex,
+            child.startIndex - node.startIndex,
+          )
+          .toString('utf8')
+        if (!/^(?:[ \t]|\\\n)*$/.test(gap)) {
+          return {
+            kind: 'too-complex',
+            reason:
+              'Redirect has unparsed bytes between children — parser dropped content that shell will see',
+            nodeType: node.type,
+          }
+        }
+      }
+      cursor = child.endIndex
+    }
+    if (cursor < node.endIndex) {
+      const trailing = Buffer.from(node.text, 'utf8')
+        .subarray(cursor - node.startIndex)
+        .toString('utf8')
+      if (!/^(?:[ \t]|\\\n)*$/.test(trailing)) {
+        return {
+          kind: 'too-complex',
+          reason:
+            'Redirect has unparsed trailing bytes — parser dropped content that shell will see',
+          nodeType: node.type,
+        }
+      }
+    }
+  }
 
   for (const child of node.children) {
     if (!child) continue
@@ -1486,15 +1636,29 @@ function walkFileRedirect(
     } else if (child.type === 'raw_string') {
       target = stripRawString(child.text)
     } else if (child.type === 'string') {
-      const s = walkString(child, innerCommands, varScope)
+      const s = walkString(child, innerCommands, varScope, bareAssignmentNames)
       if (typeof s !== 'string') return s
       target = s
     } else if (child.type === 'concatenation') {
       // `echo > "foo"bar` — tree-sitter produces a concatenation of string +
       // word children. walkArgument already validates concatenation (rejects
       // expansions, checks brace syntax) and returns the joined text.
-      const s = walkArgument(child, innerCommands, varScope)
+      const s = walkArgument(
+        child,
+        innerCommands,
+        varScope,
+        bareAssignmentNames,
+      )
       if (typeof s !== 'string') return s
+      // No unescaped $ or backtick in the source text, quoted ones included
+      if (/(?:^|[^\\])(?:\\\\)*[`$]/.test(child.text)) {
+        return {
+          kind: 'too-complex',
+          reason:
+            'Redirect target concatenation contains $/` — unanalyzable gap or substitution',
+          nodeType: 'concatenation',
+        }
+      }
       target = s
     } else {
       return tooComplex(child)
@@ -1681,6 +1845,7 @@ function walkHerestringRedirect(
   node: Node,
   innerCommands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): ParseForSecurityResult | null {
   for (const child of node.children) {
     if (!child) continue
@@ -1688,7 +1853,12 @@ function walkHerestringRedirect(
     // Content node: reuse walkArgument. It returns a string on success
     // (which we discard — content is stdin, irrelevant to permissions) or
     // a too-complex result on failure (expansion found, unresolvable var).
-    const content = walkArgument(child, innerCommands, varScope)
+    const content = walkArgument(
+      child,
+      innerCommands,
+      varScope,
+      bareAssignmentNames,
+    )
     if (typeof content !== 'string') return content
     // Herestring content is discarded (not in argv/envVars/redirects) but
     // remains in .text via raw node.text. Scan it here so checkSemantics's
@@ -1737,17 +1907,23 @@ const ENV_KEEPING_BUILTINS = new Set([
  * `command` / `builtin` / `noglob` / `nocorrect` / `time` / `!` are skipped and
  * leading assignments are recorded and skipped. Writing an execution-affecting
  * variable makes the command too-complex; any other written name is unknown
- * from here on.
+ * from here on. The names assigned are appended to `bareAssignmentNames`, apart
+ * from `unset` operands and the default `REPLY` / `OPTARG` / `MAPFILE`.
  */
 function checkWrittenVariables(
   argv: string[],
   envVars: { name: string; value: string }[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): ParseForSecurityResult | null {
   const written: string[] = []
-  const addName = (word: string) => {
+  const assigned: string[] = []
+  const addName = (word: string, isAssignment = true) => {
     const match = word.match(/^[A-Za-z_][A-Za-z0-9_]*/)
-    if (match) written.push(match[0])
+    if (match) {
+      written.push(match[0])
+      if (isAssignment) assigned.push(match[0])
+    }
   }
   let words = argv
   for (;;) {
@@ -1768,7 +1944,7 @@ function checkWrittenVariables(
   }
   const name = words[0]
   if (name === undefined) {
-    for (const envVar of envVars) written.push(envVar.name)
+    for (const envVar of envVars) addName(envVar.name)
   } else if (ASSIGNING_DECLARATION_BUILTINS.has(name)) {
     let optionsEnded = false
     for (let i = 1; i < words.length; i++) {
@@ -1857,7 +2033,7 @@ function checkWrittenVariables(
     for (let i = 1; i < words.length; i++) {
       const word = words[i]!
       if (word.startsWith('-')) continue
-      addName(word)
+      addName(word, false)
     }
   } else if (name === 'print') {
     for (let i = 1; i < words.length; i++) {
@@ -1906,7 +2082,7 @@ function checkWrittenVariables(
     if (!hasName) written.push('MAPFILE')
   }
   if (name !== undefined && envVars.length > 0 && ENV_KEEPING_BUILTINS.has(name)) {
-    for (const envVar of envVars) written.push(envVar.name)
+    for (const envVar of envVars) addName(envVar.name)
   }
   for (const writtenName of written) {
     if (isDangerousAssignmentTarget(writtenName)) {
@@ -1918,6 +2094,7 @@ function checkWrittenVariables(
     }
     varScope.set(writtenName, VAR_PLACEHOLDER)
   }
+  bareAssignmentNames.push(...assigned)
   return null
 }
 
@@ -1931,6 +2108,7 @@ function walkCommand(
   extraRedirects: Redirect[],
   innerCommands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): ParseForSecurityResult {
   const argv: string[] = []
   const envVars: { name: string; value: string }[] = []
@@ -1941,7 +2119,12 @@ function walkCommand(
 
     switch (child.type) {
       case 'variable_assignment': {
-        const ev = walkVariableAssignment(child, innerCommands, varScope)
+        const ev = walkVariableAssignment(
+          child,
+          innerCommands,
+          varScope,
+          bareAssignmentNames,
+        )
         if ('kind' in ev) return ev
         if (isDangerousIntegerAssignment(ev.name, ev.value)) {
           return {
@@ -1976,7 +2159,12 @@ function walkCommand(
             return tooComplex(nameNode)
           }
         }
-        const arg = walkArgument(nameNode, innerCommands, varScope)
+        const arg = walkArgument(
+          nameNode,
+          innerCommands,
+          varScope,
+          bareAssignmentNames,
+        )
         if (typeof arg !== 'string') return arg
         argv.push(arg)
         break
@@ -1987,7 +2175,12 @@ function walkCommand(
       case 'string':
       case 'concatenation':
       case 'arithmetic_expansion': {
-        const arg = walkArgument(child, innerCommands, varScope)
+        const arg = walkArgument(
+          child,
+          innerCommands,
+          varScope,
+          bareAssignmentNames,
+        )
         if (typeof arg !== 'string') return arg
         // SECURITY: an argument that starts like an option and has a
         // placeholder in it is an option whose text is decided at runtime.
@@ -2022,7 +2215,12 @@ function walkCommand(
         break
       }
       case 'file_redirect': {
-        const r = walkFileRedirect(child, innerCommands, varScope)
+        const r = walkFileRedirect(
+          child,
+          innerCommands,
+          varScope,
+          bareAssignmentNames,
+        )
         if ('kind' in r) return r
         redirects.push(r)
         break
@@ -2030,7 +2228,12 @@ function walkCommand(
       case 'herestring_redirect': {
         // `cmd <<< "content"` — content is stdin, not argv. Validate it's
         // literal (no expansion); discard the content string.
-        const err = walkHerestringRedirect(child, innerCommands, varScope)
+        const err = walkHerestringRedirect(
+          child,
+          innerCommands,
+          varScope,
+          bareAssignmentNames,
+        )
         if (err) return err
         break
       }
@@ -2040,7 +2243,12 @@ function walkCommand(
   }
 
   {
-    const writeFailure = checkWrittenVariables(argv, envVars, varScope)
+    const writeFailure = checkWrittenVariables(
+      argv,
+      envVars,
+      varScope,
+      bareAssignmentNames,
+    )
     if (writeFailure) return writeFailure
   }
 
@@ -2096,6 +2304,7 @@ function walkCommand(
   return {
     kind: 'simple',
     commands: [{ argv, envVars, redirects, text }],
+    bareAssignmentNames: [],
   }
 }
 
@@ -2112,6 +2321,7 @@ function collectCommandSubstitution(
   csNode: Node,
   innerCommands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): ParseForSecurityResult | null {
   // Vars set BEFORE the $() are visible inside (bash subshell semantics),
   // but vars set INSIDE don't leak out. Pass a COPY of the outer scope so
@@ -2123,7 +2333,12 @@ function collectCommandSubstitution(
     if (child.type === '$(' || child.type === '`' || child.type === ')') {
       continue
     }
-    const err = collectCommands(child, innerCommands, innerScope)
+    const err = collectCommands(
+      child,
+      innerCommands,
+      innerScope,
+      bareAssignmentNames,
+    )
     if (err) return err
   }
   return null
@@ -2137,6 +2352,7 @@ function walkArgument(
   node: Node | null,
   innerCommands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): string | ParseForSecurityResult {
   if (!node) {
     return { kind: 'too-complex', reason: 'Null argument node' }
@@ -2201,7 +2417,7 @@ function walkArgument(
       return stripRawString(node.text)
 
     case 'string':
-      return walkString(node, innerCommands, varScope)
+      return walkString(node, innerCommands, varScope, bareAssignmentNames)
 
     case 'concatenation': {
       if (BRACE_EXPANSION_RE.test(node.text)) {
@@ -2223,9 +2439,19 @@ function walkArgument(
       }
       let result = ''
       let hasWordBrace = false
+      let cursor = node.startIndex
       for (let i = 0; i < node.children.length; i++) {
         const child = node.children[i]
         if (!child) continue
+        if (child.startIndex > cursor) {
+          return {
+            kind: 'too-complex',
+            reason:
+              'Concatenation has unparsed bytes between children — parser dropped content that shell will see',
+            nodeType: 'concatenation',
+          }
+        }
+        cursor = child.endIndex
         if (child.type === 'word' && child.text.includes('{')) {
           hasWordBrace = true
         }
@@ -2242,7 +2468,12 @@ function walkArgument(
             nodeType: 'concatenation',
           }
         }
-        const part = walkArgument(child, innerCommands, varScope)
+        const part = walkArgument(
+          child,
+          innerCommands,
+          varScope,
+          bareAssignmentNames,
+        )
         if (typeof part !== 'string') return part
         result += part
       }
@@ -2317,6 +2548,7 @@ function walkString(
   node: Node,
   innerCommands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): string | ParseForSecurityResult {
   let result = ''
   let cursor = -1
@@ -2335,15 +2567,14 @@ function walkString(
   for (const child of node.children) {
     if (!child) continue
     // Index gap between this child and the previous one = text no child
-    // carries (dropped newlines).
+    // carries (dropped newlines). The gap before the closing `"` counts too.
     // Ignore the gap before the first non-delimiter child (cursor === -1).
-    // Skip gap-fill for `"` delimiters: a gap before the closing `"` is the
-    // tree-sitter whitespace-only-string quirk (space/tab, not newline) — let
-    // the Fix C check below catch it as too-complex instead of mis-filling
-    // and diverging from bash.
-    if (cursor !== -1 && child.startIndex > cursor && child.type !== '"') {
+    if (cursor !== -1 && child.startIndex > cursor) {
       const gap = Buffer.from(node.text, 'utf8')
-        .subarray(cursor - node.startIndex, child.startIndex - node.startIndex)
+        .subarray(
+          cursor - node.startIndex,
+          child.startIndex - node.startIndex,
+        )
         .toString('utf8')
       if (gap.includes('`')) {
         return {
@@ -2459,7 +2690,12 @@ function walkString(
         // `echo "SHA: $(git rev-parse HEAD)"` → extracts BOTH
         // `echo "SHA: $(...)"` AND `git rev-parse HEAD` — both must match
         // permission rules. ~27% of too-complex in top-5k ant cmds.
-        const err = collectCommandSubstitution(child, innerCommands, varScope)
+        const err = collectCommandSubstitution(
+          child,
+          innerCommands,
+          varScope,
+          bareAssignmentNames,
+        )
         if (err) return err
         result += CMDSUB_PLACEHOLDER
         sawDynamicPlaceholder = true
@@ -2678,6 +2914,7 @@ function walkVariableAssignment(
   node: Node,
   innerCommands: SimpleCommand[],
   varScope: Map<string, string>,
+  bareAssignmentNames: string[],
 ): { name: string; value: string; isAppend: boolean } | ParseForSecurityResult {
   let name: string | null = null
   let value = ''
@@ -2699,7 +2936,12 @@ function walkVariableAssignment(
       // `VAR=$(date)` runs `date`, stores output. `VAR=$(rm -rf /)` runs
       // `rm` — the inner command IS checked against permission rules, so
       // `rm` must match a rule. The variable just holds whatever `rm` prints.
-      const err = collectCommandSubstitution(child, innerCommands, varScope)
+      const err = collectCommandSubstitution(
+        child,
+        innerCommands,
+        varScope,
+        bareAssignmentNames,
+      )
       if (err) return err
       value = CMDSUB_PLACEHOLDER
     } else if (child.type === 'simple_expansion') {
@@ -2715,7 +2957,12 @@ function walkVariableAssignment(
       // with containsAnyPlaceholder in the caller to treat as unknown.
       value = v
     } else {
-      const v = walkArgument(child, innerCommands, varScope)
+      const v = walkArgument(
+        child,
+        innerCommands,
+        varScope,
+        bareAssignmentNames,
+      )
       if (typeof v !== 'string') return v
       value = v
     }

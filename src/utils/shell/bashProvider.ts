@@ -10,6 +10,7 @@ import { quoteWithEvalStdinRedirect } from '../bash/bashPipeCommand.js'
 import {
   CLAUDE_CODE_EXECPATH_ENV,
   createAndSaveSnapshot,
+  probeSpawnEnvKeys,
 } from '../bash/ShellSnapshot.js'
 import { formatShellPrefixCommand } from '../bash/shellPrefix.js'
 import { quote } from '../bash/shellQuote.js'
@@ -18,6 +19,7 @@ import {
   rewriteWindowsNullRedirect,
   shouldAddStdinRedirect,
 } from '../bash/shellQuoting.js'
+import { setShellSnapshotActive } from '../bash/spawnEnvKeys.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { getPlatform } from '../platform.js'
@@ -68,13 +70,18 @@ export async function createBashShellProvider(
     : createAndSaveSnapshot(shellPath)
         .then(snapshot => {
           logFeatureOk('shell_snapshot_create')
+          setShellSnapshotActive(snapshot !== undefined)
           return snapshot
         })
         .catch(error => {
           logForDebugging(`Failed to create shell snapshot: ${error}`)
           logFeatureSad('shell_snapshot_create', 'snapshot_failed')
+          setShellSnapshotActive(false)
           return undefined
         })
+  if (!options?.skipSnapshot) {
+    void probeSpawnEnvKeys(shellPath).catch(() => {})
+  }
   // Track the last resolved snapshot path for use in getSpawnArgs
   let lastSnapshotFilePath: string | undefined
   let snapshotMissingReported = false
@@ -115,6 +122,7 @@ export async function createBashShellProvider(
         }
       }
       lastSnapshotFilePath = snapshotFilePath
+      setShellSnapshotActive(snapshotFilePath !== undefined)
 
       // Stash sandboxTmpDir for use in getEnvironmentOverrides
       currentSandboxTmpDir = opts.sandboxTmpDir

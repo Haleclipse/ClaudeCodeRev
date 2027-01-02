@@ -2158,10 +2158,16 @@ function parseWord(P: ParseState, _ctx: 'cmd' | 'arg'): TsNode | null {
         continue
       }
       if (c1 === '`') {
-        // `$` followed by backtick — tree-sitter elides the $ entirely
-        // and emits just (command_substitution). Consume $ and let next
-        // iteration handle the backtick.
+        // `$` followed by backtick: emit the $ leaf and let the next
+        // iteration handle the backtick
+        const dTok: Token = {
+          type: 'DOLLAR',
+          value: '$',
+          start: P.L.b,
+          end: P.L.b + 1,
+        }
         advance(P.L)
+        parts.push(leaf(P, '$', dTok))
         continue
       }
       const exp = parseDollarLike(P)

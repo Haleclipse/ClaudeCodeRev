@@ -18,6 +18,7 @@ import { subprocessEnv } from '../subprocessEnv.js'
 import { windowsPathToPosixPath } from '../windowsPaths.js'
 import { getUserBinDir } from '../xdg.js'
 import { quote } from './shellQuote.js'
+import { setSpawnEnvKeys } from './spawnEnvKeys.js'
 
 const LITERAL_BACKSLASH = '\\'
 const SNAPSHOT_CREATION_TIMEOUT = 10000 // 10 seconds
@@ -648,4 +649,46 @@ export const createAndSaveSnapshot = async (
       resolve(undefined)
     }
   })
+}
+
+/** A `KEY=` line of an env dump; the group is the name. */
+const ENV_KEY_LINE = /^([A-Za-z_][A-Za-z0-9_]*)=/
+
+/**
+ * Runs `env` in the shell the way commands are spawned and records the variable
+ * names it prints; records null when that fails.
+ */
+export async function probeSpawnEnvKeys(shellPath: string): Promise<void> {
+  try {
+    const result = await execaSafe(shellPath, ['-c', 'env'], {
+      reject: false,
+      timeout: SNAPSHOT_CREATION_TIMEOUT,
+      maxBuffer: 1024 * 1024,
+      env: {
+        ...((process.env.CLAUDE_CODE_DONT_INHERIT_ENV
+          ? {}
+          : subprocessEnv()) as typeof process.env),
+        SHELL: shellPath,
+        GIT_EDITOR: 'true',
+        CLAUDECODE: '1',
+      },
+    })
+    if (result.exitCode !== 0 || !result.stdout) {
+      logForDebugging(
+        `Spawn-env probe failed: exit=${result.exitCode} stderr=${result.stderr?.slice(0, 200)}`,
+      )
+      setSpawnEnvKeys(null)
+      return
+    }
+    const keys: string[] = []
+    for (const line of result.stdout.split('\n')) {
+      const match = line.match(ENV_KEY_LINE)
+      if (match) keys.push(match[1]!)
+    }
+    logForDebugging(`Spawn-env probe captured ${keys.length} keys`)
+    setSpawnEnvKeys(keys)
+  } catch (error) {
+    logForDebugging(`Spawn-env probe error: ${error}`)
+    setSpawnEnvKeys(null)
+  }
 }

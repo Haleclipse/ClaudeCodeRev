@@ -31,6 +31,10 @@ import {
   splitIntoSimpleCommands,
 } from '../../utils/bash/commands.js'
 import { parseCommandRaw } from '../../utils/bash/parser.js'
+import {
+  getBashChildEnvKeys,
+  setSessionEnvVarKeys,
+} from '../../utils/bash/spawnEnvKeys.js'
 import { getPermissionContext } from '../../utils/contextLayers.js'
 import { getCwd } from '../../utils/cwd.js'
 import { AbortError } from '../../utils/errors.js'
@@ -1427,6 +1431,7 @@ export const bashToolCheckPermission = (
   compoundCommandHasCd?: boolean,
   astCommand?: SimpleCommand,
   cwd: string = getCwd(),
+  bareAssignmentNames: string[] = [],
 ): PermissionResult => {
   const command = input.command.trim()
 
@@ -1534,8 +1539,18 @@ export const bashToolCheckPermission = (
     return modeResult
   }
 
-  // 7. Check read-only rules (not when an unsafe env var prefixes the command)
-  if (BashTool.isReadOnly(input) && !hasUnsafeEnvVarPrefix(input, astCommand)) {
+  // 7. Check read-only rules (not when an unsafe env var prefixes the command,
+  // or a bare assignment sets one that a child process starts with)
+  const childEnvKeys = getBashChildEnvKeys()
+  if (
+    BashTool.isReadOnly(input) &&
+    !hasUnsafeEnvVarPrefix(input, astCommand) &&
+    !bareAssignmentNames.some(
+      name =>
+        !isSafeEnvVarName(name) &&
+        (childEnvKeys === null || childEnvKeys.has(name)),
+    )
+  ) {
     return {
       behavior: 'allow',
       updatedInput: input,
@@ -1572,6 +1587,7 @@ export async function checkCommandAndSuggestRules(
   compoundCommandHasCd?: boolean,
   astCommand?: SimpleCommand,
   cwd?: string,
+  bareAssignmentNames: string[] = [],
 ): Promise<PermissionResult> {
   // 1. Check exact match first
   const exactMatchResult = bashToolCheckExactMatchPermission(
@@ -1589,6 +1605,7 @@ export async function checkCommandAndSuggestRules(
     compoundCommandHasCd,
     astCommand,
     cwd,
+    bareAssignmentNames,
   )
   // 2a. Deny/ask if command was explictly denied/asked
   if (
@@ -1617,7 +1634,8 @@ export async function checkCommandAndSuggestRules(
 /**
  * Sandbox auto-allow: when sandboxing and autoAllowBashIfSandboxed are both
  * enabled and the command runs sandboxed, return checkSandboxAutoAllow's
- * decision unless it is passthrough, a subcommand sets an unsafe env var,
+ * decision unless it is passthrough, a subcommand sets an unsafe env var, a
+ * bare assignment sets one that a child process starts with, a subcommand
  * redirects to /dev/tcp or /dev/udp or removes a dangerous path, or the
  * command has both a cd and an rm/rmdir. Returns null when auto-allow does not
  * apply.
@@ -1626,6 +1644,7 @@ function trySandboxAutoAllow(
   input: z.infer<typeof BashTool.inputSchema>,
   toolPermissionContext: ToolPermissionContext,
   astCommands: SimpleCommand[],
+  bareAssignmentNames: string[],
 ): PermissionResult | null {
   if (
     !SandboxManager.isSandboxingEnabled() ||
@@ -1640,17 +1659,24 @@ function trySandboxAutoAllow(
     astCommands,
   )
   if (sandboxAutoAllowResult.behavior === 'passthrough') return null
-  // Not auto-allowed when a subcommand sets an unsafe env var or
-  // redirects to /dev/tcp or /dev/udp
+  // Not auto-allowed when a subcommand or a bare assignment sets an unsafe env
+  // var, or a subcommand redirects to /dev/tcp or /dev/udp
   const assignNameRe = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/
-  const hasUnsafeEnvVar = astCommands.some(
-    c =>
-      c.envVars.some(v => !isSafeEnvVarName(v.name)) ||
-      c.argv.some(arg => {
-        const m = arg.match(assignNameRe)
-        return m !== null && !isSafeEnvVarName(m[1]!)
-      }),
-  )
+  const childEnvKeys = getBashChildEnvKeys()
+  const hasUnsafeEnvVar =
+    bareAssignmentNames.some(
+      name =>
+        !isSafeEnvVarName(name) &&
+        (childEnvKeys === null || childEnvKeys.has(name)),
+    ) ||
+    astCommands.some(
+      c =>
+        c.envVars.some(v => !isSafeEnvVarName(v.name)) ||
+        c.argv.some(arg => {
+          const m = arg.match(assignNameRe)
+          return m !== null && !isSafeEnvVarName(m[1]!)
+        }),
+    )
   const hasNetworkRedirect = astCommands.some(c =>
     c.redirects.some(r => /^\/dev\/(tcp|udp)\//.test(r.target)),
   )
@@ -2504,6 +2530,7 @@ export async function bashToolHasPermission(
   getCommandSubcommandPrefixFn = getCommandSubcommandPrefix,
 ): Promise<PermissionResult> {
   let toolPermissionContext = getPermissionContext(context)
+  setSessionEnvVarKeys(context.sessionEnvVars?.keys() ?? [])
 
   // 0. AST-based security parse. This replaces both tryParseShellCommand
   // (the shell-quote pre-check) and the bashCommandIsSafe misparsing gate.
@@ -2517,7 +2544,7 @@ export async function bashToolHasPermission(
   const astRoot = await parseCommandRaw(input.command)
   const astResult: ParseForSecurityResult = astRoot
     ? parseForSecurityFromAst(input.command, astRoot)
-    : { kind: 'simple', commands: [] }
+    : { kind: 'simple', commands: [], bareAssignmentNames: [] }
 
   if (astResult.kind === 'too-complex') {
     // Parse succeeded but found structure we can't statically analyze
@@ -2578,6 +2605,7 @@ export async function bashToolHasPermission(
         input,
         toolPermissionContext,
         astCommands,
+        astResult.bareAssignmentNames,
       )
       if (sandboxResult) return sandboxResult
     }
@@ -2610,6 +2638,7 @@ export async function bashToolHasPermission(
     input,
     toolPermissionContext,
     astCommands,
+    astResult.bareAssignmentNames,
   )
   if (sandboxAutoAllowResult) return sandboxAutoAllowResult
 
@@ -2943,6 +2972,7 @@ export async function bashToolHasPermission(
       hasCdForChecks,
       astCommandsByIdx[i],
       cdPrefixResolved && i === 0 ? cwd : effectiveCwd,
+      astResult.bareAssignmentNames,
     ),
   )
 
@@ -3090,6 +3120,7 @@ export async function bashToolHasPermission(
       hasCdForChecks,
       astCommandsByIdx[0],
       effectiveCwd,
+      astResult.bareAssignmentNames,
     )
     // If command wasn't allowed, attach pending classifier check.
     // At this point, 'ask' can only come from bashCommandIsSafe (security check inside
@@ -3127,6 +3158,7 @@ export async function bashToolHasPermission(
         hasCdForChecks,
         astCommandsByIdx[i],
         cdPrefixResolved && i === 0 ? cwd : effectiveCwd,
+        astResult.bareAssignmentNames,
       ),
     )
   }

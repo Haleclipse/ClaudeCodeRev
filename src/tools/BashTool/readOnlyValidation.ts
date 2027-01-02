@@ -17,6 +17,7 @@ import {
   parseCommandArgv,
   splitCommand_DEPRECATED,
 } from '../../utils/bash/commands.js'
+import { getBashChildEnvKeys } from '../../utils/bash/spawnEnvKeys.js'
 import { getCwd } from '../../utils/cwd.js'
 import { isCurrentDirectoryBareGitRepo } from '../../utils/git.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
@@ -914,8 +915,26 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
     // +prefix flags are treated as positional args by validateFlags,
     // so we must catch them here. lsof accepts +m<path> (attached path, no space)
     // with both absolute (+m/tmp/evil) and relative (+mfoo, +m.evil) paths.
-    additionalCommandIsDangerousCallback: (_rawCommand, args) =>
-      args.some(a => a === '+m' || a.startsWith('+m')),
+    // Also block an -i address whose host after @ holds letters (a host name),
+    // attached to the flag or given as the next argument.
+    additionalCommandIsDangerousCallback: (_rawCommand, args) => {
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!
+        if (arg === '+m' || arg.startsWith('+m')) return true
+        if (/^-[a-zA-Z]*i\S*@/.test(arg)) {
+          const host = arg.slice(arg.indexOf('@') + 1).split(':')[0] ?? ''
+          if (/[a-zA-Z]/.test(host)) return true
+        }
+        if (/^-[a-zA-Z]*i$/.test(arg)) {
+          const next = args[i + 1] ?? ''
+          if (next.includes('@')) {
+            const host = next.slice(next.indexOf('@') + 1).split(':')[0] ?? ''
+            if (/[a-zA-Z]/.test(host)) return true
+          }
+        }
+      }
+      return false
+    },
   },
 
   pgrep: {
@@ -1057,6 +1076,7 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
   // ss — socket statistics (iproute2). Read-only query tool equivalent to netstat.
   // SECURITY: -K/--kill (forcibly close sockets) and -D/--diag (dump raw data to file)
   // are deliberately excluded. -F/--filter (read filter from file) also excluded.
+  // A filter word that reads as a host name is blocked.
   ss: {
     safeFlags: {
       '-h': 'none',
@@ -1131,6 +1151,51 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
       // SECURITY: -K/--kill EXCLUDED — forcibly closes sockets
       // SECURITY: -D/--diag EXCLUDED — dumps raw TCP data to a file
       // SECURITY: -F/--filter EXCLUDED — reads filter expressions from a file
+    },
+    additionalCommandIsDangerousCallback: (_rawCommand, args) => {
+      const keywordRe =
+        /^(dst|src|dport|sport|and|or|not|eq|ne|ge|le|gt|lt|autobound|state|exclude|dev|fwmark|cgroup)$/
+      // Keywords whose next word is a value
+      const valueKeywordRe = /^(state|exclude|dport|sport|dev|fwmark|cgroup)$/
+      const valueFlagRe = /^(-f|--family|-A|--query|--socket)$/
+      const filterArgs: string[] = []
+      let optionsEnded = false
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!
+        if (!optionsEnded && arg === '--') {
+          optionsEnded = true
+          continue
+        }
+        if (!optionsEnded && arg.startsWith('-')) {
+          if (valueFlagRe.test(arg)) i++
+          continue
+        }
+        filterArgs.push(arg)
+      }
+      const words = filterArgs
+        .join(' ')
+        .split(/[\s()=!<>&|,]+/)
+        .filter(Boolean)
+      let isValue = false
+      for (const word of words) {
+        if (isValue) {
+          isValue = false
+          continue
+        }
+        if (keywordRe.test(word)) {
+          isValue = valueKeywordRe.test(word)
+          continue
+        }
+        // A letter past f, or a-f letters with a dot or without a colon
+        if (
+          /[g-zG-Z]/.test(word) ||
+          (/[a-fA-F]/.test(word) &&
+            (word.includes('.') || !word.includes(':')))
+        ) {
+          return true
+        }
+      }
+      return false
     },
   },
 
@@ -1866,6 +1931,12 @@ function containsUnquotedExpansion(
     // before this function is reached, but we fix the tracker anyway for
     // consistency with the correct implementations in bashSecurity.ts.
     if (currentChar === '\\' && !inSingleQuote) {
+      // A line continuation is skipped whole and leaves the word-start state as
+      // it is
+      if (command[i + 1] === '\n') {
+        i++
+        continue
+      }
       escaped = true
       continue
     }
@@ -2349,7 +2420,7 @@ export function checkReadOnlyConstraints(
   const root = getParserModule().parse(command)
   const parsed = root
     ? parseForSecurityFromAst(command, root)
-    : { kind: 'simple' as const, commands: [] }
+    : { kind: 'simple' as const, commands: [], bareAssignmentNames: [] }
 
   // Anything the security walker can't reduce to simple commands
   // (substitutions, control flow, parse aborts) is not auto-allowed here.
@@ -2364,6 +2435,23 @@ export function checkReadOnlyConstraints(
     return {
       behavior: 'passthrough',
       message: 'Not a simple read-only command: contains a subshell',
+    }
+  }
+
+  // A bare assignment to a non-safe variable that a child process starts with
+  // (or to any non-safe variable while those names are unknown)
+  const childEnvKeys = getBashChildEnvKeys()
+  if (
+    parsed.bareAssignmentNames.some(
+      name =>
+        !isSafeEnvVarName(name) &&
+        (childEnvKeys === null || childEnvKeys.has(name)),
+    )
+  ) {
+    return {
+      behavior: 'passthrough',
+      message:
+        'Bare assignment to a non-allowlisted environment variable can alter behavior of subsequent commands',
     }
   }
 
