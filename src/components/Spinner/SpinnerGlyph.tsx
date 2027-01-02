@@ -63,11 +63,10 @@ export function SpinnerGlyph({
     const baseRGB = baseColorStr ? parseRGB(baseColorStr) : null
 
     if (baseRGB) {
-      const amount = stalledIntensity
       const interpolated = interpolateColor(
         baseRGB,
         ERROR_RED,
-        quantizeIntensity(amount),
+        quantizeIntensity(stalledIntensity),
       )
       return (
         <Box flexWrap="wrap" height={1} width={2}>
@@ -93,11 +92,10 @@ export function SpinnerGlyph({
     const bold = thinkingIntensity >= 0.5
 
     if (baseRGB && warningRGB) {
-      const amount = thinkingIntensity
       const interpolated = interpolateColor(
         baseRGB,
         warningRGB,
-        quantizeIntensity(amount),
+        quantizeIntensity(thinkingIntensity),
       )
       return (
         <Box flexWrap="wrap" height={1} width={2}>
