@@ -145,6 +145,7 @@ const DATADOG_ALLOWED_EVENTS = new Set([
   'tengu_daemon_worker_permanent_exit',
   'tengu_daemon_yield',
   'tengu_daemon_yield_takeover',
+  ...[],
 ])
 
 const TAG_FIELDS = [
@@ -177,6 +178,7 @@ const TAG_FIELDS = [
   'userType',
   'version',
   'versionBase',
+  ...[],
 ]
 
 function camelToSnakeCase(str: string): string {
