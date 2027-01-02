@@ -931,7 +931,7 @@ export class CCRClient {
     return this.internalEventUploader.flush()
   }
 
-  /** Flush pending delivery acks (received/processing/processed). */
+  /** Flush pending delivery acks (received/processed). */
   flushDeliveryAcks(): Promise<void> {
     return this.deliveryUploader.flush()
   }
