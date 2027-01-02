@@ -235,6 +235,14 @@ function enqueueShellNotification(
     priority: feature('MONITOR_TOOL') ? 'next' : 'later',
     agentId,
   })
+  // A subagent's command is also reported to the SDK as terminated
+  if (agentId !== undefined) {
+    emitTaskTerminatedSdk(taskId, status === 'killed' ? 'stopped' : status, {
+      toolUseId,
+      summary,
+      outputFile: outputPath,
+    })
+  }
 }
 
 export const LocalShellTask: Task = {
