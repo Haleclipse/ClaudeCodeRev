@@ -148,7 +148,10 @@ export async function checkAndInstallOfficialMarketplace(): Promise<OfficialMark
   // Check if we should retry installation
   if (!shouldRetryInstallation(config)) {
     const reason: OfficialMarketplaceSkipReason =
-      config.officialMarketplaceAutoInstallFailReason ?? 'already_attempted'
+      config.officialMarketplaceAutoInstalled
+        ? 'already_installed'
+        : (config.officialMarketplaceAutoInstallFailReason ??
+          'already_attempted')
     logForDebugging(`Official marketplace auto-install skipped: ${reason}`)
     return {
       installed: false,
@@ -188,6 +191,10 @@ export async function checkAndInstallOfficialMarketplace(): Promise<OfficialMark
         ...current,
         officialMarketplaceAutoInstallAttempted: true,
         officialMarketplaceAutoInstalled: true,
+        officialMarketplaceAutoInstallFailReason: undefined,
+        officialMarketplaceAutoInstallRetryCount: undefined,
+        officialMarketplaceAutoInstallLastAttemptTime: undefined,
+        officialMarketplaceAutoInstallNextRetryTime: undefined,
       }))
       return { installed: false, skipped: true, reason: 'already_installed' }
     }
