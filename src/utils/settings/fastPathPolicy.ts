@@ -5,6 +5,8 @@
 
 import { enableConfigs } from '../config.js'
 import { applySafeConfigEnvironmentVariables } from '../managedEnv.js'
+// Side-effect import; no visible usage.
+import '../secureStorage/keychainPrefetch.js'
 import { ensureMdmSettingsLoaded } from './mdm/settings.js'
 import { hasPolicyHelperOutput, loadPolicyHelper } from './policyHelper.js'
 import {
