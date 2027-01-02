@@ -15,6 +15,14 @@ export const getDefaultCharacters = memoize(
   () => process.env.TERM,
 )
 
+// Color blend amounts are rounded to this many steps, to limit the number of
+// distinct colors drawn
+const INTENSITY_STEPS = 8
+
+export function quantizeIntensity(amount: number): number {
+  return Math.round(amount * INTENSITY_STEPS) / INTENSITY_STEPS
+}
+
 // Interpolate between two RGB colors
 export function interpolateColor(
   color1: RGBColorType,

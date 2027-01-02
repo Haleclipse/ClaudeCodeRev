@@ -5,6 +5,7 @@ import {
   getDefaultCharacters,
   interpolateColor,
   parseRGB,
+  quantizeIntensity,
   toRGBColor,
 } from './utils.js'
 
@@ -18,9 +19,6 @@ const SPINNER_FRAMES = [
 const REDUCED_MOTION_DOT = '●'
 const REDUCED_MOTION_CYCLE_MS = 2000 // 2-second cycle: 1s visible, 1s dim
 const ERROR_RED = { r: 171, g: 43, b: 63 }
-// Color blend amounts are rounded to this many steps, to limit the number of
-// distinct colors drawn
-const INTENSITY_STEPS = 8
 
 type Props = {
   frame: number
@@ -121,8 +119,4 @@ export function SpinnerGlyph({
       <Text color={messageColor}>{spinnerChar}</Text>
     </Box>
   )
-}
-
-function quantizeIntensity(amount: number): number {
-  return Math.round(amount * INTENSITY_STEPS) / INTENSITY_STEPS
 }

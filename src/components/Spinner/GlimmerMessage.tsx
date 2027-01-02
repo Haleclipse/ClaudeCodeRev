@@ -4,7 +4,12 @@ import { Text, useResolvedTheme } from '../../ink.js'
 import { getGraphemeSegmenter } from '../../utils/intl.js'
 import type { Theme } from '../../utils/theme.js'
 import type { SpinnerMode } from './types.js'
-import { interpolateColor, parseRGB, toRGBColor } from './utils.js'
+import {
+  interpolateColor,
+  parseRGB,
+  quantizeIntensity,
+  toRGBColor,
+} from './utils.js'
 
 type Props = {
   message: string
@@ -53,7 +58,7 @@ export function GlimmerMessage({
       const interpolated = interpolateColor(
         baseRGB,
         ERROR_RED,
-        stalledIntensity,
+        quantizeIntensity(stalledIntensity),
       )
       const color = toRGBColor(interpolated)
       return (
@@ -84,7 +89,7 @@ export function GlimmerMessage({
       const interpolated = interpolateColor(
         baseRGB,
         warningRGB,
-        thinkingIntensity,
+        quantizeIntensity(thinkingIntensity),
       )
       const color = toRGBColor(interpolated)
       return (
@@ -114,7 +119,11 @@ export function GlimmerMessage({
     const shimmerRGB = shimmerColorStr ? parseRGB(shimmerColorStr) : null
 
     if (baseRGB && shimmerRGB) {
-      const interpolated = interpolateColor(baseRGB, shimmerRGB, flashOpacity)
+      const interpolated = interpolateColor(
+        baseRGB,
+        shimmerRGB,
+        quantizeIntensity(flashOpacity),
+      )
       return (
         <>
           <Text color={toRGBColor(interpolated)}>{message}</Text>
