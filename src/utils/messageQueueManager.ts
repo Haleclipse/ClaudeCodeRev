@@ -15,6 +15,7 @@ import type {
 } from '../types/textInputTypes.js'
 import { count } from './array.js'
 import type { PastedContent } from './config.js'
+import { logForDebugging } from './debug.js'
 import { extractTextContent } from './messages.js'
 import { objectGroupBy } from './objectGroupBy.js'
 import { setSlashCommandSubmitCallback } from './promptSlashSubmit.js'
@@ -439,6 +440,15 @@ function createMessageQueue() {
     if (commandQueue.length === 0) {
       return
     }
+    const byMode = objectGroupBy(commandQueue, command => command.mode)
+    logForDebugging(
+      `[clearCommandQueue] dropping ${commandQueue.length} queued command(s): ${Object.entries(
+        byMode,
+      )
+        .map(([mode, commands]) => `${mode}=${commands!.length}`)
+        .join(' ')}`,
+      { level: 'warn' },
+    )
     commandQueue.length = 0
     notifySubscribers()
   }

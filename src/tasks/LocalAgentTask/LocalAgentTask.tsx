@@ -29,6 +29,7 @@ import {
   createChildAbortController,
 } from '../../utils/abortController.js'
 import { getToolSearchOrReadInfo } from '../../utils/collapseReadSearch.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
 import { getAgentTranscriptPath } from '../../utils/sessionPaths.js'
 import {
@@ -420,7 +421,9 @@ export function enqueueAgentNotification({
   // If the task was already marked as notified (e.g., by TaskStopTool), skip
   // enqueueing to avoid sending redundant messages to the model.
   let shouldEnqueue = false
+  let taskPresent = false
   taskRegistry.update<LocalAgentTaskState>(taskId, task => {
+    taskPresent = true
     if (task.notified) {
       return task
     }
@@ -432,6 +435,10 @@ export function enqueueAgentNotification({
   })
 
   if (!shouldEnqueue) {
+    logForDebugging(
+      `[enqueueAgentNotification] skipped taskId=${taskId} status=${status} taskPresent=${taskPresent} reason=${taskPresent ? 'already-notified' : 'task-not-in-registry'}`,
+      { level: taskPresent ? 'debug' : 'warn' },
+    )
     return
   }
 
