@@ -54,6 +54,8 @@ export function useSurveyState({
 }: UseSurveyStateOptions): {
   state: SurveyState
   lastResponse: FeedbackSurveyResponse | null
+  // The id of the current or last appearance
+  appearanceId: string
   open: () => void
   handleSelect: (selected: FeedbackSurveyResponse) => void
   handleUndo: () => void
@@ -200,6 +202,7 @@ export function useSurveyState({
   return {
     state,
     lastResponse,
+    appearanceId: appearanceId.current,
     open,
     handleSelect,
     handleUndo,

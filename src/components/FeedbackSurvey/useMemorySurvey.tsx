@@ -27,7 +27,7 @@ import { useSurveyState } from './useSurveyState.js'
 import './useTranscriptAskOverride.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
-const HIDE_THANKS_AFTER_MS = 3000
+const HIDE_THANKS_AFTER_MS = 5000
 const AUTO_DISMISS_AFTER_MS = 60_000
 const MEMORY_SURVEY_GATE = 'tengu_dunwich_bell'
 const MEMORY_SURVEY_EVENT = 'tengu_memory_survey_event'
@@ -125,6 +125,7 @@ export function useMemorySurvey(
     | 'submitting'
     | 'submitted'
   lastResponse: FeedbackSurveyResponse | null
+  appearanceId: string
   evaluation: MemoryEvaluation | null
   handleSelect: (selected: FeedbackSurveyResponse) => void
   handleUndo: () => void
@@ -273,6 +274,7 @@ export function useMemorySurvey(
   const {
     state,
     lastResponse,
+    appearanceId,
     open,
     handleSelect,
     handleUndo,
@@ -415,6 +417,7 @@ export function useMemorySurvey(
   return {
     state,
     lastResponse,
+    appearanceId,
     evaluation,
     handleSelect,
     handleUndo,

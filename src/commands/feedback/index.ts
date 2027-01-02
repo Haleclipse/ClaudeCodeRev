@@ -1,17 +1,20 @@
 import type { Command } from '../../commands.js'
 
 const feedback = {
-  aliases: ['bug'],
+  aliases: ['share', 'bug'],
   type: 'local-jsx',
   name: 'feedback',
-  description: `Submit feedback about Claude Code`,
+  description: `Submit feedback, report a bug, or share your conversation`,
   argumentHint: '[report]',
   // Listed even when feedback is disabled; call() reports the reason
   // instead of hiding the command (see getFeedbackAvailability).
-  // The ant exclusion is not observable in the external bundle (folds to true).
-  isEnabled: () => process.env.USER_TYPE !== 'ant',
   requires: { ink: true },
   load: () => import('./feedback.js'),
 } satisfies Command
+
+// Not offered to ant users
+if (process.env.USER_TYPE === 'ant') {
+  Object.assign(feedback, { isEnabled: () => false })
+}
 
 export default feedback

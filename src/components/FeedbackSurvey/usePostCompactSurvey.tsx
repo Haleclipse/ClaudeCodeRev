@@ -13,7 +13,7 @@ import { logOTelEvent } from '../../utils/telemetry/events.js'
 import { useSurveyState } from './useSurveyState.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
-const HIDE_THANKS_AFTER_MS = 3000
+const HIDE_THANKS_AFTER_MS = 5000
 const POST_COMPACT_SURVEY_GATE = 'tengu_post_compact_survey'
 const SURVEY_PROBABILITY = 0.2 // Show survey 20% of the time after compaction
 
@@ -51,6 +51,7 @@ export function usePostCompactSurvey(
     | 'submitting'
     | 'submitted'
   lastResponse: FeedbackSurveyResponse | null
+  appearanceId: string
   handleSelect: (selected: FeedbackSurveyResponse) => void
   handleUndo: () => void
 } {
@@ -93,7 +94,14 @@ export function usePostCompactSurvey(
     [],
   )
 
-  const { state, lastResponse, open, handleSelect, handleUndo } = useSurveyState({
+  const {
+    state,
+    lastResponse,
+    appearanceId,
+    open,
+    handleSelect,
+    handleUndo,
+  } = useSurveyState({
     hideThanksAfterMs: HIDE_THANKS_AFTER_MS,
     onOpen,
     onSelect,
@@ -190,5 +198,5 @@ export function usePostCompactSurvey(
     open,
   ])
 
-  return { state, lastResponse, handleSelect, handleUndo }
+  return { state, lastResponse, appearanceId, handleSelect, handleUndo }
 }

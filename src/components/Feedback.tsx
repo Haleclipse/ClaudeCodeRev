@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import type { CommandResultDisplay } from '../commands.js'
+import type { SurveyFeedbackSource } from '../commands/feedback/surveyFeedbackSource.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { Box, Text } from '../ink.js'
@@ -64,6 +65,8 @@ type Props = {
   mode?: 'post' | 'bundle' | 'share'
   // Read only by the gated node below the done step
   readFileState?: FileStateCache
+  // Set when a survey follow-up opened the dialog; sent with the report
+  surveyFeedbackSource?: SurveyFeedbackSource
 }
 
 type Step = 'userInput' | 'scope' | 'consent' | 'submitting' | 'done'
@@ -122,7 +125,10 @@ export function Feedback({
   backgroundTasks = {},
   mode = 'post',
   readFileState,
+  surveyFeedbackSource,
 }: Props): React.ReactNode {
+  'use no memo'
+
   const [step, setStep] = useState<Step>('userInput')
   const [cursorOffset, setCursorOffset] = useState(0)
   const [description, setDescription] = useState(initialDescription ?? '')
@@ -168,6 +174,7 @@ export function Feedback({
         surface: 'cli',
         scope,
         backgroundTasks,
+        surveyFeedbackSource,
       })
       if (bundle.success) {
         setFeedbackId(bundle.bundleId)
@@ -190,6 +197,7 @@ export function Feedback({
         scope,
         backgroundTasks,
         signal: abortSignal,
+        surveyFeedbackSource,
       }),
       skipGitHub
         ? Promise.resolve(null)
@@ -224,13 +232,13 @@ export function Feedback({
       setStep('userInput')
     }
   }, [
-    abortSignal,
-    backgroundTasks,
     description,
     messages,
+    skipGitHub,
+    backgroundTasks,
+    abortSignal,
     mode,
     scope,
-    skipGitHub,
   ])
 
   // Handle cancel - this will be called by Dialog's automatic Esc handling
@@ -239,13 +247,13 @@ export function Feedback({
   }, [onDone])
 
   // Referenced only by the gated node below the done step
-  const finish = () => {
+  const finish = useCallback(() => {
     setStep('done')
-  }
-  const failWith = (message: string) => {
+  }, [])
+  const failWith = useCallback((message: string) => {
     setError(message)
     setStep('userInput')
-  }
+  }, [])
 
   // During text input, use Settings context where only Escape (not 'n') triggers confirm:no.
   // This allows typing 'n' in the text field while still supporting Escape to cancel.
@@ -553,8 +561,7 @@ export function Feedback({
             </Box>
           ))}
 
-        {/* Gated; contents not visible. The node only keeps the values and
-            the two callbacks the bundle's cache takes for it */}
+        {/* Gated; contents not visible. */}
         {(false as any) ? (
           <ink-box
             values={[

@@ -9,7 +9,12 @@ type SurveyState = FeedbackSurveyProps['state']
 
 type Survey = Pick<
   FeedbackSurveyProps,
-  'state' | 'lastResponse' | 'handleSelect' | 'handleUndo' | 'handleTranscriptSelect'
+  | 'state'
+  | 'lastResponse'
+  | 'appearanceId'
+  | 'handleSelect'
+  | 'handleUndo'
+  | 'handleTranscriptSelect'
 >
 
 type ActiveSurvey =
@@ -23,14 +28,14 @@ type Props = {
   memoryWriteSurvey: MemoryWriteSurveyState
   postCompactSurvey: Pick<
     Survey,
-    'state' | 'lastResponse' | 'handleSelect' | 'handleUndo'
+    'state' | 'lastResponse' | 'appearanceId' | 'handleSelect' | 'handleUndo'
   >
   memorySurvey: Survey
   feedbackSurvey: Survey
   frustrationDetection: Pick<Survey, 'state' | 'handleTranscriptSelect'>
   setInputValue: (value: string) => void
-  handleSurveyRequestFeedback: () => void
-  feedbackOnRequestFeedback: (() => void) | undefined
+  handleSurveyRequestFeedback: (command: string) => void
+  feedbackOnRequestFeedback: ((command: string) => void) | undefined
 }
 
 /**
@@ -96,6 +101,8 @@ export function ActiveFeedbackSurvey({
           inputValue={inputValue}
           setInputValue={setInputValue}
           onRequestFeedback={handleSurveyRequestFeedback}
+          appearanceId={postCompactSurvey.appearanceId}
+          surveyType="post_compact"
         />
       )
     case 'memory':
@@ -109,6 +116,8 @@ export function ActiveFeedbackSurvey({
           inputValue={inputValue}
           setInputValue={setInputValue}
           onRequestFeedback={handleSurveyRequestFeedback}
+          appearanceId={memorySurvey.appearanceId}
+          surveyType="memory"
           message="How well did Claude use its memory? (optional)"
           memoryEvaluation={memorySurvey.evaluation ?? undefined}
           showNotSure
@@ -125,6 +134,8 @@ export function ActiveFeedbackSurvey({
           inputValue={inputValue}
           setInputValue={setInputValue}
           onRequestFeedback={feedbackOnRequestFeedback}
+          appearanceId={feedbackSurvey.appearanceId}
+          surveyType="session"
         />
       )
     case 'frustration':

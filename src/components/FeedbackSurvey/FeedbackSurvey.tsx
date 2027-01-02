@@ -3,6 +3,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
+import { setSurveyFeedbackSource } from '../../commands/feedback/surveyFeedbackSource.js'
 import { Box, Text } from '../../ink.js'
 import { usePreDispatch } from '../../keybindings/useKeybinding.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
@@ -21,6 +22,8 @@ import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
 import type { MemoryEvaluation } from './useMemorySurvey.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
+type SurveyType = 'post_compact' | 'memory' | 'session'
+
 type Props = {
   state:
     | 'closed'
@@ -36,7 +39,10 @@ type Props = {
   handleTranscriptSelect?: (selected: TranscriptShareResponse) => void
   inputValue: string
   setInputValue: (value: string) => void
-  onRequestFeedback?: () => void
+  onRequestFeedback?: (command: string) => void
+  /** The current appearance, passed on with a follow-up to /feedback */
+  appearanceId?: string
+  surveyType?: SurveyType
   message?: string
   /** Memory survey only: show this evaluation instead of the question. */
   memoryEvaluation?: MemoryEvaluation
@@ -53,6 +59,8 @@ export function FeedbackSurvey({
   inputValue,
   setInputValue,
   onRequestFeedback,
+  appearanceId,
+  surveyType,
   message,
   memoryEvaluation,
   showNotSure = false,
@@ -72,6 +80,8 @@ export function FeedbackSurvey({
         inputValue={inputValue}
         setInputValue={setInputValue}
         onRequestFeedback={onRequestFeedback}
+        appearanceId={appearanceId}
+        surveyType={surveyType}
       />
     )
   }
@@ -183,18 +193,37 @@ type ThanksProps = {
   lastResponse: FeedbackSurveyResponse | null
   inputValue: string
   setInputValue: (value: string) => void
-  onRequestFeedback?: () => void
+  onRequestFeedback?: (command: string) => void
+  appearanceId?: string
+  surveyType?: SurveyType
 }
 
 const isFollowUpDigit = (char: string): char is '1' => char === '1'
+
+// What the follow-up after each response offers to do
+const FOLLOW_UP_PHRASES = {
+  good: 'tell us what went well',
+  bad: 'tell us what went wrong',
+  fine: 'tell us more',
+  not_sure: 'tell us more',
+} as const
 
 function FeedbackSurveyThanks({
   lastResponse,
   inputValue,
   setInputValue,
   onRequestFeedback,
+  appearanceId,
+  surveyType,
 }: ThanksProps): React.ReactNode {
-  const showFollowUp = onRequestFeedback && lastResponse === 'good'
+  const response =
+    lastResponse && lastResponse !== 'dismissed' ? lastResponse : null
+  const feedbackCommand = response
+    ? "external" === 'ant'
+      ? '/issue'
+      : '/feedback'
+    : null
+  const showFollowUp = Boolean(onRequestFeedback && response)
   const effortMetadata = useEffortLevelMetadata()
   const effortMetadataRef = useRef(effortMetadata)
   effortMetadataRef.current = effortMetadata
@@ -204,7 +233,7 @@ function FeedbackSurveyThanks({
     inputValue,
     setInputValue,
     isValidDigit: isFollowUpDigit,
-    enabled: Boolean(showFollowUp),
+    enabled: showFollowUp,
     once: true,
     mountDelayMs: 0,
     onDigit: () => {
@@ -214,29 +243,44 @@ function FeedbackSurveyThanks({
           'followup_accepted' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         response:
           lastResponse as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        ...(appearanceId && {
+          appearance_id:
+            appearanceId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
+        ...(surveyType && {
+          survey_type:
+            surveyType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
       })
-      onRequestFeedback?.()
+      if (
+        response &&
+        feedbackCommand === '/feedback' &&
+        appearanceId &&
+        surveyType
+      ) {
+        setSurveyFeedbackSource({
+          appearanceId,
+          response,
+          surveyType,
+          setAt: Date.now(),
+        })
+      }
+      if (feedbackCommand) onRequestFeedback?.(feedbackCommand)
     },
   })
-
-  const feedbackCommand =
-    "external" === 'ant' ? '/issue' : '/feedback'
 
   return (
     <Box marginTop={1} flexDirection="column">
       <Text color="success">Thanks for the feedback!</Text>
-      {showFollowUp ? (
+      {showFollowUp && response && feedbackCommand ? (
         <Text dimColor>
-          (Optional) Press [<Text color="ansi:cyan">1</Text>] to tell us what
-          went well {' \u00b7 '}
+          (Optional) Press [<Text color="ansi:cyan">1</Text>] to{' '}
+          {FOLLOW_UP_PHRASES[response]}
+          {' \u00b7 '}
           {feedbackCommand}
         </Text>
-      ) : lastResponse === 'bad' ? (
-        <Text dimColor>Use /issue to report model behavior issues.</Text>
       ) : (
-        <Text dimColor>
-          Use {feedbackCommand} to share detailed feedback anytime.
-        </Text>
+        <Text dimColor>Use /feedback to share detailed feedback anytime.</Text>
       )}
     </Box>
   )

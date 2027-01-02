@@ -48,7 +48,7 @@ const DEFAULT_FEEDBACK_SURVEY_CONFIG: FeedbackSurveyConfig = {
   minTimeBetweenGlobalFeedbackMs: 100000000,
   minUserTurnsBeforeFeedback: 5,
   minUserTurnsBetweenFeedback: 10,
-  hideThanksAfterMs: 3000,
+  hideThanksAfterMs: 5000,
   onForModels: ['*'],
   probability: 0.005,
 }
@@ -74,6 +74,7 @@ export function useFeedbackSurvey(
     | 'submitting'
     | 'submitted'
   lastResponse: FeedbackSurveyResponse | null
+  appearanceId: string
   handleSelect: (selected: FeedbackSurveyResponse) => void
   handleUndo: () => void
   handleTranscriptSelect: (selected: TranscriptShareResponse) => void
@@ -317,6 +318,7 @@ export function useFeedbackSurvey(
   const {
     state,
     lastResponse,
+    appearanceId,
     open,
     handleSelect,
     handleUndo,
@@ -465,6 +467,7 @@ export function useFeedbackSurvey(
   return {
     state,
     lastResponse,
+    appearanceId,
     handleSelect,
     handleUndo,
     handleTranscriptSelect,

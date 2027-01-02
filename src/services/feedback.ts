@@ -14,6 +14,7 @@ import {
   getLastAPIRequest,
   getLastCancelledAPIMessageId,
 } from '../bootstrap/state.js'
+import type { SurveyFeedbackSource } from '../commands/feedback/surveyFeedbackSource.js'
 import { getOauthConfig } from '../constants/oauth.js'
 import type { Message } from '../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../utils/auth.js'
@@ -209,12 +210,14 @@ async function buildFeedbackData({
   surface,
   scope = 'session',
   backgroundTasks = {},
+  surveyFeedbackSource,
 }: {
   messages: Message[]
   description: string
   surface: FeedbackSurface
   scope?: FeedbackScope
   backgroundTasks?: BackgroundTasks
+  surveyFeedbackSource?: SurveyFeedbackSource
 }) {
   const [context, debugLog] = await Promise.all([
     collectFeedbackContext({
@@ -254,6 +257,12 @@ async function buildFeedbackData({
       recentSessionTranscripts: context.recentSessionTranscripts,
     }),
     ...(debugLog && { debugLog }),
+    // Set when the report was opened from a survey follow-up
+    ...(surveyFeedbackSource && {
+      survey_appearance_id: surveyFeedbackSource.appearanceId,
+      survey_response: surveyFeedbackSource.response,
+      survey_type: surveyFeedbackSource.surveyType,
+    }),
   }
 }
 
@@ -457,6 +466,7 @@ export async function submitFeedbackReport({
   scope = 'session',
   backgroundTasks,
   signal,
+  surveyFeedbackSource,
 }: {
   messages: Message[]
   description: string
@@ -464,6 +474,7 @@ export async function submitFeedbackReport({
   scope?: FeedbackScope
   backgroundTasks?: BackgroundTasks
   signal?: AbortSignal
+  surveyFeedbackSource?: SurveyFeedbackSource
 }): Promise<FeedbackReportResult> {
   const reportData = await buildFeedbackData({
     messages,
@@ -471,6 +482,7 @@ export async function submitFeedbackReport({
     surface,
     scope,
     backgroundTasks,
+    surveyFeedbackSource,
   })
   const lastAssistantMessageId = reportData.latestAssistantMessageId
   const initialResult = await submitFeedback(reportData, signal)
@@ -529,6 +541,14 @@ export async function submitFeedbackReport({
         reportData.latestAssistantAPIMessageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       last_interrupted_assistant_api_message_id:
         reportData.lastInterruptedAssistantAPIMessageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...(surveyFeedbackSource && {
+        survey_appearance_id:
+          surveyFeedbackSource.appearanceId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        survey_response:
+          surveyFeedbackSource.response as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        survey_type:
+          surveyFeedbackSource.surveyType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
     })
     // 1P-only: freeform text approved for BQ. Join on feedback_id.
     logEventTo1P('tengu_bug_report_description', {
@@ -596,12 +616,14 @@ export async function saveFeedbackBundle({
   surface,
   scope = 'session',
   backgroundTasks,
+  surveyFeedbackSource,
 }: {
   messages: Message[]
   description: string
   surface: FeedbackSurface
   scope?: FeedbackScope
   backgroundTasks?: BackgroundTasks
+  surveyFeedbackSource?: SurveyFeedbackSource
 }): Promise<FeedbackBundleResult> {
   const now = new Date()
   const timestamp = now
@@ -619,6 +641,7 @@ export async function saveFeedbackBundle({
       surface,
       scope,
       backgroundTasks,
+      surveyFeedbackSource,
     })
     const redacted = redactObject(reportData)
     const body = buildChunkedContentPayload(
