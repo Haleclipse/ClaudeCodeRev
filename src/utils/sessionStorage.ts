@@ -79,7 +79,13 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
-import { getErrnoCode, isENOENT, isFsInaccessible } from './errors.js'
+import {
+  errorMessage,
+  getErrnoCode,
+  isENOENT,
+  isFsInaccessible,
+  isSystemError,
+} from './errors.js'
 import type {
   HookDeferredToolAttachment,
   HookSuccessAttachment,
@@ -917,8 +923,15 @@ class Project {
           resolvedCount = batch.length
         }
       } catch (err) {
-        logError(err)
         const code = getErrnoCode(err)
+        if (isSystemError(err)) {
+          logForDebugging(
+            `Transcript write failed (${code}): ${errorMessage(err)}`,
+            { level: 'error' },
+          )
+        } else {
+          logError(err)
+        }
         logEvent('tengu_transcript_write_failed', {
           errno_enospc: code === 'ENOSPC',
           errno_emfile: code === 'EMFILE',
@@ -940,7 +953,14 @@ class Project {
       try {
         await this.reAppendSessionMetadataAsync()
       } catch (err) {
-        logError(err)
+        if (isSystemError(err)) {
+          logForDebugging(
+            `Metadata re-append failed (${getErrnoCode(err)}): ${errorMessage(err)}`,
+            { level: 'error' },
+          )
+        } else {
+          logError(err)
+        }
       }
     }
   }

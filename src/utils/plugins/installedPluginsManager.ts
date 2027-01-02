@@ -182,7 +182,7 @@ export function migrateToSinglePluginFile(): void {
     logForDebugging(`Failed to migrate plugin files: ${errorMsg}`, {
       level: 'error',
     })
-    logError(toError(error))
+    if (!isSystemError(error)) logError(toError(error))
     // Mark as completed to avoid retrying failed migration
     migrationCompleted = true
   }

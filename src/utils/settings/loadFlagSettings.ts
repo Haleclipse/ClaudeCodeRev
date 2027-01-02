@@ -80,7 +80,7 @@ export function loadSettingsFromFlag(settingsFile: string): void {
 
 // Policy-tier settings handed down by the parent process
 export function loadManagedSettingsFromFlag(managedSettingsArg: string): void {
-  const parsedJson = safeParseJSON(managedSettingsArg.trim())
+  const parsedJson = safeParseJSON(managedSettingsArg.trim(), false)
   if (
     !parsedJson ||
     typeof parsedJson !== 'object' ||

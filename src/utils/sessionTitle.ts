@@ -148,6 +148,7 @@ export async function generateSessionTitle(
         isNonInteractiveSession: getIsNonInteractiveSession(),
         hasAppendSystemPrompt: false,
         mcpTools: [],
+        promptTooLongIsHandled: true,
       },
     })
 
