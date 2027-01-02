@@ -522,7 +522,7 @@ async function loadSkillsFromSkillsDir(
     return []
   }
 
-  // A mount under /mnt may not be ready yet and read as empty: read once more
+  // An empty listing under /mnt is read once more (transient mount race)
   if (entries.length === 0 && basePath.startsWith('/mnt/')) {
     await sleep(250)
     try {

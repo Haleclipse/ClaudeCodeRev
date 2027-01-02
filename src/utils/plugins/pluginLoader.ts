@@ -3899,7 +3899,7 @@ async function loadSessionOnlyPlugins(
               errorCode = getErrnoCode(error) ?? 'UNKNOWN'
             }
             const firstErrorCode = errorCode
-            // A mount under /mnt may not be ready yet: try once more
+            // A failing /mnt path is tried once more (transient mount race)
             if (
               errorCode !== undefined &&
               errorCode !== 'ENOENT' &&
