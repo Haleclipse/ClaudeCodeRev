@@ -3900,15 +3900,21 @@ function throwIfToolError(result: CallToolResult, serverName: string): void {
   if (!result.isError) return
   let errorDetails = 'Unknown error'
   if (Array.isArray(result.content) && result.content.length > 0) {
-    // Join every text block — servers often put the summary in the first
-    // block and the actual details after it
-    const textBlocks = result.content
-      .filter(
-        block => block != null && typeof block === 'object' && 'text' in block,
-      )
-      .map(block => (block as { text: string }).text)
-    if (textBlocks.length > 0) {
-      errorDetails = textBlocks.join('\n')
+    // Join every text block and resource link — servers often put the summary
+    // in the first block and the actual details after it
+    const parts = result.content.flatMap(block => {
+      if (block == null || typeof block !== 'object') return []
+      if ('text' in block) return [String(block.text)]
+      if (block.type === 'resource_link') {
+        const link = block
+        let line = `[Resource link: ${link.name}] ${link.uri}`
+        if (link.description) line += ` (${link.description})`
+        return [line]
+      }
+      return []
+    })
+    if (parts.length > 0) {
+      errorDetails = parts.join('\n')
     }
   } else if ('error' in result) {
     // Fallback for legacy error format
