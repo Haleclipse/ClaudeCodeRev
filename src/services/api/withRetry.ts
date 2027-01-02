@@ -14,9 +14,13 @@ import { logError } from 'src/utils/log.js'
 import { createSystemAPIErrorMessage } from 'src/utils/messages.js'
 import {
   getAPIProviderForStatsig,
+  isFirstPartyAnthropicBaseUrl,
   isFirstPartyProvider,
 } from 'src/utils/model/providers.js'
-import { getSdkOAuthTokenRefreshCallback } from '../../bootstrap/state.js'
+import {
+  getHostAuthTokenRefreshCallback,
+  getSdkOAuthTokenRefreshCallback,
+} from '../../bootstrap/state.js'
 import {
   clearApiKeyHelperCache,
   clearAwsCredentialsCache,
@@ -80,6 +84,9 @@ const REMOTE_AUTH_RETRY_DELAY_MS = 1000
 // Consecutive 401s after which an OAuth token that refreshing does not change
 // stops being retried
 const MAX_UNCHANGED_OAUTH_TOKEN_RETRIES = 2
+// Consecutive host auth refreshes that may return nothing new before the request
+// fails
+const MAX_UNCHANGED_HOST_AUTH_TOKEN_RETRIES = 2
 export const BASE_DELAY_MS = 500
 // Without persistent retry, a computed retry delay above this fails the request
 // instead of waiting
@@ -112,6 +119,11 @@ const FOREGROUND_529_RETRY_SOURCES = new Set<QuerySource>([
   'auto_mode',
   ...(feature('BASH_CLASSIFIER') ? (['bash_classifier'] as const) : []),
 ])
+
+/** The environment variable that holds the host-provided auth token. */
+function getHostAuthTokenEnvVar(): string {
+  return process.env.CLAUDE_CODE_HOST_AUTH_ENV_VAR || 'ANTHROPIC_AUTH_TOKEN'
+}
 
 function shouldRetry529(querySource: QuerySource | undefined): boolean {
   // undefined → retry (conservative for untagged call paths)
@@ -236,6 +248,7 @@ export async function* withRetry<T>(
   let persistentAttempt = 0
   let remoteAuthRetries = 0
   let unchangedOAuthTokenRetries = 0
+  let unchangedHostAuthTokenRetries = 0
   // The OAuth access token in use when the current client was created
   let clientAccessToken: string | undefined
   const onErrorRetriedTags = new Set<string>()
@@ -326,6 +339,42 @@ export async function* withRetry<T>(
               }
             } else {
               unchangedOAuthTokenRetries = 0
+            }
+          } else if (
+            getHostAuthTokenRefreshCallback() &&
+            !(isFirstPartyProvider() && isFirstPartyAnthropicBaseUrl())
+          ) {
+            const previousToken = process.env[getHostAuthTokenEnvVar()]
+            const refreshHostAuthToken = getHostAuthTokenRefreshCallback()!
+            let token: string | null = null
+            try {
+              token = await refreshHostAuthToken()
+            } catch (error) {
+              logForDebugging(
+                `host getHostAuthToken callback failed: ${errorMessage(error)}`,
+                { level: 'error' },
+              )
+              logFeatureBad(
+                'host_auth_401_recovery',
+                'host_auth_callback_failed',
+              )
+              throw new CannotRetryError(lastError, retryContext)
+            }
+            if (token && token !== previousToken) {
+              process.env[getHostAuthTokenEnvVar()] = token
+              unchangedHostAuthTokenRetries = 0
+              logFeatureOk('host_auth_401_recovery')
+            } else if (
+              ++unchangedHostAuthTokenRetries >=
+              MAX_UNCHANGED_HOST_AUTH_TOKEN_RETRIES
+            ) {
+              logFeatureBad(
+                'host_auth_401_recovery',
+                token === null
+                  ? 'host_auth_callback_returned_null'
+                  : 'host_auth_callback_returned_same_token',
+              )
+              throw new CannotRetryError(lastError, retryContext)
             }
           } else if (
             isEnvTruthy(process.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST) &&
@@ -915,6 +964,16 @@ function shouldRetry(error: APIError): boolean {
     !getAnthropicApiKey() &&
     shouldUseWIFAuth() &&
     (error.status === 401 || isOAuthTokenRevokedError(error))
+  ) {
+    return true
+  }
+
+  // With a host auth refresh callback, a 401 asks the host for a new token in
+  // the main retry loop; not on the default first-party endpoint
+  if (
+    getHostAuthTokenRefreshCallback() &&
+    !(isFirstPartyProvider() && isFirstPartyAnthropicBaseUrl()) &&
+    error.status === 401
   ) {
     return true
   }

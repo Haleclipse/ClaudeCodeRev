@@ -232,6 +232,7 @@ import {
   getAccountInformation,
   SDK_OAUTH_REFRESH_ENTRYPOINTS,
 } from 'src/utils/auth.js'
+import { isHostManagedEntrypoint } from 'src/utils/entrypoint.js'
 import { OAuthService } from 'src/services/oauth/index.js'
 import { installOAuthTokens } from 'src/cli/handlers/auth.js'
 import { getAPIProvider } from 'src/utils/model/providers.js'
@@ -386,6 +387,7 @@ import {
   setAllowedChannels,
   setHasStreamingInput,
   setSdkOAuthTokenRefreshCallback,
+  setHostAuthTokenRefreshCallback,
   setSessionSkillAllowlist,
   getTotalAPIDuration,
   getMcpConnectNonBlocking,
@@ -851,6 +853,19 @@ export async function runHeadless(
   ) {
     setSdkOAuthTokenRefreshCallback(() =>
       structuredIO.requestOAuthTokenRefresh(),
+    )
+  }
+
+  // Host-managed SDK hosts that own the credential: a 401 asks the host over
+  // the host_auth_token_refresh control request
+  if (
+    isEnvTruthy(process.env.CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH) &&
+    isHostManagedEntrypoint()
+  ) {
+    const timeoutMs =
+      Number(process.env.CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS) || undefined
+    setHostAuthTokenRefreshCallback(() =>
+      structuredIO.requestHostAuthTokenRefresh(timeoutMs),
     )
   }
 

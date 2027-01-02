@@ -354,6 +354,7 @@ function buildQuery(
     permissionPromptToolName,
     plugins,
     getOAuthToken,
+    getHostAuthToken,
     workload,
     resume,
     resumeSessionAt,
@@ -402,6 +403,9 @@ function buildQuery(
     processEnv.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING = 'true'
   }
   if (getOAuthToken) processEnv.CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH = '1'
+  if (getHostAuthToken) {
+    processEnv.CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH = '1'
+  }
   if (toolConfig?.askUserQuestion?.previewFormat) {
     processEnv.CLAUDE_CODE_QUESTION_PREVIEW_FORMAT =
       toolConfig.askUserQuestion.previewFormat
@@ -538,6 +542,7 @@ function buildQuery(
     initConfig,
     onElicitation,
     getOAuthToken,
+    getHostAuthToken,
   )
 
   if (sessionStore) {

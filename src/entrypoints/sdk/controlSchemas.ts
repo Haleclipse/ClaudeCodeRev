@@ -889,6 +889,26 @@ export const SDKControlOAuthTokenRefreshResponseSchema = lazySchema(() =>
     ),
 )
 
+export const SDKControlHostAuthTokenRefreshRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('host_auth_token_refresh'),
+    })
+    .describe(
+      '@internal Request from the CLI subprocess to the SDK host for a fresh provider auth token after a 401 when the host owns the credential (Cowork 3P).',
+    ),
+)
+
+export const SDKControlHostAuthTokenRefreshResponseSchema = lazySchema(() =>
+  z
+    .object({
+      authToken: z.string().nullable(),
+    })
+    .describe(
+      '@internal Fresh provider auth token returned by the SDK host getHostAuthToken callback, or null when the host has no token available.',
+    ),
+)
+
 export const SDKControlMessageRatedRequestSchema = lazySchema(() =>
   z
     .object({
@@ -935,6 +955,7 @@ export const AgentOriginatedControlRequestSchema = lazySchema(() =>
       SDKHookCallbackRequestSchema(),
       SDKControlMcpMessageRequestSchema(),
       SDKControlOAuthTokenRefreshRequestSchema(),
+      SDKControlHostAuthTokenRefreshRequestSchema(),
       SDKControlElicitationRequestSchema(),
       SDKControlRequestUserDialogRequestSchema(),
     ])
@@ -1007,6 +1028,7 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlMcpToggleRequestSchema(),
     SDKControlMessageRatedRequestSchema(),
     SDKControlOAuthTokenRefreshRequestSchema(),
+    SDKControlHostAuthTokenRefreshRequestSchema(),
     SDKControlStopTaskRequestSchema(),
     SDKControlBackgroundTasksRequestSchema(),
     SDKControlApplyFlagSettingsRequestSchema(),

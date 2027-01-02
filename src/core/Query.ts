@@ -43,6 +43,10 @@ type GetOAuthToken = (options: {
   signal: AbortSignal
 }) => Promise<string | null | undefined>
 
+type GetHostAuthToken = (options: {
+  signal: AbortSignal
+}) => Promise<string | null | undefined>
+
 type PendingControlResponse = {
   handler: (response: any) => void
   reject: (error: Error) => void
@@ -105,7 +109,8 @@ export class Query implements AsyncIterator<any, void> {
       (this.hooks !== undefined && Object.keys(this.hooks).length > 0) ||
       this.canUseTool !== undefined ||
       this.onElicitation !== undefined ||
-      this.getOAuthToken !== undefined
+      this.getOAuthToken !== undefined ||
+      this.getHostAuthToken !== undefined
     )
   }
 
@@ -120,6 +125,7 @@ export class Query implements AsyncIterator<any, void> {
     private initConfig?: QueryInitConfig,
     private onElicitation?: OnElicitation,
     private getOAuthToken?: GetOAuthToken,
+    private getHostAuthToken?: GetHostAuthToken,
   ) {
     for (const [name, server] of sdkMcpServers) {
       this.connectSdkMcpServer(name, server)
@@ -451,6 +457,13 @@ export class Query implements AsyncIterator<any, void> {
       }
       return {
         accessToken: (await this.getOAuthToken({ signal })) ?? null,
+      }
+    } else if (request.request.subtype === 'host_auth_token_refresh') {
+      if (!this.getHostAuthToken) {
+        throw new Error('getHostAuthToken callback is not provided.')
+      }
+      return {
+        authToken: (await this.getHostAuthToken({ signal })) ?? null,
       }
     }
     throw new Error(

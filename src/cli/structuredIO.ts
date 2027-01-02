@@ -15,6 +15,7 @@ import type {
 } from 'src/entrypoints/agentSdkTypes.js'
 import {
   SDKControlElicitationResponseSchema,
+  SDKControlHostAuthTokenRefreshResponseSchema,
   SDKControlOAuthTokenRefreshResponseSchema,
   SDKControlRequestUserDialogResponseSchema,
   StdoutMessageSchema,
@@ -220,6 +221,8 @@ const MAX_RESOLVED_TOOL_USE_IDS = 1000
 
 // Timeout for the oauth_token_refresh control request
 const OAUTH_TOKEN_REFRESH_TIMEOUT_MS = 30_000
+// Default timeout for the host_auth_token_refresh control request
+const HOST_AUTH_TOKEN_REFRESH_TIMEOUT_MS = 30_000
 // No output for this long while running logs tengu_sdk_stall (once per run)
 const SDK_STALL_THRESHOLD_MS = 300_000
 // Fraction of non-system outbound messages checked against StdoutMessageSchema
@@ -1094,6 +1097,21 @@ export class StructuredIO {
       AbortSignal.timeout(OAUTH_TOKEN_REFRESH_TIMEOUT_MS),
     )
     return response.accessToken
+  }
+
+  /**
+   * Asks the SDK host for a fresh provider auth token
+   * (host_auth_token_refresh); null when the host has none.
+   */
+  async requestHostAuthTokenRefresh(
+    timeoutMs = HOST_AUTH_TOKEN_REFRESH_TIMEOUT_MS,
+  ): Promise<string | null> {
+    const response = await this.sendRequest<{ authToken: string | null }>(
+      { subtype: 'host_auth_token_refresh' },
+      SDKControlHostAuthTokenRefreshResponseSchema(),
+      AbortSignal.timeout(timeoutMs),
+    )
+    return response.authToken
   }
 }
 

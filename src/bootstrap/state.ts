@@ -263,6 +263,7 @@ type State = {
   // SDK-provided betas (e.g., context-1m-2025-08-07)
   sdkBetas: string[] | undefined
   sdkOAuthTokenRefreshCallback: (() => Promise<string | null>) | null
+  hostAuthTokenRefreshCallback: (() => Promise<string | null>) | null
   // Main thread agent type (from --agent flag or settings)
   mainThreadAgentType: string | undefined
   // Hooks from the main thread agent's frontmatter
@@ -485,6 +486,7 @@ function getInitialState(): State {
     // SDK-provided betas
     sdkBetas: undefined,
     sdkOAuthTokenRefreshCallback: null,
+    hostAuthTokenRefreshCallback: null,
     // Main thread agent type
     mainThreadAgentType: undefined,
     mainThreadAgentHooks: undefined,
@@ -1044,6 +1046,18 @@ export function setSdkOAuthTokenRefreshCallback(
   callback: (() => Promise<string | null>) | null,
 ): void {
   STATE.sdkOAuthTokenRefreshCallback = callback
+}
+
+export function getHostAuthTokenRefreshCallback():
+  | (() => Promise<string | null>)
+  | null {
+  return STATE.hostAuthTokenRefreshCallback
+}
+
+export function setHostAuthTokenRefreshCallback(
+  callback: (() => Promise<string | null>) | null,
+): void {
+  STATE.hostAuthTokenRefreshCallback = callback
 }
 
 export function resetCostState(): void {
