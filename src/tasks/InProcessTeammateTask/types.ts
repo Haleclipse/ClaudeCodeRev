@@ -120,3 +120,18 @@ export function appendCappedMessage<T>(
   }
   return [...prev, item]
 }
+
+/**
+ * appendCappedMessage, first dropping an earlier entry with the same `uuid`, so
+ * a message reported again replaces the old copy.
+ */
+export function upsertCappedMessage<T extends { uuid: string }>(
+  prev: readonly T[] | undefined,
+  item: T,
+): T[] {
+  const rest =
+    prev === undefined || prev.every(entry => entry.uuid !== item.uuid)
+      ? prev
+      : prev.filter(entry => entry.uuid !== item.uuid)
+  return appendCappedMessage(rest, item)
+}
