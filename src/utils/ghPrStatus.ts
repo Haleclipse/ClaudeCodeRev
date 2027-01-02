@@ -44,10 +44,10 @@ export type PrStatus = {
   reviewState: PrReviewState
 }
 
-const GH_TIMEOUT_MS = 5000
-
 /** Emitted after a tracked `git push` or PR command. */
 export const prStatusChanged = createSignal()
+
+const GH_TIMEOUT_MS = 5000
 
 /**
  * Derive review state from GitHub API values.
