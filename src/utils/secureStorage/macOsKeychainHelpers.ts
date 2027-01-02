@@ -9,13 +9,14 @@
  * so a heavy transitive import here defeats the prefetch. The execa →
  * human-signals → cross-spawn chain alone is ~58ms of synchronous init.
  *
- * The imports below (envUtils, oauth constants, crypto, os) are already
+ * The imports below (envUtils, oauth constants, crypto, os, path) are already
  * evaluated by startupProfiler.ts at main.tsx:5, so they add no module-init
  * cost when keychainPrefetch.ts pulls this file in.
  */
 
 import { createHash } from 'crypto'
-import { userInfo } from 'os'
+import { homedir, userInfo } from 'os'
+import { join } from 'path'
 import { getOauthConfig } from 'src/constants/oauth.js'
 import { getClaudeConfigHomeDir } from '../envUtils.js'
 import type { SecureStorageData } from './types.js'
@@ -26,11 +27,32 @@ import type { SecureStorageData } from './types.js'
 // orphan existing stored credentials.
 export const CREDENTIALS_SERVICE_SUFFIX = '-credentials'
 
+/**
+ * Directory of the credential files: CLAUDE_SECURESTORAGE_CONFIG_DIR when set
+ * (empty means ~/.claude), else the Claude config directory.
+ */
+export function getSecureStorageConfigDir(): string {
+  const secureStorageDir = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR
+  if (secureStorageDir !== undefined) {
+    return (secureStorageDir || join(homedir(), '.claude')).normalize('NFC')
+  }
+  return getClaudeConfigHomeDir()
+}
+
+// CLAUDE_SECURESTORAGE_CONFIG_DIR, when set, decides the directory suffix in
+// place of CLAUDE_CONFIG_DIR
 export function getMacOsKeychainStorageServiceName(
   serviceSuffix: string = '',
 ): string {
-  const configDir = getClaudeConfigHomeDir()
-  const isDefaultDir = !process.env.CLAUDE_CONFIG_DIR
+  const secureStorageDir = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR
+  const isDefaultDir =
+    secureStorageDir !== undefined
+      ? !secureStorageDir
+      : !process.env.CLAUDE_CONFIG_DIR
+  const configDir =
+    secureStorageDir !== undefined
+      ? secureStorageDir.normalize('NFC')
+      : getClaudeConfigHomeDir()
 
   // Use a hash of the config dir path to create a unique but stable suffix
   // Only add suffix for non-default directories to maintain backwards compatibility

@@ -1,6 +1,12 @@
+// Side-effect import; no visible usage.
+import '../../constants/oauth.js'
+// Side-effect import; no visible usage.
+import '../envUtils.js'
 import { createFallbackStorage } from './fallbackStorage.js'
 import { macOsKeychainStorage } from './macOsKeychainStorage.js'
 import { plainTextStorage } from './plainTextStorage.js'
+// Side-effect import; no visible usage.
+import './secureStorageDeps.js'
 import type { SecureStorage } from './types.js'
 
 /**

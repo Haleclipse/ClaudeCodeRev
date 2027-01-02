@@ -45,7 +45,11 @@ export function createFallbackStorage(
       // Capture state before update
       const primaryDataBefore = await primary.readAsync()
 
-      const result = await primary.update(data)
+      const result: {
+        success: boolean
+        warning?: string
+        transient?: boolean
+      } = await primary.update(data)
 
       if (result.success) {
         // Delete secondary when migrating to primary for the first time
@@ -55,6 +59,15 @@ export function createFallbackStorage(
           await secondary.delete()
         }
         logFeatureOk('secure_storage_credentials_write')
+        return result
+      }
+
+      // A primary write that timed out is not retried on the secondary storage
+      if (result.transient) {
+        logFeatureSad(
+          'secure_storage_credentials_write',
+          'primary_transient_skip_fallback',
+        )
         return result
       }
 
@@ -87,12 +100,15 @@ export function createFallbackStorage(
       return { success: false }
     },
     async delete(): Promise<boolean> {
+      const secondaryHadData = (await secondary.readAsync()) !== null
       const [primarySuccess, secondarySuccess] = await Promise.all([
         primary.delete(),
         secondary.delete(),
       ])
 
-      return primarySuccess || secondarySuccess
+      // A failed primary delete still counts as success when the secondary
+      // held data and its delete succeeded
+      return primarySuccess || (secondaryHadData && secondarySuccess)
     },
   } satisfies SecureStorage
   return storage

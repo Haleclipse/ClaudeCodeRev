@@ -8,7 +8,7 @@ import { logEvent } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
-import { plainTextStorage } from '../utils/secureStorage/plainTextStorage.js'
+import { getSecureStorage } from '../utils/secureStorage/index.js'
 import { getRelaunchCommand } from '../utils/relaunchCommand.js'
 
 type WmiSpawnResult = { ok: boolean; reason?: string; rc?: number }
@@ -184,17 +184,16 @@ function quotePowerShellLiteral(value: string): string {
  */
 export function daemonSpawnEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, INVOCATION_ID: '' }
-  if (
-    getPlatform() !== 'macos' &&
-    process.env.CLAUDE_CODE_OAUTH_TOKEN &&
-    (
-      plainTextStorage.read() as {
+  if (getPlatform() !== 'macos' && process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+    const hasRefreshToken = !!(
+      getSecureStorage().read() as {
         claudeAiOauth?: { refreshToken?: string }
       } | null
     )?.claudeAiOauth?.refreshToken
-  ) {
-    delete env.CLAUDE_CODE_OAUTH_TOKEN
-    delete env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR
+    if (hasRefreshToken) {
+      delete env.CLAUDE_CODE_OAUTH_TOKEN
+      delete env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR
+    }
   }
   return env
 }

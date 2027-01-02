@@ -109,7 +109,7 @@ export const macOsKeychainStorage = {
   },
   async update(
     data: SecureStorageData,
-  ): Promise<{ success: boolean; warning?: string }> {
+  ): Promise<{ success: boolean; warning?: string; transient?: boolean }> {
     // Invalidate cache before update
     clearKeychainCache()
 
@@ -166,7 +166,7 @@ export const macOsKeychainStorage = {
       }
 
       if (result.exitCode !== 0) {
-        return { success: false }
+        return { success: false, transient: result.timedOut }
       }
 
       // Update cache with new data on success

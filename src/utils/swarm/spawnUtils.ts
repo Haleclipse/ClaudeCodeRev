@@ -152,6 +152,7 @@ const TEAMMATE_ENV_VARS = [
  * Builds the `env KEY=VALUE ...` string for teammate spawn commands.
  * Always includes CLAUDECODE=1 and CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1,
  * plus any provider/config env vars that are set in the current process.
+ * CLAUDE_SECURESTORAGE_CONFIG_DIR is forwarded whenever it is set, even empty.
  */
 export function buildInheritedEnvVars(): string {
   const envVars = ['CLAUDECODE=1', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1']
@@ -161,6 +162,11 @@ export function buildInheritedEnvVars(): string {
     if (value !== undefined && value !== '') {
       envVars.push(`${key}=${quote([value])}`)
     }
+  }
+
+  const secureStorageDir = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR
+  if (secureStorageDir !== undefined) {
+    envVars.push(`CLAUDE_SECURESTORAGE_CONFIG_DIR=${quote([secureStorageDir])}`)
   }
 
   return envVars.join(' ')

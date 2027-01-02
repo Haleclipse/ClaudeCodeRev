@@ -1,15 +1,15 @@
 import { chmod } from 'fs/promises'
 import { join } from 'path'
 import { atomicWriteFile } from '../atomicWrite.js'
-import { getClaudeConfigHomeDir } from '../envUtils.js'
 import { getErrnoCode } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
+import { getSecureStorageConfigDir } from './macOsKeychainHelpers.js'
 import type { SecureStorage, SecureStorageData } from './types.js'
 import { mutateSecureStorage } from './writeLock.js'
 
 function getStoragePath(): { storageDir: string; storagePath: string } {
-  const storageDir = getClaudeConfigHomeDir()
+  const storageDir = getSecureStorageConfigDir()
   const storageFileName = '.credentials.json'
   return { storageDir, storagePath: join(storageDir, storageFileName) }
 }

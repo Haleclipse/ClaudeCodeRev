@@ -2,10 +2,10 @@ import { AsyncLocalStorage } from 'async_hooks'
 import { mkdir } from 'fs/promises'
 import { join } from 'path'
 import { logForDebugging } from '../debug.js'
-import { getClaudeConfigHomeDir } from '../envUtils.js'
 import { errorMessage } from '../errors.js'
 import { lock } from '../lockfile.js'
 import { withResolvers } from '../withResolvers.js'
+import { getSecureStorageConfigDir } from './macOsKeychainHelpers.js'
 import type { SecureStorage, SecureStorageData } from './types.js'
 
 // Set while the callback of a lock holder runs, so nested calls run directly
@@ -16,7 +16,7 @@ let previousWrite: Promise<void> = Promise.resolve()
 
 /**
  * Runs `fn` holding the credential write lock: writers in this process queue
- * up, then take a file lock on `<config dir>/.storage-write`.
+ * up, then take a file lock on `<credential dir>/.storage-write`.
  */
 async function withStorageWriteLock<T>(
   fn: () => T | Promise<T>,
@@ -27,9 +27,9 @@ async function withStorageWriteLock<T>(
   previousWrite = current.promise
   try {
     await previous
-    const configDir = getClaudeConfigHomeDir()
-    await mkdir(configDir, { recursive: true })
-    const release = await lock(join(configDir, '.storage-write'), {
+    const storageDir = getSecureStorageConfigDir()
+    await mkdir(storageDir, { recursive: true })
+    const release = await lock(join(storageDir, '.storage-write'), {
       realpath: false,
       retries: { retries: 10, minTimeout: 100, maxTimeout: 1000 },
       stale: 15000,
