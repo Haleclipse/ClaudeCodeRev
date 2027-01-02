@@ -113,6 +113,7 @@ import {
 } from '../settings/settingsCache.js'
 import type { HooksSettings } from '../settings/types.js'
 import { SettingsSchema } from '../settings/types.js'
+import { sleep } from '../sleep.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { plural, textBefore } from '../stringUtils.js'
 import { logPluginFolderShadowed } from '../telemetry/pluginTelemetry.js'
@@ -3894,9 +3895,40 @@ async function loadSessionOnlyPlugins(
             }
           } else {
             resolvedPath = resolve(spec.value)
-            if (!(await pathExists(resolvedPath))) {
+            let errorCode: string | undefined
+            try {
+              await stat(resolvedPath)
+            } catch (error) {
+              errorCode = getErrnoCode(error) ?? 'UNKNOWN'
+            }
+            const firstErrorCode = errorCode
+            // A mount under /mnt may not be ready yet: try once more
+            if (
+              errorCode !== undefined &&
+              errorCode !== 'ENOENT' &&
+              resolvedPath.startsWith('/mnt/')
+            ) {
+              await sleep(250)
+              try {
+                await stat(resolvedPath)
+                logForDebugging(
+                  `Plugin path ${resolvedPath}: first stat failed with ${errorCode}, retry succeeded (transient mount race)`,
+                  { level: 'warn' },
+                )
+                errorCode = undefined
+              } catch (error) {
+                errorCode = getErrnoCode(error) ?? 'UNKNOWN'
+              }
+            }
+            if (errorCode !== undefined) {
+              const errno =
+                errorCode !== 'ENOENT'
+                  ? errorCode
+                  : firstErrorCode !== 'ENOENT'
+                    ? firstErrorCode
+                    : undefined
               logForDebugging(
-                `Plugin path does not exist: ${resolvedPath}, skipping`,
+                `Plugin path does not exist: ${resolvedPath} (${errorCode}${errno && errno !== errorCode ? `, first ${errno}` : ''}), skipping`,
                 { level: 'warn' },
               )
               return {
@@ -3907,6 +3939,7 @@ async function loadSessionOnlyPlugins(
                     source: `inline[${index}]`,
                     path: resolvedPath,
                     component: 'commands',
+                    ...(errno && { errno }),
                   },
                 ],
                 warnings: [],

@@ -45,7 +45,11 @@ import {
   isBareMode,
   isEnvTruthy,
 } from '../utils/envUtils.js'
-import { isENOENT, isFsInaccessible } from '../utils/errors.js'
+import {
+  getErrnoCode,
+  isENOENT,
+  isFsInaccessible,
+} from '../utils/errors.js'
 import {
   coerceDescriptionToString,
   collectDeclaredFrontmatterFields,
@@ -75,6 +79,7 @@ import { getManagedFilePath } from '../utils/settings/managedPath.js'
 import { isRestrictedToPluginOnly } from '../utils/settings/pluginOnlyPolicy.js'
 import { HooksSchema, type HooksSettings } from '../utils/settings/types.js'
 import { createSignal } from '../utils/signal.js'
+import { sleep } from '../utils/sleep.js'
 import {
   isSkillShellExecutionDisabled,
   replaceShellCommandsWithPlaceholder,
@@ -515,6 +520,36 @@ async function loadSkillsFromSkillsDir(
       logFeatureSad('skill_load_dir', 'skill_load_readdir_failed')
     }
     return []
+  }
+
+  // A mount under /mnt may not be ready yet and read as empty: read once more
+  if (entries.length === 0 && basePath.startsWith('/mnt/')) {
+    await sleep(250)
+    try {
+      const retried = await fs.readdir(basePath)
+      if (retried.length > 0) {
+        logForDebugging(
+          `Skills directory ${basePath}: first readdir was empty, retry returned ${retried.length} entries (transient mount race)`,
+          { level: 'warn' },
+        )
+        logFeatureSad('skill_load_dir', 'skill_load_mnt_transient_empty')
+        entries = retried
+      } else {
+        logFeatureSad('skill_load_dir', 'skill_load_mnt_persistent_empty')
+      }
+    } catch (e: unknown) {
+      const code = getErrnoCode(e)
+      logFeatureSad(
+        'skill_load_dir',
+        `skill_load_mnt_retry_${(code ?? 'unknown').toLowerCase()}`,
+      )
+      if (!isFsInaccessible(e)) {
+        logForDebugging(
+          `Skills directory ${basePath}: retry readdir failed: ${e}`,
+          { level: 'error' },
+        )
+      }
+    }
   }
 
   // The last entry that failed to read or parse

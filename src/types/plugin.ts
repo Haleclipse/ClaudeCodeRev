@@ -123,6 +123,7 @@ export type PluginError =
       plugin?: string
       path: string
       component: PluginComponent
+      errno?: string
     }
   | {
       type: 'path-traversal'
@@ -410,7 +411,7 @@ export function getPluginErrorMessage(error: PluginError): string {
     case 'generic-error':
       return error.error
     case 'path-not-found':
-      return `Path not found: ${error.path} (${error.component})`
+      return `Path not found: ${error.path} (${error.component}${error.errno ? `, ${error.errno}` : ''})`
     case 'path-traversal':
       return `Path escapes plugin directory: ${error.path} (${error.component})`
     case 'git-auth-failed':
