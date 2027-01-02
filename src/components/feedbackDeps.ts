@@ -8,7 +8,9 @@ import '../state/appStoreContext.js'
 import '../utils/errors.js'
 // Side-effect import; no visible usage.
 import '../utils/fileStateCache.js'
-// The two React imports each leave their own binding.
+// Side-effect import; no visible usage.
 import 'react/compiler-runtime'
+// Side-effect imports; no visible usage. The two React imports each leave
+// their own binding.
 import 'react'
 import 'react'

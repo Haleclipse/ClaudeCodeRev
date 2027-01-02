@@ -2585,7 +2585,8 @@ async function run(): Promise<CommanderCommand> {
       // Extract strict MCP config flag
       const strictMcpConfig = options.strictMcpConfig || false
 
-      // The startup arguments that /bg passes on to the forked session
+      // The startup arguments that /bg and left arrow on an empty prompt pass
+      // on to the forked session
       setReplConfigArgv([
         ...serializeAgentsDispatchArgs(
           resolveAgentsDispatchPaths(

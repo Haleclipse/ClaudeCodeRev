@@ -975,6 +975,7 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
 //   - Any token with 2+ slashes (HOST/OWNER/REPO format — normal is OWNER/REPO)
 //   - Any token with `://` (URL)
 //   - Any token with `@` (SSH-style)
+//   - Any value with a placeholder for a runtime value in it
 // This covers BOTH --repo values AND positional URL/repo arguments, INCLUDING
 // the equals-attached form `--repo=HOST/OWNER/REPO` (cobra accepts both forms).
 function ghIsDangerousCallback(_rawCommand: string, args: string[]): boolean {

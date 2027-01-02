@@ -2433,14 +2433,14 @@ async function* queryModel(
       stopReason = null
       isAdvisorInProgress = false
 
+      // Set once the stream has produced an event, after which it is not resent
+      let hasStreamEvent = false
       // Streaming idle timeout watchdog: abort the stream if no chunks arrive
       // for STREAM_IDLE_TIMEOUT_MS. Unlike the stall detection below (which only
       // fires when the *next* chunk arrives), this uses setTimeout to actively
       // kill hung streams. Without this, a silently dropped connection can hang
       // the session indefinitely since the SDK's request timeout only covers the
       // initial fetch(), not the streaming body.
-      // Set once the stream has produced an event, after which it is not resent
-      let hasStreamEvent = false
       const streamWatchdogEnabled = isEnvTruthy(
         process.env.CLAUDE_ENABLE_STREAM_WATCHDOG,
       )

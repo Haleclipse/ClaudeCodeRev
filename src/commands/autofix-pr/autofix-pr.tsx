@@ -44,8 +44,9 @@ function AutofixPrWithNotice({
   context: LocalJSXCommandContext
   args: string
 }): React.ReactNode {
-  // Always false: gated, contents not visible. The initial state depends on it
-  const skipNotice = !!(0 as number) && args.length > 0
+  // Always false: gated, contents not visible. The initial state's memo slot
+  // is keyed on it; the gate reads a prop, so `args` stands in for it
+  const skipNotice = !!(0 as number) && !!args
   const [showNotice, setShowNotice] = useState(
     () => !skipNotice && !getGlobalConfig().hasSeenAutofixPrChatOpsNotice,
   )

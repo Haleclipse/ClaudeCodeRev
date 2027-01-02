@@ -107,7 +107,8 @@ type State = {
   cwd: string
   modelUsage: { [modelName: string]: ModelUsage }
   mainLoopModelOverride: ModelSetting | undefined
-  // Startup CLI arguments that /bg passes on to the forked session
+  // Startup CLI arguments that /bg and left arrow on an empty prompt pass on
+  // to the forked session
   replConfigArgv: string[]
   initialMainLoopModel: ModelSetting
   modelStrings: ModelStrings | null

@@ -840,7 +840,7 @@ export async function getAttachments(
     isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_ATTACHMENTS) ||
     isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)
   ) {
-    // query.ts:removeFromQueue dequeues these unconditionally after
+    // query.ts dequeues these (messageQueue.remove) unconditionally after
     // getAttachmentMessages runs — returning [] here silently drops them.
     // Coworker runs with --bare and depends on task-notification for
     // mid-tool-call notifications from Local*Task/Remote*Task.
@@ -912,7 +912,7 @@ export async function getAttachments(
     // queuedCommands is already agent-scoped by the drain gate in query.ts —
     // main thread gets agentId===undefined, subagents get their own agentId.
     // Must run for all threads or subagent notifications drain into the void
-    // (removed from queue by removeFromQueue but never attached).
+    // (removed from queue by messageQueue.remove but never attached).
     maybe('queued_commands', () =>
       getQueuedCommandAttachments(queuedCommands, imageLimits),
     ),

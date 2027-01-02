@@ -2298,10 +2298,10 @@ async function* queryLoop(
     const queuedCommandsSnapshot = toolUseContext.messageQueue
       .getCommandsByMaxPriority('next')
       .filter(cmd => {
-      if (isSlashCommand(cmd)) return false
-      if (isMainThread) return cmd.agentId === undefined
-      // Subagents only drain task-notifications addressed to them — never
-      // user prompts, even if someone stamps an agentId on one.
+        if (isSlashCommand(cmd)) return false
+        if (isMainThread) return cmd.agentId === undefined
+        // Subagents only drain task-notifications addressed to them — never
+        // user prompts, even if someone stamps an agentId on one.
         return (
           cmd.mode === 'task-notification' && cmd.agentId === currentAgentId
         )
