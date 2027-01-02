@@ -21,11 +21,12 @@ const MAX_WORKTREE_FANOUT = 50
 /**
  * Crash-recovery pointer for Remote Control sessions.
  *
- * Written immediately after a bridge session is created, periodically
- * refreshed during the session, and cleared on clean shutdown. If the
- * process dies unclean (crash, kill -9, terminal closed), the pointer
- * persists. On next startup, `claude remote-control` detects it and offers
- * to resume via the --session-id flow from #20460.
+ * Written immediately after a bridge session is created and periodically
+ * refreshed during the session. A shutdown that is not fatal keeps it; if
+ * the process dies unclean (crash, kill -9, terminal closed), it persists
+ * too. On next startup, `claude remote-control` reads it to reuse the
+ * environment, and `--continue` to resume via the --session-id flow from
+ * #20460.
  *
  * Staleness is checked against the file's mtime (not an embedded timestamp)
  * so that a periodic re-write with the same content serves as a refresh —
@@ -44,6 +45,8 @@ const BridgePointerSchema = lazySchema(() =>
     sessionId: z.string(),
     environmentId: z.string(),
     source: z.enum(['standalone', 'repl']),
+    pid: z.number().optional(),
+    procStart: z.string().optional(),
   }),
 )
 
@@ -57,19 +60,22 @@ export function getBridgePointerPath(dir: string): string {
  * Write the pointer. Also used to refresh mtime during long sessions —
  * calling with the same IDs is a cheap no-content-change write that bumps
  * the staleness clock. Best-effort — a crash-recovery file must never
- * itself cause a crash. Logs and swallows on error.
+ * itself cause a crash. Logs and swallows on error. Returns whether the
+ * write succeeded.
  */
 export async function writeBridgePointer(
   dir: string,
   pointer: BridgePointer,
-): Promise<void> {
+): Promise<boolean> {
   const path = getBridgePointerPath(dir)
   try {
     await mkdir(dirname(path), { recursive: true })
     await writeFile(path, jsonStringify(pointer), 'utf8')
     logForDebugging(`[bridge:pointer] wrote ${path}`)
+    return true
   } catch (err: unknown) {
     logForDebugging(`[bridge:pointer] write failed: ${err}`, { level: 'warn' })
+    return false
   }
 }
 

@@ -523,7 +523,13 @@ export async function runBridgeLoop(
           if (!loopSignal.aborted) {
             failureMessage = stderrSummary ?? 'Process exited with error'
             logger.logSessionFailed(sessionId, failureMessage)
-            logError(new Error(`Bridge session failed: ${failureMessage}`))
+            if (failureMessage.includes('transport closed')) {
+              logForDebugging(`Bridge session failed: ${failureMessage}`, {
+                level: 'error',
+              })
+            } else {
+              logError(new Error(`Bridge session failed: ${failureMessage}`))
+            }
           }
           break
         case 'interrupted':
@@ -1542,6 +1548,18 @@ export async function runBridgeLoop(
     return
   }
 
+  // Once the bridge pointer has been written, a shutdown that is not fatal
+  // keeps the sessions and the environment: the next start reuses them.
+  if (config.preserveOnShutdown && !fatalExit) {
+    logger.logStatus(
+      'Environment preserved. Restart `claude remote-control` to reconnect existing sessions.',
+    )
+    logForDebugging(
+      `[bridge:shutdown] Skipping archive+deregister to allow resume (env ${environmentId}, spawnMode ${config.spawnMode})`,
+    )
+    return
+  }
+
   // Archive all known sessions so they don't linger as idle/running on the
   // server after the bridge goes offline.
   if (sessionsToArchive.size > 0) {
@@ -1575,11 +1593,13 @@ export async function runBridgeLoop(
     logger.logVerbose(`Failed to deregister environment: ${errorMessage(err)}`)
   }
 
-  // Clear the crash-recovery pointer — the env is gone, pointer would be
-  // stale. The early return above (resumable SIGINT shutdown) skips this,
-  // leaving the pointer as a backup for the printed --session-id hint.
-  const { clearBridgePointer } = await import('./bridgePointer.js')
-  await clearBridgePointer(config.dir)
+  // Clear the crash-recovery pointer this process wrote — the env is gone,
+  // pointer would be stale. The early returns above skip this, leaving the
+  // pointer for the next start.
+  if (config.preserveOnShutdown) {
+    const { clearBridgePointer } = await import('./bridgePointer.js')
+    await clearBridgePointer(config.dir)
+  }
 
   logger.logVerbose('Environment offline.')
 }
@@ -2375,17 +2395,40 @@ export async function bridgeMain(args: string[]): Promise<void> {
   // resume case (skip creation when resume succeeded; fall through to
   // fresh creation on env-mismatch fallback).
   const preCreateSession = parsedCreateSessionInDir ?? true
+  let priorEnvironmentId: string | undefined
+  let priorSessionId: string | undefined
+  // The prior session, once its environment has been reused
+  let reusedSessionId: string | undefined
+  let pointerWriterAlive = false
 
-  // Without --continue: a leftover pointer means the previous run didn't
-  // shut down cleanly (crash, kill -9, terminal closed). Clear it so the
-  // stale env doesn't linger past its relevance. Runs in all modes
-  // (clearBridgePointer is a no-op when no file exists) — covers the
-  // gate-transition case where a user crashed in single-session mode then
-  // starts fresh in worktree mode. Only single-session mode writes new
-  // pointers.
-  if (!resumeSessionId) {
-    const { clearBridgePointer } = await import('./bridgePointer.js')
-    await clearBridgePointer(dir)
+  // Without --continue: a leftover pointer names the previous run's
+  // environment. Ask to reuse it, unless the process that wrote the pointer
+  // is still running.
+  if (!resumeSessionId && preCreateSession) {
+    const { readBridgePointer } = await import('./bridgePointer.js')
+    const priorPointer = await readBridgePointer(dir)
+    if (priorPointer) {
+      const { isProcessRunning, isSameProcessAsync } = await import(
+        '../utils/genericProcessUtils.js'
+      )
+      if (
+        priorPointer.pid !== undefined &&
+        priorPointer.pid !== process.pid &&
+        isProcessRunning(priorPointer.pid) &&
+        (await isSameProcessAsync(priorPointer.pid, priorPointer.procStart))
+      ) {
+        pointerWriterAlive = true
+        logForDebugging(
+          `[bridge:init] Pointer writer pid ${priorPointer.pid} still running; registering a fresh env and deferring pointer write`,
+        )
+      } else if (priorPointer.source === 'standalone') {
+        priorEnvironmentId = priorPointer.environmentId
+        priorSessionId = priorPointer.sessionId
+        logForDebugging(
+          `[bridge:init] Found prior environment ${priorEnvironmentId} in pointer (ageMs=${priorPointer.ageMs}); requesting reuse on registration`,
+        )
+      }
+    }
   }
 
   // Worktree mode requires either git or WorktreeCreate/WorktreeRemove hooks.
@@ -2418,12 +2461,13 @@ export async function bridgeMain(args: string[]): Promise<void> {
 
   // When resuming a session via --session-id, fetch it to learn its
   // environment_id and reuse that for registration (idempotent on the
-  // backend). Left undefined otherwise — the backend rejects
-  // client-generated UUIDs and will allocate a fresh environment.
+  // backend). Otherwise the prior environment from the pointer, if any; left
+  // undefined, the backend (which rejects client-generated UUIDs) allocates a
+  // fresh environment.
   // feature('KAIROS') gate: --session-id is ant-only; parseArgs already
   // rejects the flag when the gate is off, so resumeSessionId is always
   // undefined here in external builds — this guard is for tree-shaking.
-  let reuseEnvironmentId: string | undefined
+  let reuseEnvironmentId: string | undefined = priorEnvironmentId
   if (feature('KAIROS') && resumeSessionId) {
     try {
       validateBridgeId(resumeSessionId, 'sessionId')
@@ -2532,6 +2576,35 @@ export async function bridgeMain(args: string[]): Promise<void> {
     )
     // eslint-disable-next-line custom-rules/no-process-exit
     process.exit(1)
+  }
+
+  if (priorEnvironmentId) {
+    if (environmentId !== priorEnvironmentId) {
+      logForDebugging(
+        `Bridge env reuse mismatch: requested ${priorEnvironmentId}, backend returned ${environmentId}.`,
+        { level: 'warn' },
+      )
+      // biome-ignore lint/suspicious/noConsole: intentional warning output
+      console.warn(
+        'Warning: Could not reuse the previous environment \u2014 it has expired. Existing claude.ai/code sessions from the previous run will not reconnect.',
+      )
+      const { clearBridgePointer } = await import('./bridgePointer.js')
+      await clearBridgePointer(dir)
+    } else {
+      const { writeBridgePointer } = await import('./bridgePointer.js')
+      const { ownProcStartAsync } = await import(
+        '../utils/genericProcessUtils.js'
+      )
+      // Rewritten at once with this process, which keeps the prior session
+      config.preserveOnShutdown = await writeBridgePointer(dir, {
+        sessionId: priorSessionId ?? '',
+        environmentId,
+        source: 'standalone',
+        pid: process.pid,
+        procStart: await ownProcStartAsync(),
+      })
+      reusedSessionId = priorSessionId
+    }
   }
 
   // Tracks whether the --session-id resume flow completed successfully.
@@ -2734,11 +2807,16 @@ export async function bridgeMain(args: string[]): Promise<void> {
   // When resume was requested but failed on env mismatch, effectiveResumeSessionId
   // is undefined, so we fall through to fresh session creation (honoring the
   // "Creating a fresh session instead" warning printed above).
+  // A reused environment keeps the session from the pointer.
   let initialSessionId: string | null =
     feature('KAIROS') && effectiveResumeSessionId
       ? effectiveResumeSessionId
-      : null
-  if (preCreateSession && !(feature('KAIROS') && effectiveResumeSessionId)) {
+      : (reusedSessionId ?? null)
+  if (
+    preCreateSession &&
+    !(feature('KAIROS') && effectiveResumeSessionId) &&
+    !reusedSessionId
+  ) {
     const { createBridgeSession } = await import('./createSession.js')
     try {
       initialSessionId = await createBridgeSession({
@@ -2769,31 +2847,38 @@ export async function bridgeMain(args: string[]): Promise<void> {
   // after this leaves a recoverable trail. Covers both fresh sessions and
   // resumed ones (so a second crash after resume is still recoverable).
   // Cleared when runBridgeLoop falls through to archive+deregister; left in
-  // place on the SIGINT resumable-shutdown return (backup for when the user
-  // closes the terminal before copying the printed --session-id hint).
+  // place on the shutdown returns before that.
   // Refreshed hourly so a 5h+ session that crashes still has a fresh
   // pointer (staleness checks file mtime, backend TTL is rolling-from-poll).
   let pointerRefreshTimer: ReturnType<typeof setInterval> | null = null
-  // Single-session only: --continue forces single-session mode on resume,
-  // so a pointer written in multi-session mode would contradict the user's
-  // config when they try to resume. The resumable-shutdown path is also
-  // gated to single-session (line ~1254) so the pointer would be orphaned.
-  if (initialSessionId && spawnMode === 'single-session') {
+  // Not while the process that wrote the prior pointer is still running: the
+  // pointer stays its own.
+  if (initialSessionId && !pointerWriterAlive) {
     const { writeBridgePointer } = await import('./bridgePointer.js')
+    const { ownProcStartAsync } = await import('../utils/genericProcessUtils.js')
     const pointerPayload = {
       sessionId: initialSessionId,
       environmentId,
       source: 'standalone' as const,
+      pid: process.pid,
+      procStart: await ownProcStartAsync(),
     }
-    await writeBridgePointer(config.dir, pointerPayload)
-    pointerRefreshTimer = setInterval(
-      writeBridgePointer,
-      60 * 60 * 1000,
-      config.dir,
-      pointerPayload,
-    )
-    // Don't let the interval keep the process alive on its own.
-    pointerRefreshTimer.unref?.()
+    if (await writeBridgePointer(config.dir, pointerPayload)) {
+      config.preserveOnShutdown = true
+      pointerRefreshTimer = setInterval(
+        (write, readProcStart, pointerDir, payload) =>
+          void readProcStart().then(procStart =>
+            write(pointerDir, { ...payload, procStart }),
+          ),
+        60 * 60 * 1000,
+        writeBridgePointer,
+        ownProcStartAsync,
+        config.dir,
+        pointerPayload,
+      )
+      // Don't let the interval keep the process alive on its own.
+      pointerRefreshTimer.unref?.()
+    }
   }
 
   try {

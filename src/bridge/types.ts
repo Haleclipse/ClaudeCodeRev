@@ -101,6 +101,11 @@ export type BridgeConfig = {
    * rejected with 400.
    */
   reuseEnvironmentId?: string
+  /**
+   * Set once the bridge pointer has been written: a shutdown that is not fatal
+   * then keeps the environment and the pointer for the next start.
+   */
+  preserveOnShutdown?: boolean
   /** API base URL the bridge is connected to (used for polling). */
   apiBaseUrl: string
   /** Session ingress base URL for WebSocket connections (may differ from apiBaseUrl locally). */
