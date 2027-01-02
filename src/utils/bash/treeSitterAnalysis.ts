@@ -304,6 +304,21 @@ export function extractCompoundStructure(
   let hasCommandGroup = false
   let hasPipeline = false
 
+  // Control-flow constructs whose text is one segment and whose inside is
+  // walked for operators, pipelines and subshells; the three clause nodes are
+  // walked without adding their text
+  const controlTypes = new Set([
+    'if_statement',
+    'while_statement',
+    'for_statement',
+    'c_style_for_statement',
+    'case_statement',
+    'function_definition',
+    'do_group',
+    'elif_clause',
+    'else_clause',
+  ])
+
   // Walk top-level children of the program node
   function walkTopLevel(node: TreeSitterNode): void {
     for (const child of node.children) {
@@ -317,7 +332,10 @@ export function extractCompoundStructure(
             operators.push(listChild.type)
           } else if (
             listChild.type === 'list' ||
-            listChild.type === 'redirected_statement'
+            listChild.type === 'redirected_statement' ||
+            listChild.type === 'pipeline' ||
+            listChild.type === 'negated_command' ||
+            controlTypes.has(listChild.type)
           ) {
             // Nested list, or redirected_statement wrapping a list/pipeline —
             // recurse so inner operators/pipelines are detected. For
@@ -325,9 +343,6 @@ export function extractCompoundStructure(
             // wraps `list(cmd1 && cmd2)` — the inner `&&` would be missed
             // without recursion.
             walkTopLevel({ ...node, children: [listChild] } as TreeSitterNode)
-          } else if (listChild.type === 'pipeline') {
-            hasPipeline = true
-            segments.push(listChild.text)
           } else if (listChild.type === 'subshell') {
             hasSubshell = true
             segments.push(listChild.text)
@@ -343,6 +358,7 @@ export function extractCompoundStructure(
       } else if (child.type === 'pipeline') {
         hasPipeline = true
         segments.push(child.text)
+        walkTopLevel(child)
       } else if (child.type === 'subshell') {
         hasSubshell = true
         segments.push(child.text)
@@ -378,16 +394,18 @@ export function extractCompoundStructure(
         // negated text as a segment so segments.length stays meaningful.
         segments.push(child.text)
         walkTopLevel(child)
-      } else if (
-        child.type === 'if_statement' ||
-        child.type === 'while_statement' ||
-        child.type === 'for_statement' ||
-        child.type === 'case_statement' ||
-        child.type === 'function_definition'
-      ) {
+      } else if (controlTypes.has(child.type)) {
         // Control-flow constructs: the construct itself is one segment,
         // but recurse so inner pipelines/subshells/operators are detected.
-        segments.push(child.text)
+        if (
+          child.type !== 'do_group' &&
+          child.type !== 'elif_clause' &&
+          child.type !== 'else_clause'
+        ) {
+          segments.push(child.text)
+        }
+        walkTopLevel(child)
+      } else if (child.children.length > 0) {
         walkTopLevel(child)
       }
     }

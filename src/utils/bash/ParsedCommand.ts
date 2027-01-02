@@ -36,13 +36,14 @@ function visitNodes(node: Node, visitor: (node: Node) => void): void {
   }
 }
 
-function extractPipePositions(rootNode: Node): number[] {
-  const pipePositions: number[] = []
+// Byte ranges of the `|` and `|&` operators of every pipeline
+function extractPipePositions(rootNode: Node): [number, number][] {
+  const pipePositions: [number, number][] = []
   visitNodes(rootNode, node => {
     if (node.type === 'pipeline') {
       for (const child of node.children) {
-        if (child.type === '|') {
-          pipePositions.push(child.startIndex)
+        if (child.type === '|' || child.type === '|&') {
+          pipePositions.push([child.startIndex, child.endIndex])
         }
       }
     }
@@ -51,7 +52,7 @@ function extractPipePositions(rootNode: Node): number[] {
   // the second pipeline as a sibling of the first, so the outer `|` is
   // visited before the inner one — positions arrive out of order.
   // getPipeSegments iterates them to slice left-to-right, so sort here.
-  return pipePositions.sort((a, b) => a - b)
+  return pipePositions.sort((a, b) => a[0] - b[0])
 }
 
 function extractRedirectionNodes(rootNode: Node): RedirectionNode[] {
@@ -83,13 +84,13 @@ class TreeSitterParsedCommand implements IParsedCommand {
   // the UTF-8 Buffer with tree-sitter's byte offsets and decoding back to
   // string is correct regardless of code-point width.
   private readonly commandBytes: Buffer
-  private readonly pipePositions: number[]
+  private readonly pipePositions: [number, number][]
   private readonly redirectionNodes: RedirectionNode[]
   private readonly treeSitterAnalysis: TreeSitterAnalysis
 
   constructor(
     command: string,
-    pipePositions: number[],
+    pipePositions: [number, number][],
     redirectionNodes: RedirectionNode[],
     treeSitterAnalysis: TreeSitterAnalysis,
   ) {
@@ -112,15 +113,15 @@ class TreeSitterParsedCommand implements IParsedCommand {
     const segments: string[] = []
     let currentStart = 0
 
-    for (const pipePos of this.pipePositions) {
+    for (const [start, end] of this.pipePositions) {
       const segment = this.commandBytes
-        .subarray(currentStart, pipePos)
+        .subarray(currentStart, start)
         .toString('utf8')
         .trim()
       if (segment) {
         segments.push(segment)
       }
-      currentStart = pipePos + 1
+      currentStart = end
     }
 
     const lastSegment = this.commandBytes

@@ -1760,6 +1760,10 @@ function tryParseRedirect(P: ParseState, greedy = false): TsNode | null {
       }
     }
     const dEnd = P.L.b
+    if (/[\uD800-\uDFFF]/.test(delim)) {
+      P.aborted = true
+      throw new Error('heredoc delimiter contains astral/surrogate code unit')
+    }
     const startNode = mk(P, 'heredoc_start', dStart, dEnd, [])
     // Register pending heredoc — body scanned at next newline
     P.L.heredocs.push({
@@ -4230,6 +4234,29 @@ function parseTestExtglobRhs(P: ParseState): TsNode[] {
     // consumes matching ) so parenDepth stays consistent.
     if (c === '$') {
       const c1 = peek(P.L, 1)
+      if (c1 === "'") {
+        flushSeg()
+        const tok = nextToken(P.L, 'arg')
+        parts.push(leaf(P, 'ansi_c_string', tok))
+        segStart = P.L.b
+        segStartI = P.L.i
+        continue
+      }
+      if (c1 === '"') {
+        flushSeg()
+        const dollar: Token = {
+          type: 'DOLLAR',
+          value: '$',
+          start: P.L.b,
+          end: P.L.b + 1,
+        }
+        advance(P.L)
+        parts.push(leaf(P, '$', dollar))
+        parts.push(parseDoubleQuoted(P))
+        segStart = P.L.b
+        segStartI = P.L.i
+        continue
+      }
       if (
         c1 === '(' ||
         c1 === '{' ||

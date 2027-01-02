@@ -308,6 +308,9 @@ const ZSH_TILDE_BRACKET_RE = /~\[/
  */
 const ZSH_EQUALS_EXPANSION_RE = /(?:^|[\s;&|])=[a-zA-Z_]/
 
+/** zsh numeric-range glob `<N-M>` (either bound optional). */
+const ZSH_NUMERIC_RANGE_GLOB_RE = /<\d*-\d*>/
+
 /**
  * Brace character combined with quote characters. Constructions like
  * `{a'}',b}` use quoted braces inside brace expansion context to obfuscate
@@ -326,6 +329,54 @@ const ZSH_EQUALS_EXPANSION_RE = /(?:^|[\s;&|])=[a-zA-Z_]/
 const BRACE_WITH_QUOTE_RE = /\{[^}]*['"]/
 
 /**
+ * Whether the command text holds an unquoted, unescaped `*`, `?` or `[`.
+ * Quoted text and comments do not count.
+ */
+function hasUnquotedGlobChar(text: string): boolean {
+  let inSingle = false
+  let inDouble = false
+  let atWordStart = true
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (inSingle) {
+      if (c === "'") inSingle = false
+      i++
+    } else if (inDouble) {
+      if (c === '\\' && (text[i + 1] === '"' || text[i + 1] === '\\')) {
+        i += 2
+      } else {
+        if (c === '"') inDouble = false
+        i++
+      }
+    } else if (c === '\\' && i + 1 < text.length) {
+      atWordStart = false
+      i += 2
+    } else if (c === '#' && atWordStart) {
+      while (i < text.length && text[i] !== '\n') i++
+      atWordStart = true
+    } else {
+      if (c === '*' || c === '?' || c === '[') return true
+      if (c === "'") inSingle = true
+      else if (c === '"') inDouble = true
+      atWordStart =
+        c === ' ' ||
+        c === '\t' ||
+        c === '\n' ||
+        c === ';' ||
+        c === '|' ||
+        c === '&' ||
+        c === '(' ||
+        c === ')' ||
+        c === '<' ||
+        c === '>'
+      i++
+    }
+  }
+  return false
+}
+
+/**
  * Mask `{` characters that appear inside single- or double-quoted contexts.
  * Uses a single-pass bash-aware quote-state scanner instead of a regex.
  *
@@ -338,7 +389,9 @@ const BRACE_WITH_QUOTE_RE = /\{[^}]*['"]/
  * unquoted context and escapes `"` / `\\` inside double quotes.
  *
  * Brace expansion is impossible in both quote contexts, so masking `{` in
- * either is safe. Secondary defense: BRACE_EXPANSION_RE in walkArgument.
+ * either is safe. A comment (`#` starting a word) is copied through to the
+ * end of the line without affecting the quote state. Secondary defense:
+ * BRACE_EXPANSION_RE in walkArgument.
  */
 function maskBracesInQuotedContexts(cmd: string): string {
   // Fast path: no `{` → nothing to mask. Skips the char-by-char scan for
@@ -347,6 +400,8 @@ function maskBracesInQuotedContexts(cmd: string): string {
   const out: string[] = []
   let inSingle = false
   let inDouble = false
+  // Whether the next character starts a word (a `#` there starts a comment)
+  let atWordStart = true
   let i = 0
   while (i < cmd.length) {
     const c = cmd[i]!
@@ -370,10 +425,28 @@ function maskBracesInQuotedContexts(cmd: string): string {
       // Unquoted: `\` escapes any next char.
       if (c === '\\' && i + 1 < cmd.length) {
         out.push(c, cmd[i + 1]!)
+        atWordStart = false
         i += 2
+      } else if (c === '#' && atWordStart) {
+        while (i < cmd.length && cmd[i] !== '\n') {
+          out.push(cmd[i]!)
+          i++
+        }
+        atWordStart = true
       } else {
         if (c === "'") inSingle = true
         else if (c === '"') inDouble = true
+        atWordStart =
+          c === ' ' ||
+          c === '\t' ||
+          c === '\n' ||
+          c === ';' ||
+          c === '|' ||
+          c === '&' ||
+          c === '(' ||
+          c === ')' ||
+          c === '<' ||
+          c === '>'
         out.push(c)
         i++
       }
@@ -443,6 +516,12 @@ export function parseForSecurityFromAst(
       reason: 'Contains zsh =cmd equals expansion',
     }
   }
+  if (ZSH_NUMERIC_RANGE_GLOB_RE.test(cmd)) {
+    return {
+      kind: 'too-complex',
+      reason: 'Contains zsh <N-M> numeric-range glob',
+    }
+  }
   if (BRACE_WITH_QUOTE_RE.test(maskBracesInQuotedContexts(cmd))) {
     return {
       kind: 'too-complex',
@@ -466,6 +545,55 @@ export function parseForSecurityFromAst(
       kind: 'too-complex',
       reason: 'Parser aborted (timeout, resource limit, or over-length)',
       nodeType: 'PARSE_ABORT',
+    }
+  }
+
+  // The top-level statements must account for the whole input: between and
+  // after them only whitespace, newlines, `;`, `&` and line continuations
+  // may remain. Offsets are UTF-8 byte offsets.
+  const bytes = Buffer.from(cmd, 'utf8')
+  const isSeparatorByte = (byte: number | undefined) =>
+    byte === 32 ||
+    byte === 9 ||
+    byte === 10 ||
+    byte === 13 ||
+    byte === 59 ||
+    byte === 38
+  const skipSeparators = (from: number, to: number) => {
+    let position = from
+    while (position < to) {
+      const byte = bytes[position]
+      if (isSeparatorByte(byte)) position++
+      else if (
+        byte === 92 &&
+        (bytes[position + 1] === 10 ||
+          (bytes[position + 1] === 13 && bytes[position + 2] === 10))
+      ) {
+        position += bytes[position + 1] === 13 ? 3 : 2
+      } else {
+        break
+      }
+    }
+    return position
+  }
+  const spans = root.children
+    .filter(child => child !== null)
+    .map(child => [child.startIndex, child.endIndex] as const)
+    .sort((a, b) => a[0] - b[0])
+  let consumed = 0
+  for (const [start, end] of spans) {
+    if (skipSeparators(consumed, start) < start) {
+      return {
+        kind: 'too-complex',
+        reason: 'Parser skipped input between top-level statements',
+      }
+    }
+    if (end > consumed) consumed = end
+  }
+  if (skipSeparators(consumed, bytes.length) < bytes.length) {
+    return {
+      kind: 'too-complex',
+      reason: 'Parser did not consume trailing input',
     }
   }
 
@@ -600,6 +728,9 @@ function collectCommands(
     if (orTainted !== null) {
       for (const name of orTainted) varScope.set(name, VAR_PLACEHOLDER)
     }
+    // The stages of a pipeline run in subshells: names they changed are
+    // unknown afterwards
+    if (isPipeline) mergeBranchScope(varScope, scope)
     return null
   }
 
@@ -1197,6 +1328,16 @@ function walkTestExpr(
       // Operand — word, string, number, etc. Validate via walkArgument.
       const arg = walkArgument(node, innerCommands, varScope)
       if (typeof arg !== 'string') return arg
+      // A `]]` followed by a separator inside an operand may mean the parser
+      // and the shell disagree about where the quotes end
+      if (/]].*[;\n&|<>]/s.test(arg)) {
+        return {
+          kind: 'too-complex',
+          reason:
+            '[[ ]] quoted operand contains `]]` + command separator — possible parser quote-state desync',
+          nodeType: node.type,
+        }
+      }
       argv.push(arg)
       return null
     }
@@ -1440,6 +1581,14 @@ function walkHeredocRedirect(node: Node): ParseForSecurityResult | null {
     }
   }
 
+  if (body === null) {
+    return {
+      kind: 'too-complex',
+      reason: 'Heredoc body was not scanned by the parser',
+      nodeType: 'heredoc_redirect',
+    }
+  }
+
   const isQuoted =
     startText !== null &&
     ((startText.startsWith("'") && startText.endsWith("'")) ||
@@ -1477,7 +1626,6 @@ function walkHeredocRedirect(node: Node): ParseForSecurityResult | null {
       }
     }
   }
-
   // SECURITY: bash can end a heredoc early, at a body line that begins with the
   // delimiter and continues with a metacharacter. Reject such bodies, and a
   // tab-prefixed delimiter with <<-.
@@ -1553,6 +1701,195 @@ function walkHerestringRedirect(
  * [variable_assignment...] command_name [argument...] [file_redirect...]
  * Any child type not explicitly handled triggers too-complex.
  */
+/**
+ * The names a simple command writes (`read`, `printf -v`, `getopts`, `set -A`,
+ * `declare`-style assignments, an assignment without a command, …), after
+ * `command` / `builtin` / `noglob` / `nocorrect` / `time` / `!` and leading
+ * assignments are skipped. Writing an execution-affecting variable makes the
+ * command too-complex; any other written name is unknown from here on.
+ */
+function checkWrittenVariables(
+  argv: string[],
+  envVars: { name: string; value: string }[],
+  varScope: Map<string, string>,
+): ParseForSecurityResult | null {
+  const written: string[] = []
+  const addName = (word: string) => {
+    const match = word.match(/^[A-Za-z_][A-Za-z0-9_]*/)
+    if (match) written.push(match[0])
+  }
+  let words = argv
+  for (;;) {
+    const head = words[0]
+    if (head === undefined) break
+    if (ASSIGNING_COMMAND_PREFIXES.has(head)) {
+      let skip = 1
+      while (skip < words.length && /^-[-pvV]*$/.test(words[skip]!)) skip++
+      words = words.slice(skip)
+    } else if (head === '!') {
+      words = words.slice(1)
+    } else if (/^[A-Za-z_]\w*(\[[^\]]*\])?\+?=/.test(head)) {
+      addName(head)
+      words = words.slice(1)
+    } else {
+      break
+    }
+  }
+  const name = words[0]
+  if (name === undefined) {
+    for (const envVar of envVars) written.push(envVar.name)
+  } else if (ASSIGNING_DECLARATION_BUILTINS.has(name)) {
+    let optionsEnded = false
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i]!
+      if (!optionsEnded && word === '--') {
+        optionsEnded = true
+        continue
+      }
+      if (!optionsEnded && word.startsWith('-')) continue
+      if (word.includes('=')) addName(word)
+    }
+  } else if (name === 'read') {
+    let i = 1
+    let optionsEnded = false
+    let hasName = false
+    while (i < words.length) {
+      const word = words[i]!
+      if (!optionsEnded && word === '--') {
+        optionsEnded = true
+        i++
+        continue
+      }
+      if (!optionsEnded && word.startsWith('-')) {
+        if (READ_DATA_FLAGS.has(word)) {
+          i += 2
+          continue
+        }
+        let takesNextWord = false
+        for (let j = 1; j < word.length; j++) {
+          const flag = word[j]
+          if (flag === 'a' || flag === 'A') {
+            const arrayName =
+              j < word.length - 1 ? word.slice(j + 1) : words[i + 1]
+            if (arrayName) {
+              addName(arrayName)
+              hasName = true
+            }
+            takesNextWord = j === word.length - 1
+            break
+          }
+          if (READ_DATA_FLAGS.has('-' + flag)) {
+            takesNextWord = j === word.length - 1
+            break
+          }
+        }
+        i += takesNextWord ? 2 : 1
+        continue
+      }
+      addName(word)
+      hasName = true
+      i++
+    }
+    if (!hasName) written.push('REPLY')
+  } else if (name === 'printf') {
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i]!
+      if (word === '--' || !word.startsWith('-')) break
+      if (word === '-v') {
+        if (words[i + 1]) addName(words[i + 1]!)
+        i++
+        continue
+      }
+      if (word.startsWith('-v')) addName(word.slice(2))
+    }
+  } else if (name === 'getopts') {
+    const offset = words[1] === '--' ? 1 : 0
+    if (words[2 + offset]) addName(words[2 + offset]!)
+    written.push('OPTARG')
+    varScope.set('OPTIND', VAR_PLACEHOLDER)
+  } else if (name === 'wait') {
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i]!
+      if (word === '--' || !word.startsWith('-')) break
+      for (let j = 1; j < word.length; j++) {
+        if (word[j] === 'p') {
+          if (j < word.length - 1) addName(word.slice(j + 1))
+          else if (words[i + 1]) {
+            addName(words[i + 1]!)
+            i++
+          }
+          break
+        }
+      }
+    }
+  } else if (name === 'unset') {
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i]!
+      if (word.startsWith('-')) continue
+      addName(word)
+    }
+  } else if (name === 'print') {
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i]!
+      if (word === '--' || word === '-' || !word.startsWith('-')) break
+      let takesNextWord = false
+      for (let j = 1; j < word.length; j++) {
+        const flag = word[j]
+        if (flag === 'v') {
+          const target = j < word.length - 1 ? word.slice(j + 1) : words[i + 1]
+          if (target) addName(target)
+          takesNextWord = j === word.length - 1
+          break
+        }
+        if (PRINT_DATA_FLAGS.has('-' + flag)) {
+          takesNextWord = j === word.length - 1
+          break
+        }
+      }
+      if (takesNextWord) i++
+    }
+  } else if (name === 'set') {
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i]!
+      if (word === '--' || !/^[-+]/.test(word)) break
+      const arrayFlag = word.indexOf('A', 1)
+      if (arrayFlag === -1) {
+        if (word.endsWith('o')) i++
+        continue
+      }
+      if (arrayFlag < word.length - 1) addName(word.slice(arrayFlag + 1))
+      else if (words[i + 1]) addName(words[i + 1]!)
+      break
+    }
+  } else if (name === 'mapfile' || name === 'readarray') {
+    let hasName = false
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i]!
+      if (word.startsWith('-')) {
+        if (/^-[dnOsuCc]$/.test(word)) i++
+        continue
+      }
+      addName(word)
+      hasName = true
+    }
+    if (!hasName) written.push('MAPFILE')
+  }
+  if (name !== undefined && envVars.length > 0 && ENV_KEEPING_BUILTINS.has(name)) {
+    for (const envVar of envVars) written.push(envVar.name)
+  }
+  for (const writtenName of written) {
+    if (isDangerousAssignmentTarget(writtenName)) {
+      return {
+        kind: 'too-complex',
+        reason: `'${name ?? envVars[0]?.name}' writes shell variable ${writtenName} (exec-influencing / integer-attr / IFS) — value cannot be statically verified`,
+        nodeType: 'command',
+      }
+    }
+    varScope.set(writtenName, VAR_PLACEHOLDER)
+  }
+  return null
+}
+
 function walkCommand(
   node: Node,
   extraRedirects: Redirect[],
@@ -1664,6 +2001,11 @@ function walkCommand(
       default:
         return tooComplex(child)
     }
+  }
+
+  {
+    const writeFailure = checkWrittenVariables(argv, envVars, varScope)
+    if (writeFailure) return writeFailure
   }
 
   // .text is the raw source span. Downstream (bashToolCheckPermission →
@@ -1844,9 +2186,13 @@ function walkArgument(
         }
       }
       let result = ''
+      let hasWordBrace = false
       for (let i = 0; i < node.children.length; i++) {
         const child = node.children[i]
         if (!child) continue
+        if (child.type === 'word' && child.text.includes('{')) {
+          hasWordBrace = true
+        }
         // zsh reads `$name[expr]` and `$name:mod` as one expansion
         if (
           (child.type === 'simple_expansion' || child.type === 'expansion') &&
@@ -1863,6 +2209,14 @@ function walkArgument(
         const part = walkArgument(child, innerCommands, varScope)
         if (typeof part !== 'string') return part
         result += part
+      }
+      if (hasWordBrace && (result.includes(',') || result.includes('..'))) {
+        return {
+          kind: 'too-complex',
+          reason:
+            'Brace expansion (unquoted `{` in concatenation with `,`/`..`)',
+          nodeType: 'concatenation',
+        }
       }
       // The same two zsh patterns, on the joined parts
       if (ZSH_TILDE_BRACKET_RE.test(result)) {
@@ -1940,6 +2294,7 @@ function walkString(
   // solo-placeholder strings; placeholders mixed with literal content
   // (`"prefix: $(cmd)"`) are safe — runtime value can't equal a bare path.
   let sawDynamicPlaceholder = false
+  let sawEmptyExpansion = false
   let sawLiteralContent = false
   for (const child of node.children) {
     if (!child) continue
@@ -2099,9 +2454,11 @@ function walkString(
         }
         // VAR_PLACEHOLDER = runtime-unknown (loop var, read var, $() output,
         // SAFE_ENV_VARS, special vars). Any other string = actual literal
-        // value from a tracked static var (e.g. VAR=/tmp → v='/tmp').
+        // value from a tracked static var (e.g. VAR=/tmp → v='/tmp'). An
+        // empty value is no literal content.
         if (v === VAR_PLACEHOLDER) sawDynamicPlaceholder = true
-        else sawLiteralContent = true
+        else if (v !== '') sawLiteralContent = true
+        else sawEmptyExpansion = true
         result += v
         break
       }
@@ -2134,9 +2491,14 @@ function walkString(
   // (both flags false — neither literal nor placeholder added) but the
   // source span is longer than bare `""`. Genuine `""` has text.length==2.
   // `"$V"` with V="" doesn't hit this — the simple_expansion child sets
-  // sawLiteralContent via the `else` branch even when v is empty.
+  // sawEmptyExpansion.
   // Whitespace-only content is the string's own text between the quotes.
-  if (!sawLiteralContent && !sawDynamicPlaceholder && node.text.length > 2) {
+  if (
+    !sawLiteralContent &&
+    !sawDynamicPlaceholder &&
+    !sawEmptyExpansion &&
+    node.text.length > 2
+  ) {
     const content = node.text.slice(1, -1)
     if (content.includes('`') || content.includes('$(')) {
       return {
@@ -2723,6 +3085,14 @@ const ZSH_DANGEROUS_BUILTINS = new Set([
   'zf_mkdir',
   'zf_rmdir',
   'zf_chgrp',
+  // zsh commands that run shell code or change how later commands are parsed
+  'repeat',
+  'foreach',
+  'zcompile',
+  'setopt',
+  'unsetopt',
+  'disable',
+  'shopt',
 ])
 
 /**
@@ -2905,6 +3275,39 @@ const SUBSCRIPT_EVAL_FLAGS: Record<string, Set<string>> = {
   wait: new Set(['-p']),
 }
 
+/** Precommand words skipped before looking for a command that writes variables. */
+const ASSIGNING_COMMAND_PREFIXES = new Set([
+  'command',
+  'builtin',
+  'noglob',
+  'nocorrect',
+  'time',
+])
+
+/** Builtins whose `NAME=value` operands assign. */
+const ASSIGNING_DECLARATION_BUILTINS = new Set([
+  'declare',
+  'typeset',
+  'local',
+  'export',
+  'readonly',
+])
+
+/** Builtins before which a `VAR=value` prefix stays set after the command. */
+const ENV_KEEPING_BUILTINS = new Set([
+  ':',
+  'break',
+  'continue',
+  'return',
+  'exit',
+  'shift',
+  'times',
+  'set',
+  'export',
+  'readonly',
+  'unset',
+])
+
 /**
  * `[[ ARG1 OP ARG2 ]]` where OP is an arithmetic comparison. bash manual:
  * "When used with [[, Arg1 and Arg2 are evaluated as arithmetic
@@ -2942,6 +3345,59 @@ export const INTEGER_LITERAL_RE =
 const BARE_SUBSCRIPT_NAME_BUILTINS = new Set(['read', 'unset'])
 
 /**
+ * Builtins whose operands may hold an array subscript, which the shell
+ * evaluates arithmetically.
+ */
+const SUBSCRIPT_OPERAND_BUILTINS = new Set([
+  'declare',
+  'typeset',
+  'local',
+  'export',
+  'readonly',
+  'print',
+  'getopts',
+  'set',
+  'zparseopts',
+  'zformat',
+  'zstyle',
+  'autoload',
+  'shift',
+  'exit',
+  'return',
+  'break',
+  'continue',
+  'vared',
+  'private',
+  'getln',
+  'zregexparse',
+  'float',
+  'integer',
+])
+
+/**
+ * `set -o` / `set +o` option names (lower-cased, without `_` and `-`) that do
+ * not change how later commands are parsed or expanded.
+ */
+export const SAFE_SHELL_OPTION_NAMES = new Set([
+  'pipefail',
+  'errexit',
+  'nounset',
+  'xtrace',
+  'noglob',
+  'noclobber',
+  'verbose',
+  'monitor',
+  'notify',
+  'vi',
+  'emacs',
+  'errtrace',
+  'functrace',
+  'hashall',
+  'physical',
+  'ignoreeof',
+])
+
+/**
  * Variables that change how later commands are looked up or run (compared
  * lower-cased; ld_*, dyld_* and bash_func_* are matched by prefix).
  */
@@ -2959,6 +3415,15 @@ const EXEC_AFFECTING_VARS = new Set([
   'module_path',
   'manpath',
   'mailpath',
+  'readnullcmd',
+  'nullcmd',
+  'histfile',
+  'zdotdir',
+  'functions',
+  'commands',
+  'aliases',
+  'galiases',
+  'saliases',
 ])
 
 /** Shell variables with the integer attribute: assigning evaluates the value. */
@@ -3042,6 +3507,9 @@ export function isDangerousAssignmentTarget(name: string): boolean {
  * prompt string. `-a` is intentionally absent — its operand IS a NAME.
  */
 const READ_DATA_FLAGS = new Set(['-p', '-d', '-n', '-N', '-t', '-u', '-i'])
+
+/** `print` flags whose next argument is data, not a NAME. */
+const PRINT_DATA_FLAGS = new Set(['-f', '-C', '-x', '-X', '-u'])
 
 // SHELL_KEYWORDS imported from bashParser.ts — shell reserved words can never
 // be legitimate argv[0]; if they appear, the parser mis-parsed a compound
@@ -3452,6 +3920,99 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
       }
     }
 
+    // SECURITY: these builtins evaluate an array subscript in an operand (or
+    // take NAME operands), so a subscript holding an expansion runs $(cmd).
+    // declare/typeset/local reached as a plain command (through a wrapper or
+    // quoting) also keep their assignment-changing flags.
+    if (SUBSCRIPT_OPERAND_BUILTINS.has(name)) {
+      const isDeclare =
+        name === 'declare' || name === 'typeset' || name === 'local'
+      const isAssigning = isDeclare || name === 'export' || name === 'readonly'
+      for (let i = 1; i < a.length; i++) {
+        const arg = a[i]!
+        if (isDeclare && /^-[^-]*[niaA]/.test(arg)) {
+          return {
+            ok: false,
+            reason: `'${name}' with -n/-i/-a/-A flag (reached as plain command via wrapper/quote) changes assignment eval semantics`,
+          }
+        }
+        if (
+          (arg.includes('[') && /[$`]/.test(arg)) ||
+          (isAssigning && containsAnyPlaceholder(arg))
+        ) {
+          return {
+            ok: false,
+            reason: `'${name}' operand '${arg}' contains array subscript with expansion — shell arith-evals $(cmd) in subscripts`,
+          }
+        }
+      }
+    }
+
+    if (name === 'printf') {
+      for (let i = 1; i < a.length; i++) {
+        const arg = a[i]!
+        if (
+          arg.includes('[') &&
+          (/[$`]/.test(arg) || containsAnyPlaceholder(arg))
+        ) {
+          return {
+            ok: false,
+            reason: `printf operand '${arg}' contains array subscript with expansion — zsh arith-evals %d/%i operands (may run $(cmd))`,
+          }
+        }
+      }
+    }
+
+    if (name === 'set') {
+      for (let i = 1; i < a.length; i++) {
+        const arg = a[i]!
+        if (arg === '--') break
+        const option = /^[-+][A-Za-z0-9]*?o(.*)$/.exec(arg)
+        if (option) {
+          const optionName = option[1] !== '' ? option[1]! : a[i + 1]
+          if (
+            optionName !== undefined &&
+            optionName !== '' &&
+            !SAFE_SHELL_OPTION_NAMES.has(
+              optionName.toLowerCase().replace(/[_-]/g, ''),
+            )
+          ) {
+            return {
+              ok: false,
+              reason: `'set -o/+o ${optionName}' changes shell parsing/globbing state — can enable globsubst/extendedglob and defeat static analysis`,
+            }
+          }
+          if (option[1] === '') i++
+        }
+      }
+    }
+
+    if (name === 'print' && a.some(arg => /^-[^-]*P/.test(arg))) {
+      for (let i = 1; i < a.length; i++) {
+        const arg = a[i]!
+        if (/\$\(|`/.test(arg) || containsAnyPlaceholder(arg)) {
+          return {
+            ok: false,
+            reason:
+              "'print -P' operand contains command substitution — zsh prompt expansion evaluates $(cmd)",
+          }
+        }
+      }
+    }
+
+    if (name === 'jobs') {
+      for (let i = 1; i < a.length; i++) {
+        const arg = a[i]!
+        if (/^-[^-]*x/.test(arg)) {
+          return {
+            ok: false,
+            reason:
+              "'jobs -x' executes its argument as a command — cannot be statically analyzed",
+          }
+        }
+      }
+    }
+
     // SECURITY: Shell reserved keywords as argv[0] indicate a tree-sitter
     // mis-parse. `! for i in a; do :; done` parses as `command "for i in a"`
     // + `command "do :"` + `command "done"` — tree-sitter fails to recognize
@@ -3496,6 +4057,13 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
     }
 
     if (name === 'find') {
+      if (hasUnquotedGlobChar(cmd.text)) {
+        return {
+          ok: false,
+          reason:
+            'find contains unquoted glob characters — could glob-expand to a dangerous action before find runs',
+        }
+      }
       for (let i = 1; i < a.length; i++) {
         const arg = a[i]!
         if (FIND_OPERAND_FLAGS.has(arg) || FIND_NEWER_XY_RE.test(arg)) {
@@ -3507,6 +4075,12 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
             ok: false,
             reason:
               'find argument is runtime-determined — could resolve to a dangerous action',
+          }
+        }
+        if (/[[\]*?]/.test(arg)) {
+          return {
+            ok: false,
+            reason: `find argument '${arg}' contains glob characters — could glob-expand to a dangerous action`,
           }
         }
         if (FIND_ACTION_FLAGS.has(arg)) {
