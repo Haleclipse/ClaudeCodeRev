@@ -202,6 +202,7 @@ export function shortErrorStack(e: unknown, maxFrames = 5): string {
  *  ENOTDIR   — a path component is not a directory (e.g. a file named
  *              `.claude` exists where a directory is expected)
  *  ELOOP     — too many symlink levels (circular symlinks)
+ *  EROFS     — read-only file system
  */
 export function isFsInaccessible(e: unknown): e is NodeJS.ErrnoException {
   const code = getErrnoCode(e)
@@ -210,7 +211,8 @@ export function isFsInaccessible(e: unknown): e is NodeJS.ErrnoException {
     code === 'EACCES' ||
     code === 'EPERM' ||
     code === 'ENOTDIR' ||
-    code === 'ELOOP'
+    code === 'ELOOP' ||
+    code === 'EROFS'
   )
 }
 
