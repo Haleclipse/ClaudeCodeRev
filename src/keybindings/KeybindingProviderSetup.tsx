@@ -483,9 +483,9 @@ export function KeybindingRoot({
       stop: () => void,
     ) => {
       const registry = keyHandlerRegistry
-      const trace = (_action: string | null, _consumed: boolean) => {
+      const trace = (_action: string | null, _consumed: boolean): unknown => {
         // Gated; contents not visible.
-        if ((0 as number)) registry.keyDispatchTrace.emit()
+        if ((0 as number)) return registry
       }
       if (registry.swallowAll.size > 0) {
         trace(null, true)
