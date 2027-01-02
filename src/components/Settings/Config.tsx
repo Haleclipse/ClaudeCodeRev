@@ -579,8 +579,7 @@ export function Config({
           },
         ]
       : []),
-    ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', true) &&
-    !getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern_holdback', false)
+    ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', true)
       ? [
           {
             id: 'awaySummaryEnabled',

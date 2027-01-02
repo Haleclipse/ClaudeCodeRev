@@ -13,9 +13,8 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
 /**
  * Whether the session recap is enabled. CLAUDE_CODE_ENABLE_AWAY_SUMMARY set
  * to a falsy / truthy value decides directly; otherwise requires GrowthBook
- * tengu_sedge_lantern, an interactive session,
- * settings.awaySummaryEnabled !== false, and GrowthBook
- * tengu_sedge_lantern_holdback off.
+ * tengu_sedge_lantern, an interactive session, and
+ * settings.awaySummaryEnabled !== false.
  */
 export function isAwaySummaryEnabled(): boolean {
   const env = process.env.CLAUDE_CODE_ENABLE_AWAY_SUMMARY
@@ -26,11 +25,6 @@ export function isAwaySummaryEnabled(): boolean {
   }
   if (getIsNonInteractiveSession()) return false
   if (getInitialSettings()?.awaySummaryEnabled === false) return false
-  if (
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern_holdback', false)
-  ) {
-    return false
-  }
   return true
 }
 
