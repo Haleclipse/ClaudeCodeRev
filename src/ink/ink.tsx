@@ -69,6 +69,7 @@ import {
   HyperlinkPool,
   isEmptyCellAt,
   migrateScreenPools,
+  type Screen,
   StylePool,
 } from './screen.js'
 import { applySearchHighlight } from './searchHighlight.js'
@@ -263,6 +264,11 @@ export default class Ink {
   // render() takes; deferring into the atomic block means old content stays
   // visible until the new frame is fully ready.
   private needsEraseBeforePaint = false
+  // CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT, read once at construction: every
+  // alt-screen frame is erased and painted in full.
+  private readonly altScreenFullRepaint: boolean
+  // Blank screen the full repaint diffs against, cached at the current size.
+  private fullRepaintBlankScreen: Screen | undefined
   // Native cursor positioning: a component (via useDeclaredCursor) declares
   // where the terminal cursor should be parked after each frame. Terminal
   // emulators render IME preedit text at the physical cursor position, and
@@ -283,6 +289,9 @@ export default class Ink {
     autoBind(this)
 
     this.accessibilityMode = isEnvTruthy(process.env.CLAUDE_CODE_ACCESSIBILITY)
+    this.altScreenFullRepaint = isEnvTruthy(
+      process.env.CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT,
+    )
     this.nativeCursorVisible = this.accessibilityMode
     this.liveCountsEnabled = isEnvTruthy(
       process.env.CLAUDE_CODE_BENCH_LIVE_COUNTS,
@@ -369,6 +378,19 @@ export default class Ink {
       // Guard against accessing freed Yoga nodes after unmount
       if (this.isUnmounted) {
         return
+      }
+
+      // Catch a terminal size change that no resize event reported, and
+      // re-render once this commit is done.
+      if (this.options.stdout.isTTY && this.syncTerminalSize()) {
+        const node = this.currentNode
+        if (node !== null) {
+          queueMicrotask(() => {
+            if (!this.isUnmounted) {
+              this.render(node)
+            }
+          })
+        }
       }
 
       if (this.rootNode.yogaNode) {
@@ -465,13 +487,23 @@ export default class Ink {
   // clear the screen, then the debounce fires and clears again (double
   // blank→paint flicker). useVirtualScroll's height scaling already bounds
   // the per-resize cost; synchronous handling keeps dimensions consistent.
-  private handleResize = () => {
+  private hasStaleTerminalSize(): boolean {
+    return (
+      (this.options.stdout.columns || 80) !== this.terminalColumns ||
+      (this.options.stdout.rows || 24) !== this.terminalRows
+    )
+  }
+
+  // Records the current terminal size; returns whether it had changed.
+  private syncTerminalSize(): boolean {
     const cols = this.options.stdout.columns || 80
     const rows = this.options.stdout.rows || 24
     // Terminals often emit 2+ resize events for one user action (window
     // settling). Same-dimension events are no-ops; skip to avoid redundant
     // frame resets and renders.
-    if (cols === this.terminalColumns && rows === this.terminalRows) return
+    if (cols === this.terminalColumns && rows === this.terminalRows) {
+      return false
+    }
     this.terminalColumns = cols
     this.terminalRows = rows
     this.altScreenParkPatch = makeAltScreenParkPatch(this.terminalRows)
@@ -492,6 +524,13 @@ export default class Ink {
       }
       this.resetFramesForAltScreen()
       this.needsEraseBeforePaint = true
+    }
+    return true
+  }
+
+  private handleResize = () => {
+    if (!this.syncTerminalSize()) {
+      return
     }
 
     // Re-render the React tree with updated props so the context value changes.
@@ -827,7 +866,13 @@ export default class Ink {
     // cells at sibling boundaries that per-node damage tracking misses.
     // Selection/highlight overlays write via setCellStyleId which doesn't
     // track damage. frameContaminated covers the cleanup frame.
-    if (frame.layoutShifted || selActive || hlActive || frameContaminated) {
+    if (
+      frame.layoutShifted ||
+      selActive ||
+      hlActive ||
+      frameContaminated ||
+      (this.altScreenFullRepaint && this.altScreenActive)
+    ) {
       frame.screen.damage = {
         x: 0,
         y: 0,
@@ -849,6 +894,23 @@ export default class Ink {
     let prevFrame = this.frontFrame
     if (this.altScreenActive) {
       prevFrame = { ...this.frontFrame, cursor: ALT_SCREEN_ANCHOR_CURSOR }
+      // Full repaint: diff against a blank screen so every cell goes out
+      if (this.altScreenFullRepaint) {
+        const { width, height } = this.frontFrame.screen
+        if (
+          this.fullRepaintBlankScreen?.width !== width ||
+          this.fullRepaintBlankScreen.height !== height
+        ) {
+          this.fullRepaintBlankScreen = createScreen(
+            width,
+            height,
+            this.stylePool,
+            this.charPool,
+            this.hyperlinkPool,
+          )
+        }
+        prevFrame = { ...prevFrame, screen: this.fullRepaintBlankScreen }
+      }
     }
 
     const tDiff = performance.now()
@@ -926,7 +988,7 @@ export default class Ink {
       // erase+paint lands, then swaps in one go. Writing ERASE_SCREEN
       // synchronously in handleResize would blank the screen for the ~80ms
       // render() takes.
-      if (this.needsEraseBeforePaint) {
+      if (this.needsEraseBeforePaint || this.altScreenFullRepaint) {
         this.needsEraseBeforePaint = false
         optimized.unshift(ERASE_THEN_HOME_PATCH)
       } else {
@@ -1179,10 +1241,7 @@ export default class Ink {
     }
     // A terminal size the resize handler hasn't seen yet takes the resize
     // path instead.
-    if (
-      (this.options.stdout.columns || 80) !== this.terminalColumns ||
-      (this.options.stdout.rows || 24) !== this.terminalRows
-    ) {
+    if (this.hasStaleTerminalSize()) {
       this.handleResize()
       return true
     }
@@ -2069,6 +2128,8 @@ export default class Ink {
     // references are used by the renderer to intern new hyperlinks. Point it
     // at the new pool so the next frame's IDs are comparable.
     this.backFrame.screen.hyperlinkPool = this.hyperlinkPool
+    // Rebuilt on next use with the new pool
+    this.fullRepaintBlankScreen = undefined
   }
 
   patchConsole(): () => void {
