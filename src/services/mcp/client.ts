@@ -2147,6 +2147,19 @@ export function areMcpConfigsEqual(
 // reconnects), bounded to prevent unbounded growth with many MCP servers.
 const MCP_FETCH_CACHE_SIZE = 20
 
+registerMCPClientAccessors({ ensureConnectedClient })
+
+// mcp_list_tools error code suffixes for the MCP errors a listing fails with
+const LIST_TOOLS_ERROR_SUFFIXES: Record<number, string> = {
+  [ErrorCode.ConnectionClosed]: 'connection_closed',
+  [ErrorCode.RequestTimeout]: 'request_timeout',
+  [ErrorCode.ParseError]: 'parse_error',
+  [ErrorCode.InvalidRequest]: 'invalid_request',
+  [ErrorCode.MethodNotFound]: 'method_not_found',
+  [ErrorCode.InvalidParams]: 'invalid_params',
+  [ErrorCode.InternalError]: 'internal_error',
+}
+
 /**
  * Encode MCP tool input for the auto-mode security classifier.
  * Exported so the auto-mode eval scripts can mirror production encoding
@@ -2161,8 +2174,6 @@ export function mcpToolInputToAutoClassifierInput(
     ? keys.map(k => `${k}=${String(input[k])}`).join(' ')
     : toolName
 }
-
-registerMCPClientAccessors({ ensureConnectedClient })
 
 export const fetchToolsForClient = memoizeWithLRU(
   async (client: MCPServerConnection): Promise<Tool[]> => {
@@ -2537,16 +2548,31 @@ export const fetchToolsForClient = memoizeWithLRU(
       logFeatureOk('mcp_list_tools')
       return tools
     } catch (error) {
-      logFeatureBad('mcp_list_tools', 'mcp_list_tools_failed')
       const message = errorMessage(error)
+      const errorCode =
+        error instanceof McpError
+          ? `mcp_list_tools_${LIST_TOOLS_ERROR_SUFFIXES[error.code] ?? 'mcperr_other'}`
+          : message.includes('timed out')
+            ? 'mcp_list_tools_timeout'
+            : 'mcp_list_tools_failed'
+      logFeatureSad('mcp_list_tools', errorCode)
       logMCPError(client.name, `Failed to fetch tools: ${message}`)
       client.toolsListError = message
+      const baseUrlAnalytics = mcpBaseUrlAnalytics(client.config)
       logEvent('tengu_mcp_degraded', {
         reason:
           'tools_list_failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         transportType: (client.config.type ??
           'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        ...mcpBaseUrlAnalytics(client.config),
+        ...baseUrlAnalytics,
+        ...(isAnalyticsToolDetailsLoggingEnabled(
+          client.config.type,
+          baseUrlAnalytics.mcpServerBaseUrl,
+        ) && {
+          mcpServerName: normalizeNameForMCP(
+            client.name,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
       })
       return []
     }
@@ -2719,7 +2745,8 @@ export const fetchCommandsForClient = memoizeWithLRU(
       logFeatureOk('mcp_list_prompts')
       // Convert MCP prompts to our Command format
       return promptsToProcess.map(prompt => {
-        const argNames = Object.values(prompt.arguments ?? {}).map(k => k.name)
+        const promptArguments = Object.values(prompt.arguments ?? {})
+        const argNames = promptArguments.map(k => k.name)
         return {
           type: 'prompt' as const,
           name: 'mcp__' + normalizeNameForMCP(client.name) + '__' + prompt.name,
@@ -2738,8 +2765,22 @@ export const fetchCommandsForClient = memoizeWithLRU(
           argNames,
           source: 'mcp',
           async getPromptForCommand(args: string, context) {
-            const argsArray = args.split(' ')
+            const trimmedArgs = args.trim()
+            const argsArray = trimmedArgs ? trimmedArgs.split(/\s+/) : []
             try {
+              // Arguments are matched to the values by position
+              const missingNames = promptArguments
+                .filter(
+                  (argument, index) =>
+                    argument.required && argsArray[index] === undefined,
+                )
+                .map(argument => argument.name)
+              if (missingNames.length > 0) {
+                const suffix = missingNames.length > 1 ? 's' : ''
+                throw Error(
+                  `Missing required argument${suffix}: ${missingNames.join(', ')}. Usage: /mcp__${normalizeNameForMCP(client.name)}__${prompt.name} ${argNames.join(' ')}`,
+                )
+              }
               const connectedClient = await ensureConnectedClient(client)
               const result = await connectedClient.client.getPrompt({
                 name: prompt.name,
