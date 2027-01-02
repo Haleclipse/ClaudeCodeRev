@@ -130,18 +130,25 @@ export async function getSubagentMessagesImpl(
   } catch {
     return []
   }
-  return subagentBufferToMessages(buffer, options)
+  // The metadata sidecar names the spawning tool use; it may be missing
+  let toolUseId: string | undefined
+  try {
+    const metaPath = file.filePath.replace(/\.jsonl$/, '.meta.json')
+    toolUseId = jsonParse(await readFile(metaPath, 'utf-8')).toolUseId
+  } catch {}
+  return subagentBufferToMessages(buffer, options, toolUseId)
 }
 
 export function subagentBufferToMessages(
   buffer: Buffer,
   options?: { limit?: number; offset?: number },
+  toolUseId?: string,
 ) {
   if (buffer.length === 0) return []
   const entries = parseSubagentBuffer(buffer)
   const chain = buildSubagentChain(entries)
   const messages = chain
     .filter(entry => entry.type === 'user' || entry.type === 'assistant')
-    .map(toSessionMessage)
+    .map(entry => toSessionMessage(entry, toolUseId))
   return paginateMessages(messages, options)
 }

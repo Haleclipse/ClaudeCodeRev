@@ -281,13 +281,14 @@ function isVisibleMessage(entry: any, includeSystemMessages: boolean): boolean {
   return true
 }
 
-export function toSessionMessage(entry: any) {
+// parentToolUseId: the tool use that spawned the subagent the entry is from
+export function toSessionMessage(entry: any, parentToolUseId?: string) {
   return {
     type: entry.type,
     uuid: entry.uuid,
     session_id: entry.sessionId,
     message: entry.message,
-    parent_tool_use_id: null,
+    parent_tool_use_id: parentToolUseId ?? null,
     timestamp: entry.timestamp,
   }
 }
@@ -334,7 +335,7 @@ function entriesToSessionMessages(entries: any[], options?: MessageOptions) {
   const visible = chain.filter(entry =>
     isVisibleMessage(entry, includeSystemMessages),
   )
-  const messages = visible.map(toSessionMessage)
+  const messages = visible.map(entry => toSessionMessage(entry))
   return paginateMessages(messages, options)
 }
 

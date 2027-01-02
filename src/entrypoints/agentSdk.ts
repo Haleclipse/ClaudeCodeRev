@@ -1353,12 +1353,22 @@ async function getSubagentMessagesFromStore(
   }
   const entries = await store.load({ projectKey, sessionId, subpath })
   if (!entries || entries.length === 0) return []
+  // The last metadata entry names the spawning tool use
+  const metadata = entries.findLast(isAgentMetadataEntry) as
+    | { toolUseId?: unknown }
+    | undefined
+  const toolUseId =
+    typeof metadata?.toolUseId === 'string' ? metadata.toolUseId : undefined
   const messages = entries.filter(entry => !isAgentMetadataEntry(entry))
   if (messages.length === 0) return []
-  return subagentBufferToMessages(Buffer.from(toJsonl(messages)), {
-    limit: options.limit,
-    offset: options.offset,
-  })
+  return subagentBufferToMessages(
+    Buffer.from(toJsonl(messages)),
+    {
+      limit: options.limit,
+      offset: options.offset,
+    },
+    toolUseId,
+  )
 }
 
 /** SessionStore key of a mirrored transcript file under the projects dir */
