@@ -343,6 +343,11 @@ type Props = {
   overlay?: boolean
   /** When true, no blank padding rows are added after the suggestions. */
   noPad?: boolean
+  /** Accepts the suggestion at this index; given, the rows take the mouse. */
+  onSelect?: (index: number) => void
+  /** The suggestion under the pointer, highlighted over the selected one. */
+  hoveredId?: string | null
+  onHoverChange?: (id: string | null) => void
 }
 
 export function PromptInputFooterSuggestions({
@@ -352,6 +357,9 @@ export function PromptInputFooterSuggestions({
   emptyMessage,
   overlay,
   noPad,
+  onSelect,
+  hoveredId,
+  onHoverChange,
 }: Props): ReactNode {
   const { rows, columns } = useTerminalSize()
   // Maximum number of rows to show at once (leaving space for prompt).
@@ -407,14 +415,14 @@ export function PromptInputFooterSuggestions({
     rowsAbove + (rowCounts[startIndex - 1] ?? 1) <= halfRows
   ) {
     startIndex--
-    rowsAbove = rowsAbove + (rowCounts[startIndex] ?? 1)
+    rowsAbove += rowCounts[startIndex] ?? 1
   }
-  usedRows = usedRows + rowsAbove
+  usedRows += rowsAbove
   while (
     endIndex < suggestions.length &&
     usedRows + (rowCounts[endIndex] ?? 1) <= rowBudget
   ) {
-    usedRows = usedRows + (rowCounts[endIndex] ?? 1)
+    usedRows += rowCounts[endIndex] ?? 1
     endIndex++
   }
   while (
@@ -422,13 +430,19 @@ export function PromptInputFooterSuggestions({
     usedRows + (rowCounts[startIndex - 1] ?? 1) <= rowBudget
   ) {
     startIndex--
-    usedRows = usedRows + (rowCounts[startIndex] ?? 1)
+    usedRows += rowCounts[startIndex] ?? 1
   }
 
   const visibleItems = suggestions.slice(startIndex, endIndex)
   // Pad with blank rows so the suggestion area always spans rowBudget
   // rows, whatever the number of matches (unless noPad)
   const paddingRows = noPad ? 0 : Math.max(0, rowBudget - usedRows)
+  const selectedId = suggestions[selectedSuggestion]?.id
+  // A hovered suggestion of this list takes the highlight
+  const hoveredItemId =
+    hoveredId != null && suggestions.some(item => item.id === hoveredId)
+      ? hoveredId
+      : undefined
 
   // In non-overlay (inline) mode, justifyContent keeps suggestions
   // anchored to the bottom (near the prompt). In overlay mode we omit
@@ -441,16 +455,30 @@ export function PromptInputFooterSuggestions({
     <Box
       flexDirection="column"
       justifyContent={overlay ? undefined : 'flex-end'}
+      onMouseLeave={onSelect ? () => onHoverChange?.(null) : undefined}
     >
-      {visibleItems.map(item => (
-        <SuggestionItemRow
-          key={item.id}
-          item={item}
-          maxColumnWidth={maxColumnWidth}
-          isSelected={item.id === suggestions[selectedSuggestion]?.id}
-          allowWrap={allowWrap}
-        />
-      ))}
+      {visibleItems.map((item, offset) => {
+        const index = startIndex + offset
+        const row = (
+          <SuggestionItemRow
+            key={item.id}
+            item={item}
+            maxColumnWidth={maxColumnWidth}
+            isSelected={item.id === (hoveredItemId ?? selectedId)}
+            allowWrap={allowWrap}
+          />
+        )
+        if (!onSelect) return row
+        return (
+          <Box
+            key={item.id}
+            onMouseEnter={() => onHoverChange?.(item.id)}
+            onClick={() => onSelect(index)}
+          >
+            {row}
+          </Box>
+        )
+      })}
       {Array.from({ length: paddingRows }, (_, i) => (
         <Text key={`pad-${i}`}> </Text>
       ))}

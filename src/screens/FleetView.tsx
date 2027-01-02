@@ -2734,7 +2734,10 @@ export function FleetView({
     isUpdateReady && !isTerminalFocused ? AUTO_RELAUNCH_UNFOCUSED_MS : null,
   )
   const [showAgentList, setShowAgentList] = useState(false),
-    [selectedSuggestion, setSelectedSuggestion] = useState(0)
+    [selectedSuggestion, setSelectedSuggestion] = useState(0),
+    [hoveredSuggestionId, setHoveredSuggestionId] = useState<string | null>(
+      null,
+    )
   useEffect(() => {
     if (query) setShowAgentList(false)
   }, [query])
@@ -2774,6 +2777,25 @@ export function FleetView({
       repoNames,
       suggestions,
     } = built,
+    acceptSuggestion = (suggestion: Suggestion) => {
+      setHoveredSuggestionId(null)
+      const sigil = suggestion.kind === 'skill' ? '/' : '@'
+      setQuery(
+        atMatch || slashMatch
+          ? applySuggestion(query, sigil, suggestion.name)
+          : `${sigil}${suggestion.name} `,
+      )
+    },
+    // What Tab and Enter accept: the hovered suggestion, else the one selected
+    // with the keyboard
+    currentSuggestion = () =>
+      (hoveredSuggestionId
+        ? suggestions.find(
+            suggestion =>
+              `${suggestion.kind}:${suggestion.name}` === hoveredSuggestionId,
+          )
+        : undefined) ??
+      suggestions[Math.min(selectedSuggestion, suggestions.length - 1)]!,
     skipQueryResetRef = useRef(false),
     removedIdsRef = useRef(new Set<string>()),
     // Jobs with operations in progress keep their shown row across refreshes;
@@ -4048,6 +4070,7 @@ export function FleetView({
       if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
         consume()
         if (suggestions.length > 0) {
+          setHoveredSuggestionId(null)
           setSelectedSuggestion(index => Math.max(0, index - 1))
           return
         }
@@ -4077,6 +4100,7 @@ export function FleetView({
       if (e.key === 'down' || (e.ctrl && e.key === 'n')) {
         consume()
         if (suggestions.length > 0) {
+          setHoveredSuggestionId(null)
           setSelectedSuggestion(index =>
             Math.min(suggestions.length - 1, index + 1),
           )
@@ -4121,14 +4145,6 @@ export function FleetView({
         return
       }
       if (isPeeking) return
-      const acceptSuggestion = (suggestion: Suggestion) => {
-        const sigil = suggestion.kind === 'skill' ? '/' : '@'
-        setQuery(
-          atMatch || slashMatch
-            ? applySuggestion(query, sigil, suggestion.name)
-            : `${sigil}${suggestion.name} `,
-        )
-      }
       if (e.key === 'tab') {
         consume()
         if (
@@ -4138,7 +4154,7 @@ export function FleetView({
         ) {
           setShowAgentList(shown => !shown)
         } else if (suggestions.length > 0) {
-          acceptSuggestion(suggestions[selectedSuggestion] ?? suggestions[0]!)
+          acceptSuggestion(currentSuggestion())
         }
         return
       }
@@ -4197,7 +4213,7 @@ export function FleetView({
           return
         }
         if (suggestions.length > 0) {
-          acceptSuggestion(suggestions[selectedSuggestion] ?? suggestions[0]!)
+          acceptSuggestion(currentSuggestion())
           setShowAgentList(false)
           return
         }
@@ -4553,6 +4569,15 @@ export function FleetView({
             )}
             maxColumnWidth={35}
             noPad
+            hoveredId={hoveredSuggestionId}
+            onHoverChange={setHoveredSuggestionId}
+            onSelect={index => {
+              const suggestion = suggestions[index]
+              if (suggestion) {
+                acceptSuggestion(suggestion)
+                setShowAgentList(false)
+              }
+            }}
           />
         </Box>
       ) : null,

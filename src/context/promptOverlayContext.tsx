@@ -32,6 +32,10 @@ export type PromptOverlayData = {
   selectedSuggestion: number
   maxColumnWidth?: number
   emptyMessage?: string
+  /** Mouse handling of the list, as in PromptInputFooterSuggestions. */
+  hoveredId?: string | null
+  onSelect?: (index: number) => void
+  onHoverChange?: (id: string | null) => void
 }
 
 type Setter<T> = (d: T | null) => void

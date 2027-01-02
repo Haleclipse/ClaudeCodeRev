@@ -186,11 +186,13 @@ type Props = {
     f: (previousSuggestionsState: {
       suggestions: SuggestionItem[]
       selectedSuggestion: number
+      hoveredSuggestionId?: string | null
       commandArgumentHint?: string
       suggestionsEmptyMessage?: string
     }) => {
       suggestions: SuggestionItem[]
       selectedSuggestion: number
+      hoveredSuggestionId?: string | null
       commandArgumentHint?: string
       suggestionsEmptyMessage?: string
     },
@@ -198,6 +200,8 @@ type Props = {
   suggestionsState: {
     suggestions: SuggestionItem[]
     selectedSuggestion: number
+    /** The suggestion under the mouse pointer. */
+    hoveredSuggestionId?: string | null
     commandArgumentHint?: string
     suggestionsEmptyMessage?: string
   }
@@ -216,6 +220,10 @@ type UseTypeaheadResult = {
   suggestionsEmptyMessage?: string
   inlineGhostText?: InlineGhostText
   handleKeyDown: (e: KeyboardEvent) => void
+  /** Accepts the suggestion at this index, as a click does. */
+  selectSuggestion: (index: number) => void
+  setHoveredSuggestion: (id: string | null) => void
+  hoveredSuggestionId: string | null
 }
 
 /**
@@ -513,6 +521,7 @@ export function useTypeahead({
   suggestionsState: {
     suggestions,
     selectedSuggestion,
+    hoveredSuggestionId,
     commandArgumentHint,
     suggestionsEmptyMessage,
   },
@@ -528,6 +537,9 @@ export function useTypeahead({
     'alt+t',
   )
   const [suggestionType, setSuggestionType] = useState<SuggestionType>('none')
+  // Read by the accept handlers, which a hover alone does not rebuild
+  const hoveredSuggestionIdRef = useRef(hoveredSuggestionId)
+  hoveredSuggestionIdRef.current = hoveredSuggestionId ?? null
 
   // Compute max column width from ALL commands once (not filtered results)
   // This prevents layout shift when filtering
@@ -1432,7 +1444,18 @@ export function useTypeahead({
       debouncedFetchSlackChannels.cancel()
       debouncedFetchSlashTemplateSuggestions.cancel()
 
-      const index = selectedSuggestion === -1 ? 0 : selectedSuggestion
+      // The hovered suggestion comes before the keyboard selection
+      const hoveredIndex = hoveredSuggestionIdRef.current
+        ? suggestions.findIndex(
+            item => item.id === hoveredSuggestionIdRef.current,
+          )
+        : -1
+      const index =
+        hoveredIndex >= 0
+          ? hoveredIndex
+          : selectedSuggestion === -1
+            ? 0
+            : selectedSuggestion
       const suggestion = suggestions[index]
 
       if (suggestionType === 'command' && index < suggestions.length) {
@@ -1814,15 +1837,23 @@ export function useTypeahead({
     sessionEnvVars,
   ])
 
-  // Handle enter key press - apply and execute suggestions
-  const handleEnter = useCallback(() => {
-    if (selectedSuggestion < 0 || suggestions.length === 0) return
+  // Handle enter key press - apply and execute suggestions. A click passes the
+  // index of the suggestion it accepts
+  const handleEnter = useCallback((clickedIndex?: number) => {
+    const hoveredIndex = hoveredSuggestionIdRef.current
+      ? suggestions.findIndex(
+          item => item.id === hoveredSuggestionIdRef.current,
+        )
+      : -1
+    const index =
+      clickedIndex ?? (hoveredIndex >= 0 ? hoveredIndex : selectedSuggestion)
+    if (index < 0 || suggestions.length === 0) return
 
-    const suggestion = suggestions[selectedSuggestion]
+    const suggestion = suggestions[index]
 
     if (
       suggestionType === 'command' &&
-      selectedSuggestion < suggestions.length
+      index < suggestions.length
     ) {
       if (suggestion) {
         const result = applyCommandSuggestion(
@@ -1843,7 +1874,7 @@ export function useTypeahead({
       }
     } else if (
       suggestionType === 'custom-title' &&
-      selectedSuggestion < suggestions.length
+      index < suggestions.length
     ) {
       // Apply custom title and execute /resume command with sessionId
       if (suggestion) {
@@ -1857,9 +1888,8 @@ export function useTypeahead({
       }
     } else if (
       suggestionType === 'shell' &&
-      selectedSuggestion < suggestions.length
+      index < suggestions.length
     ) {
-      const suggestion = suggestions[selectedSuggestion]
       if (suggestion) {
         const metadata = suggestion.metadata as
           | { completionType: ShellCompletionType }
@@ -1878,7 +1908,7 @@ export function useTypeahead({
       }
     } else if (
       suggestionType === 'agent' &&
-      selectedSuggestion < suggestions.length &&
+      index < suggestions.length &&
       suggestion?.id?.startsWith('dm-')
     ) {
       applyTriggerSuggestion(
@@ -1894,7 +1924,7 @@ export function useTypeahead({
       clearSuggestions()
     } else if (
       suggestionType === 'slack-channel' &&
-      selectedSuggestion < suggestions.length
+      index < suggestions.length
     ) {
       if (suggestion) {
         applyTriggerSuggestion(
@@ -1911,7 +1941,7 @@ export function useTypeahead({
     } else if (
       emojiProvider &&
       suggestionType === 'emoji' &&
-      selectedSuggestion < suggestions.length
+      index < suggestions.length
     ) {
       if (suggestion) {
         applyTriggerSuggestion(
@@ -1926,7 +1956,7 @@ export function useTypeahead({
       }
     } else if (
       suggestionType === 'file' &&
-      selectedSuggestion < suggestions.length
+      index < suggestions.length
     ) {
       // Extract completion token directly when needed
       const completionInfo = extractCompletionToken(input, cursorOffset, true)
@@ -1968,15 +1998,32 @@ export function useTypeahead({
       }
     } else if (
       suggestionType === 'directory' &&
-      selectedSuggestion < suggestions.length
+      index < suggestions.length
     ) {
       if (suggestion) {
         // For a command argument (e.g., /add-dir), Enter submits the command
         // rather than applying the directory suggestion: clear the suggestions
-        // and submit the current input.
+        // and submit the current input. A click only completes the argument.
         if (directorySourceRef.current === 'command-arg') {
           debouncedFetchFileSuggestions.cancel()
           debouncedFetchSlashTemplateSuggestions.cancel()
+          if (clickedIndex !== undefined) {
+            const spaceIndex = input.indexOf(' ')
+            const commandPart = input.slice(0, spaceIndex + 1)
+            const isDir =
+              isPathMetadata(suggestion.metadata) &&
+              suggestion.metadata.type === 'directory'
+            const newInput = commandPart + suggestion.id + (isDir ? '/' : ' ')
+            onInputChange(newInput)
+            setCursorOffset(newInput.length)
+            if (isDir) {
+              // For directories, fetch new suggestions for the updated path
+              void updateSuggestions(newInput, newInput.length)
+            } else {
+              clearSuggestions()
+            }
+            return
+          }
           clearSuggestions()
           onSubmit(input, true)
           return
@@ -2057,6 +2104,7 @@ export function useTypeahead({
   const handleAutocompletePrevious = useCallback(() => {
     setSuggestionsState(prev => ({
       ...prev,
+      hoveredSuggestionId: null,
       selectedSuggestion:
         prev.selectedSuggestion <= 0
           ? suggestions.length - 1
@@ -2068,12 +2116,32 @@ export function useTypeahead({
   const handleAutocompleteNext = useCallback(() => {
     setSuggestionsState(prev => ({
       ...prev,
+      hoveredSuggestionId: null,
       selectedSuggestion:
         prev.selectedSuggestion >= suggestions.length - 1
           ? 0
           : prev.selectedSuggestion + 1,
     }))
   }, [suggestions.length, setSuggestionsState])
+
+  const setHoveredSuggestion = useCallback(
+    (id: string | null) => {
+      setSuggestionsState(prev =>
+        prev.hoveredSuggestionId === id
+          ? prev
+          : { ...prev, hoveredSuggestionId: id },
+      )
+    },
+    [setSuggestionsState],
+  )
+
+  // Stable across renders, for the memoized suggestion overlay
+  const handleEnterRef = useRef(handleEnter)
+  handleEnterRef.current = handleEnter
+  const selectSuggestion = useCallback(
+    (index: number) => handleEnterRef.current(index),
+    [],
+  )
 
   // Autocomplete context keybindings - only active when suggestions are visible
   const autocompleteHandlers = useMemo(
@@ -2209,5 +2277,8 @@ export function useTypeahead({
     suggestionsEmptyMessage,
     inlineGhostText: effectiveGhostText,
     handleKeyDown,
+    selectSuggestion,
+    setHoveredSuggestion,
+    hoveredSuggestionId: hoveredSuggestionId ?? null,
   }
 }

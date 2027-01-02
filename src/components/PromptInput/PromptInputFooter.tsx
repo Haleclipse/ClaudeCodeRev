@@ -54,6 +54,10 @@ type Props = {
   /** Shown in place of the suggestion list when it is empty */
   suggestionsEmptyMessage?: string
   maxColumnWidth?: number
+  /** Mouse handling of the fullscreen suggestion overlay */
+  hoveredSuggestionId?: string | null
+  onSelectSuggestion?: (index: number) => void
+  onHoverSuggestion?: (id: string | null) => void
   toolPermissionContext: ToolPermissionContext
   helpOpen: boolean
   suppressHint: boolean
@@ -93,6 +97,9 @@ function PromptInputFooter({
   selectedSuggestion,
   suggestionsEmptyMessage,
   maxColumnWidth,
+  hoveredSuggestionId,
+  onSelectSuggestion,
+  onHoverSuggestion,
   toolPermissionContext,
   helpOpen,
   suppressHint: suppressHintFromProps,
@@ -156,6 +163,9 @@ function PromptInputFooter({
             selectedSuggestion,
             maxColumnWidth,
             emptyMessage: suggestionsEmptyMessage,
+            hoveredId: hoveredSuggestionId,
+            onSelect: onSelectSuggestion,
+            onHoverChange: onHoverSuggestion,
           }
         : null,
     [
@@ -165,6 +175,9 @@ function PromptInputFooter({
       selectedSuggestion,
       maxColumnWidth,
       suggestionsEmptyMessage,
+      hoveredSuggestionId,
+      onSelectSuggestion,
+      onHoverSuggestion,
     ],
   )
   useSetPromptOverlay(overlayData)

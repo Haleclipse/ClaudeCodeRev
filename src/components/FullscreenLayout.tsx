@@ -866,6 +866,9 @@ function SuggestionsOverlay(): React.ReactNode {
         selectedSuggestion={data.selectedSuggestion}
         maxColumnWidth={data.maxColumnWidth}
         emptyMessage={data.emptyMessage}
+        hoveredId={data.hoveredId}
+        onSelect={data.onSelect}
+        onHoverChange={data.onHoverChange}
         overlay
         noPad
       />

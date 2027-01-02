@@ -845,6 +845,10 @@ function PromptInput({
     const next = footerItems[idx + delta]
     if (next) {
       selectFooterItem(next)
+      // Moving back (up or left) into the agent rows lands on the last one
+      if (next === 'tasks' && delta < 0 && coordinatorTaskCount > 0) {
+        setCoordinatorTaskIndex(coordinatorTaskCount - 1)
+      }
       return true
     }
     if (delta < 0 && exitAtStart) {
@@ -1411,10 +1415,12 @@ function PromptInput({
   const [suggestionsState, setSuggestionsStateRaw] = useState<{
     suggestions: SuggestionItem[]
     selectedSuggestion: number
+    hoveredSuggestionId?: string | null
     commandArgumentHint?: string
   }>({
     suggestions: [],
     selectedSuggestion: -1,
+    hoveredSuggestionId: null,
     commandArgumentHint: undefined,
   })
 
@@ -1634,6 +1640,9 @@ function PromptInput({
     inlineGhostText,
     maxColumnWidth,
     handleKeyDown: handleTypeaheadKeyDown,
+    selectSuggestion,
+    setHoveredSuggestion,
+    hoveredSuggestionId,
   } = useTypeahead({
     commands,
     onInputChange: trackAndSetInput,
@@ -2803,11 +2812,14 @@ function PromptInput({
   }
 
   function handleFooterDown() {
-    // ↓ scrolls within the coordinator task list, never leaves the pill
+    // ↓ scrolls within the coordinator task list, then moves on to the next
+    // footer item
     if (tasksSelected && coordinatorTaskCount > 0) {
       if (coordinatorTaskIndex < coordinatorTaskCount - 1) {
         setCoordinatorTaskIndex(prev => prev + 1)
+        return
       }
+      navigateFooter(1)
       return
     }
     if (tasksSelected && !isTeammateMode) {
@@ -3616,6 +3628,9 @@ function PromptInput({
         selectedSuggestion={selectedSuggestion}
         suggestionsEmptyMessage={suggestionsEmptyMessage}
         maxColumnWidth={maxColumnWidth}
+        hoveredSuggestionId={hoveredSuggestionId}
+        onSelectSuggestion={selectSuggestion}
+        onHoverSuggestion={setHoveredSuggestion}
         toolPermissionContext={displayToolPermissionContext}
         helpOpen={helpOpen}
         suppressHint={input.length > 0}
@@ -3641,6 +3656,7 @@ function PromptInput({
           isFullscreenEnvEnabled() ? handleOpenTasksDialog : undefined
         }
       />
+      {/* Gated; contents not visible. */}
       {null}
       {isFullscreenEnvEnabled() ? null : autoModeOptInDialog}
       {isFullscreenEnvEnabled() ? (
