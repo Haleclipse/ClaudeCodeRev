@@ -126,6 +126,7 @@ import { checkGitAvailable } from './gitAvailability.js'
 import {
   GIT_NO_PROMPT_ENV,
   GIT_SSH_BATCH_MODE_ARGS,
+  prefersHttpsForGitHub,
 } from './gitNonInteractive.js'
 import {
   getInMemoryInstalledPlugins,
