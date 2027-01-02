@@ -11,6 +11,11 @@ import { stripAnsi } from '../../ink/stripAnsi.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import {
+  logFeatureBad,
+  logFeatureOk,
+  logFeatureSad,
+} from '../../services/analytics/featureHealth.js'
+import {
   type ExtraUsage,
   fetchUtilization,
   type RateLimit,
@@ -206,6 +211,8 @@ function useRemoteSessionCost(isThinClient: boolean): string {
   return text
 }
 
+const USAGE_LOAD_FAILED = 'Failed to load usage data'
+
 /** The claude.ai plan limits, shown to subscribers. */
 function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
   const [utilization, setUtilization] = useState<Utilization | null>(
@@ -222,7 +229,13 @@ function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
     setNotice(null)
     try {
       const data = await fetchUtilization()
+      if (!data) {
+        logFeatureBad('usage_plan_limits', 'empty_response')
+        setError(USAGE_LOAD_FAILED)
+        return
+      }
       setUtilization(data)
+      logFeatureOk('usage_plan_limits')
     } catch (err) {
       if (isExpectedNetworkError(err)) {
         logForDebugging(`Failed to load usage data: ${errorMessage(err)}`, {
@@ -234,26 +247,32 @@ function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
       const axiosError = err as {
         response?: { status?: number; data?: unknown }
       }
-      const status = axiosError.response?.status
+      const isRateLimited = axiosError.response?.status === 429
       const cached = getCachedUtilization()
       if (cached) {
         setUtilization(prev => prev ?? cached)
         setNotice(
-          status === 429
+          isRateLimited
             ? 'Per-model breakdown unavailable (rate limited — try again in a moment)'
             : 'Could not refresh usage data',
         )
-      } else if (status === 429) {
+        logFeatureSad(
+          'usage_plan_limits',
+          isRateLimited ? 'rate_limited_seeded' : 'refresh_failed_seeded',
+        )
+      } else if (isRateLimited) {
         setError('Usage endpoint is rate limited. Please try again in a moment.')
+        logFeatureBad('usage_plan_limits', 'rate_limited')
       } else {
         const responseBody = axiosError.response?.data
           ? jsonStringify(axiosError.response.data)
           : undefined
         setError(
           responseBody
-            ? `Failed to load usage data: ${responseBody}`
-            : 'Failed to load usage data',
+            ? `${USAGE_LOAD_FAILED}: ${responseBody}`
+            : USAGE_LOAD_FAILED,
         )
+        logFeatureBad('usage_plan_limits', 'load_failed')
       }
     } finally {
       setIsLoading(false)
@@ -398,7 +417,7 @@ type ExtraUsageSectionProps = {
   maxWidth: number
 }
 
-const EXTRA_USAGE_SECTION_TITLE = 'Extra usage'
+const EXTRA_USAGE_SECTION_TITLE = 'Usage credits'
 
 function ExtraUsageSection({
   extraUsage,
