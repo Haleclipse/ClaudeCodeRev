@@ -150,6 +150,7 @@ import {
   COMMAND_NAME_TAG,
   LOCAL_COMMAND_CAVEAT_TAG,
   LOCAL_COMMAND_STDOUT_TAG,
+  TASK_NOTIFICATION_TAG,
 } from '../constants/xml.js'
 import { DiagnosticTrackingService } from '../services/diagnosticTracking.js'
 import {
@@ -336,14 +337,16 @@ export function buildClassifierUnavailableMessage(
 /**
  * Synthetic breadcrumbs rather than user prose: slash-command output,
  * prompt-skill expansions (/commit → <command-message>), local-command headers
- * (/help → <command-name>), and bash-mode (!cmd → <bash-input>).
+ * (/help → <command-name>), bash-mode (!cmd → <bash-input>) and task
+ * notifications (→ <task-notification>).
  */
 export function isCommandBreadcrumbText(text: string): boolean {
   return (
     text.startsWith(`<${LOCAL_COMMAND_STDOUT_TAG}>`) ||
     text.startsWith(`<${COMMAND_MESSAGE_TAG}>`) ||
     text.startsWith(`<${COMMAND_NAME_TAG}>`) ||
-    text.startsWith(`<${BASH_INPUT_TAG}>`)
+    text.startsWith(`<${BASH_INPUT_TAG}>`) ||
+    text.startsWith(`<${TASK_NOTIFICATION_TAG}>`)
   )
 }
 
