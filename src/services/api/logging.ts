@@ -43,7 +43,6 @@ import {
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
 import { normalizeQuerySourceForTelemetry } from '../analytics/querySourceCategory.js'
 import { EMPTY_USAGE } from './emptyUsage.js'
-import type { ConnectionSummary } from './connectionStatus.js'
 import { classifyAPIError } from './errors.js'
 import { extractConnectionErrorDetails } from './errorUtils.js'
 
@@ -259,7 +258,6 @@ export function logAPIError({
   llmSpan,
   fastMode,
   previousRequestId,
-  connectionSummary,
   effort,
   attribution,
   promptTooLongIsHandled,
@@ -284,8 +282,6 @@ export function logAPIError({
   llmSpan?: Span
   fastMode?: boolean
   previousRequestId?: string | null
-  /** Time the query has spent in each connection phase */
-  connectionSummary?: ConnectionSummary
   effort?: EffortLevel
   /** Agent, skill and plugin of the request, redacted before it is logged */
   attribution?: MessageAttribution
@@ -329,7 +325,13 @@ export function logAPIError({
   }
 
   if (!isHandledPromptTooLong) {
-    logError(error as Error)
+    if (errorType === 'connection_error' || errorType === 'server_overload') {
+      logForDebugging(`API ${errorType} after retries: ${errStr}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error as Error)
+    }
     logEvent('tengu_api_error', {
       model: model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       error: errStr as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -386,7 +388,6 @@ export function logAPIError({
         previousRequestId:
           previousRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       }),
-      ...(connectionSummary && connectionSummary),
       ...(attribution && getAnalyticsAttribution(querySource, attribution)),
       ...getAnthropicEnvMetadata(),
     })
@@ -473,7 +474,6 @@ function logAPISuccess({
   fastMode,
   previousRequestId,
   betas,
-  connectionSummary,
   attribution,
 }: {
   model: string
@@ -505,7 +505,6 @@ function logAPISuccess({
   fastMode?: boolean
   previousRequestId?: string | null
   betas?: string[]
-  connectionSummary?: ConnectionSummary
   attribution?: MessageAttribution
 }): void {
   const isNonInteractiveSession = getIsNonInteractiveSession()
@@ -633,7 +632,6 @@ function logAPISuccess({
         previousRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
     ...(isPostCompaction && { isPostCompaction }),
-    ...(connectionSummary && connectionSummary),
     ...(attribution && getAnalyticsAttribution(querySource, attribution)),
     ...getAnthropicEnvMetadata(),
     timeSinceLastApiCallMs,
@@ -671,7 +669,6 @@ export function logAPISuccessAndDuration({
   fastMode,
   previousRequestId,
   betas,
-  connectionSummary,
   effort,
   attribution,
 }: {
@@ -711,7 +708,6 @@ export function logAPISuccessAndDuration({
   /** Request ID from the previous API call in this session */
   previousRequestId?: string | null
   betas?: string[]
-  connectionSummary?: ConnectionSummary
   effort?: EffortLevel
   attribution?: MessageAttribution
 }): void {
@@ -814,7 +810,6 @@ export function logAPISuccessAndDuration({
     fastMode,
     previousRequestId,
     betas,
-    connectionSummary,
     attribution,
   })
   // Log API request event for OTLP

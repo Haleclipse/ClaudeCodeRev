@@ -27,7 +27,6 @@ import {
   hasPendingLoopWakeup,
 } from '../utils/loopWakeup.js'
 import type { Screen } from '../screens/REPL.js'
-import type { ConnectionSummary } from '../services/api/connectionStatus.js'
 import { exitTeammateView } from '../state/teammateViewHelpers.js'
 import {
   killAllRunningAgentTasks,
@@ -66,8 +65,6 @@ type CancelRequestHandlerProps = {
   isVimEditing?: boolean
   inputMode?: PromptInputMode
   isInputEmpty?: boolean
-  /** API connection timings of the current query, added to tengu_cancel. */
-  getConnectionSummary?: () => ConnectionSummary | undefined
   /** Message id of the response streaming now, added to tengu_cancel. */
   getInFlightMessageId?: () => string | undefined
 }
@@ -90,7 +87,6 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     isVimEditing,
     inputMode,
     isInputEmpty,
-    getConnectionSummary,
     getInFlightMessageId,
   } = props
   const store = useAppStateStore()
@@ -122,7 +118,6 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
         message_id:
           messageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       }),
-      ...(getConnectionSummary?.() ?? {}),
     }
 
     // Any cancel also drops the pending /loop wakeups.
@@ -157,7 +152,6 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     isExternalLoading,
     popCommandFromQueue,
     onCancel,
-    getConnectionSummary,
     getInFlightMessageId,
     effortValue,
   ])
@@ -299,7 +293,6 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
           effort_level:
             effortLevel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         }),
-        ...(getConnectionSummary?.() ?? {}),
       })
       clearCommandQueue()
       killAllAgentsAndNotify()
@@ -323,7 +316,6 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     addNotification,
     removeNotification,
     killAllAgentsAndNotify,
-    getConnectionSummary,
     effortValue,
   ])
 

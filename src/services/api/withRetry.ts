@@ -31,7 +31,7 @@ import {
   shouldUseWIFAuth,
 } from '../../utils/auth.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
-import { errorMessage, toError } from '../../utils/errors.js'
+import { errorMessage } from '../../utils/errors.js'
 import {
   type CooldownReason,
   handleFastModeOverageRejection,
@@ -187,13 +187,6 @@ interface RetryOptions {
    * retries once per distinct tag without counting the attempt.
    */
   onError?: (error: unknown) => string | void | Promise<string | void>
-  /** Called before each backoff wait */
-  onRetry?: (retry: {
-    retryInMs: number
-    attempt: number
-    maxRetries: number
-    error: Error
-  }) => void
 }
 
 export class CannotRetryError extends Error {
@@ -626,12 +619,6 @@ export async function* withRetry<T>(
         status: (error as APIError).status,
         provider: getAPIProviderForStatsig(),
         attempt_duration_ms: Date.now() - attemptStartTime,
-      })
-      options.onRetry?.({
-        retryInMs: delayMs,
-        attempt: reportedAttempt,
-        maxRetries,
-        error: toError(error),
       })
 
       if (persistent) {

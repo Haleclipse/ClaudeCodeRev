@@ -76,7 +76,7 @@ import {
   resolveAppliedEffort,
 } from '../../utils/effort.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
-import { errorMessage, toError } from '../../utils/errors.js'
+import { errorMessage } from '../../utils/errors.js'
 import { computeFingerprintFromMessages } from '../../utils/fingerprint.js'
 import { captureAPIRequest, logError } from '../../utils/log.js'
 import {
@@ -256,7 +256,6 @@ import {
   getStreamIdleTimeoutMs,
   StreamIdleTimeoutError,
 } from './client.js'
-import type { ApiConnectionStatus } from './connectionStatus.js'
 import {
   API_ERROR_MESSAGE_PREFIX,
   CUSTOM_OFF_SWITCH_MESSAGE,
@@ -793,8 +792,6 @@ export type Options = {
   spawnedBySkill?: string
   /** Skill active in this turn, for usage attribution */
   activeSkill?: string
-  /** Connection phase tracker of the REPL query, when there is one */
-  connection?: ApiConnectionStatus
   /** `client_platform` of the user message being answered, for analytics */
   messageClientPlatform?: string
   agents: AgentDefinition[]
@@ -2183,7 +2180,6 @@ async function* queryModel(
           if (!options.agentId) {
             headlessProfilerCheckpoint('api_request_sent')
           }
-          options.connection?.push({ type: 'sending' })
 
           clearSlowFirstByteTimer()
           const slowFirstByteMs =
@@ -2406,9 +2402,6 @@ async function* queryModel(
             }
             return
           },
-          onRetry: options.connection
-            ? retry => options.connection?.push({ type: 'retrying', ...retry })
-            : undefined,
         },
       )
 
@@ -2611,14 +2604,6 @@ async function* queryModel(
             }
             endQueryProfile()
             isFirstChunk = false
-          }
-
-          if (options.connection) {
-            let bytes = 0
-            try {
-              bytes = jsonStringify(part).length
-            } catch {}
-            options.connection.push({ type: 'receiving', bytes })
           }
 
           switch (part.type) {
@@ -3257,13 +3242,6 @@ async function* queryModel(
             request_id: (streamRequestId ??
               'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           })
-          options.connection?.push({
-            type: 'retrying',
-            retryInMs: 100 * staleConnectionRetries,
-            attempt: staleConnectionRetries,
-            maxRetries: MAX_STALE_CONNECTION_RETRIES,
-            error: toError(streamingError),
-          })
           releaseStreamResources()
           streamRequestId = null
           await sleep(100 * staleConnectionRetries, signal)
@@ -3604,7 +3582,6 @@ async function* queryModel(
           llmSpan,
           fastMode: isFastModeRequest,
           previousRequestId,
-          connectionSummary: options.connection?.summary(),
           effort: effortLevel,
           attribution: getMessageAttributionSafe(
             options.querySource,
@@ -3672,7 +3649,6 @@ async function* queryModel(
         llmSpan,
         fastMode: isFastModeRequest,
         previousRequestId,
-        connectionSummary: options.connection?.summary(),
         effort: effortLevel,
         attribution: getMessageAttributionSafe(
           options.querySource,
@@ -3682,7 +3658,6 @@ async function* queryModel(
         promptTooLongIsHandled: options.promptTooLongIsHandled,
       })
 
-      options.connection?.push({ type: 'failed', error: toError(error) })
       yield getAssistantMessageFromErrorWithStatus(error, errorModel, {
         messages,
         messagesForAPI,
@@ -3739,7 +3714,6 @@ async function* queryModel(
     setLastMainRequestId(streamRequestId)
   }
 
-  options.connection?.push({ type: 'completed' })
   if (cacheDiagnosisHeaderLatched && cacheMissReason) {
     logCacheDiagnosis(cacheMissReason, {
       requestId: streamRequestId,
@@ -3789,7 +3763,6 @@ async function* queryModel(
       fastMode: isFastModeRequest,
       previousRequestId,
       betas: lastRequestBetas,
-      connectionSummary: options.connection?.summary(),
       effort: effortLevel,
       attribution: getMessageAttributionSafe(
         options.querySource,
