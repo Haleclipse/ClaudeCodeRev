@@ -834,6 +834,8 @@ export async function* runAgent({
     autoCompactWindow: toolUseContext.options.autoCompactWindow,
     fastMode: toolUseContext.options.fastMode,
     cacheBreakerPhrase: toolUseContext.options.cacheBreakerPhrase,
+    activeGoal: toolUseContext.options.activeGoal,
+    ultraplanSessionUrl: toolUseContext.options.ultraplanSessionUrl,
     // Fork children (useExactTools path) need querySource on context.options
     // for the recursive-fork guard at AgentTool.tsx call() — it checks
     // options.querySource === 'agent:builtin:fork'. This survives autocompact

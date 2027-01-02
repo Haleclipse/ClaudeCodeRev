@@ -13,7 +13,7 @@ import {
 export const call: LocalCommandCall = async (args, context) => {
   const condition = args.trim()
   if (condition === '') {
-    const goal = context.getAppState().activeGoal
+    const goal = context.options.activeGoal
     if (!goal) {
       return {
         type: 'text',

@@ -3618,6 +3618,8 @@ export function REPL({
           autoCompactWindow: s.autoCompactWindow,
           fastMode: s.fastMode,
           cacheBreakerPhrase: s.cacheBreakerPhrase,
+          activeGoal: s.activeGoal,
+          ultraplanSessionUrl: s.ultraplanSessionUrl,
         },
         getAppState: () => store.getState(),
         setAppState,

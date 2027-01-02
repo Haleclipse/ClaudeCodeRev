@@ -509,7 +509,7 @@ async function processUserInputBase(
     inputString !== null &&
     !effectiveSkipSlash &&
     !inputString.startsWith('/') &&
-    !context.getAppState().ultraplanSessionUrl &&
+    !context.options.ultraplanSessionUrl &&
     !context.getAppState().ultraplanLaunching &&
     hasUltraplanKeyword(preExpansionInput ?? inputString)
   ) {

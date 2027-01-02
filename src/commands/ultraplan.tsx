@@ -716,8 +716,8 @@ const call: LocalJSXCommandCall = async (onDone, context, args) => {
   // Guard matches launchUltraplan's own check — showing the dialog when a
   // session is already active or launching would waste the user's click and set
   // hasSeenUltraplanTerms before the launch fails.
-  const { ultraplanSessionUrl: active, ultraplanLaunching } =
-    context.getAppState()
+  const active = context.options.ultraplanSessionUrl
+  const { ultraplanLaunching } = context.getAppState()
   if (active || ultraplanLaunching) {
     logEvent('tengu_ultraplan_create_failed', {
       reason: (active

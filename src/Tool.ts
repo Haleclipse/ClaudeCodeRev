@@ -237,6 +237,10 @@ export type ToolUseContext = {
     fastMode?: AppState['fastMode']
     /** The app state's cacheBreakerPhrase when the context was built */
     cacheBreakerPhrase?: AppState['cacheBreakerPhrase']
+    /** The app state's activeGoal when the context was built */
+    activeGoal?: AppState['activeGoal']
+    /** The app state's ultraplanSessionUrl when the context was built */
+    ultraplanSessionUrl?: AppState['ultraplanSessionUrl']
   }
   abortController: AbortController
   /** The command queue this context reads queued commands from */
