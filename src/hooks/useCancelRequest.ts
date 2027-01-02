@@ -4,6 +4,7 @@
  * Must be rendered inside KeybindingSetup to have access to the keybinding context.
  * This component renders nothing - it just registers the cancel keybinding handler.
  */
+import { feature } from 'bun:bundle'
 import { useCallback, useRef, useState } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
@@ -125,7 +126,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     }
 
     // Any cancel also drops the pending /loop wakeups.
-    if (cancelAllPendingLoopSessionCrons() > 0) {
+    if (feature('LOOP_DYNAMIC') && cancelAllPendingLoopSessionCrons() > 0) {
       setCancelledWakeupRuns(runs => runs + 1)
     }
 
