@@ -1,4 +1,5 @@
 import type { ZodIssueCode } from 'zod/v4'
+import { textBefore } from '../stringUtils.js'
 
 // v4 ZodIssueCode is a value, not a type - use typeof to get the type
 type ZodIssueCodeType = (typeof ZodIssueCode)[keyof typeof ZodIssueCode]
@@ -76,7 +77,18 @@ const TIP_MATCHERS: TipMatcher[] = [
     tip: {
       suggestion:
         'Not a recognized hook event. Common events: PreToolUse, PostToolUse, UserPromptSubmit, SessionStart, SessionEnd, Stop. Check spelling and capitalization.',
-      docLink: 'https://code.claude.com/docs/en/hooks',
+      docLink: `${DOCUMENTATION_BASE}/hooks`,
+    },
+  },
+  {
+    matches: (ctx): boolean =>
+      /\.hooks\.\d+\.command$/.test(ctx.path) &&
+      ctx.code === 'invalid_type' &&
+      ctx.received === 'undefined',
+    tip: {
+      suggestion:
+        'Command hooks require `command`. For exec form (no shell), set `command` to the executable and `args` to its arguments: {"type": "command", "command": "echo", "args": ["hi"]}. For shell form, set `command` to the full shell string: {"type": "command", "command": "echo hi"}.',
+      docLink: `${DOCUMENTATION_BASE}/hooks#exec-form-and-shell-form`,
     },
   },
   {
@@ -161,10 +173,7 @@ export function getValidationTip(context: TipContext): ValidationTip | null {
 
   // Add documentation link based on path prefix
   if (!tip.docLink && context.path) {
-    const pathPrefix = context.path.split('.')[0]
-    if (pathPrefix) {
-      tip.docLink = PATH_DOC_LINKS[pathPrefix]
-    }
+    tip.docLink = PATH_DOC_LINKS[textBefore(context.path, '.')]
   }
 
   return tip
