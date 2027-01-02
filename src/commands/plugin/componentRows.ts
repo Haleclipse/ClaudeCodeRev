@@ -10,14 +10,13 @@ export function componentRows(inventory: {
   mcpServers?: string[]
   lspServers?: string[]
 }): [string, string[]][] {
-  return (
-    [
-      ['Commands', inventory.commands.map(c => c.name)],
-      ['Agents', inventory.agents.map(a => a.name)],
-      ['Skills', inventory.skills.map(s => s.name)],
-      ['Hooks', inventory.hooks ?? []],
-      ['MCP Servers', inventory.mcpServers ?? []],
-      ['LSP Servers', inventory.lspServers ?? []],
-    ] as [string, string[]][]
-  ).filter(([, names]) => names.length > 0)
+  const rows: [string, string[]][] = [
+    ['Commands', inventory.commands.map(c => c.name)],
+    ['Agents', inventory.agents.map(a => a.name)],
+    ['Skills', inventory.skills.map(s => s.name)],
+    ['Hooks', inventory.hooks ?? []],
+    ['MCP Servers', inventory.mcpServers ?? []],
+    ['LSP Servers', inventory.lspServers ?? []],
+  ]
+  return rows.filter(([, names]) => names.length > 0)
 }

@@ -215,16 +215,15 @@ function EntryComponentSummary({
 }: {
   entry: PluginMarketplaceEntry
 }): React.ReactNode {
-  const rows = (
-    [
-      ['Commands', componentNames(entry.commands)],
-      ['Agents', componentNames(entry.agents)],
-      ['Skills', componentNames(entry.skills)],
-      ['Hooks', componentNames(entry.hooks)],
-      ['MCP Servers', componentNames(entry.mcpServers)],
-      ['LSP Servers', componentNames(entry.lspServers)],
-    ] as [string, string[]][]
-  ).filter(([, names]) => names.length > 0)
+  const declared: [string, string[]][] = [
+    ['Commands', componentNames(entry.commands)],
+    ['Agents', componentNames(entry.agents)],
+    ['Skills', componentNames(entry.skills)],
+    ['Hooks', componentNames(entry.hooks)],
+    ['MCP Servers', componentNames(entry.mcpServers)],
+    ['LSP Servers', componentNames(entry.lspServers)],
+  ]
+  const rows = declared.filter(([, names]) => names.length > 0)
   if (rows.length === 0) {
     return (
       <Text dimColor>
