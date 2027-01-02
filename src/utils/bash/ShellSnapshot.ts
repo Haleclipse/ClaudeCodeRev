@@ -338,7 +338,7 @@ async function getClaudeCodeSnapshotContent(
 
   let content = ''
 
-  // Check if rg is available, if not create an alias/function to bundled ripgrep
+  // Check if rg is available, if not create an alias/function to the configured ripgrep
   // We use a subshell to unalias rg before checking, so that user aliases like
   // `alias rg='rg --smart-case'` don't shadow the real binary check. The subshell
   // ensures we don't modify the user's aliases in the parent shell.
