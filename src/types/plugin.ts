@@ -192,13 +192,6 @@ export type PluginError =
       validationError: string
     }
   | {
-      type: 'mcp-server-suppressed-duplicate'
-      source: string
-      plugin: string
-      serverName: string
-      duplicateOf: string
-    }
-  | {
       type: 'lsp-config-invalid'
       source: string
       plugin: string
@@ -337,6 +330,15 @@ export type PluginError =
  */
 export type PluginWarning =
   | {
+      // A plugin's MCP server skipped for having the same command or URL as one
+      // already configured
+      type: 'mcp-server-suppressed-duplicate'
+      source: string
+      plugin: string
+      serverName: string
+      duplicateOf: string
+    }
+  | {
       type: 'folder-shadowed-by-manifest'
       source: string
       plugin: string
@@ -429,12 +431,6 @@ export function getPluginErrorMessage(error: PluginError): string {
       return `Marketplace ${error.marketplace} failed to load: ${error.reason}`
     case 'mcp-config-invalid':
       return `MCP server ${error.serverName} invalid: ${error.validationError}`
-    case 'mcp-server-suppressed-duplicate': {
-      const dup = error.duplicateOf.startsWith('plugin:')
-        ? `server provided by plugin "${error.duplicateOf.split(':')[1] ?? '?'}"`
-        : `already-configured "${error.duplicateOf}"`
-      return `MCP server "${error.serverName}" skipped — same command/URL as ${dup}`
-    }
     case 'hook-load-failed':
       return `Hook load failed: ${error.reason}`
     case 'component-load-failed':
@@ -495,6 +491,12 @@ export function getPluginWarningMessage(warning: PluginWarning): string {
       const fields = formatManifestFields(warning.manifestFields)
       return `Default ${warning.component}/ folder is ignored because the manifest sets ${fields}`
     }
+    case 'mcp-server-suppressed-duplicate': {
+      const dup = warning.duplicateOf.startsWith('plugin:')
+        ? `server provided by plugin "${warning.duplicateOf.split(':')[1] ?? '?'}"`
+        : `already-configured "${warning.duplicateOf}"`
+      return `MCP server "${warning.serverName}" skipped — same command/URL as ${dup}`
+    }
     case 'project-scope-suppressed-untrusted':
     case 'project-scope-server-stripped':
       return warning.warning
@@ -533,6 +535,17 @@ export function getPluginWarningGuidance(warning: PluginWarning): string {
       return warning.reason === 'invalid'
         ? 'Wikilink names may use letters, digits, dash, underscore — rename the link'
         : `Create one of: ${warning.tried.join(' or ')}, or fix the link spelling`
+    case 'mcp-server-suppressed-duplicate': {
+      // duplicateOf is "plugin:name:srv" when another plugin won dedup —
+      // users can't remove plugin-provided servers from their MCP config,
+      // so point them at the winning plugin instead.
+      if (warning.duplicateOf.startsWith('plugin:')) {
+        const winningPlugin =
+          warning.duplicateOf.split(':')[1] ?? 'the other plugin'
+        return `Disable plugin "${winningPlugin}" if you want this plugin's version instead`
+      }
+      return `Remove "${warning.duplicateOf}" from your MCP config if you want the plugin's version instead`
+    }
   }
 }
 

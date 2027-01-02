@@ -175,6 +175,19 @@ export function useManagePlugins({
           return !newErrorKeys.has(key)
         })
         const mergedErrors = [...filteredExisting, ...errors]
+        // Warnings recorded for plugin components by other systems stay
+        const existingPluginWarnings = prevState.plugins.warnings.filter(w =>
+          w.source.startsWith('plugin:'),
+        )
+        const newWarningKeys = new Set(
+          warnings.map(w => `${w.type}:${w.source}`),
+        )
+        const mergedWarnings = [
+          ...existingPluginWarnings.filter(
+            w => !newWarningKeys.has(`${w.type}:${w.source}`),
+          ),
+          ...warnings,
+        ]
 
         return {
           ...prevState,
@@ -184,7 +197,7 @@ export function useManagePlugins({
             disabled,
             commands,
             errors: mergedErrors,
-            warnings,
+            warnings: mergedWarnings,
           },
         }
       })

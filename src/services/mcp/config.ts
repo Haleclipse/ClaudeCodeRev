@@ -5,7 +5,7 @@ import memoize from 'lodash-es/memoize.js'
 import { dirname, join, parse } from 'path'
 import { z } from 'zod/v4'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
-import type { PluginError } from '../../types/plugin.js'
+import type { PluginError, PluginWarning } from '../../types/plugin.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
 import { uniq } from '../../utils/array.js'
 import { isClaudeInChromeMCPServer } from '../../utils/claudeInChrome/common.js'
@@ -1156,6 +1156,7 @@ export async function getClaudeCodeMcpConfigs(
 ): Promise<{
   servers: Record<string, ScopedMcpServerConfig>
   errors: PluginError[]
+  warnings: PluginWarning[]
 }> {
   const { servers: enterpriseServers } = getMcpConfigsByScope('enterprise')
 
@@ -1172,7 +1173,7 @@ export async function getClaudeCodeMcpConfigs(
       filtered[name] = serverConfig
     }
 
-    return { servers: filtered, errors: [] }
+    return { servers: filtered, errors: [], warnings: [] }
   }
 
   // Load other scopes — unless the managed policy locks MCP to plugin-only.
@@ -1198,6 +1199,7 @@ export async function getClaudeCodeMcpConfigs(
 
   // Collect MCP-specific errors during server loading
   const mcpErrors: PluginError[] = []
+  const mcpWarnings: PluginWarning[] = []
 
   // Log any plugin loading errors - NEVER silently fail in production
   if (pluginResult.errors.length > 0) {
@@ -1291,13 +1293,12 @@ export async function getClaudeCodeMcpConfigs(
     enabledManualServers,
   )
   Object.assign(dedupedPluginServers, disabledPluginServers)
-  // Surface suppressions in /plugin UI. Pushed AFTER the error-logging loop above
-  // so these aren't logged as errors — they're informational.
+  // Surface suppressions in /plugin UI. They are warnings, not plugin errors.
   for (const { name, duplicateOf } of suppressed) {
     // name is "plugin:${pluginName}:${serverName}" from addPluginScopeToServers
     const parts = name.split(':')
     if (parts[0] !== 'plugin' || parts.length < 3) continue
-    mcpErrors.push({
+    mcpWarnings.push({
       type: 'mcp-server-suppressed-duplicate',
       source: name,
       plugin: parts[1]!,
@@ -1325,7 +1326,7 @@ export async function getClaudeCodeMcpConfigs(
     filtered[name] = serverConfig as ScopedMcpServerConfig
   }
 
-  return { servers: filtered, errors: mcpErrors }
+  return { servers: filtered, errors: mcpErrors, warnings: mcpWarnings }
 }
 
 /**
@@ -1336,6 +1337,7 @@ export async function getClaudeCodeMcpConfigs(
 export async function getAllMcpConfigs(): Promise<{
   servers: Record<string, ScopedMcpServerConfig>
   errors: PluginError[]
+  warnings: PluginWarning[]
 }> {
   // In enterprise mode, don't load claude.ai servers (enterprise has exclusive control)
   if (doesEnterpriseMcpConfigExist()) {
@@ -1345,8 +1347,11 @@ export async function getAllMcpConfigs(): Promise<{
   // Kick off the claude.ai fetch before getClaudeCodeMcpConfigs so it overlaps
   // with loadAllPluginsCacheOnly() inside. Memoized — the awaited call below is a cache hit.
   const claudeaiPromise = fetchClaudeAIMcpConfigsIfEligible()
-  const { servers: claudeCodeServers, errors } =
-    await getClaudeCodeMcpConfigs()
+  const {
+    servers: claudeCodeServers,
+    errors,
+    warnings,
+  } = await getClaudeCodeMcpConfigs()
   const { allowed: claudeaiMcpServers } = filterMcpServersByPolicy(
     await claudeaiPromise,
   )
@@ -1362,7 +1367,7 @@ export async function getAllMcpConfigs(): Promise<{
   // Merge with claude.ai having lowest precedence
   const servers = Object.assign({}, dedupedClaudeAi, claudeCodeServers)
 
-  return { servers, errors }
+  return { servers, errors, warnings }
 }
 
 /** The schema of a single server entry, by its `type`. */
@@ -1402,13 +1407,24 @@ export function parseMcpConfig(params: {
     .object({ mcpServers: z.record(z.string(), z.unknown()) })
     .safeParse(configObject)
   if (!schemaResult.success) {
+    // A top-level "servers" key (the VS Code spelling) gets its own message
+    const hasServersKey =
+      configObject !== null &&
+      typeof configObject === 'object' &&
+      'servers' in configObject &&
+      !('mcpServers' in configObject)
     return {
       config: null,
       errors: schemaResult.error.issues.map(
         (issue): ValidationError => ({
           ...(filePath && { file: filePath }),
           path: issue.path.join('.'),
-          message: issue.message,
+          message: hasServersKey
+            ? 'Missing "mcpServers" — found "servers" instead. Claude Code reads MCP servers from the "mcpServers" key.'
+            : issue.message,
+          ...(hasServersKey && {
+            suggestion: `Rename the top-level "servers" key to "mcpServers" in ${filePath ?? 'your MCP config'}.`,
+          }),
           mcpErrorMetadata: {
             scope,
             severity: 'fatal',

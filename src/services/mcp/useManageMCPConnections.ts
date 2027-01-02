@@ -59,7 +59,7 @@ import {
   type SuppressedClaudeAiConnector,
 } from 'src/services/mcp/config.js'
 import type { AppState } from 'src/state/AppStateStore.js'
-import type { PluginError } from 'src/types/plugin.js'
+import type { PluginError, PluginWarning } from 'src/types/plugin.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import {
   clearInputsForServer,
@@ -111,7 +111,7 @@ const MAX_INITIAL_CONNECT_RETRIES = 3
 /**
  * Create a unique key for a plugin error to enable deduplication
  */
-function getErrorKey(error: PluginError): string {
+function getErrorKey(error: PluginError | PluginWarning): string {
   const plugin = 'plugin' in error ? error.plugin : 'no-plugin'
   return `${error.type}:${error.source}:${plugin}`
 }
@@ -145,6 +145,38 @@ function addErrorsToAppState(
       plugins: {
         ...prevState.plugins,
         errors: [...prevState.plugins.errors, ...uniqueNewErrors],
+      },
+    }
+  })
+}
+
+/**
+ * Add warnings to AppState, skipping ones already there
+ */
+function addWarningsToAppState(
+  setAppState: (updater: (prev: AppState) => AppState) => void,
+  newWarnings: PluginWarning[],
+): void {
+  if (newWarnings.length === 0) return
+
+  setAppState(prevState => {
+    const existingKeys = new Set(
+      prevState.plugins.warnings.map(w => getErrorKey(w)),
+    )
+
+    const uniqueNewWarnings = newWarnings.filter(
+      warning => !existingKeys.has(getErrorKey(warning)),
+    )
+
+    if (uniqueNewWarnings.length === 0) {
+      return prevState
+    }
+
+    return {
+      ...prevState,
+      plugins: {
+        ...prevState.plugins,
+        warnings: [...prevState.plugins.warnings, ...uniqueNewWarnings],
       },
     }
   })
@@ -918,13 +950,18 @@ export function useManageMCPConnections(
   const sessionId = getSessionId()
   useEffect(() => {
     async function initializeServersAsPending() {
-      const { servers: existingConfigs, errors: mcpErrors } = isStrictMcpConfig
-        ? { servers: {}, errors: [] }
+      const {
+        servers: existingConfigs,
+        errors: mcpErrors,
+        warnings: mcpWarnings,
+      } = isStrictMcpConfig
+        ? { servers: {}, errors: [], warnings: [] }
         : await getClaudeCodeMcpConfigs(dynamicMcpConfig)
       const configs = { ...existingConfigs, ...dynamicMcpConfig }
 
       // Add MCP errors to plugin errors for UI visibility (deduplicated)
       addErrorsToAppState(setAppState, mcpErrors)
+      addWarningsToAppState(setAppState, mcpWarnings)
 
       setAppState(prevState => {
         // Disconnect MCP servers that are stale: plugin servers removed from
@@ -1031,14 +1068,18 @@ export function useManageMCPConnections(
       // Phase 1: Load Claude Code configs. Plugin MCP servers that duplicate a
       // --mcp-config entry are suppressed here. They are not deduped against
       // claude.ai connectors.
-      const { servers: claudeCodeConfigs, errors: mcpErrors } =
-        isStrictMcpConfig
-          ? { servers: {}, errors: [] }
-          : await getClaudeCodeMcpConfigs(dynamicMcpConfig)
+      const {
+        servers: claudeCodeConfigs,
+        errors: mcpErrors,
+        warnings: mcpWarnings,
+      } = isStrictMcpConfig
+        ? { servers: {}, errors: [], warnings: [] }
+        : await getClaudeCodeMcpConfigs(dynamicMcpConfig)
       if (cancelled) return
 
       // Add MCP errors to plugin errors for UI visibility (deduplicated)
       addErrorsToAppState(setAppState, mcpErrors)
+      addWarningsToAppState(setAppState, mcpWarnings)
 
       const configs = { ...claudeCodeConfigs, ...dynamicMcpConfig }
 

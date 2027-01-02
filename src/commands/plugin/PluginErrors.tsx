@@ -24,12 +24,6 @@ export function formatErrorMessage(error: PluginError): string {
       return `Failed to load marketplace "${error.marketplace}": ${error.reason}`
     case 'mcp-config-invalid':
       return `Invalid MCP server config for "${error.serverName}": ${error.validationError}`
-    case 'mcp-server-suppressed-duplicate': {
-      const dup = error.duplicateOf.startsWith('plugin:')
-        ? `server provided by plugin "${error.duplicateOf.split(':')[1] ?? '?'}"`
-        : `already-configured "${error.duplicateOf}"`
-      return `MCP server "${error.serverName}" skipped — same command/URL as ${dup}`
-    }
     case 'hook-load-failed':
       return `Failed to load hooks from ${error.hookPath}: ${error.reason}`
     case 'component-load-failed':
@@ -106,17 +100,6 @@ export function getErrorGuidance(error: PluginError): string | null {
         : 'Add the marketplace first using /plugin marketplace add'
     case 'mcp-config-invalid':
       return 'Check MCP server configuration in .mcp.json or manifest'
-    case 'mcp-server-suppressed-duplicate': {
-      // duplicateOf is "plugin:name:srv" when another plugin won dedup —
-      // users can't remove plugin-provided servers from their MCP config,
-      // so point them at the winning plugin instead.
-      if (error.duplicateOf.startsWith('plugin:')) {
-        const winningPlugin =
-          error.duplicateOf.split(':')[1] ?? 'the other plugin'
-        return `Disable plugin "${winningPlugin}" if you want this plugin's version instead`
-      }
-      return `Remove "${error.duplicateOf}" from your MCP config if you want the plugin's version instead`
-    }
     case 'hook-load-failed':
       return 'Check hooks.json file syntax and structure'
     case 'component-load-failed':

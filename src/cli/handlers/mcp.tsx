@@ -7,6 +7,7 @@ import { stat } from 'fs/promises'
 import pMap from 'p-map'
 import { cwd } from 'process'
 import React, { Suspense, use } from 'react'
+import { McpParsingWarnings } from '../../components/mcp/McpParsingWarnings.js'
 import { MCPServerDesktopImportDialog } from '../../components/MCPServerDesktopImportDialog.js'
 import type { Root } from '../../ink.js'
 import { Box, render, Text } from '../../ink.js'
@@ -279,12 +280,17 @@ export async function mcpListHandler(root: Root): Promise<void> {
   logEvent('tengu_mcp_list', {})
   const { servers: configs } = await getAllMcpConfigs()
   logFeatureOk('cli_mcp_list')
+  // Problems in the config files are listed below the servers
+  const parsingWarnings = <McpParsingWarnings />
   if (Object.keys(configs).length === 0) {
     root.render(
       <RenderOnceAndExit>
-        <Text>
-          No MCP servers configured. Use `claude mcp add` to add a server.
-        </Text>
+        <Box flexDirection="column">
+          <Text>
+            No MCP servers configured. Use `claude mcp add` to add a server.
+          </Text>
+          {parsingWarnings}
+        </Box>
       </RenderOnceAndExit>,
     )
     await root.waitUntilExit()
@@ -306,7 +312,10 @@ export async function mcpListHandler(root: Root): Promise<void> {
   )
   root.render(
     <Suspense fallback={<Text>Checking MCP server health…{'\n\n'}</Text>}>
-      <McpServerHealthList promise={results} />
+      <Box flexDirection="column">
+        <McpServerHealthList promise={results} />
+        {parsingWarnings}
+      </Box>
     </Suspense>,
   )
   await root.waitUntilExit()

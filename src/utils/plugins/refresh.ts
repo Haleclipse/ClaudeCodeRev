@@ -139,7 +139,7 @@ export async function refreshActivePlugins(
       disabled,
       commands: pluginCommands,
       errors: mergePluginErrors(prev.plugins.errors, errors),
-      warnings,
+      warnings: mergePluginWarnings(prev.plugins.warnings, warnings),
       needsRefresh: false,
     },
     agentDefinitions,
@@ -229,4 +229,20 @@ function errorKey(e: PluginError): string {
   return e.type === 'generic-error'
     ? `generic-error:${e.source}:${e.error}`
     : `${e.type}:${e.source}`
+}
+
+/**
+ * Merge fresh plugin-load warnings with the ones other systems recorded for
+ * plugin components, keyed by type and source.
+ */
+function mergePluginWarnings(
+  existing: PluginWarning[],
+  fresh: PluginWarning[],
+): PluginWarning[] {
+  const preserved = existing.filter(w => w.source.startsWith('plugin:'))
+  const freshKeys = new Set(fresh.map(w => `${w.type}:${w.source}`))
+  return [
+    ...preserved.filter(w => !freshKeys.has(`${w.type}:${w.source}`)),
+    ...fresh,
+  ]
 }
