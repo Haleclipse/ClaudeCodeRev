@@ -30,7 +30,6 @@ import { cacheImagePath, storeImageAndRecord } from '../utils/imageStore.js'
 import { logError } from '../utils/log.js'
 import { applyMarkdown } from '../utils/markdown.js'
 import { getImageLimits } from '../utils/model/imageLimits.js'
-import { isPlanModeInterviewPhaseEnabled } from '../utils/planModeV2.js'
 import { getPlanFilePath } from '../utils/plans.js'
 import type {
   AskUserQuestionPermissionPayload,
@@ -166,8 +165,6 @@ function AskUserQuestionDialogBody({
           metadataSource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         questionCount: questions.length,
         isInPlanMode,
-        interviewPhaseEnabled:
-          isInPlanMode && isPlanModeInterviewPhaseEnabled(),
       })
     }
     answer({ behavior: 'deny' })
@@ -187,29 +184,6 @@ function AskUserQuestionDialogBody({
           metadataSource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         questionCount: questions.length,
         isInPlanMode,
-        interviewPhaseEnabled:
-          isInPlanMode && isPlanModeInterviewPhaseEnabled(),
-      })
-    }
-    answer(result)
-  }
-
-  const handleFinishPlanInterview = async () => {
-    const result = await buildFinishInterviewResult({
-      questions,
-      answers,
-      questionStates,
-      imageAttachments: allImageAttachments,
-      imageLimits,
-    })
-    if (metadataSource) {
-      logEvent('tengu_ask_user_question_finish_plan_interview', {
-        source:
-          metadataSource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        questionCount: questions.length,
-        isInPlanMode,
-        interviewPhaseEnabled:
-          isInPlanMode && isPlanModeInterviewPhaseEnabled(),
       })
     }
     answer(result)
@@ -231,8 +205,6 @@ function AskUserQuestionDialogBody({
         questionCount: questions.length,
         answerCount: Object.keys(answersToSubmit).length,
         isInPlanMode,
-        interviewPhaseEnabled:
-          isInPlanMode && isPlanModeInterviewPhaseEnabled(),
       })
     }
     answer(result)
@@ -339,7 +311,6 @@ function AskUserQuestionDialogBody({
           onTabPrev={handleTabPrev}
           onTabNext={handleTabNext}
           onRespondToClaude={handleRespondToClaude}
-          onFinishPlanInterview={handleFinishPlanInterview}
           onImagePaste={(base64, mediaType, filename, dims, path) =>
             onImagePaste(
               currentQuestion.question,
@@ -436,31 +407,6 @@ async function buildClarificationResult(
     Start by asking them what they would like to clarify.
 
     Questions asked:\n${questionList}`
-  const contentBlocks = await convertImagesToBlocks(
-    params.imageAttachments,
-    params.imageLimits,
-  )
-  return {
-    behavior: 'deny',
-    feedback,
-    ...(contentBlocks && contentBlocks.length > 0 && { contentBlocks }),
-  }
-}
-
-// "Skip interview": reject, asking to finish the plan with what was answered
-async function buildFinishInterviewResult(
-  params: AnswerContext & { answers: Record<string, string> },
-): Promise<PermissionDialogResult> {
-  const { questions, answers, questionStates } = params
-  const questionList = formatQuestionsWithAnswers(
-    questions,
-    answers,
-    questionStates,
-  )
-  const feedback = `The user has indicated they have provided enough answers for the plan interview.
-Stop asking clarifying questions and proceed to finish the plan with the information you have.
-
-Questions asked and answers provided:\n${questionList}`
   const contentBlocks = await convertImagesToBlocks(
     params.imageAttachments,
     params.imageLimits,

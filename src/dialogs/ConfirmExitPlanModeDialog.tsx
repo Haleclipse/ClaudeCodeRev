@@ -85,7 +85,6 @@ import {
   restoreDangerousPermissions,
   stripDangerousPermissionsForAutoMode,
 } from '../utils/permissions/permissionSetup.js'
-import { isPlanModeInterviewPhaseEnabled } from '../utils/planModeV2.js'
 import {
   editFileInEditor,
   editPromptInEditor,
@@ -547,7 +546,6 @@ export function ConfirmExitPlanModeDialog({
         planLengthChars: currentPlan.length,
         outcome:
           'ultraplan' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
       })
       answer(
         toResult(value, {
@@ -644,7 +642,6 @@ export function ConfirmExitPlanModeDialog({
         outcome:
           value as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         clearContext: true,
-        interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
         hasFeedback: !!acceptFeedback,
       })
       logPermissionModeChanged({
@@ -704,7 +701,6 @@ export function ConfirmExitPlanModeDialog({
         outcome:
           value as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         clearContext: false,
-        interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
         hasFeedback: !!acceptFeedback,
       })
       setHasExitedPlanMode(true)
@@ -758,7 +754,6 @@ export function ConfirmExitPlanModeDialog({
         outcome:
           value as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         clearContext: false,
-        interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
         hasFeedback: !!acceptFeedback,
       })
       setHasExitedPlanMode(true)
@@ -790,7 +785,6 @@ export function ConfirmExitPlanModeDialog({
         planLengthChars: currentPlan.length,
         outcome:
           'no' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
       })
 
       // Convert pasted images to ImageBlockParam[] with resizing
@@ -830,7 +824,6 @@ export function ConfirmExitPlanModeDialog({
       planLengthChars: currentPlan.length,
       outcome:
         'no' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
     })
     answer({ behavior: 'deny' })
   }
@@ -841,7 +834,6 @@ export function ConfirmExitPlanModeDialog({
         planLengthChars: 0,
         outcome:
           'yes-default' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
       })
       if (feature('TRANSCRIPT_CLASSIFIER')) {
         if (autoModeStateModule?.isAutoModeActive() ?? false) {
@@ -871,7 +863,6 @@ export function ConfirmExitPlanModeDialog({
       planLengthChars: 0,
       outcome:
         'no' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
     })
     answer({ behavior: 'deny' })
   }

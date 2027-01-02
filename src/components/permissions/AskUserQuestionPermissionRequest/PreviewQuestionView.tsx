@@ -7,7 +7,6 @@ import {
   useKeybinding,
   useKeybindings,
 } from '../../../keybindings/useKeybinding.js'
-import { useAppState } from '../../../state/appStoreContext.js'
 import {
   NOTES_ONLY_ANSWER,
   type Question,
@@ -48,7 +47,6 @@ type Props = {
   onTabPrev: () => void
   onTabNext: () => void
   onRespondToClaude: () => void
-  onFinishPlanInterview: () => void
 }
 
 /**
@@ -70,11 +68,8 @@ export function PreviewQuestionView({
   onTabPrev,
   onTabNext,
   onRespondToClaude,
-  onFinishPlanInterview,
 }: Props): React.ReactNode {
-  const isInPlanMode = useAppState(s => s.toolPermissionContext.mode) === 'plan'
   const [isFooterFocused, setIsFooterFocused] = useState(false)
-  const [footerIndex, setFooterIndex] = useState(0)
   const [isInNotesInput, setIsInNotesInput] = useState(false)
   const [cursorOffset, setCursorOffset] = useState(0)
 
@@ -203,29 +198,13 @@ export function PreviewQuestionView({
       if (isFooterFocused) {
         if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
           e.preventDefault()
-          if (footerIndex === 0) {
-            handleUpFromFooter()
-          } else {
-            setFooterIndex(0)
-          }
-          return
-        }
-
-        if (e.key === 'down' || (e.ctrl && e.key === 'n')) {
-          e.preventDefault()
-          if (isInPlanMode && footerIndex === 0) {
-            setFooterIndex(1)
-          }
+          handleUpFromFooter()
           return
         }
 
         if (e.key === 'return') {
           e.preventDefault()
-          if (footerIndex === 0) {
-            onRespondToClaude()
-          } else {
-            onFinishPlanInterview()
-          }
+          onRespondToClaude()
           return
         }
 
@@ -280,8 +259,6 @@ export function PreviewQuestionView({
     },
     [
       isFooterFocused,
-      footerIndex,
-      isInPlanMode,
       isInNotesInput,
       focusedIndex,
       allOptions.length,
@@ -291,7 +268,6 @@ export function PreviewQuestionView({
       handleSelectOption,
       handleNotesExit,
       onRespondToClaude,
-      onFinishPlanInterview,
       onCancel,
       onTextInputFocus,
     ],
@@ -312,7 +288,6 @@ export function PreviewQuestionView({
   // 2: notes section (marginTop=1 + text)
   // 2: footer section (marginTop=1 + divider)
   // 1: "Chat about this" line
-  // 1: plan mode line (may or may not show)
   // 2: help text (marginTop=1 + text)
   const PREVIEW_OVERHEAD = 26
 
@@ -418,39 +393,15 @@ export function PreviewQuestionView({
           <Box flexDirection="column" marginTop={1}>
             <Divider color="inactive" />
             <Box flexDirection="row" gap={1}>
-              {isFooterFocused && footerIndex === 0 ? (
+              {isFooterFocused ? (
                 <Text color="suggestion">{figures.pointer}</Text>
               ) : (
                 <Text> </Text>
               )}
-              <Text
-                color={
-                  isFooterFocused && footerIndex === 0
-                    ? 'suggestion'
-                    : undefined
-                }
-              >
+              <Text color={isFooterFocused ? 'suggestion' : undefined}>
                 Chat about this
               </Text>
             </Box>
-            {isInPlanMode && (
-              <Box flexDirection="row" gap={1}>
-                {isFooterFocused && footerIndex === 1 ? (
-                  <Text color="suggestion">{figures.pointer}</Text>
-                ) : (
-                  <Text> </Text>
-                )}
-                <Text
-                  color={
-                    isFooterFocused && footerIndex === 1
-                      ? 'suggestion'
-                      : undefined
-                  }
-                >
-                  Skip interview and plan immediately
-                </Text>
-              </Box>
-            )}
           </Box>
           <Box marginTop={1}>
             <Text color="inactive" dimColor>

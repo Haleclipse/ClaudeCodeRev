@@ -12,7 +12,6 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { useAppState } from '../state/appStoreContext.js'
-import { isPlanModeInterviewPhaseEnabled } from '../utils/planModeV2.js'
 import type {
   PermissionDialogResult,
   PermissionPromptPayload,
@@ -49,7 +48,6 @@ export function ConfirmEnterPlanModeDialog({
   const handleResponse = (value: 'yes' | 'no'): void => {
     if (value === 'yes') {
       logEvent('tengu_plan_enter', {
-        interviewPhaseEnabled: isPlanModeInterviewPhaseEnabled(),
         entryMethod:
           'tool' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })

@@ -53,7 +53,6 @@ type Props = {
   onTabPrev: () => void
   onTabNext: () => void
   onRespondToClaude: () => void
-  onFinishPlanInterview: () => void
   onImagePaste?: (
     base64Image: string,
     mediaType?: string,
@@ -81,14 +80,12 @@ export function QuestionView({
   onTabPrev,
   onTabNext,
   onRespondToClaude,
-  onFinishPlanInterview,
   onImagePaste,
   pastedContents,
   onRemoveImage,
 }: Props): React.ReactNode {
   const isInPlanMode = useAppState(s => s.toolPermissionContext.mode) === 'plan'
   const [isFooterFocused, setIsFooterFocused] = useState(false)
-  const [footerIndex, setFooterIndex] = useState(0)
   const [isOtherFocused, setIsOtherFocused] = useState(false)
 
   const editor = getExternalEditor()
@@ -118,29 +115,13 @@ export function QuestionView({
 
       if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
         e.preventDefault()
-        if (footerIndex === 0) {
-          handleUpFromFooter()
-        } else {
-          setFooterIndex(0)
-        }
-        return
-      }
-
-      if (e.key === 'down' || (e.ctrl && e.key === 'n')) {
-        e.preventDefault()
-        if (isInPlanMode && footerIndex === 0) {
-          setFooterIndex(1)
-        }
+        handleUpFromFooter()
         return
       }
 
       if (e.key === 'return') {
         e.preventDefault()
-        if (footerIndex === 0) {
-          onRespondToClaude()
-        } else {
-          onFinishPlanInterview()
-        }
+        onRespondToClaude()
         return
       }
 
@@ -149,15 +130,7 @@ export function QuestionView({
         onCancel()
       }
     },
-    [
-      isFooterFocused,
-      footerIndex,
-      isInPlanMode,
-      handleUpFromFooter,
-      onRespondToClaude,
-      onFinishPlanInterview,
-      onCancel,
-    ],
+    [isFooterFocused, handleUpFromFooter, onRespondToClaude, onCancel],
   )
 
   const textOptions: OptionWithDescription<string>[] = question.options.map(
@@ -230,7 +203,6 @@ export function QuestionView({
         onTabPrev={onTabPrev}
         onTabNext={onTabNext}
         onRespondToClaude={onRespondToClaude}
-        onFinishPlanInterview={onFinishPlanInterview}
       />
     )
   }
@@ -338,39 +310,15 @@ export function QuestionView({
           <Box flexDirection="column">
             <Divider color="inactive" />
             <Box flexDirection="row" gap={1}>
-              {isFooterFocused && footerIndex === 0 ? (
+              {isFooterFocused ? (
                 <Text color="suggestion">{figures.pointer}</Text>
               ) : (
                 <Text> </Text>
               )}
-              <Text
-                color={
-                  isFooterFocused && footerIndex === 0
-                    ? 'suggestion'
-                    : undefined
-                }
-              >
+              <Text color={isFooterFocused ? 'suggestion' : undefined}>
                 {options.length + 1}. Chat about this
               </Text>
             </Box>
-            {isInPlanMode && (
-              <Box flexDirection="row" gap={1}>
-                {isFooterFocused && footerIndex === 1 ? (
-                  <Text color="suggestion">{figures.pointer}</Text>
-                ) : (
-                  <Text> </Text>
-                )}
-                <Text
-                  color={
-                    isFooterFocused && footerIndex === 1
-                      ? 'suggestion'
-                      : undefined
-                  }
-                >
-                  {options.length + 2}. Skip interview and plan immediately
-                </Text>
-              </Box>
-            )}
           </Box>
           <Box marginTop={1}>
             <Text color="inactive" dimColor>

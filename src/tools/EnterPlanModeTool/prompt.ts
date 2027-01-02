@@ -1,5 +1,4 @@
 import { hasEmbeddedSearchTools } from '../../utils/embeddedTools.js'
-import { isPlanModeInterviewPhaseEnabled } from '../../utils/planModeV2.js'
 import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from '../AskUserQuestionTool/prompt.js'
 import { EXIT_PLAN_MODE_TOOL_NAME } from '../ExitPlanModeTool/constants.js'
@@ -26,12 +25,6 @@ In plan mode, you'll:
 }
 
 function getEnterPlanModeToolPromptExternal(): string {
-  // When interview phase is enabled, omit the "What Happens" section —
-  // detailed workflow instructions arrive via the plan_mode attachment (messages.ts).
-  const whatHappens = isPlanModeInterviewPhaseEnabled()
-    ? ''
-    : getWhatHappensSection()
-
   return `Use this tool proactively when you're about to start a non-trivial implementation task. Getting user sign-off on your approach before writing code prevents wasted effort and ensures alignment. This tool transitions you into plan mode where you can explore the codebase and design an implementation approach for user approval.
 
 ## When to Use This Tool
@@ -74,7 +67,7 @@ Only skip EnterPlanMode for simple tasks:
 - Tasks where the user has given very specific, detailed instructions
 - Pure research/exploration tasks (use the Agent tool with explore agent instead)
 
-${whatHappens}## Examples
+${getWhatHappensSection()}## Examples
 
 ### GOOD - Use EnterPlanMode:
 User: "Add user authentication to the app"
@@ -111,11 +104,7 @@ User: "What files handle routing?"
 }
 
 function getEnterPlanModeToolPromptAnt(): string {
-  // When interview phase is enabled, omit the "What Happens" section —
-  // detailed workflow instructions arrive via the plan_mode attachment (messages.ts).
-  const whatHappens = isPlanModeInterviewPhaseEnabled()
-    ? ''
-    : getWhatHappensSection()
+  const whatHappens = getWhatHappensSection()
 
   return `Use this tool when a task has genuine ambiguity about the right approach and getting user input before coding would prevent significant rework. This tool transitions you into plan mode where you can explore the codebase and design an implementation approach for user approval.
 
