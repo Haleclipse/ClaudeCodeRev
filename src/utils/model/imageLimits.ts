@@ -10,9 +10,10 @@ import { getAPIProvider, isFirstPartyAnthropicBaseUrl } from './providers.js'
 
 export function getImageLimits(model: string): ImageLimits {
   const defaultMaxBase64Size = getMaxImageBase64Size()
-  const limits =
-    resolveAntModel(model)?.imageLimits ??
-    MODEL_IMAGE_LIMITS[getCanonicalName(model)]
+  const limits = model
+    ? (resolveAntModel(model)?.imageLimits ??
+      MODEL_IMAGE_LIMITS[getCanonicalName(model)])
+    : undefined
   if (!limits) {
     if (defaultMaxBase64Size === DEFAULT_IMAGE_LIMITS.maxBase64Size) {
       return DEFAULT_IMAGE_LIMITS

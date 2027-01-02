@@ -149,6 +149,10 @@ function getQueue(): SdkEvent[] {
   return queue
 }
 
+function getExistingQueue(): SdkEvent[] | null {
+  return queues.get(getOwnerKey()) ?? null
+}
+
 export function enqueueSdkEvent(event: SdkEvent): void {
   // SDK events are only consumed (drained) in headless/streaming mode.
   // In TUI mode they would accumulate up to the cap and never be read.
@@ -165,8 +169,8 @@ export function enqueueSdkEvent(event: SdkEvent): void {
 export function drainSdkEvents(): Array<
   SdkEvent & { uuid: UUID; session_id: string }
 > {
-  const queue = getQueue()
-  if (queue.length === 0) {
+  const queue = getExistingQueue()
+  if (!queue || queue.length === 0) {
     return []
   }
   const events = queue.splice(0)
