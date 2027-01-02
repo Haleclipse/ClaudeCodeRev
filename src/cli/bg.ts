@@ -55,11 +55,13 @@ import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
 import { peekForStdinData } from '../utils/process.js'
+import { safeSetRawMode } from '../utils/setRawMode.js'
 import {
   hasAutoModeOptIn,
   hasSkipDangerousModePermissionPrompt,
 } from '../utils/settings/settings.js'
 import { sleep } from '../utils/sleep.js'
+import { setShellIfWindows } from '../utils/windowsPaths.js'
 import { dispatchBgSession, type DispatchFailureReason } from './bgDispatch.js'
 import {
   bgSupervisorNoun,
@@ -88,6 +90,12 @@ export type BgSpawnExtra = {
   nameSource?: 'user' | 'auto'
   detail?: string
   worktree?: BgWorktree
+  /** 'none' keeps a session editing in place after a restart. */
+  bgIsolation?: 'none' | 'worktree'
+  /** Environment the session started with, reused on a restart. */
+  providerEnv?: Record<string, string>
+  /** A shell command to run as the job in place of a claude session. */
+  exec?: string
 }
 
 export type BgSpawnResult =
@@ -100,6 +108,7 @@ export type BgSpawnResult =
       short: string
       sessionId: string
       idle: boolean
+      name?: string
       rescued?: boolean
     }
   /**
@@ -113,6 +122,19 @@ export type BgSpawnResult =
       short?: string
       reason?: string
     }
+
+/** How the PTY host runs the command of an exec job. */
+function execLaunchSpec(command: string): { cmd: string; args: string[] } {
+  setShellIfWindows()
+  return process.env.SHELL
+    ? { cmd: process.env.SHELL, args: ['-c', command] }
+    : getPlatform() === 'windows'
+      ? {
+          cmd: process.env.COMSPEC || 'cmd.exe',
+          args: ['/d', '/s', '/c', command],
+        }
+      : { cmd: '/bin/sh', args: ['-c', command] }
+}
 
 /** Create the job record of an interactive session before backgrounding it. */
 export async function preSeedReplBgJob(
@@ -140,6 +162,8 @@ export async function preSeedReplBgJob(
       worktreeBranch: seed.worktree?.branch,
       worktreeHookBased: seed.worktree?.hookBased,
       originCwd: seed.worktree?.originCwd,
+      bgIsolation: 'none',
+      providerEnv: collectDispatchEnv(),
     }),
   )
   return { short, jobDir }
@@ -199,6 +223,7 @@ async function assembleAndDispatch(
   const routineName = undefined as string | undefined
   const explicitName =
     eagerParseCliFlag('--name', flags) ?? eagerParseCliFlag('-n', flags)
+  const name = explicitName ?? extra?.name
   const resumeTarget = parseResumeTarget(flags)
   const intent =
     separator >= 0
@@ -215,6 +240,9 @@ async function assembleAndDispatch(
   )
   const forkRequested = flags.includes('--fork-session')
   const sessionFreeFlags = stripSessionTargetArgs(flags)
+  // /bg forks of a running session keep editing where it already edits
+  const bgIsolation = source === 'repl' ? 'none' : extra?.bgIsolation
+  const providerEnv = extra?.providerEnv ?? collectDispatchEnv()
   // Without `--` the positional arguments may hold the prompt, so a restart
   // keeps the flags only
   const respawnFlags =
@@ -254,7 +282,7 @@ async function assembleAndDispatch(
         jobDir,
         createJobRecord({
           template: {
-            name: agentName ?? routineName ?? 'bg',
+            name: extra?.exec ? 'exec' : (agentName ?? routineName ?? 'bg'),
             description:
               agentDefinition?.whenToUse ?? routine?.description ?? '',
             initialPrompt: agentDefinition?.initialPrompt,
@@ -262,7 +290,7 @@ async function assembleAndDispatch(
           routine: routineName,
           respawnFlags,
           intent: seedIntent,
-          name: explicitName ?? extra?.name,
+          name,
           nameSource: explicitName ? 'user' : extra?.nameSource,
           detail:
             extra?.detail ??
@@ -279,6 +307,8 @@ async function assembleAndDispatch(
           worktreeBranch: extra?.worktree?.branch,
           worktreeHookBased: extra?.worktree?.hookBased,
           originCwd: extra?.worktree?.originCwd,
+          bgIsolation,
+          providerEnv,
         }),
       )
         .then(() => {
@@ -307,8 +337,9 @@ async function assembleAndDispatch(
       createdAt: Date.now(),
       source: source === 'repl' ? 'slash' : source,
       cwd: cwd ?? getCwd(),
-      launch:
-        targetsSession && resumeTarget !== undefined
+      launch: extra?.exec
+        ? { mode: 'exec', ...execLaunchSpec(extra.exec) }
+        : targetsSession && resumeTarget !== undefined
           ? {
               mode: 'resume',
               sessionId: resumeTarget,
@@ -323,7 +354,10 @@ async function assembleAndDispatch(
               args: [...sessionFlags, ...stripSessionIdArgs(argv)],
             },
       respawnFlags: sessionFreeFlags,
-      env: collectDispatchEnv(),
+      env: {
+        ...providerEnv,
+        ...(bgIsolation && { CLAUDE_BG_ISOLATION: bgIsolation }),
+      },
       reattachEnv,
       worktree: extra?.worktree
         ? { path: extra.worktree.path, ownershipToken: sessionId }
@@ -336,8 +370,8 @@ async function assembleAndDispatch(
       agent: agentName,
       routine: routineName,
       seed: {
-        intent: extra?.intent ?? intent ?? '',
-        name: explicitName ?? extra?.name,
+        intent: seedIntent,
+        name,
       },
       cols: process.stdout.columns || undefined,
       rows: process.stdout.rows || undefined,
@@ -346,7 +380,7 @@ async function assembleAndDispatch(
       seedWrite ?? Promise.resolve(),
       dispatchBgSession(dispatch),
     ])
-  if (result.ok) return { ok: true, short, sessionId, idle }
+  if (result.ok) return { ok: true, short, sessionId, idle, name }
   // The worker may be up even though the ack did not arrive
   if (
     result.reason === 'ack-timeout' ||
@@ -376,7 +410,7 @@ async function assembleAndDispatch(
         reason_enoconn: result.reason === 'enoconn',
         reason_estarting: result.reason === 'estarting',
       })
-      return { ok: true, short, sessionId, idle, rescued: true }
+      return { ok: true, short, sessionId, idle, name, rescued: true }
     }
     // The daemon has nothing under this id: send the dispatch once more, with
     // the same nonce
@@ -405,7 +439,7 @@ async function assembleAndDispatch(
           reason_estarting: false,
           via_redispatch: true,
         })
-        return { ok: true, short, sessionId, idle, rescued: true }
+        return { ok: true, short, sessionId, idle, name, rescued: true }
       }
     }
   }
@@ -439,13 +473,81 @@ async function assembleAndDispatch(
 
 /** `claude --bg` / `--background`. */
 export async function handleBgFlag(argv: string[]): Promise<void> {
+  // --exec and everything after it up to `--` is cut from the arguments
+  {
+    const separator = argv.indexOf('--')
+    const index = (
+      separator >= 0 ? argv.slice(0, separator) : argv
+    ).findIndex(arg => arg === '--exec' || arg.startsWith('--exec='))
+    if (index !== -1) {
+      argv =
+        separator >= 0
+          ? [...argv.slice(0, index), ...argv.slice(separator)]
+          : argv.slice(0, index)
+    }
+  }
+  const execIndex = -1 as number
+  if (execIndex !== -1) {
+    const inlineCommand = argv[execIndex]!.includes('=')
+      ? argv[execIndex]!.slice(argv[execIndex]!.indexOf('=') + 1)
+      : undefined
+    const command =
+      inlineCommand ?? argv.slice(execIndex + 1).join(' ')
+    if (!command.trim()) {
+      process.stderr.write('--exec requires a command.\n')
+      process.exitCode = 1
+      return
+    }
+    const others = [
+      ...argv.slice(0, execIndex),
+      ...(inlineCommand !== undefined ? argv.slice(execIndex + 1) : []),
+    ].filter(arg => !BG_FLAGS.includes(arg))
+    const name =
+      eagerParseCliFlag('--name', others) ?? eagerParseCliFlag('-n', others)
+    const ignored = others.filter(
+      arg => arg.startsWith('-') && !/^(-n|--name)(=|$)/.test(arg),
+    )
+    if (ignored.length > 0) {
+      process.stderr.write(
+        `warning: --exec ignores ${ignored.join(' ')} (only --name composes)\n`,
+      )
+    }
+    const dispatched = await spawnBgSession(
+      [],
+      undefined,
+      'shell',
+      undefined,
+      {
+        intent: command,
+        exec: command,
+        ...(name && { name, nameSource: 'user' as const }),
+      },
+    )
+    if (!dispatched.ok) {
+      await logFeatureBadAsync(
+        'cli_bg_dispatch',
+        dispatched.reason ?? 'spawn_failed',
+      )
+      process.stderr.write(`${dispatched.error}\n`)
+      process.exitCode = 1
+      return
+    }
+    markAgentsFleetUsed()
+    await logFeatureOkAsync('cli_bg_dispatch')
+    process.stdout.write(
+      formatBgHints(dispatched.short, undefined, name || command) + '\n',
+    )
+    return
+  }
   const rest = argv.filter(arg => !BG_FLAGS.includes(arg))
   const stdinText = await readBgStdin()
   const result = await spawnBgSession(
     stdinText ? withStdinPositional(rest, stdinText) : rest,
   )
   if (!result.ok) {
-    await logFeatureBadAsync(
+    await (result.reason === 'gate_blocked'
+      ? logFeatureSadAsync
+      : logFeatureBadAsync)(
       'cli_bg_dispatch',
       result.reason ?? 'spawn_failed',
     )
@@ -459,7 +561,11 @@ export async function handleBgFlag(argv: string[]): Promise<void> {
     await logFeatureSadAsync('cli_bg_dispatch', 'rescued')
   } else await logFeatureOkAsync('cli_bg_dispatch')
   process.stdout.write(
-    formatBgHints(result.short, result.idle ? IDLE_DETAIL : undefined) + '\n',
+    formatBgHints(
+      result.short,
+      result.idle ? IDLE_DETAIL : undefined,
+      result.name,
+    ) + '\n',
   )
 }
 
@@ -562,11 +668,15 @@ function describeDispatchFailure(
 }
 
 /** What to print after backgrounding a session. */
-export function formatBgHints(short: string, note?: string): string {
+export function formatBgHints(
+  short: string,
+  note?: string,
+  name?: string,
+): string {
   const hint = (command: string, description: string) =>
     chalk.dim('  ' + command.padEnd(26) + description)
   return [
-    `backgrounded · ${chalk.cyan(short)}${note ? chalk.dim(` ${note}`) : ''}`,
+    `backgrounded · ${chalk.cyan(short)}${name ? ` · ${name}` : ''}${note ? chalk.dim(` ${note}`) : ''}`,
     hint('claude agents', 'list sessions'),
     hint(`claude attach ${short}`, 'open in this terminal'),
     hint(`claude logs ${short}`, 'show recent output'),
@@ -762,12 +872,8 @@ export async function attachHandler(id: string | undefined): Promise<void> {
       break
     }
     process.stderr.write(`Reconnecting to ${short}…\n`)
-    if (
-      getPlatform() === 'windows' &&
-      process.stdin.isTTY &&
-      'setRawMode' in process.stdin
-    ) {
-      process.stdin.setRawMode(true)
+    if (getPlatform() === 'windows' && process.stdin.isTTY) {
+      safeSetRawMode(process.stdin, true)
       process.stdin.ref()
     }
     drainStdin()
@@ -1135,6 +1241,7 @@ function checkBgPermissionMode(argv: string[]): string | null {
 
 // Flags whose next argument is their value
 const RESPAWN_VALUE_FLAGS = new Set([
+  '--exec',
   '--model',
   '-m',
   '--permission-mode',
@@ -1254,6 +1361,11 @@ function collectDispatchEnv(): Record<string, string> {
   ]) {
     const value = process.env[name]
     if (value) env[name] = value
+  }
+  // Passed on whenever it is set, even to the empty string
+  const secureStorageDir = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR
+  if (secureStorageDir !== undefined) {
+    env.CLAUDE_SECURESTORAGE_CONFIG_DIR = secureStorageDir
   }
   return env
 }

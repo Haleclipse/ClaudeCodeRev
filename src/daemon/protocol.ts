@@ -63,6 +63,11 @@ export const dispatchSchema = lazySchema(() =>
         fork: z.boolean(),
         flagArgs: z.array(z.string()),
       }),
+      z.object({
+        mode: z.literal('exec'),
+        cmd: z.string(),
+        args: z.array(z.string()),
+      }),
     ]),
     env: z.record(z.string(), z.string()).default({}),
     reattachEnv: z.record(z.string(), z.string()).optional(),
