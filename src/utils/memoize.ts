@@ -268,6 +268,9 @@ export function memoizeWithLRU<
   return memoized
 }
 
+// Entries a memoizeAsync cache keeps when the caller gives no maxSize
+const DEFAULT_MEMOIZE_ASYNC_MAX_SIZE = 128
+
 // Every cache made by memoizeAsync
 const memoizeAsyncCaches = new Set<Map<unknown, Promise<unknown>>>()
 
@@ -275,14 +278,18 @@ const memoizeAsyncCaches = new Set<Map<unknown, Promise<unknown>>>()
  * Memoize an async function, caching the in-flight promise under the first
  * argument (or what `resolver` returns). A rejected promise is dropped from the
  * cache if it is still the entry there; a fulfilled one stays until the cache
- * is cleared.
+ * is cleared or evicted. The cache holds at most `maxSize` entries (default
+ * 128): adding beyond that evicts the oldest inserted key, and a hit does not
+ * refresh its position.
  */
 export function memoizeAsync<Args extends unknown[], Result>(
   f: (...args: Args) => Promise<Result>,
   resolver?: (...args: Args) => unknown,
+  options?: { maxSize?: number },
 ): ((...args: Args) => Promise<Result>) & {
   cache: Map<unknown, Promise<Result>>
 } {
+  const maxSize = options?.maxSize ?? DEFAULT_MEMOIZE_ASYNC_MAX_SIZE
   const cache = new Map<unknown, Promise<Result>>()
   memoizeAsyncCaches.add(cache)
 
@@ -291,6 +298,9 @@ export function memoizeAsync<Args extends unknown[], Result>(
     const cached = cache.get(key)
     if (cached) return cached
     const promise = f(...args)
+    if (cache.size >= maxSize) {
+      cache.delete(cache.keys().next().value)
+    }
     cache.set(key, promise)
     promise.catch(() => {
       if (cache.get(key) === promise) {
