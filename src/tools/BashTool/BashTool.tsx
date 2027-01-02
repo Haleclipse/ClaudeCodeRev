@@ -980,7 +980,6 @@ export const BashTool = buildTool({
         input,
         abortController,
         taskRegistry: toolUseContext.taskRegistry,
-        abortSpeculation: toolUseContext.abortSpeculation,
         setToolJSX,
         emitToolProgress,
         preventCwdChanges,
@@ -1286,7 +1285,6 @@ async function* runShellCommand({
   input,
   abortController,
   taskRegistry,
-  abortSpeculation,
   setToolJSX,
   emitToolProgress,
   preventCwdChanges,
@@ -1299,7 +1297,6 @@ async function* runShellCommand({
   input: BashToolInput
   abortController: AbortController
   taskRegistry: TaskRegistry
-  abortSpeculation?: () => void
   setToolJSX?: SetToolJSXFn
   emitToolProgress?: ToolUseContext['emitToolProgress']
   preventCwdChanges?: boolean
@@ -1384,7 +1381,7 @@ async function* runShellCommand({
         toolUseId,
         agentId,
       },
-      { abortController, taskRegistry, abortSpeculation },
+      { abortController, taskRegistry },
     )
     return handle.taskId
   }
@@ -1405,7 +1402,6 @@ async function* runShellCommand({
           shellCommand,
           description || command,
           taskRegistry,
-          abortSpeculation,
           toolUseId,
         )
       ) {

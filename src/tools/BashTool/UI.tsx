@@ -7,8 +7,6 @@ import { ShellProgressMessage } from '../../components/shell/ShellProgressMessag
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
-import { abortSpeculation } from '../../services/PromptSuggestion/speculation.js'
-import { useSetAppState } from '../../state/appStoreContext.js'
 import { useTaskRegistry } from '../../state/useTaskRegistry.js'
 import type { Tool } from '../../Tool.js'
 import { backgroundAll } from '../../tasks/LocalShellTask/LocalShellTask.js'
@@ -34,16 +32,15 @@ export function BackgroundHint({
 }: {
   onBackground?: () => void
 } = {}): React.ReactElement | null {
-  const setAppState = useSetAppState()
   const taskRegistry = useTaskRegistry()
 
   // Handler for task:background - background all foreground tasks
   const handleBackground = React.useCallback(() => {
     // Background ALL foreground bash tasks
-    backgroundAll(taskRegistry, () => abortSpeculation(setAppState))
+    backgroundAll(taskRegistry)
     // Also call the optional callback (used for non-bash tasks like agents)
     onBackground?.()
-  }, [taskRegistry, setAppState, onBackground])
+  }, [taskRegistry, onBackground])
 
   useKeybinding('task:background', handleBackground, {
     context: 'Task',

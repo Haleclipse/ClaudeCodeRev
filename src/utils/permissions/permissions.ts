@@ -861,14 +861,16 @@ export const hasPermissionsToUseToolWithSink = async (
       // Notify ants when classifier error dumped prompts (will be in /share)
       if (
         process.env.USER_TYPE === 'ant' &&
-        classifierResult.errorDumpPath &&
-        context.addNotification
+        classifierResult.errorDumpPath
       ) {
-        context.addNotification({
-          key: 'auto-mode-error-dump',
-          text: `Auto mode classifier error — prompts dumped to ${classifierResult.errorDumpPath} (included in /share)`,
-          priority: 'immediate',
-          color: 'error',
+        context.onQueryEvent?.({
+          type: 'notification',
+          notification: {
+            key: 'auto-mode-error-dump',
+            text: `Auto mode classifier error — prompts dumped to ${classifierResult.errorDumpPath} (included in /share)`,
+            priority: 'immediate',
+            color: 'error',
+          },
         })
       }
 

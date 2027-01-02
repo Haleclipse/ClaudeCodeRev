@@ -158,7 +158,6 @@ function enqueueShellNotification(
   status: 'completed' | 'failed' | 'killed',
   exitCode: number | undefined,
   taskRegistry: TaskRegistry,
-  abortSpeculation: (() => void) | undefined,
   toolUseId?: string,
   kind: BashTaskKind = 'bash',
   agentId?: AgentId,
@@ -186,7 +185,7 @@ function enqueueShellNotification(
   // Abort any active speculation — background task state changed, so speculated
   // results may reference stale task output. The prompt suggestion text is
   // preserved; only the pre-computed response is discarded.
-  abortSpeculation?.()
+  taskRegistry.abortSpeculation()
 
   let summary: string
   if (feature('MONITOR_TOOL') && kind === 'monitor') {
@@ -251,7 +250,7 @@ export async function spawnShellTask(
   context: TaskContext,
 ): Promise<TaskHandle> {
   const { command, description, shellCommand, toolUseId, agentId, kind } = input
-  const { taskRegistry, abortSpeculation } = context
+  const { taskRegistry } = context
 
   // TaskOutput owns the data — use its taskId so disk writes are consistent
   const { taskOutput } = shellCommand
@@ -287,7 +286,6 @@ export async function spawnShellTask(
           taskId: string,
           description: string,
           taskRegistry: TaskRegistry,
-          abortSpeculation: (() => void) | undefined,
           toolUseId: string | undefined,
           kind: BashTaskKind | undefined,
           agentId: AgentId,
@@ -298,7 +296,6 @@ export async function spawnShellTask(
             'killed',
             undefined,
             taskRegistry,
-            abortSpeculation,
             toolUseId,
             kind,
             agentId,
@@ -309,7 +306,6 @@ export async function spawnShellTask(
         taskId,
         description,
         taskRegistry,
-        abortSpeculation,
         toolUseId,
         kind,
         agentId,
@@ -361,7 +357,6 @@ export async function spawnShellTask(
       wasKilled ? 'killed' : shellResultToTaskStatus(result),
       result.code,
       taskRegistry,
-      abortSpeculation,
       toolUseId,
       kind,
       agentId,
@@ -414,7 +409,6 @@ export function registerForeground(
 function backgroundTask(
   taskId: string,
   taskRegistry: TaskRegistry,
-  abortSpeculation: (() => void) | undefined,
 ): boolean {
   // Step 1: Get the task and shell command from current state
   const task = taskRegistry.get(taskId)
@@ -476,7 +470,6 @@ function backgroundTask(
       wasKilled ? 'killed' : shellResultToTaskStatus(result),
       result.code,
       taskRegistry,
-      abortSpeculation,
       toolUseId,
       kind,
       agentId,
@@ -513,10 +506,7 @@ export function hasForegroundTasks(state: AppState): boolean {
   })
 }
 
-export function backgroundAll(
-  taskRegistry: TaskRegistry,
-  abortSpeculation?: () => void,
-): void {
+export function backgroundAll(taskRegistry: TaskRegistry): void {
   const tasks = taskRegistry.all()
 
   // Background all foreground bash tasks
@@ -525,7 +515,7 @@ export function backgroundAll(
     return isLocalShellTask(task) && !task.isBackgrounded && task.shellCommand
   })
   for (const taskId of foregroundBashTaskIds) {
-    backgroundTask(taskId, taskRegistry, abortSpeculation)
+    backgroundTask(taskId, taskRegistry)
   }
 
   // Background all foreground agent tasks
@@ -547,12 +537,11 @@ export function backgroundAll(
 export function backgroundTaskByToolUseId(
   toolUseId: string,
   taskRegistry: TaskRegistry,
-  abortSpeculation?: () => void,
 ): boolean {
   for (const [taskId, task] of Object.entries(taskRegistry.all())) {
     if ((task as TaskStateBase).toolUseId !== toolUseId) continue
     if (isLocalShellTask(task) && !task.isBackgrounded && task.shellCommand) {
-      return backgroundTask(taskId, taskRegistry, abortSpeculation)
+      return backgroundTask(taskId, taskRegistry)
     }
     if (
       isLocalAgentTask(task) &&
@@ -579,7 +568,6 @@ export function backgroundExistingForegroundTask(
   shellCommand: ShellCommand,
   description: string,
   taskRegistry: TaskRegistry,
-  abortSpeculation: (() => void) | undefined,
   toolUseId?: string,
 ): boolean {
   if (!shellCommand.background(taskId)) {
@@ -633,7 +621,6 @@ export function backgroundExistingForegroundTask(
       wasKilled ? 'killed' : shellResultToTaskStatus(result),
       result.code,
       taskRegistry,
-      abortSpeculation,
       toolUseId,
       undefined,
       agentId,

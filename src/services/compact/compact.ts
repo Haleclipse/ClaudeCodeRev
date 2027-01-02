@@ -10,6 +10,7 @@ const sessionTranscriptModule = feature('KAIROS')
 import { markPostCompaction } from 'src/bootstrap/state.js'
 import { getInvokedSkillsForAgent } from '../../bootstrap/state.js'
 import type { QuerySource } from '../../constants/querySource.js'
+import type { Notification } from '../../context/notifications.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import { resetMemorySelector } from '../../memdir/memorySelector.js'
 import type { Tool, ToolUseContext } from '../../Tool.js'
@@ -122,6 +123,7 @@ import {
   PROMPT_TOO_LONG_ERROR_MESSAGE,
   startsWithApiErrorPrefix,
 } from '../api/errors.js'
+import type { ResponseLengthEvent } from '../api/loopEvents.js'
 import {
   isPromptCacheBreakDetectionEnabled,
   notifyCompaction,
@@ -440,13 +442,19 @@ export type RecompactionInfo = {
   querySource?: QuerySource
 }
 
+/** Shows a notification of a compaction in the host, when it has one */
+type NotifyCompaction = (notification: Notification) => void
+
+/** Reports a change of the response length while a compaction runs */
+type EmitResponseLength = (event: ResponseLengthEvent) => void
+
 /**
  * Throws CompactionFailedError when a PreCompact hook blocked compaction,
  * first showing a warning notification unless suppressNotification is set.
  */
 export function throwIfPreCompactBlocked(
   hookResult: { blockedBy?: string },
-  context: Pick<ToolUseContext, 'addNotification'>,
+  notify: NotifyCompaction | undefined,
   options?: { suppressNotification?: boolean },
 ): void {
   if (!hookResult.blockedBy) return
@@ -455,7 +463,7 @@ export function throwIfPreCompactBlocked(
     { level: 'warn' },
   )
   if (!options?.suppressNotification) {
-    context.addNotification?.({
+    notify?.({
       key: 'compaction-blocked-by-hook',
       text: 'compaction blocked by PreCompact hook',
       priority: 'immediate',
@@ -550,6 +558,8 @@ export async function compactConversation(
   stripNonEssential: boolean = false,
   // Line the spinner shows while this compaction runs
   hintText?: string | null,
+  notify?: NotifyCompaction,
+  emitResponseLength?: EmitResponseLength,
 ): Promise<CompactionResult> {
   const featureName = isAutoCompact ? 'compact_auto' : 'compact_manual'
   // For the compaction OTel event and SDK status in finally
@@ -586,7 +596,7 @@ export async function compactConversation(
       context.abortController.signal,
     )
     // Auto-compact callers treat a block as "not compacted" without a notification
-    throwIfPreCompactBlocked(hookResult, context, {
+    throwIfPreCompactBlocked(hookResult, notify, {
       suppressNotification: isAutoCompact,
     })
     customInstructions = mergeHookInstructions(
@@ -597,7 +607,7 @@ export async function compactConversation(
 
     // Show requesting mode with up arrow and custom message
     context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
-    context.resetResponseLength?.()
+    emitResponseLength?.({ type: 'response_length', op: 'reset' })
     context.onCompactEvent?.({
       type: 'compact_progress',
       event: { type: 'compact_start', hintText },
@@ -630,6 +640,7 @@ export async function compactConversation(
         preCompactTokenCount,
         cacheSafeParams: retryCacheSafeParams,
         stripNonEssential,
+        onResponseLength: emitResponseLength,
       })
       summary = getAssistantMessageText(summaryResponse)
       if (!summary?.startsWith(PROMPT_TOO_LONG_ERROR_MESSAGE)) break
@@ -701,7 +712,7 @@ export async function compactConversation(
 
     // Clear the cache
     context.readFileState.clear()
-    context.loadedNestedMemoryPaths?.clear()
+    clearLoadedNestedMemoryPaths(context)
     resetMemorySelector(context.memorySelector)
 
     // Intentionally NOT resetting sentSkillNames: re-injecting the full
@@ -963,12 +974,12 @@ export async function compactConversation(
     // Auto-compact failures are retried on the next turn and the
     // notification is confusing when compaction eventually succeeds.
     if (!isAutoCompact) {
-      addErrorNotificationIfNeeded(error, context)
+      addErrorNotificationIfNeeded(error, notify)
     }
     throw error
   } finally {
     context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
-    context.resetResponseLength?.()
+    emitResponseLength?.({ type: 'response_length', op: 'reset' })
     context.onCompactEvent?.({
       type: 'compact_progress',
       event: { type: 'compact_end' },
@@ -1006,6 +1017,8 @@ export async function partialCompactConversation(
   cacheSafeParams: CacheSafeParams,
   userFeedback?: string,
   direction: PartialCompactDirection = 'from',
+  notify?: NotifyCompaction,
+  emitResponseLength?: EmitResponseLength,
 ): Promise<CompactionResult> {
   // For the compaction OTel event and SDK status in finally
   let compactError: string | undefined
@@ -1058,7 +1071,7 @@ export async function partialCompactConversation(
       },
       context.abortController.signal,
     )
-    throwIfPreCompactBlocked(hookResult, context)
+    throwIfPreCompactBlocked(hookResult, notify)
 
     // Merge hook instructions with user feedback
     let customInstructions: string | undefined
@@ -1071,7 +1084,7 @@ export async function partialCompactConversation(
     }
 
     context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
-    context.resetResponseLength?.()
+    emitResponseLength?.({ type: 'response_length', op: 'reset' })
     context.onCompactEvent?.({
       type: 'compact_progress',
       event: { type: 'compact_start' },
@@ -1107,6 +1120,7 @@ export async function partialCompactConversation(
         context,
         preCompactTokenCount,
         cacheSafeParams: retryCacheSafeParams,
+        onResponseLength: emitResponseLength,
       })
       summary = getAssistantMessageText(summaryResponse)
       if (!summary?.startsWith(PROMPT_TOO_LONG_ERROR_MESSAGE)) break
@@ -1165,7 +1179,7 @@ export async function partialCompactConversation(
     // Store the current file state before clearing
     const preCompactReadFileState = cacheToObject(context.readFileState)
     context.readFileState.clear()
-    context.loadedNestedMemoryPaths?.clear()
+    clearLoadedNestedMemoryPaths(context)
     resetMemorySelector(context.memorySelector)
     // Intentionally NOT resetting sentSkillNames — see compactConversation()
     // for rationale (~4K tokens saved per compact event).
@@ -1378,11 +1392,11 @@ export async function partialCompactConversation(
   } catch (error) {
     compactError =
       error instanceof Error ? error.message : 'partial compaction failed'
-    addErrorNotificationIfNeeded(error, context)
+    addErrorNotificationIfNeeded(error, notify)
     throw error
   } finally {
     context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
-    context.resetResponseLength?.()
+    emitResponseLength?.({ type: 'response_length', op: 'reset' })
     context.onCompactEvent?.({
       type: 'compact_progress',
       event: { type: 'compact_end' },
@@ -1406,16 +1420,26 @@ export async function partialCompactConversation(
   }
 }
 
+/** Forgets the nested memory paths this session has loaded */
+function clearLoadedNestedMemoryPaths(context: ToolUseContext): void {
+  const loadedNestedMemoryPaths = context.loadedNestedMemoryPaths
+  if (loadedNestedMemoryPaths) {
+    for (const path of Object.keys(loadedNestedMemoryPaths)) {
+      delete loadedNestedMemoryPaths[path]
+    }
+  }
+}
+
 function addErrorNotificationIfNeeded(
   error: unknown,
-  context: Pick<ToolUseContext, 'addNotification'>,
+  notify: NotifyCompaction | undefined,
 ) {
   if (
     !hasExactErrorMessage(error, ERROR_MESSAGE_USER_ABORT) &&
     !hasExactErrorMessage(error, ERROR_MESSAGE_NOT_ENOUGH_MESSAGES) &&
     !errorMessage(error).startsWith(ERROR_MESSAGE_PRECOMPACT_BLOCKED)
   ) {
-    context.addNotification?.({
+    notify?.({
       key: 'error-compacting-conversation',
       text: 'Error compacting conversation',
       priority: 'immediate',
@@ -1451,6 +1475,7 @@ async function streamCompactSummary({
   preCompactTokenCount,
   cacheSafeParams,
   stripNonEssential = false,
+  onResponseLength,
 }: {
   messages: Message[]
   summaryRequest: UserMessage
@@ -1459,6 +1484,7 @@ async function streamCompactSummary({
   preCompactTokenCount: number
   cacheSafeParams: CacheSafeParams
   stripNonEssential?: boolean
+  onResponseLength?: EmitResponseLength
 }): Promise<AssistantMessage> {
   // When prompt cache sharing is enabled, use forked agent to reuse the
   // main conversation's cached prefix (system prompt, tools, context messages).
@@ -1578,7 +1604,7 @@ async function streamCompactSummary({
     // Regular streaming path (fallback when cache sharing fails or is disabled)
     let hasStartedStreaming = false
     let response: AssistantMessage | undefined
-    context.resetResponseLength?.()
+    onResponseLength?.({ type: 'response_length', op: 'reset' })
 
     // Check if tool search is enabled using the main loop's tools list.
     // context.options.tools includes MCP tools merged via useMergedTools.
@@ -1680,7 +1706,11 @@ async function streamCompactSummary({
         event.event.delta.type === 'text_delta'
       ) {
         const charactersStreamed = event.event.delta.text.length
-        context.addResponseLength?.(charactersStreamed)
+        onResponseLength?.({
+          type: 'response_length',
+          op: 'add',
+          delta: charactersStreamed,
+        })
       }
 
       if (event.type === 'assistant') {

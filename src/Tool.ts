@@ -55,14 +55,13 @@ import type {
   ToolProgressData,
   WebSearchProgress,
 } from './types/tools.js'
-import type { CommandLifecycleListener } from './utils/commandLifecycle.js'
+import type { CommandLifecycleState } from './utils/commandLifecycle.js'
 import type { FileStateCache } from './utils/fileStateCache.js'
 import type { MemorySelector } from './memdir/memorySelector.js'
 import type { DenialTrackingState } from './utils/permissions/denialTracking.js'
 import type { SystemPrompt } from './utils/systemPromptType.js'
 import type { ContentReplacementState } from './utils/toolResultStorage.js'
 import type { IsolationLatch } from './services/tools/toolIsolationLatch.js'
-import type { ApiConnectionStatus } from './services/api/connectionStatus.js'
 import type { PermissionLayer } from './utils/contextLayers.js'
 
 // Re-export progress types for backwards compatibility
@@ -76,7 +75,10 @@ export type {
   WebSearchProgress,
 }
 
-import type { CompactEvent } from './services/api/loopEvents.js'
+import type {
+  CompactEvent,
+  ResponseLengthEvent,
+} from './services/api/loopEvents.js'
 import type { MessageQueue } from './utils/messageQueueManager.js'
 import type { QuerySource } from './constants/querySource.js'
 import type { ReplContext, AppState } from './state/AppStateStore.js'
@@ -217,8 +219,6 @@ export type ToolUseContext = {
     querySource?: QuerySource
     /** `client_platform` of the user message being answered, for analytics */
     messageClientPlatform?: string
-    /** API connection status of the turn being queried */
-    connection?: ApiConnectionStatus
     /** Optional callback to get the latest tools (e.g., after MCP servers connect mid-query) */
     refreshTools?: () => Tools
     /** Optional callback to get the latest MCP clients mid-query */
@@ -267,7 +267,6 @@ export type ToolUseContext = {
   getReplContexts: () => AppState['replContexts']
   setReplContext: (agentId: string, ctx: ReplContext | undefined) => void
   setWebBrowserSlice: (f: (prev: WebBrowserSlice) => WebBrowserSlice) => void
-  abortSpeculation?: () => void
   // Records a non-allow permission decision for the SDK result's permission_denials
   onPermissionDenial?: (
     tool: Tool,
@@ -277,66 +276,42 @@ export type ToolUseContext = {
   sessionState?: SessionState
   agentLifecycle: AgentLifecycle
   teammateColors: TeammateColors
-  setComputerUseMcpState?: (
-    f: (prev: AppState['computerUseMcpState']) => AppState['computerUseMcpState'],
-  ) => void
   /** Shows a dialog and resolves with its answer. Only the REPL and print/SDK
    * mode provide it; subagent contexts reuse the parent context's. */
   requestDialog?: RequestDialog
-  /**
-   * Notified when a queued command's uuid is started / completed. In
-   * print/SDK mode this is the StructuredIO instance's onCommandLifecycle,
-   * passed down via ask() and the QueryEngine config.
-   */
-  onCommandLifecycle?: CommandLifecycleListener
   setToolJSX?: SetToolJSXFn
   /** Report serializable tool progress keyed by toolUseId; the host decides how to render it. */
   emitToolProgress?: (event: ToolProgressEvent) => void
-  addNotification?: (notif: Notification) => void
   /** Append a UI-only system message to the REPL message list. Stripped at the
    *  normalizeMessagesForAPI boundary — the Exclude<> makes that type-enforced. */
   appendSystemMessage?: (
     msg: Exclude<SystemMessage, SystemLocalCommandMessage>,
   ) => void
-  /** Send an OS-level notification (iTerm2, Kitty, Ghostty, bell, etc.) */
-  sendOSNotification?: (opts: {
-    message: string
-    notificationType: string
-  }) => void
-  nestedMemoryAttachmentTriggers?: Set<string>
+  nestedMemoryAttachmentTriggers?: string[]
   /**
    * CLAUDE.md paths already injected as nested_memory attachments this
    * session. Dedup for memoryFilesToAttachments — readFileState is an LRU
    * that evicts entries in busy sessions, so its .has() check alone can
    * re-inject the same CLAUDE.md dozens of times.
    */
-  loadedNestedMemoryPaths?: Set<string>
+  loadedNestedMemoryPaths?: Record<string, boolean>
   /** Session-scoped environment variables applied to shell commands. */
   sessionEnvVars?: Map<string, string>
-  dynamicSkillDirTriggers?: Set<string>
+  dynamicSkillDirTriggers?: string[]
   /** Skill names surfaced via skill_discovery this session. Telemetry only (feeds was_discovered). */
-  discoveredSkillNames?: Set<string>
+  discoveredSkillNames?: Record<string, boolean>
   /** Remote skills discovered this session (shared with subagent contexts). */
-  discoveredRemoteSkills?: Map<string, unknown>
+  discoveredRemoteSkills?: Record<string, unknown>
   /**
    * Relevant-memory selector conversation for this session. Contexts without
    * one skip the relevant-memory prefetch.
    */
   memorySelector?: MemorySelector
   userModified?: boolean
-  /** Only wired in interactive (REPL) contexts; SDK/QueryEngine don't set this. */
-  setHasInterruptibleToolInProgress?: (v: boolean) => void
-  addResponseLength: (length: number) => void
-  resetResponseLength: () => void
-  /** Ant-only: push API metrics entries for OTPS tracking.
-   *  Called by subagent streaming: a 'start' entry when a new API request
-   *  starts and an 'end' entry with its output token count; `id` pairs them. */
-  pushApiMetricsEntry?: (entry: ApiMetricsEvent & { id: string }) => void
-  /** Compaction progress, SDK status, stream mode and response length events */
+  /** Compaction progress, SDK status and stream mode events */
   onCompactEvent?: (event: CompactEvent) => void
   /** A fork's key for borrowing the parent's precomputed compaction */
   precomputeSourceKey?: string
-  openMessageSelector?: () => void
   getFileHistoryState: () => FileHistoryState | undefined
   applyFileHistoryOp: (op: FileHistoryOp) => void
   applyAttributionOp: (op: AttributionOp) => void
@@ -362,7 +337,7 @@ export type ToolUseContext = {
   }
   /** Which side of web search / connector isolation this session is on */
   isolationLatch?: IsolationLatch
-  toolDecisions?: Map<
+  toolDecisions?: Record<
     string,
     {
       source: string
@@ -425,16 +400,34 @@ export type ToolStateEvent =
   | { type: 'set_in_progress_tool_use_ids'; op: InProgressToolUseIDsAction }
 
 /** The events, other than progress, of tools and the query loop. */
-export type ToolEvent = ToolNotification | ToolStateEvent
+export type ToolEvent =
+  | ToolNotification
+  | ToolStateEvent
+  | HostEvent
+  | ResponseLengthEvent
 
-/** A command asks the host to change session settings */
-export type ApplyFlagSettingsEvent = {
-  type: 'apply_flag_settings'
-  settings: FlagSettingsPatch
-}
+/** Events that tools and the query loop report for the host to act on */
+export type HostEvent =
+  | { type: 'os_notification'; message: string; notificationType: string }
+  | { type: 'open_message_selector' }
+  | { type: 'apply_flag_settings'; settings: FlagSettingsPatch }
+  | { type: 'interruptible_tool_in_progress'; inProgress: boolean }
+  | { type: 'api_metrics'; event: ApiMetricsEvent & { id: string } }
+  | {
+      type: 'command_lifecycle'
+      uuid: string
+      state: CommandLifecycleState
+    }
 
 /** Events that commands send through ToolUseContext.onQueryEvent */
-export type ContextEvent = ConversationResetEvent | ApplyFlagSettingsEvent
+export type ContextEvent =
+  | ConversationResetEvent
+  | ToolNotification
+  | ResponseLengthEvent
+  | Extract<
+      HostEvent,
+      { type: 'open_message_selector' | 'apply_flag_settings' }
+    >
 
 /**
  * Tool results that microcompaction cleared for a model request, yielded by the

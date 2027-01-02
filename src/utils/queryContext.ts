@@ -15,7 +15,6 @@ import {
   getSystemPrompt,
 } from '../constants/prompts.js'
 import { getSystemContext, getUserContext } from '../context.js'
-import { abortSpeculation } from '../services/PromptSuggestion/speculation.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
 import type { AppState } from '../state/AppStateStore.js'
 import { createReplContextSetter } from '../state/replContexts.js'
@@ -220,13 +219,10 @@ export async function buildSideQuestionFallbackParams({
     getReplContexts: () => getAppState().replContexts,
     setReplContext: createReplContextSetter(setAppState),
     setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
-    abortSpeculation: () => abortSpeculation(setAppState),
     agentLifecycle: createAgentLifecycle(setAppState),
     teammateColors: createTeammateColors(getAppState, setAppState),
     messages: forkContextMessages,
     turnStartIndex: 0,
-    addResponseLength: () => {},
-    resetResponseLength: () => {},
     getFileHistoryState: () => undefined,
     applyFileHistoryOp: () => {},
     applyAttributionOp: () => {},

@@ -1014,6 +1014,7 @@ export const AgentTool = buildTool({
       worktreePath: worktreeInfo?.worktreePath,
       cwd,
       description,
+      toolUseId: toolUseContext.toolUseId,
     }
 
     // Cwd override for the agent: explicit cwd arg (KAIROS) takes precedence
@@ -1057,6 +1058,9 @@ export const AgentTool = buildTool({
             ...(cwd && { cwd }),
             description,
             ...(name && { name }),
+            ...(toolUseContext.toolUseId && {
+              toolUseId: toolUseContext.toolUseId,
+            }),
           }).catch(_err =>
             logForDebugging(`Failed to clear worktree metadata: ${_err}`),
           )
@@ -1393,6 +1397,8 @@ export const AgentTool = buildTool({
                             }
                           : undefined,
                       })) {
+                        // Request metrics are for the foreground's display
+                        if (msg.type === 'api_metrics') continue
                         agentMessages.push(msg)
 
                         // Track progress for backgrounded agents
@@ -1463,7 +1469,6 @@ export const AgentTool = buildTool({
                         description,
                         status: 'completed',
                         taskRegistry,
-                        abortSpeculation: toolUseContext.abortSpeculation,
                         finalMessage,
                         usage: {
                           totalTokens: getTokenCountFromTracker(tracker),
@@ -1497,7 +1502,6 @@ export const AgentTool = buildTool({
                           description,
                           status: 'killed',
                           taskRegistry,
-                          abortSpeculation: toolUseContext.abortSpeculation,
                           toolUseId: toolUseContext.toolUseId,
                           finalMessage: partialResult,
                           ...worktreeResult,
@@ -1521,7 +1525,6 @@ export const AgentTool = buildTool({
                         status: 'failed',
                         error: errMsg,
                         taskRegistry,
-                        abortSpeculation: toolUseContext.abortSpeculation,
                         toolUseId: toolUseContext.toolUseId,
                         finalMessage: extractPartialResult(agentMessages),
                         ...worktreeResult,
@@ -1563,6 +1566,11 @@ export const AgentTool = buildTool({
               const { result } = raceResult
               if (result.done) break
               const message = result.value
+              // Request metrics go to the host as they are
+              if (message.type === 'api_metrics') {
+                onProgress?.(message)
+                continue
+              }
 
               agentMessages.push(message)
 
@@ -1623,7 +1631,11 @@ export const AgentTool = buildTool({
               if (message.type === 'assistant') {
                 const contentLength = getAssistantMessageContentLength(message)
                 if (contentLength > 0) {
-                  toolUseContext.addResponseLength(contentLength)
+                  onProgress?.({
+                    type: 'response_length',
+                    op: 'add',
+                    delta: contentLength,
+                  })
                 }
               }
 
@@ -1969,6 +1981,7 @@ duration_ms: ${data.totalDurationMs}</usage>`,
       }
     }
     data satisfies never
+    logFeatureBad('subagent_launch', 'subagent_unexpected_result_status')
     throw new Error(
       `Unexpected agent tool result status: ${(data as { status: string }).status}`,
     )

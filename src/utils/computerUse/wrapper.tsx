@@ -7,9 +7,10 @@
  * merge, screenshot stash) lives in `@ant/computer-use-mcp`'s
  * `bindSessionContext`. This file binds it once per process,
  * caches the dispatcher, and updates a per-call ref for the pieces of
- * `ToolUseContext` that vary per-call (`abortController`, `requestDialog`,
- * `sendOSNotification`). AppState accessors are read through the ref too —
- * they're likely stable but we don't depend on that.
+ * `ToolUseContext` that vary per-call (`abortController`, `requestDialog`).
+ * AppState accessors are read through the ref too — they're likely stable but
+ * we don't depend on that. The call's event emitter is kept the same way, for
+ * OS notifications.
  *
  * External callers reach this via the lazy require thunk in `client.ts`, gated
  * on `feature('CHICAGO_MCP')`. Runtime enablement is controlled by the
@@ -27,7 +28,7 @@ import {
 } from '@ant/computer-use-mcp'
 import { getSessionId } from '../../bootstrap/state.js'
 import { computerUseApprovalDialog } from '../../dialogs/computerUseKind.js'
-import type { Tool, ToolUseContext } from '../../Tool.js'
+import type { Tool, ToolCallProgress, ToolUseContext } from '../../Tool.js'
 import { logForDebugging } from '../debug.js'
 import {
   checkComputerUseLock,
@@ -36,6 +37,7 @@ import {
 import { registerEscHotkey } from './escHotkey.js'
 import { getChicagoCoordinateMode } from './gates.js'
 import { getComputerUseHostAdapter } from './hostAdapter.js'
+import { updateComputerUseMcpState } from './mcpStateUpdate.js'
 import { getComputerUseMCPRenderingOverrides } from './toolRendering.js'
 
 type CallOverride = Pick<Tool, 'call'>['call']
@@ -49,9 +51,9 @@ type Binding = {
  * Cached binding — built on first `.call()`, reused for process lifetime.
  * The dispatcher's closure-held screenshot blob persists across calls.
  *
- * `currentToolUseContext` is updated on every call. Every getter/callback in
- * `ctx` reads through it, so the per-call pieces (`abortController`,
- * `requestDialog`, `sendOSNotification`) are always current.
+ * `currentToolUseContext` and `currentEmitEvent` are updated on every call.
+ * Every getter/callback in `ctx` reads through them, so the per-call pieces
+ * (`abortController`, `requestDialog`, the event emitter) are always current.
  *
  * Module-level `let` is a deliberate exception to the no-module-scope-state
  * rule (src/CLAUDE.md): the dispatcher closure must persist across calls so
@@ -60,6 +62,8 @@ type Binding = {
  */
 let binding: Binding | undefined
 let currentToolUseContext: ToolUseContext | undefined
+// The event emitter of the current call, its fifth argument
+let currentEmitEvent: ToolCallProgress | undefined
 
 function tuc(): ToolUseContext {
   // Safe: `binding` is only populated when `currentToolUseContext` is set.
@@ -75,20 +79,20 @@ export function buildSessionContext(): ComputerUseSessionContext {
   return {
     // ── Read state fresh via the per-call ref ─────────────────────────────
     getAllowedApps: () =>
-      tuc().getComputerUseMcpState()?.allowedApps ?? [],
+      tuc().getAppState().computerUseMcpState?.allowedApps ?? [],
     getGrantFlags: () =>
-      tuc().getComputerUseMcpState()?.grantFlags ??
+      tuc().getAppState().computerUseMcpState?.grantFlags ??
       DEFAULT_GRANT_FLAGS,
     // cc-2 has no Settings page for user-denied apps yet.
     getUserDeniedBundleIds: () => [],
     getSelectedDisplayId: () =>
-      tuc().getComputerUseMcpState()?.selectedDisplayId,
+      tuc().getAppState().computerUseMcpState?.selectedDisplayId,
     getDisplayPinnedByModel: () =>
-      tuc().getComputerUseMcpState()?.displayPinnedByModel ?? false,
+      tuc().getAppState().computerUseMcpState?.displayPinnedByModel ?? false,
     getDisplayResolvedForApps: () =>
-      tuc().getComputerUseMcpState()?.displayResolvedForApps,
+      tuc().getAppState().computerUseMcpState?.displayResolvedForApps,
     getLastScreenshotDims: (): ScreenshotDims | undefined => {
-      const d = tuc().getComputerUseMcpState()?.lastScreenshotDims
+      const d = tuc().getAppState().computerUseMcpState?.lastScreenshotDims
       return d
         ? {
             ...d,
@@ -108,7 +112,7 @@ export function buildSessionContext(): ComputerUseSessionContext {
 
     // Package does the merge (dedupe + truthy-only flags). We just persist.
     onAllowedAppsChanged: (apps, flags) =>
-      tuc().setComputerUseMcpState?.(cu => {
+      updateComputerUseMcpState(tuc().setAppState, cu => {
         const prevApps = cu?.allowedApps
         const prevFlags = cu?.grantFlags
         const sameApps =
@@ -129,7 +133,7 @@ export function buildSessionContext(): ComputerUseSessionContext {
 
     onAppsHidden: ids => {
       if (ids.length === 0) return
-      tuc().setComputerUseMcpState?.(cu => {
+      updateComputerUseMcpState(tuc().setAppState, cu => {
         const existing = cu?.hiddenDuringTurn
         if (existing && ids.every(id => existing.has(id))) return cu
         return {
@@ -144,7 +148,7 @@ export function buildSessionContext(): ComputerUseSessionContext {
     // and the app-set key so the chase chain runs next time. When autoResolve
     // was true, onDisplayResolvedForApps re-sets the key in the same tick.
     onResolvedDisplayUpdated: id =>
-      tuc().setComputerUseMcpState?.(cu => {
+      updateComputerUseMcpState(tuc().setAppState, cu => {
         if (
           cu?.selectedDisplayId === id &&
           !cu.displayPinnedByModel &&
@@ -163,7 +167,7 @@ export function buildSessionContext(): ComputerUseSessionContext {
     // switch_display(name) pins; switch_display("auto") unpins and clears the
     // app-set key so the next screenshot auto-resolves fresh.
     onDisplayPinned: id =>
-      tuc().setComputerUseMcpState?.(cu => {
+      updateComputerUseMcpState(tuc().setAppState, cu => {
         const pinned = id !== undefined
         const nextResolvedFor = pinned ? cu?.displayResolvedForApps : undefined
         if (
@@ -182,13 +186,13 @@ export function buildSessionContext(): ComputerUseSessionContext {
       }),
 
     onDisplayResolvedForApps: key =>
-      tuc().setComputerUseMcpState?.(cu => {
+      updateComputerUseMcpState(tuc().setAppState, cu => {
         if (cu?.displayResolvedForApps === key) return cu
         return { ...cu, displayResolvedForApps: key }
       }),
 
     onScreenshotCaptured: dims =>
-      tuc().setComputerUseMcpState?.(cu => {
+      updateComputerUseMcpState(tuc().setAppState, cu => {
         const p = cu?.lastScreenshotDims
         return p?.width === dims.width &&
           p?.height === dims.height &&
@@ -238,7 +242,8 @@ export function buildSessionContext(): ComputerUseSessionContext {
           logForDebugging('[cu-esc] user escape, aborting turn')
           tuc().abortController.abort()
         })
-        tuc().sendOSNotification?.({
+        currentEmitEvent?.({
+          type: 'os_notification',
           message: escRegistered
             ? 'Claude is using your computer · press Esc to stop'
             : 'Claude is using your computer · press Ctrl+C to stop',
@@ -279,8 +284,15 @@ type ComputerUseMCPToolOverrides = ReturnType<
 export function getComputerUseMCPToolOverrides(
   toolName: string,
 ): ComputerUseMCPToolOverrides {
-  const call: CallOverride = async (args, context: ToolUseContext) => {
+  const call: CallOverride = async (
+    args,
+    context: ToolUseContext,
+    _canUseTool,
+    _assistantMessage,
+    emitEvent,
+  ) => {
     currentToolUseContext = context
+    currentEmitEvent = emitEvent
     const { dispatch } = getOrBind()
 
     const { telemetry, ...result } = await dispatch(toolName, args)

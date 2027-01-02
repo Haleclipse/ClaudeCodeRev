@@ -111,8 +111,6 @@ function createSearchToolUseContext(
     teammateColors: NOOP_TEAMMATE_COLORS,
     messages,
     turnStartIndex: 0,
-    addResponseLength: () => {},
-    resetResponseLength: () => {},
     getFileHistoryState: () => undefined,
     applyFileHistoryOp: () => {},
     applyAttributionOp: () => {},

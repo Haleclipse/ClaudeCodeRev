@@ -16,4 +16,5 @@ export const NOOP_TASK_REGISTRY: TaskRegistry = {
   all() {
     return {}
   },
+  abortSpeculation() {},
 }

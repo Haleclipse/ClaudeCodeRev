@@ -5,9 +5,7 @@ export async function call(
   _args: string,
   context: ToolUseContext,
 ): Promise<LocalCommandResult> {
-  if (context.openMessageSelector) {
-    context.openMessageSelector()
-  }
+  context.onQueryEvent?.({ type: 'open_message_selector' })
   // Return a skip message to not append any messages.
   return { type: 'skip' }
 }

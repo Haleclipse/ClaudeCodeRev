@@ -21,7 +21,10 @@ import {
 } from '../services/analytics/index.js'
 import { accumulateUsage, updateUsage } from '../services/api/claude.js'
 import { EMPTY_USAGE, type NonNullableUsage } from '../services/api/logging.js'
-import { isNonMessageEvent } from '../services/api/nonMessageEvents.js'
+import {
+  isControlEvent,
+  isNonMessageEvent,
+} from '../services/api/nonMessageEvents.js'
 import type { ToolPermissionContext, ToolUseContext } from '../Tool.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type { AgentId } from '../types/ids.js'
@@ -306,12 +309,6 @@ export type SubagentContextOverrides = {
    */
   shareSetAppState?: boolean
   /**
-   * Explicit opt-in to share parent's addResponseLength / resetResponseLength callbacks.
-   * Use for subagents that contribute to parent's response metrics.
-   * @default false (isolated no-op)
-   */
-  shareSetResponseLength?: boolean
-  /**
    * Explicit opt-in to share parent's abortController.
    * Use for interactive subagents that should abort with parent.
    * Note: Only applies if abortController override is not provided.
@@ -378,7 +375,6 @@ const SUBAGENT_WRITEBACK_STATE_KEYS = [
  *   options: customOptions,
  *   agentId: newAgentId,
  *   shareSetAppState: true,
- *   shareSetResponseLength: true,
  *   shareAbortController: true,
  * })
  */
@@ -431,15 +427,15 @@ export function createSubagentContext(
     readFileState: cloneFileStateCache(
       overrides?.readFileState ?? parentContext.readFileState,
     ),
-    nestedMemoryAttachmentTriggers: new Set<string>(),
-    loadedNestedMemoryPaths: new Set<string>(),
+    nestedMemoryAttachmentTriggers: [],
+    loadedNestedMemoryPaths: {},
     // Same Map as the parent's
     sessionEnvVars: parentContext.sessionEnvVars,
-    dynamicSkillDirTriggers: new Set<string>(),
+    dynamicSkillDirTriggers: [],
     // Per-subagent: tracks skills surfaced by discovery for was_discovered telemetry (SkillTool.ts:116)
-    discoveredSkillNames: new Set<string>(),
-    // Same Map as the parent's (new one when the parent has none)
-    discoveredRemoteSkills: parentContext.discoveredRemoteSkills ?? new Map(),
+    discoveredSkillNames: {},
+    // Same record as the parent's (new one when the parent has none)
+    discoveredRemoteSkills: parentContext.discoveredRemoteSkills ?? {},
     // Per-subagent relevant-memory selector conversation
     memorySelector: createMemorySelector(),
     toolDecisions: undefined,
@@ -497,12 +493,8 @@ export function createSubagentContext(
     getReplContexts: parentContext.getReplContexts,
     setReplContext: parentContext.setReplContext,
     setWebBrowserSlice: parentContext.setWebBrowserSlice,
-    abortSpeculation: parentContext.abortSpeculation,
     agentLifecycle: parentContext.agentLifecycle,
     teammateColors: parentContext.teammateColors,
-    setComputerUseMcpState: overrides?.shareSetAppState
-      ? parentContext.setComputerUseMcpState
-      : undefined,
     // Async subagents whose setAppState is isolated need local denial tracking
     // so the denial counter actually accumulates across retries.
     localDenialTracking: overrides?.shareSetAppState
@@ -510,15 +502,6 @@ export function createSubagentContext(
       : createDenialTrackingState(),
 
     // Mutation callbacks - no-op by default
-    addResponseLength: overrides?.shareSetResponseLength
-      ? parentContext.addResponseLength
-      : () => {},
-    resetResponseLength: overrides?.shareSetResponseLength
-      ? parentContext.resetResponseLength
-      : () => {},
-    pushApiMetricsEntry: overrides?.shareSetResponseLength
-      ? parentContext.pushApiMetricsEntry
-      : undefined,
     getFileHistoryState: () => undefined,
     applyFileHistoryOp: () => {},
     // Attribution updates are ops applied by the parent's reducer — safe to
@@ -529,10 +512,8 @@ export function createSubagentContext(
     requestDialog: parentContext.requestDialog,
 
     // UI callbacks - undefined for subagents (can't control parent UI)
-    addNotification: undefined,
     setToolJSX: undefined,
     onCompactEvent: undefined,
-    openMessageSelector: undefined,
 
     // Fields that can be overridden or copied from parent
     options: overrides?.options ?? parentContext.options,
@@ -672,19 +653,7 @@ export async function runForkedAgent({
         continue
       }
       // These are not conversation messages either
-      if (
-        message.type === 'tombstone' ||
-        message.type === 'tool_use_summary' ||
-        message.type === 'notification' ||
-        message.type === 'set_expanded_view' ||
-        message.type === 'post_turn_summary' ||
-        message.type === 'active_goal' ||
-        message.type === 'set_in_progress_tool_use_ids' ||
-        message.type === 'conversation_reset' ||
-        message.type === 'hint_clears'
-      ) {
-        continue
-      }
+      if (isControlEvent(message)) continue
       if (message.type === 'assistant') turnCount++
 
       logForDebugging(

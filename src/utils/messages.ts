@@ -43,13 +43,18 @@ import {
   getRejectedMediaTypes,
   getRequestTooLargeErrorMessage,
 } from '../services/api/errors.js'
-import { type CompactEvent, isCompactEvent } from '../services/api/loopEvents.js'
+import {
+  type CompactEvent,
+  isCompactEvent,
+  type ResponseLengthEvent,
+} from '../services/api/loopEvents.js'
 import { isNonMessageEvent } from '../services/api/nonMessageEvents.js'
 import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
 import type {
   AnyObject,
   ConversationResetEvent,
   HintClearsEvent,
+  HostEvent,
   Progress,
   ToolInputJSONSchema,
   ToolNotification,
@@ -3542,7 +3547,9 @@ export function handleMessageFromStream(
     | ToolNotification
     | ToolStateEvent
     | ConversationResetEvent
-    | HintClearsEvent,
+    | HintClearsEvent
+    | ResponseLengthEvent
+    | HostEvent,
   handlers: {
     onMessage: (message: Message) => void
     onUpdateLength: (length: number) => void
@@ -3585,6 +3592,26 @@ export function handleMessageFromStream(
     ) => void
     /** Tool results the query loop cleared for a model request */
     onHintClears?: (event: HintClearsEvent) => void
+    /** Whether the running tools can all be cancelled by a new message */
+    onInterruptibleToolInProgress?: (inProgress: boolean) => void
+    /** An OS notification to send */
+    onOSNotification?: (
+      notification: Extract<HostEvent, { type: 'os_notification' }>,
+    ) => void
+    /** A change of the response length from compaction or a subagent */
+    onResponseLength?: (event: ResponseLengthEvent) => void
+    /** Session settings to apply */
+    onApplyFlagSettings?: (
+      settings: Extract<
+        HostEvent,
+        { type: 'apply_flag_settings' }
+      >['settings'],
+    ) => void
+    /** A queued command started or completed */
+    onCommandLifecycle?: (
+      uuid: string,
+      state: Extract<HostEvent, { type: 'command_lifecycle' }>['state'],
+    ) => void
   },
 ): void {
   const {
@@ -3636,6 +3663,29 @@ export function handleMessageFromStream(
       handlers.onHintClears?.(message)
       return
     }
+    if (message.type === 'interruptible_tool_in_progress') {
+      handlers.onInterruptibleToolInProgress?.(message.inProgress)
+      return
+    }
+    if (message.type === 'api_metrics') {
+      onApiMetrics?.(message.event)
+      return
+    }
+    if (message.type === 'os_notification') {
+      handlers.onOSNotification?.(message)
+      return
+    }
+    if (message.type === 'open_message_selector') {
+      return
+    }
+    if (message.type === 'apply_flag_settings') {
+      handlers.onApplyFlagSettings?.(message.settings)
+      return
+    }
+    if (message.type === 'command_lifecycle') {
+      handlers.onCommandLifecycle?.(message.uuid, message.state)
+      return
+    }
     // Capture complete thinking blocks for real-time display in transcript mode
     if (message.type === 'assistant') {
       const thinkingBlock = message.message.content.find(
@@ -3659,6 +3709,11 @@ export function handleMessageFromStream(
 
   if (isCompactEvent(message)) {
     onCompactEvent?.(message)
+    return
+  }
+
+  if (message.type === 'response_length') {
+    handlers.onResponseLength?.(message)
     return
   }
 

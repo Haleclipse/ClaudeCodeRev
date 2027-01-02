@@ -48,6 +48,7 @@ import {
   type IsolationLatch,
 } from './services/tools/toolIsolationLatch.js'
 import type { AppState } from './state/AppStateStore.js'
+import type { CommandLifecycleListener } from './utils/commandLifecycle.js'
 import {
   findToolByName,
   type Tool,
@@ -122,7 +123,6 @@ import {
   shouldEnableThinkingByDefault,
   type ThinkingConfig,
 } from './utils/thinking.js'
-import { abortSpeculation } from './services/PromptSuggestion/speculation.js'
 import { createReplContextSetter } from './state/replContexts.js'
 import { makeSetWebBrowserSlice } from './state/webBrowserState.js'
 import type { SessionState } from './utils/sessionState.js'
@@ -212,7 +212,8 @@ export type QueryEngineConfig = {
   /** ToolUseContext.requestDialog, for URL elicitations triggered by MCP tool
    * -32042 errors. */
   requestDialog?: ToolUseContext['requestDialog']
-  onCommandLifecycle?: ToolUseContext['onCommandLifecycle']
+  /** Called with a queued command's uuid when it starts and when it completes */
+  onCommandLifecycle?: CommandLifecycleListener
   sessionState?: SessionState
   includePartialMessages?: boolean
   /** Also report subagent text and thinking blocks as agent progress */
@@ -268,9 +269,9 @@ export class QueryEngine {
   // processUserInputContext rebuilds inside submitMessage, but is cleared
   // at the start of each submitMessage to avoid unbounded growth across
   // many turns in SDK mode.
-  private discoveredSkillNames = new Set<string>()
-  private discoveredRemoteSkills = new Map<string, unknown>()
-  private loadedNestedMemoryPaths = new Set<string>()
+  private discoveredSkillNames: Record<string, boolean> = {}
+  private discoveredRemoteSkills: Record<string, unknown> = {}
+  private loadedNestedMemoryPaths: Record<string, boolean> = {}
   private sessionEnvVars: Map<string, string>
   private isolationLatch: IsolationLatch
   private memorySelector = createMemorySelector()
@@ -332,7 +333,7 @@ export class QueryEngine {
       deferredToolUse,
     } = this.config
 
-    this.discoveredSkillNames.clear()
+    this.discoveredSkillNames = {}
     setCwd(cwd)
     const persistSession = !isSessionPersistenceDisabled()
     const startTime = Date.now()
@@ -477,7 +478,6 @@ export class QueryEngine {
       onChangeAPIKey: () => {},
       onPermissionDenial: recordPermissionDenial,
       requestDialog: this.config.requestDialog,
-      onCommandLifecycle: this.config.onCommandLifecycle,
       sessionState: this.config.sessionState,
       options: {
         commands,
@@ -529,21 +529,18 @@ export class QueryEngine {
       getReplContexts: () => getAppState().replContexts,
       setReplContext: createReplContextSetter(setAppState),
       setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
-      abortSpeculation: () => abortSpeculation(setAppState),
       agentLifecycle: createAgentLifecycle(setAppState),
       teammateColors: createTeammateColors(getAppState, setAppState),
       abortController: this.abortController,
       readFileState: this.readFileState,
-      nestedMemoryAttachmentTriggers: new Set<string>(),
+      nestedMemoryAttachmentTriggers: [],
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       sessionEnvVars: this.sessionEnvVars,
-      dynamicSkillDirTriggers: new Set<string>(),
+      dynamicSkillDirTriggers: [],
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       isolationLatch: this.isolationLatch,
-      addResponseLength: () => {},
-      resetResponseLength: () => {},
       getFileHistoryState: () => getAppState().fileHistory,
       applyFileHistoryOp: (op: FileHistoryOp) => {
         setAppState(prev => {
@@ -812,7 +809,6 @@ export class QueryEngine {
       onChangeAPIKey: () => {},
       onPermissionDenial: recordPermissionDenial,
       requestDialog: this.config.requestDialog,
-      onCommandLifecycle: this.config.onCommandLifecycle,
       sessionState: this.config.sessionState,
       options: {
         commands,
@@ -865,21 +861,18 @@ export class QueryEngine {
       getReplContexts: () => getAppState().replContexts,
       setReplContext: createReplContextSetter(setAppState),
       setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
-      abortSpeculation: () => abortSpeculation(setAppState),
       agentLifecycle: createAgentLifecycle(setAppState),
       teammateColors: createTeammateColors(getAppState, setAppState),
       abortController: this.abortController,
       readFileState: this.readFileState,
-      nestedMemoryAttachmentTriggers: new Set<string>(),
+      nestedMemoryAttachmentTriggers: [],
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       sessionEnvVars: this.sessionEnvVars,
-      dynamicSkillDirTriggers: new Set<string>(),
+      dynamicSkillDirTriggers: [],
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       isolationLatch: this.isolationLatch,
-      addResponseLength: () => {},
-      resetResponseLength: () => {},
       getFileHistoryState: processUserInputContext.getFileHistoryState,
       applyFileHistoryOp: processUserInputContext.applyFileHistoryOp,
       applyAttributionOp: processUserInputContext.applyAttributionOp,
@@ -1219,6 +1212,13 @@ export class QueryEngine {
         case 'compact_progress':
         case 'stream_mode':
         case 'response_length':
+        case 'interruptible_tool_in_progress':
+        case 'api_metrics':
+        case 'os_notification':
+        case 'open_message_selector':
+          continue
+        case 'command_lifecycle':
+          this.config.onCommandLifecycle?.(message.uuid, message.state)
           continue
         case 'tombstone': {
           // Tombstone messages are control signals for removing messages
@@ -1817,9 +1817,9 @@ export class QueryEngine {
     this.mutableMessages.length = 0
     this.permissionDenials.length = 0
     this.readFileState.clear()
-    this.discoveredSkillNames.clear()
-    this.discoveredRemoteSkills.clear()
-    this.loadedNestedMemoryPaths.clear()
+    this.discoveredSkillNames = {}
+    this.discoveredRemoteSkills = {}
+    this.loadedNestedMemoryPaths = {}
     this.sessionEnvVars.clear()
   }
 }
@@ -1922,7 +1922,8 @@ export async function* ask({
   includePartialMessages?: boolean
   forwardSubagentText?: boolean
   requestDialog?: ToolUseContext['requestDialog']
-  onCommandLifecycle?: ToolUseContext['onCommandLifecycle']
+  /** Called with a queued command's uuid when it starts and when it completes */
+  onCommandLifecycle?: CommandLifecycleListener
   sessionState?: SessionState
   agents?: AgentDefinition[]
   allowedAgentTypes?: string[]

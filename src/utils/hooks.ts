@@ -110,6 +110,7 @@ import type {
   PromptHook,
 } from './settings/types.js'
 import { getHookDisplayText, getHookLabel } from './hooks/hooksSettings.js'
+import type { PermissionLayer } from './contextLayers.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { firstLineOf } from './stringUtils.js'
@@ -347,7 +348,8 @@ export function createBaseHookInput(
     agentId?: string
     agentType?: string
     options?: { mainLoopModel?: string }
-    getEffortValue?: () => EffortValue | undefined
+    getAppState?: () => { effortValue?: EffortValue }
+    permissionLayers?: readonly PermissionLayer[]
   },
 ): {
   session_id: string
@@ -365,9 +367,15 @@ export function createBaseHookInput(
   const resolvedAgentType = agentInfo?.agentType ?? getMainThreadAgentType()
   // The effort level the turn runs at, after model downgrades
   const model = agentInfo?.options?.mainLoopModel
+  let effortValue = agentInfo?.getAppState?.().effortValue
+  for (const layer of agentInfo?.permissionLayers ?? []) {
+    if (layer.kind === 'effort' && layer.effort !== undefined) {
+      effortValue = layer.effort
+    }
+  }
   const effort =
-    model && agentInfo?.getEffortValue && modelSupportsEffort(model)
-      ? { level: getDisplayedEffortLevel(model, agentInfo.getEffortValue()) }
+    model && effortValue !== undefined && modelSupportsEffort(model)
+      ? { level: getDisplayedEffortLevel(model, effortValue) }
       : undefined
   return {
     session_id: resolvedSessionId,

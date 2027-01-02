@@ -137,8 +137,6 @@ export function createMCPServer(debug: boolean, verbose: boolean): Server {
         messages: [],
         turnStartIndex: 0,
         readFileState: readFileStateCache,
-        addResponseLength: () => {},
-        resetResponseLength: () => {},
         getFileHistoryState: () => {
           return undefined
         },

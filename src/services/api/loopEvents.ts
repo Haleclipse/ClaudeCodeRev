@@ -1,6 +1,6 @@
 /**
- * Events that carry the UI and SDK callbacks of automatic compaction through
- * the query() stream, so that its consumers apply them.
+ * Events that carry the UI and SDK callbacks of compaction and the response
+ * length changes through the query() stream, so that its consumers apply them.
  */
 
 import type { SpinnerMode } from '../../components/Spinner/types.js'
@@ -15,6 +15,9 @@ export type CompactEvent =
       metadata?: { compactResult?: 'success' | 'failed'; compactError?: string }
     }
   | { type: 'stream_mode'; mode: SpinnerMode }
+
+/** Response length changes of compaction and of subagents */
+export type ResponseLengthEvent =
   | { type: 'response_length'; op: 'reset' }
   | { type: 'response_length'; op: 'add'; delta: number }
 
@@ -23,7 +26,6 @@ export const COMPACT_EVENT_TYPES = [
   'compact_progress',
   'sdk_status',
   'stream_mode',
-  'response_length',
 ]
 const COMPACT_EVENT_TYPE_SET = new Set(COMPACT_EVENT_TYPES)
 

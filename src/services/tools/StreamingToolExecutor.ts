@@ -283,12 +283,18 @@ export class StreamingToolExecutor {
     return tool.block.name
   }
 
-  private updateInterruptibleState(): void {
+  private updateInterruptibleState(tool: TrackedTool): void {
     const executing = this.tools.filter(t => t.status === 'executing')
-    this.toolUseContext.setHasInterruptibleToolInProgress?.(
-      executing.length > 0 &&
+    tool.pendingBridgeEvents.push({
+      type: 'interruptible_tool_in_progress',
+      inProgress:
+        executing.length > 0 &&
         executing.every(t => this.getToolInterruptBehavior(t) === 'cancel'),
-    )
+    })
+    if (this.progressAvailableResolve) {
+      this.progressAvailableResolve()
+      this.progressAvailableResolve = undefined
+    }
   }
 
   /**
@@ -296,7 +302,7 @@ export class StreamingToolExecutor {
    */
   private async executeTool(tool: TrackedTool): Promise<void> {
     tool.status = 'executing'
-    this.updateInterruptibleState()
+    this.updateInterruptibleState(tool)
 
     const messages: Message[] = []
     const contextLayers: PermissionLayer[] = []
@@ -315,7 +321,7 @@ export class StreamingToolExecutor {
         tool.results = messages
         tool.contextLayers = contextLayers
         tool.status = 'completed'
-        this.updateInterruptibleState()
+        this.updateInterruptibleState(tool)
         return
       }
 
@@ -424,7 +430,7 @@ export class StreamingToolExecutor {
       tool.results = messages
       tool.contextLayers = contextLayers
       tool.status = 'completed'
-      this.updateInterruptibleState()
+      this.updateInterruptibleState(tool)
 
       // NOTE: we currently don't support context layers for concurrent
       //       tools. None are actively being used, but if we want to use

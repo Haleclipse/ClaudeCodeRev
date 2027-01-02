@@ -13,6 +13,8 @@ import {
 } from '../services/analytics/index.js'
 import { hasRunningAgentTasks, hasRunningShellTasks } from '../Task.js'
 import {
+  type HostEvent,
+  type ToolNotification,
   type ToolStateEvent,
   type ToolUseContext,
   toolMatchesName,
@@ -113,7 +115,9 @@ export async function* handleStopHooksForYield(
   | RequestStartEvent
   | Message
   | TombstoneMessage
-  | ToolUseSummaryMessage,
+  | ToolUseSummaryMessage
+  | ToolNotification
+  | Extract<HostEvent, { type: 'os_notification' }>,
   void
 > {
   const messages = [...messagesForQuery, ...assistantMessages]
@@ -130,7 +134,9 @@ export async function* handleStopHooksForYield(
     )
   }
   if (feature('CHICAGO_MCP') && !toolUseContext.agentId) {
-    await cleanupComputerUseAfterTurn(toolUseContext).catch(() => {})
+    try {
+      yield* cleanupComputerUseAfterTurn(toolUseContext)
+    } catch {}
   }
 
   const hookStartTime = Date.now()
@@ -178,11 +184,14 @@ export async function* handleStopHooksForYield(
         'Global',
         'ctrl+o',
       )
-      toolUseContext.addNotification?.({
-        key: 'stop-hook-error',
-        text: `Stop hook error occurred \u00b7 ${expandShortcut} to see`,
-        priority: 'immediate',
-      })
+      yield {
+        type: 'notification',
+        notification: {
+          key: 'stop-hook-error',
+          text: `Stop hook error occurred \u00b7 ${expandShortcut} to see`,
+          priority: 'immediate',
+        },
+      }
     }
   } catch (error) {
     logEvent('tengu_stop_hook_error', {
@@ -215,7 +224,9 @@ export async function* handleStopHooks(
   | Message
   | TombstoneMessage
   | ToolUseSummaryMessage
-  | ToolStateEvent,
+  | ToolNotification
+  | ToolStateEvent
+  | Extract<HostEvent, { type: 'os_notification' }>,
   StopHookResult
 > {
   const hookStartTime = Date.now()
@@ -393,7 +404,9 @@ export async function* handleStopHooks(
   // mid-turn. Subagents don't start CU sessions so this is a pure skip.
   if (feature('CHICAGO_MCP') && !toolUseContext.agentId) {
     // Failures are silent — this is dogfooding cleanup, not critical path
-    await cleanupComputerUseAfterTurn(toolUseContext).catch(() => {})
+    try {
+      yield* cleanupComputerUseAfterTurn(toolUseContext)
+    } catch {}
   }
 
   // Brief mode: a main-thread or SDK turn that ends without calling the Brief
@@ -718,20 +731,15 @@ export async function* handleStopHooks(
           'Global',
           'ctrl+o',
         )
-        toolUseContext.addNotification?.({
-          key: 'stop-hook-error',
-          text: `Stop hook error occurred \u00b7 ${expandShortcut} to see`,
-          priority: 'immediate',
-        })
-        // Mirror the notification to SDK consumers
         if (!stopHookActive) {
-          enqueueSdkEvent({
-            type: 'system',
-            subtype: 'notification',
-            key: 'stop-hook-error',
-            text: 'Stop hook error occurred',
-            priority: 'immediate',
-          })
+          yield {
+            type: 'notification',
+            notification: {
+              key: 'stop-hook-error',
+              text: `Stop hook error occurred \u00b7 ${expandShortcut} to see`,
+              priority: 'immediate',
+            },
+          }
         }
       }
     }

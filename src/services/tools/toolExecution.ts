@@ -1223,7 +1223,7 @@ async function checkPermissionsAndCallTool(
   // counter here)
   if (
     permissionDecision.behavior !== 'ask' &&
-    !toolUseContext.toolDecisions?.has(toolUseID)
+    toolUseContext.toolDecisions?.[toolUseID] === undefined
   ) {
     const decision =
       permissionDecision.behavior === 'allow' ? 'accept' : 'reject'
@@ -1267,7 +1267,7 @@ async function checkPermissionsAndCallTool(
 
   if (permissionDecision.behavior !== 'allow') {
     logForDebugging(`${tool.name} tool permission denied`)
-    const decisionInfo = toolUseContext.toolDecisions?.get(toolUseID)
+    const decisionInfo = toolUseContext.toolDecisions?.[toolUseID]
     endToolBlockedOnUserSpan('reject', decisionInfo?.source || 'unknown')
     endToolSpan(toolSpan)
 
@@ -1470,7 +1470,7 @@ async function checkPermissionsAndCallTool(
     }
   }
 
-  const decisionInfo = toolUseContext.toolDecisions?.get(toolUseID)
+  const decisionInfo = toolUseContext.toolDecisions?.[toolUseID]
   endToolBlockedOnUserSpan(
     decisionInfo?.decision || 'unknown',
     decisionInfo?.source || 'unknown',
@@ -2141,8 +2141,8 @@ async function checkPermissionsAndCallTool(
   } finally {
     stopSessionActivity('tool_exec')
     // Clean up decision info after logging
-    if (decisionInfo) {
-      toolUseContext.toolDecisions?.delete(toolUseID)
+    if (decisionInfo && toolUseContext.toolDecisions) {
+      delete toolUseContext.toolDecisions[toolUseID]
     }
   }
 }

@@ -1,4 +1,4 @@
-import type { ToolUseContext } from '../../Tool.js'
+import type { HostEvent, ToolUseContext } from '../../Tool.js'
 
 import {
   logFeatureBad,
@@ -9,6 +9,7 @@ import { errorMessage } from '../errors.js'
 import { withResolvers } from '../withResolvers.js'
 import { isLockHeldLocally, releaseComputerUseLock } from './computerUseLock.js'
 import { unregisterEscHotkey } from './escHotkey.js'
+import { updateComputerUseMcpState } from './mcpStateUpdate.js'
 
 // cu.apps.unhide is NOT one of the four @MainActor methods wrapped by
 // drainRunLoop's 30s backstop. On abort paths (where the user hit Ctrl+C
@@ -31,12 +32,9 @@ const UNHIDE_TIMEOUT_MS = 5000
  *
  * No-ops cheaply on non-CU turns: both gate checks are zero-syscall.
  */
-export async function cleanupComputerUseAfterTurn(
-  ctx: Pick<
-    ToolUseContext,
-    'getAppState' | 'setComputerUseMcpState' | 'sendOSNotification'
-  >,
-): Promise<void> {
+export async function* cleanupComputerUseAfterTurn(
+  ctx: Pick<ToolUseContext, 'getAppState' | 'setAppState'>,
+): AsyncGenerator<Extract<HostEvent, { type: 'os_notification' }>, void> {
   const appState = ctx.getAppState()
 
   const hidden = appState.computerUseMcpState?.hiddenDuringTurn
@@ -67,7 +65,7 @@ export async function cleanupComputerUseAfterTurn(
       clearTimeout(timer),
     )
     if (!unhideSettled) unhideTimedOut = true
-    ctx.setComputerUseMcpState?.(prev =>
+    updateComputerUseMcpState(ctx.setAppState, prev =>
       prev?.hiddenDuringTurn === undefined
         ? prev
         : { ...prev, hiddenDuringTurn: undefined },
@@ -88,10 +86,11 @@ export async function cleanupComputerUseAfterTurn(
     }
 
     if (await releaseComputerUseLock()) {
-      ctx.sendOSNotification?.({
+      yield {
+        type: 'os_notification',
         message: 'Claude is done using your computer',
         notificationType: 'computer_use_exit',
-      })
+      }
     }
   }
 

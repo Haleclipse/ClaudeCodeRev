@@ -229,13 +229,13 @@ function logPermissionDecision(
 
   // Persist decision on the context so downstream code can inspect what happened
   if (!toolUseContext.toolDecisions) {
-    toolUseContext.toolDecisions = new Map()
+    toolUseContext.toolDecisions = {}
   }
-  toolUseContext.toolDecisions.set(toolUseID, {
+  toolUseContext.toolDecisions[toolUseID] = {
     source: sourceString,
     decision,
     timestamp: Date.now(),
-  })
+  }
 
   void logOTelEvent('tool_decision', {
     decision,

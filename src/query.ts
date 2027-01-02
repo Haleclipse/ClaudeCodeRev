@@ -388,7 +388,7 @@ export async function* query(
   // both generators). This gives the same asymmetric started-without-completed
   // signal as print.ts's drainCommandQueue when the turn fails.
   for (const uuid of consumedCommandUuids) {
-    params.toolUseContext.onCommandLifecycle?.(uuid, 'completed')
+    yield { type: 'command_lifecycle', uuid, state: 'completed' }
   }
   switch (terminal.reason) {
     case 'completed':
@@ -1004,7 +1004,6 @@ async function* queryLoop(
               querySource,
               spawnedBySkill,
               activeSkill: toolUseContext.options.activeSkill,
-              connection: toolUseContext.options.connection,
               messageClientPlatform: toolUseContext.options.messageClientPlatform,
               agents: toolUseContext.options.agentDefinitions.activeAgents,
               allowedAgentTypes:
@@ -1031,7 +1030,6 @@ async function* queryLoop(
               skipCacheWrite,
               forkPointUuid,
               agentId: toolUseContext.agentId,
-              addNotification: toolUseContext.addNotification,
               ...(params.taskBudget && {
                 taskBudget: {
                   total: params.taskBudget.total,
@@ -1447,7 +1445,9 @@ async function* queryLoop(
       // see stopHooks.ts for the subagent-releasing-main's-lock rationale.
       if (feature('CHICAGO_MCP') && !toolUseContext.agentId) {
         // Failures are silent — this is dogfooding cleanup, not critical path
-        await cleanupComputerUseAfterTurn(toolUseContext).catch(() => {})
+        try {
+          yield* cleanupComputerUseAfterTurn(toolUseContext)
+        } catch {}
       }
 
       // Skip the interruption message for submit-interrupts — the queued
@@ -1558,7 +1558,11 @@ async function* queryLoop(
           isWithheld413 && lastMessage
             ? getPromptTooLongTokenGap(lastMessage)
             : undefined
-        const { swap, emittedEarlyCompactStart } = yield* yieldCompactEvents(
+        const {
+          outcome: precomputeOutcome,
+          swap,
+          emittedEarlyCompactStart,
+        } = yield* yieldCompactEvents(
           context =>
             takePrecomputedSwap({
               toolUseContext: context,
@@ -1588,6 +1592,7 @@ async function* queryLoop(
                 forkContextMessages: messagesForQuery,
               },
               precomputed: swap,
+              precomputeOutcome,
               userWaitStartedAt: ptlDetectedAt,
               initialTokenGap,
             }),
@@ -1664,6 +1669,13 @@ async function* queryLoop(
               querySource,
             ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             wasGatedByPriorAttempt: hasAttemptedReactiveCompact,
+            precomputedKind:
+              precomputeOutcome.kind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            precomputedFailureCause:
+              precomputeOutcome.kind === 'failed'
+                ? (precomputeOutcome.failure
+                    .cause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
+                : undefined,
           })
         }
         yield lastMessage
@@ -2089,7 +2101,9 @@ async function* queryLoop(
       // Main thread only — see stopHooks.ts for the subagent rationale.
       if (feature('CHICAGO_MCP') && !toolUseContext.agentId) {
         // Failures are silent — this is dogfooding cleanup, not critical path
-        await cleanupComputerUseAfterTurn(toolUseContext).catch(() => {})
+        try {
+          yield* cleanupComputerUseAfterTurn(toolUseContext)
+        } catch {}
       }
       // Skip the interruption message for submit-interrupts — the queued
       // user message that follows provides sufficient context.
@@ -2247,9 +2261,9 @@ async function* queryLoop(
 
       if (updatedToolUseContext.abortController.signal.aborted) {
         if (!updatedToolUseContext.agentId) {
-          await cleanupComputerUseAfterTurn(updatedToolUseContext).catch(
-            () => {},
-          )
+          try {
+            yield* cleanupComputerUseAfterTurn(updatedToolUseContext)
+          } catch {}
         }
         if (
           updatedToolUseContext.abortController.signal.reason !== 'interrupt'
@@ -2329,7 +2343,11 @@ async function* queryLoop(
       for (const cmd of consumedCommands) {
         if (cmd.uuid) {
           consumedCommandUuids.push(cmd.uuid)
-          toolUseContext.onCommandLifecycle?.(cmd.uuid, 'started')
+          yield {
+            type: 'command_lifecycle',
+            uuid: cmd.uuid,
+            state: 'started',
+          }
         }
       }
       toolUseContext.messageQueue.remove(consumedCommands)

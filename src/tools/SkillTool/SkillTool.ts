@@ -218,7 +218,7 @@ async function executeForkedSkill(
     remoteSkillModules!.isSkillSearchEnabled()
       ? {
           was_discovered:
-            context.discoveredSkillNames?.has(commandName) ?? false,
+            context.discoveredSkillNames?.[commandName] === true,
         }
       : {}
   const queryDepth = context.queryTracking?.depth ?? 0
@@ -324,6 +324,11 @@ async function executeForkedSkill(
       availableTools: context.options.tools,
       override: { agentId },
     })) {
+      // Request metrics go to the host as they are
+      if (message.type === 'api_metrics') {
+        onProgress?.(message)
+        continue
+      }
       agentMessages.push(message)
 
       // Report progress for tool uses (like AgentTool does)
@@ -814,7 +819,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       remoteSkillModules!.isSkillSearchEnabled()
         ? {
             was_discovered:
-              context.discoveredSkillNames?.has(commandName) ?? false,
+              context.discoveredSkillNames?.[commandName] === true,
           }
         : {}
     const queryDepth = context.queryTracking?.depth ?? 0

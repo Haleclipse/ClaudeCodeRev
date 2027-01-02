@@ -611,7 +611,8 @@ export const FileReadTool = buildTool({
       if (newSkillDirs.length > 0) {
         // Store discovered dirs for attachment display
         for (const dir of newSkillDirs) {
-          context.dynamicSkillDirTriggers?.add(dir)
+          const triggers = context.dynamicSkillDirTriggers
+          if (triggers && !triggers.includes(dir)) triggers.push(dir)
         }
         // Don't await - let skill loading happen in the background
         addSkillDirectories(newSkillDirs).catch(() => {})
@@ -871,7 +872,10 @@ async function callInner(
       offset,
       limit,
     })
-    context.nestedMemoryAttachmentTriggers?.add(fullFilePath)
+    const triggers = context.nestedMemoryAttachmentTriggers
+    if (triggers && !triggers.includes(fullFilePath)) {
+      triggers.push(fullFilePath)
+    }
 
     const data = {
       type: 'notebook' as const,
@@ -900,7 +904,10 @@ async function callInner(
       undefined,
       imageLimits,
     )
-    context.nestedMemoryAttachmentTriggers?.add(fullFilePath)
+    const triggers = context.nestedMemoryAttachmentTriggers
+    if (triggers && !triggers.includes(fullFilePath)) {
+      triggers.push(fullFilePath)
+    }
 
     logFileOperation({
       operation: 'read',
@@ -1060,7 +1067,10 @@ async function callInner(
     offset,
     limit,
   })
-  context.nestedMemoryAttachmentTriggers?.add(fullFilePath)
+  const triggers = context.nestedMemoryAttachmentTriggers
+  if (triggers && !triggers.includes(fullFilePath)) {
+    triggers.push(fullFilePath)
+  }
   void stampMemoryLastRead(fullFilePath)
 
   const data = {

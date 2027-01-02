@@ -1869,10 +1869,10 @@ export function memoryFilesToAttachments(
   const shouldFireHook = hasInstructionsLoadedHook()
 
   for (const memoryFile of memoryFiles) {
-    // Dedup: loadedNestedMemoryPaths is a non-evicting Set; readFileState
+    // Dedup: loadedNestedMemoryPaths is a non-evicting record; readFileState
     // is a 100-entry LRU that drops entries in busy sessions, so relying
     // on it alone re-injects the same CLAUDE.md on every eviction cycle.
-    if (toolUseContext.loadedNestedMemoryPaths?.has(memoryFile.path)) {
+    if (toolUseContext.loadedNestedMemoryPaths?.[memoryFile.path]) {
       continue
     }
     if (!toolUseContext.readFileState.has(memoryFile.path)) {
@@ -1882,7 +1882,9 @@ export function memoryFilesToAttachments(
         content: memoryFile,
         displayPath: relative(getCwd(), memoryFile.path),
       })
-      toolUseContext.loadedNestedMemoryPaths?.add(memoryFile.path)
+      if (toolUseContext.loadedNestedMemoryPaths) {
+        toolUseContext.loadedNestedMemoryPaths[memoryFile.path] = true
+      }
 
       // Mark as loaded in readFileState — this provides cross-function and
       // cross-turn dedup via the .has() check above.
@@ -2362,18 +2364,16 @@ export async function getChangedFiles(
 async function getNestedMemoryAttachments(
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  // Check triggers first: the common case is an empty trigger set.
-  if (
-    !toolUseContext.nestedMemoryAttachmentTriggers ||
-    toolUseContext.nestedMemoryAttachmentTriggers.size === 0
-  ) {
+  // Check triggers first: the common case is an empty trigger list.
+  const triggers = toolUseContext.nestedMemoryAttachmentTriggers
+  if (!triggers || triggers.length === 0) {
     return []
   }
 
   const toolPermissionContext = getPermissionContext(toolUseContext)
   const attachments: Attachment[] = []
 
-  for (const filePath of toolUseContext.nestedMemoryAttachmentTriggers) {
+  for (const filePath of triggers) {
     const nestedAttachments = await getNestedMemoryAttachmentsForFile(
       filePath,
       toolUseContext,
@@ -2382,7 +2382,7 @@ async function getNestedMemoryAttachments(
     attachments.push(...nestedAttachments)
   }
 
-  toolUseContext.nestedMemoryAttachmentTriggers.clear()
+  triggers.length = 0
 
   return attachments
 }
@@ -2740,13 +2740,11 @@ async function getDynamicSkillAttachments(
 ): Promise<Attachment[]> {
   const attachments: Attachment[] = []
 
-  if (
-    toolUseContext.dynamicSkillDirTriggers &&
-    toolUseContext.dynamicSkillDirTriggers.size > 0
-  ) {
+  const dynamicSkillDirTriggers = toolUseContext.dynamicSkillDirTriggers
+  if (dynamicSkillDirTriggers && dynamicSkillDirTriggers.length > 0) {
     // Parallelize: readdir all skill dirs concurrently
     const perDirResults = await Promise.all(
-      Array.from(toolUseContext.dynamicSkillDirTriggers).map(async skillDir => {
+      dynamicSkillDirTriggers.map(async skillDir => {
         try {
           const entries = await readdir(skillDir, { withFileTypes: true })
           const candidates = entries
@@ -2785,7 +2783,7 @@ async function getDynamicSkillAttachments(
       }
     }
 
-    toolUseContext.dynamicSkillDirTriggers.clear()
+    dynamicSkillDirTriggers.length = 0
   }
 
   return attachments
@@ -3746,7 +3744,7 @@ function getMemoryUpdateAttachments(
   const isInContext = (path: string) =>
     path === autoMemEntrypoint ||
     toolUseContext.readFileState.has(path) ||
-    (toolUseContext.loadedNestedMemoryPaths?.has(path) ?? false)
+    toolUseContext.loadedNestedMemoryPaths?.[path] === true
   return updates.map(update => ({
     type: 'memory_update' as const,
     source: update.source,

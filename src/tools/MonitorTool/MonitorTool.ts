@@ -199,11 +199,7 @@ async function runMonitor(
       agentId,
       kind: 'monitor',
     },
-    {
-      abortController,
-      taskRegistry,
-      abortSpeculation: context.abortSpeculation,
-    },
+    { abortController, taskRegistry },
   )
   taskRef.id = handle.taskId
   // A subagent's monitor keeps its task around while it runs

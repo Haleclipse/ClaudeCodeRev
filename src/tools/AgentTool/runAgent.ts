@@ -31,6 +31,7 @@ import type {
 } from '../../services/mcp/types.js'
 import type {
   HintClearsEvent,
+  HostEvent,
   Tool,
   ToolEvent,
   ToolPermissionContext,
@@ -263,6 +264,9 @@ async function initializeAgentMcpServers(
   }
 }
 
+/** Metrics of a subagent's API request, for the consumers of runAgent */
+type ApiMetricsUpdate = Extract<HostEvent, { type: 'api_metrics' }>
+
 type QueryMessage =
   | StreamEvent
   | RequestStartEvent
@@ -321,6 +325,7 @@ export async function* runAgent({
   onQueryProgress,
   isTeammate = false,
   resumePersistedCount,
+  toolUseId,
 }: {
   agentDefinition: AgentDefinition
   promptMessages: Message[]
@@ -399,7 +404,9 @@ export async function* runAgent({
   /** On resume, the number of leading messages already in the transcript; only
    * the ones after them are recorded. */
   resumePersistedCount?: number
-}): AsyncGenerator<Message, void> {
+  /** The tool use that spawns the agent, persisted to its metadata */
+  toolUseId?: string
+}): AsyncGenerator<Message | ApiMetricsUpdate, void> {
   // Track subagent usage for feature discovery
 
   const parentPermissionContext = getPermissionContext(toolUseContext)
@@ -851,7 +858,6 @@ export async function* runAgent({
     permissionLayers: effortLayers,
     // Sync agents share these callbacks with parent
     shareSetAppState: !isAsync,
-    shareSetResponseLength: true, // Both sync and async contribute to response metrics
     criticalSystemReminder_EXPERIMENTAL:
       agentDefinition.criticalSystemReminder_EXPERIMENTAL,
     contentReplacementState,
@@ -952,6 +958,7 @@ export async function* runAgent({
     ...(cwd && { cwd }),
     ...(description && { description }),
     ...(name && { name }),
+    ...(toolUseId && { toolUseId }),
   }).catch(_err => logForDebugging(`Failed to write agent metadata: ${_err}`))
 
   // Track the last recorded message UUID for parent chain continuity
@@ -987,7 +994,7 @@ export async function* runAgent({
       ) {
         subagentStopHandled = true
       }
-      // Forward subagent API request starts to parent's metrics display
+      // Report subagent API request starts to the parent's metrics display
       // so TTFT/OTPS update during subagent execution.
       if (
         message.type === 'stream_event' &&
@@ -995,11 +1002,14 @@ export async function* runAgent({
         message.ttftMs != null
       ) {
         apiMetricsEntryId = randomUUID()
-        toolUseContext.pushApiMetricsEntry?.({
-          type: 'start',
-          ttftMs: message.ttftMs,
-          id: apiMetricsEntryId,
-        })
+        yield {
+          type: 'api_metrics',
+          event: {
+            type: 'start',
+            ttftMs: message.ttftMs,
+            id: apiMetricsEntryId,
+          },
+        }
         continue
       }
       // Close the entry with the request's output token count.
@@ -1009,11 +1019,14 @@ export async function* runAgent({
         message.event.usage.output_tokens != null &&
         apiMetricsEntryId != null
       ) {
-        toolUseContext.pushApiMetricsEntry?.({
-          type: 'end',
-          outputTokens: message.event.usage.output_tokens,
-          id: apiMetricsEntryId,
-        })
+        yield {
+          type: 'api_metrics',
+          event: {
+            type: 'end',
+            outputTokens: message.event.usage.output_tokens,
+            id: apiMetricsEntryId,
+          },
+        }
         apiMetricsEntryId = undefined
       }
 

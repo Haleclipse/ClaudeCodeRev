@@ -74,9 +74,9 @@ export async function* clearConversation({
 }: {
   setMessages: (updater: (prev: Message[]) => Message[]) => void
   readFileState: FileStateCache
-  discoveredSkillNames?: Set<string>
-  discoveredRemoteSkills?: Map<string, unknown>
-  loadedNestedMemoryPaths?: Set<string>
+  discoveredSkillNames?: Record<string, boolean>
+  discoveredRemoteSkills?: Record<string, unknown>
+  loadedNestedMemoryPaths?: Record<string, boolean>
   sessionEnvVars?: Map<string, string>
   memorySelector?: MemorySelector
   getAppState?: () => AppState
@@ -135,9 +135,21 @@ export async function* clearConversation({
 
   setCwd(getOriginalCwd())
   readFileState.clear()
-  discoveredSkillNames?.clear()
-  discoveredRemoteSkills?.clear()
-  loadedNestedMemoryPaths?.clear()
+  if (discoveredSkillNames) {
+    for (const name of Object.keys(discoveredSkillNames)) {
+      delete discoveredSkillNames[name]
+    }
+  }
+  if (discoveredRemoteSkills) {
+    for (const name of Object.keys(discoveredRemoteSkills)) {
+      delete discoveredRemoteSkills[name]
+    }
+  }
+  if (loadedNestedMemoryPaths) {
+    for (const path of Object.keys(loadedNestedMemoryPaths)) {
+      delete loadedNestedMemoryPaths[path]
+    }
+  }
   sessionEnvVars?.clear()
   resetMemorySelector(memorySelector)
   // The isolation latch survives /clear while preserved background agents do

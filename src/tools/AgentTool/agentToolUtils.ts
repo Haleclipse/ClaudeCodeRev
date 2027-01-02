@@ -22,6 +22,7 @@ import { clearDumpState } from '../../services/api/dumpPrompts.js'
 import { isMcpTool } from '../../services/mcp/mcpToolName.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type {
+  HostEvent,
   Tool,
   ToolPermissionContext,
   Tools,
@@ -57,6 +58,7 @@ import { THIRD_PARTY_NAME } from '../../utils/messageAttribution.js'
 import {
   extractTextContent,
   getLastAssistantMessage,
+  upsertMessageByUuid,
 } from '../../utils/messages.js'
 import type { PermissionMode } from '../../utils/permissions/PermissionMode.js'
 import { permissionRuleValueFromString } from '../../utils/permissions/permissionRuleParser.js'
@@ -756,7 +758,7 @@ export async function runAsyncAgentLifecycle({
       | ((p: CacheSafeParams, getMessages: () => MessageType[]) => void)
       | undefined,
     onQueryProgress: () => void,
-  ) => AsyncGenerator<MessageType, void>
+  ) => AsyncGenerator<MessageType | Extract<HostEvent, { type: 'api_metrics' }>, void>
   metadata: Parameters<typeof finalizeAgentTool>[2]
   description: string
   toolUseContext: ToolUseContext
@@ -858,7 +860,6 @@ export async function runAsyncAgentLifecycle({
         status: 'failed',
         error: msg,
         taskRegistry,
-        abortSpeculation: toolUseContext.abortSpeculation,
         toolUseId: toolUseContext.toolUseId,
         finalMessage: extractPartialResult(agentMessages),
       })
@@ -898,6 +899,8 @@ export async function runAsyncAgentLifecycle({
       onCacheSafeParams,
       onQueryProgress,
     )) {
+      // Request metrics are for the parent's display, not the agent's record
+      if (message.type === 'api_metrics') continue
       lastMessageType =
         message.type === 'system' && 'subtype' in message
           ? `system:${message.subtype}`
@@ -935,7 +938,7 @@ export async function runAsyncAgentLifecycle({
       taskRegistry.update<LocalAgentTaskState>(taskId, t => {
         if (!t.retain) return t
         const base = t.messages ?? []
-        return { ...t, messages: [...base, message] }
+        return { ...t, messages: upsertMessageByUuid(base, message) }
       })
       updateProgressFromMessage(
         tracker,
@@ -1000,7 +1003,6 @@ export async function runAsyncAgentLifecycle({
       description,
       status: 'completed',
       taskRegistry,
-      abortSpeculation: toolUseContext.abortSpeculation,
       finalMessage,
       usage: {
         totalTokens: getTokenCountFromTracker(tracker),
@@ -1040,7 +1042,6 @@ export async function runAsyncAgentLifecycle({
         description,
         status: 'killed',
         taskRegistry,
-      abortSpeculation: toolUseContext.abortSpeculation,
         toolUseId: toolUseContext.toolUseId,
         finalMessage: partialResult,
         ...worktreeResult,
@@ -1061,7 +1062,6 @@ export async function runAsyncAgentLifecycle({
       status: 'failed',
       error: msg,
       taskRegistry,
-      abortSpeculation: toolUseContext.abortSpeculation,
       toolUseId: toolUseContext.toolUseId,
       finalMessage: extractPartialResult(agentMessages),
       ...worktreeResult,

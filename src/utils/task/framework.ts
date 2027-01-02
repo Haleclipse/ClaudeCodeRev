@@ -7,6 +7,7 @@ import {
   TASK_TYPE_TAG,
   TOOL_USE_ID_TAG,
 } from '../../constants/xml.js'
+import { abortSpeculation } from '../../services/PromptSuggestion/speculation.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import {
   isTerminalTaskStatus,
@@ -52,6 +53,8 @@ export type TaskRegistry = {
   ): void
   get(taskId: string): TaskState | undefined
   all(): Record<string, TaskState>
+  /** Drop the pre-computed speculation, which a task change makes stale */
+  abortSpeculation(): void
 }
 
 /** Drop the agent names that point at a removed task (copy on write). */
@@ -107,6 +110,9 @@ export function createTaskRegistry(
     },
     all() {
       return getAppState().tasks
+    },
+    abortSpeculation() {
+      abortSpeculation(setAppState)
     },
   }
 }

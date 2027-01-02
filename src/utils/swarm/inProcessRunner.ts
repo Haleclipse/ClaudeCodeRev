@@ -78,6 +78,10 @@ import {
   getAgentContext,
   runWithAgentContext,
 } from '../agentContext.js'
+import {
+  createClassifierApprovalsSetter,
+  type SetClassifierApprovals,
+} from '../classifierApprovals.js'
 import { getPermissionContext } from '../contextLayers.js'
 import { count, uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
@@ -93,7 +97,10 @@ import {
   persistPermissionUpdates,
 } from '../permissions/PermissionUpdate.js'
 import type { PermissionUpdate } from '../permissions/PermissionUpdateSchema.js'
-import { hasPermissionsToUseTool } from '../permissions/permissions.js'
+import {
+  hasPermissionsToUseTool,
+  hasPermissionsToUseToolWithSink,
+} from '../permissions/permissions.js'
 import { emitTaskTerminatedSdk } from '../sdkEventQueue.js'
 import { sleep } from '../sleep.js'
 import { jsonStringify } from '../slowOperations.js'
@@ -142,6 +149,7 @@ function createInProcessCanUseTool(
   identity: TeammateIdentity,
   abortController: AbortController,
   onPermissionWaitMs: (waitMs: number) => void,
+  setClassifierApprovals: SetClassifierApprovals,
 ): CanUseToolFn {
   return async (
     tool,
@@ -153,12 +161,14 @@ function createInProcessCanUseTool(
   ) => {
     const result =
       forceDecision ??
-      (await hasPermissionsToUseTool(
+      (await hasPermissionsToUseToolWithSink(
         tool,
         input,
         toolUseContext,
         assistantMessage,
         toolUseID,
+        undefined,
+        setClassifierApprovals,
       ))
 
     // Pass through allow/deny decisions directly
@@ -1096,11 +1106,8 @@ export async function runInProcessTeammate(
           agentId: asAgentId(identity.agentId),
           readFileState: cloneFileStateCache(toolUseContext.readFileState),
           memorySelector: createMemorySelector(),
-          loadedNestedMemoryPaths: new Set<string>(),
+          loadedNestedMemoryPaths: {},
           onCompactEvent: undefined,
-          addNotification: undefined,
-          addResponseLength: () => {},
-          resetResponseLength: () => {},
         }
         try {
           const compactedSummary = await compactConversation(
@@ -1229,6 +1236,7 @@ export async function runInProcessTeammate(
                   setAppState,
                 )
               },
+              createClassifierApprovalsSetter(setAppState),
             ),
             isAsync: true,
             canShowPermissionPrompts: allowPermissionPrompts ?? true,
@@ -1258,6 +1266,9 @@ export async function runInProcessTeammate(
               workWasAborted = true
               break
             }
+
+            // Nothing shows a teammate's request metrics
+            if (message.type === 'api_metrics') continue
 
             iterationMessages.push(message)
             allMessages.push(message)

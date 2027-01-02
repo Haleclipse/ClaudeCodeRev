@@ -395,7 +395,6 @@ export function enqueueAgentNotification({
   status,
   error,
   taskRegistry,
-  abortSpeculation,
   finalMessage,
   usage,
   toolUseId,
@@ -407,7 +406,6 @@ export function enqueueAgentNotification({
   status: 'completed' | 'failed' | 'killed'
   error?: string
   taskRegistry: TaskRegistry
-  abortSpeculation?: () => void
   finalMessage?: string
   usage?: {
     totalTokens: number
@@ -440,7 +438,7 @@ export function enqueueAgentNotification({
   // Abort any active speculation — background task state changed, so speculated
   // results may reference stale task output. The prompt suggestion text is
   // preserved; only the pre-computed response is discarded.
-  abortSpeculation?.()
+  taskRegistry.abortSpeculation()
 
   const summary =
     status === 'completed'

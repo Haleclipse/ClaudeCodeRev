@@ -26,7 +26,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
 import { startsWithApiErrorPrefix } from '../api/errors.js'
-import type { CompactEvent } from '../api/loopEvents.js'
+import type { CompactEvent, ResponseLengthEvent } from '../api/loopEvents.js'
 import {
   type CompactionResult,
   compactConversation,
@@ -427,7 +427,7 @@ export async function* autoCompactIfNeeded(
   tracking?: AutoCompactTrackingState,
   snipTokensFreed?: number,
 ): AsyncGenerator<
-  CompactEvent | ToolNotification,
+  CompactEvent | ResponseLengthEvent | ToolNotification,
   {
     wasCompacted: boolean
     compactionResult?: CompactionResult
@@ -495,7 +495,7 @@ export async function* autoCompactIfNeeded(
 
   try {
     const compactionResult = yield* yieldCompactEvents(
-      context =>
+      (context, notify, emitResponseLength) =>
         compactConversation(
           messages,
           context,
@@ -506,6 +506,8 @@ export async function* autoCompactIfNeeded(
           recompactionInfo,
           stripNonEssential,
           hintText,
+          notify,
+          emitResponseLength,
         ),
       toolUseContext,
     )
@@ -578,46 +580,37 @@ function getAutoCompactWindowHint(
 }
 
 /**
- * Run a compaction with the context's compaction events, response length
- * updates and notifications turned into events: they are yielded while it
- * runs, and its result is returned. A notification with JSX or a `fold` cannot
- * travel as an event and still goes to the context's `addNotification`.
+ * Run a compaction with its events turned into stream events: `compact` gets
+ * the context with onCompactEvent replaced, and functions that queue a
+ * notification and a response length change. The events are yielded while it
+ * runs, and its result is returned.
  */
 export async function* yieldCompactEvents<T>(
-  compact: (context: ToolUseContext) => Promise<T>,
+  compact: (
+    context: ToolUseContext,
+    notify: (notification: ToolNotification['notification']) => void,
+    emitResponseLength: (event: ResponseLengthEvent) => void,
+  ) => Promise<T>,
   toolUseContext: ToolUseContext,
-): AsyncGenerator<CompactEvent | ToolNotification, T> {
-  const events = new Stream<CompactEvent | ToolNotification>()
+): AsyncGenerator<
+  CompactEvent | ResponseLengthEvent | ToolNotification,
+  T
+> {
+  const events = new Stream<
+    CompactEvent | ResponseLengthEvent | ToolNotification
+  >()
   const context: ToolUseContext = {
     ...toolUseContext,
     onCompactEvent: event => events.enqueue(event),
-    resetResponseLength: () =>
-      events.enqueue({ type: 'response_length', op: 'reset' }),
-    addResponseLength: delta =>
-      events.enqueue({ type: 'response_length', op: 'add', delta }),
-    addNotification: notification => {
-      if (
-        'text' in notification &&
-        !('jsx' in notification) &&
-        notification.fold === undefined
-      ) {
-        events.enqueue({
-          type: 'notification',
-          notification: {
-            key: notification.key,
-            text: notification.text,
-            priority: notification.priority,
-            color: notification.color,
-            timeoutMs: notification.timeoutMs,
-          },
-        })
-      } else {
-        toolUseContext.addNotification?.(notification)
-      }
-    },
+  }
+  const notify = (notification: ToolNotification['notification']) => {
+    events.enqueue({ type: 'notification', notification })
+  }
+  const emitResponseLength = (event: ResponseLengthEvent) => {
+    events.enqueue(event)
   }
   let result: T
-  void compact(context).then(
+  void compact(context, notify, emitResponseLength).then(
     value => {
       result = value
       events.done()

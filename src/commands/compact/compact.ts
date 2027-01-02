@@ -71,6 +71,10 @@ export const call: LocalCommandCall = async (args, context) => {
       false,
       undefined,
       shouldColdCompact(),
+      undefined,
+      notification =>
+        context.onQueryEvent?.({ type: 'notification', notification }),
+      event => context.onQueryEvent?.(event),
     )
 
     // Suppress the "Context left until auto-compact" warning after successful compaction
@@ -141,14 +145,16 @@ async function compactViaReactive(
       ),
       getCacheSharingParams(context, messages),
     ])
-    throwIfPreCompactBlocked(hookResult, context)
+    throwIfPreCompactBlocked(hookResult, notification =>
+      context.onQueryEvent?.({ type: 'notification', notification }),
+    )
     const mergedInstructions = mergeHookInstructions(
       customInstructions,
       hookResult.newCustomInstructions,
     )
 
     context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
-    context.resetResponseLength?.()
+    context.onQueryEvent?.({ type: 'response_length', op: 'reset' })
     context.onCompactEvent?.({
       type: 'compact_progress',
       event: { type: 'compact_start' },
@@ -223,7 +229,7 @@ async function compactViaReactive(
     throw error
   } finally {
     context.onCompactEvent?.({ type: 'stream_mode', mode: 'requesting' })
-    context.resetResponseLength?.()
+    context.onQueryEvent?.({ type: 'response_length', op: 'reset' })
     context.onCompactEvent?.({
       type: 'compact_progress',
       event: { type: 'compact_end' },

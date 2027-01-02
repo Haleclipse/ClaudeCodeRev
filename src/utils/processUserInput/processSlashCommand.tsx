@@ -261,6 +261,8 @@ async function executeForkedSlashCommand(
         availableTools: freshTools,
         override: { agentId },
       })) {
+        // Nothing shows a background command's request metrics
+        if (message.type === 'api_metrics') continue
         agentMessages.push(message)
       }
       const resultText = extractResultText(agentMessages, 'Command completed')
@@ -354,6 +356,7 @@ async function executeForkedSlashCommand(
       model: command.model as ModelAlias | undefined,
       availableTools: context.options.tools,
     })) {
+      if (message.type === 'api_metrics') continue
       agentMessages.push(message)
       const normalizedNew = normalizeMessages([message])
 
@@ -362,7 +365,11 @@ async function executeForkedSlashCommand(
         // Increment token count in spinner for assistant messages
         const contentLength = getAssistantMessageContentLength(message)
         if (contentLength > 0) {
-          context.addResponseLength(contentLength)
+          context.onQueryEvent?.({
+            type: 'response_length',
+            op: 'add',
+            delta: contentLength,
+          })
         }
 
         const normalizedMsg = normalizedNew[0]

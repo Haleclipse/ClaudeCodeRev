@@ -216,6 +216,7 @@ export async function resumeAgentBackground({
     cwd: meta?.cwd,
     description: meta?.description,
     name: meta?.name,
+    toolUseId: meta?.toolUseId,
     contentReplacementState: resumedReplacementState,
   }
 

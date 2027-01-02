@@ -293,7 +293,10 @@ import { isFgLeftArrowAgentsAvailable } from '../cli/fleetUsage.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { logFeatureOk } from '../services/analytics/featureHealth.js'
 import { shouldAutoOpenProTrialExpired } from '../services/proTrial.js'
-import type { CompactEvent } from '../services/api/loopEvents.js'
+import type {
+  CompactEvent,
+  ResponseLengthEvent,
+} from '../services/api/loopEvents.js'
 import {
   textForResubmit,
   handleMessageFromStream,
@@ -552,7 +555,6 @@ const UndercoverAutoCallout =
     : null
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import { activityManager } from '../utils/activityManager.js'
-import { ApiConnectionStatus } from '../services/api/connectionStatus.js'
 import { createAbortController } from '../utils/abortController.js'
 import { MCPConnectionManager } from 'src/services/mcp/MCPConnectionManager.js'
 import { useFeedbackSurvey } from 'src/components/FeedbackSurvey/useFeedbackSurvey.js'
@@ -1445,9 +1447,6 @@ export function REPL({
   const abortControllerRef = useRef<AbortController | null>(null)
   abortControllerRef.current = abortController
 
-  // Connection state of the current query, read when it is cancelled
-  const apiConnectionStatusRef = useRef<ApiConnectionStatus | null>(null)
-
   // Ref for the bridge result callback — set after useReplBridge initializes,
   // read in the onQuery finally block to notify mobile clients that a turn ended.
   const sendBridgeResultRef = useRef<() => void>(() => {})
@@ -2205,8 +2204,6 @@ export function REPL({
   >([])
   // API message id of the reply streaming now, for reporting a cancel
   const inFlightMessageIdRef = useRef<string | null>(null)
-  // Incremented each time apiMetricsRef is reset.
-  const apiMetricsGenerationRef = useRef(0)
   const addResponseLength = useCallback((length: number) => {
     responseLengthRef.current += length
     // When content is added, update the latest metrics entry so OTPS
@@ -2235,14 +2232,18 @@ export function REPL({
         case 'stream_mode':
           setSpinnerMode(compactEvent.mode)
           return
-        case 'response_length':
-          if (compactEvent.op === 'reset') resetResponseLength()
-          else addResponseLength(compactEvent.delta)
-          return
         case 'sdk_status':
           // For SDK hosts only
           return
       }
+    },
+    [],
+  )
+  // Response length changes of compaction and of tools that run subagents
+  const onResponseLength = useCallback(
+    (lengthEvent: ResponseLengthEvent) => {
+      if (lengthEvent.op === 'reset') resetResponseLength()
+      else addResponseLength(lengthEvent.delta)
     },
     [addResponseLength, resetResponseLength],
   )
@@ -2508,7 +2509,6 @@ export function REPL({
     setUserInputOnProcessing(undefined)
     responseLengthRef.current = 0
     apiMetricsRef.current = []
-    apiMetricsGenerationRef.current++
     inFlightMessageIdRef.current = null
     setStreamingText(null)
     setStreamingToolUses([])
@@ -3035,12 +3035,12 @@ export function REPL({
   // rebuilds within a session: turn-0 discovery writes via processUserInput
   // before onQuery builds its own context, and discovery on turn N must
   // still attribute a SkillTool call on turn N+k. Cleared in clearConversation.
-  const discoveredSkillNamesRef = useRef(new Set<string>())
-  const discoveredRemoteSkillsRef = useRef(new Map())
+  const discoveredSkillNamesRef = useRef<Record<string, boolean>>({})
+  const discoveredRemoteSkillsRef = useRef<Record<string, unknown>>({})
   // Session-level dedup for nested_memory CLAUDE.md attachments.
   // readFileState is a 100-entry LRU; once it evicts a CLAUDE.md path,
   // the next discovery cycle re-injects it. Cleared in clearConversation.
-  const loadedNestedMemoryPathsRef = useRef(new Set<string>())
+  const loadedNestedMemoryPathsRef = useRef<Record<string, boolean>>({})
   // Session-scoped environment variables for shell commands, handed to tools
   // as ToolUseContext.sessionEnvVars. Cleared in clearConversation.
   const sessionEnvVarsRef = useRef(new Map<string, string>())
@@ -3348,7 +3348,6 @@ export function REPL({
   // CancelRequestHandler props - rendered inside KeybindingSetup
   const cancelRequestProps = {
     onCancel,
-    getConnectionSummary: () => apiConnectionStatusRef.current?.summary(),
     getInFlightMessageId: () => inFlightMessageIdRef.current as string,
     onAgentsKilled: () =>
       setMessages(prev => [...prev, createAgentsKilledMessage()]),
@@ -3629,11 +3628,6 @@ export function REPL({
       abortController: AbortController,
       mainLoopModel: string,
     ): ProcessUserInputContext => {
-      // apiMetricsRef generation this context was built in. Only the capture is
-      // visible in the external build; its use in the ant-only
-      // pushApiMetricsEntry below (dropping entries from an older generation)
-      // is inferred.
-      const apiMetricsGeneration = apiMetricsGenerationRef.current
       // Read mutable values fresh from the store rather than closure-capturing
       // useAppState() snapshots. Same values today (closure is refreshed by the
       // render between turns); decouples freshness from React's render cycle for
@@ -3686,19 +3680,11 @@ export function REPL({
               ? prev
               : { ...prev, toolPermissionContext: next }
           }),
-        setComputerUseMcpState(updater) {
-          setAppState(prev => {
-            const next = updater(prev.computerUseMcpState)
-            if (next === prev.computerUseMcpState) return prev
-            return { ...prev, computerUseMcpState: next }
-          })
-        },
         setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
         getReplContexts: () => store.getState().replContexts,
         setReplContext: createReplContextSetter(setAppState),
         taskRegistry,
         sessionHooksRegistry: createSessionHooksRegistry(setAppState),
-        abortSpeculation: () => abortSpeculation(setAppState),
         agentLifecycle: createAgentLifecycle(setAppState),
         teammateColors,
         messages,
@@ -3724,28 +3710,19 @@ export function REPL({
             return { ...prev, attribution: updated }
           })
         },
-        openMessageSelector: () => {
-          if (!disabled) {
-            setIsMessageSelectorVisible(true)
-          }
-        },
         onChangeAPIKey: reverify,
         readFileState: readFileState.current,
         setToolJSX,
         emitToolProgress,
         requestDialog,
-        addNotification,
         appendSystemMessage: msg =>
           dispatchMessageOp({ type: 'append', messages: [msg] }),
-        sendOSNotification: opts => {
-          void sendNotification(opts, terminal)
-        },
         onChangeDynamicMcpConfig,
         onInstallIDEExtension: setIDEToInstallExtension,
-        nestedMemoryAttachmentTriggers: new Set<string>(),
+        nestedMemoryAttachmentTriggers: [],
         loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
         sessionEnvVars: sessionEnvVarsRef.current,
-        dynamicSkillDirTriggers: new Set<string>(),
+        dynamicSkillDirTriggers: [],
         discoveredSkillNames: discoveredSkillNamesRef.current,
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
         memorySelector: memorySelectorRef.current,
@@ -3754,32 +3731,19 @@ export function REPL({
           if (event.type === 'conversation_reset') {
             setConversationId(event.newConversationId)
             resetTerminalTitle()
+          } else if (event.type === 'open_message_selector') {
+            if (!disabled) {
+              setIsMessageSelectorVisible(true)
+            }
+          } else if (event.type === 'notification') {
+            addNotification(event.notification)
+          } else if (event.type === 'response_length') {
+            onResponseLength(event)
           } else if (event.type === 'apply_flag_settings') {
             applyFlagSettings(event.settings, setAppState)
           }
         },
-        addResponseLength,
-        resetResponseLength,
-        pushApiMetricsEntry:
-          "external" === 'ant'
-            ? (ttftMs: number) => {
-                if (apiMetricsGenerationRef.current !== apiMetricsGeneration)
-                  return
-                const now = Date.now()
-                const baseline = responseLengthRef.current
-                apiMetricsRef.current.push({
-                  ttftMs,
-                  firstTokenTime: now,
-                  lastTokenTime: now,
-                  responseLengthBaseline: baseline,
-                  endResponseLength: baseline,
-                })
-              }
-            : undefined,
         onCompactEvent,
-        setHasInterruptibleToolInProgress: (v: boolean) => {
-          hasInterruptibleToolInProgressRef.current = v
-        },
         resume,
         contentReplacementState: contentReplacementStateRef.current,
       }
@@ -4022,6 +3986,15 @@ export function REPL({
             ),
           )
         },
+        onInterruptibleToolInProgress: inProgress => {
+          hasInterruptibleToolInProgressRef.current = inProgress
+        },
+        onOSNotification: notification => {
+          void sendNotification(notification, terminal)
+        },
+        onResponseLength,
+        onApplyFlagSettings: settings =>
+          applyFlagSettings(settings, setAppState),
         onStreamingThinking: setStreamingThinking,
         onApiMetrics,
         onStreamingText,
@@ -4037,10 +4010,12 @@ export function REPL({
       addNotification,
       setAppState,
       addResponseLength,
+      onResponseLength,
       onCompactEvent,
       setConversationId,
       resetTerminalTitle,
       setMessages,
+      terminal,
     ],
   )
 
@@ -4180,14 +4155,12 @@ export function REPL({
         return
       }
 
-      apiConnectionStatusRef.current = new ApiConnectionStatus()
       const toolUseContext = getToolUseContext(
         messagesIncludingNewMessages,
         newMessages,
         abortController,
         mainLoopModelParam,
       )
-      toolUseContext.options.connection = apiConnectionStatusRef.current
       if (clientPlatform) {
         toolUseContext.options.messageClientPlatform = clientPlatform
       }
@@ -4413,7 +4386,6 @@ export function REPL({
           )
         }
         apiMetricsRef.current = []
-        apiMetricsGenerationRef.current++
         setStreamingToolUses([])
         setStreamingText(null)
 
@@ -5159,7 +5131,6 @@ export function REPL({
         })
         setMessages(prev => [...prev, userMessage])
         apiMetricsRef.current = []
-        apiMetricsGenerationRef.current++
 
         // Send to remote session
         const sent = await activeRemote.sendMessage(remoteContent, {
@@ -5672,7 +5643,7 @@ export function REPL({
         isPartialView: file.contentDiffersFromDisk,
       })
       // Already injected, so not attached again as nested memory
-      loadedNestedMemoryPathsRef.current.add(file.path)
+      loadedNestedMemoryPathsRef.current[file.path] = true
     }
 
     // Initial message handling is done via the initialMessage effect
@@ -7502,6 +7473,8 @@ export function REPL({
                           },
                           feedback,
                           direction,
+                          addNotification,
+                          onResponseLength,
                         )
 
                         const kept = result.messagesToKeep!

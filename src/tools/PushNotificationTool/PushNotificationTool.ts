@@ -123,7 +123,13 @@ export const PushNotificationTool = buildTool({
   },
   renderToolUseMessage,
   renderToolResultMessage,
-  async call({ message }, context) {
+  async call(
+    { message },
+    context,
+    _canUseTool,
+    _assistantMessage,
+    emitEvent,
+  ) {
     const sentAt = new Date().toISOString()
     // A remote session always has a push transport, and the /config toggle is
     // not consulted for it
@@ -176,13 +182,12 @@ export const PushNotificationTool = buildTool({
         },
       }
     }
-    const localSent = context.sendOSNotification !== undefined
-    if (localSent) {
-      context.sendOSNotification?.({
-        message,
-        notificationType: 'push_notification',
-      })
-    }
+    emitEvent?.({
+      type: 'os_notification',
+      message,
+      notificationType: 'push_notification',
+    })
+    const localSent = !context.options.isNonInteractiveSession
     if (!hasTransport) {
       logSend(false, localSent, 'no_transport')
       return {

@@ -670,7 +670,6 @@ export const PowerShellTool = buildTool({
         input,
         abortController,
         taskRegistry: toolUseContext.taskRegistry,
-        abortSpeculation: toolUseContext.abortSpeculation,
         setToolJSX,
         emitToolProgress,
         preventCwdChanges: !isMainThread,
@@ -949,7 +948,6 @@ async function* runPowerShellCommand({
   input,
   abortController,
   taskRegistry,
-  abortSpeculation,
   setToolJSX,
   emitToolProgress,
   preventCwdChanges,
@@ -961,7 +959,6 @@ async function* runPowerShellCommand({
   input: PowerShellToolInput
   abortController: AbortController
   taskRegistry: TaskRegistry
-  abortSpeculation?: () => void
   setToolJSX?: SetToolJSXFn
   emitToolProgress?: ToolUseContext['emitToolProgress']
   preventCwdChanges?: boolean
@@ -1077,7 +1074,7 @@ async function* runPowerShellCommand({
         toolUseId,
         agentId,
       },
-      { abortController, taskRegistry, abortSpeculation },
+      { abortController, taskRegistry },
     )
     return handle.taskId
   }
@@ -1098,7 +1095,6 @@ async function* runPowerShellCommand({
           shellCommand,
           description || command,
           taskRegistry,
-          abortSpeculation,
           toolUseId,
         )
       ) {

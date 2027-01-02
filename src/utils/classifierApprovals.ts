@@ -2,7 +2,8 @@
  * Tracks which tool uses were auto-approved by classifiers.
  * Populated from useCanUseTool.ts and permissions.ts, read from UserToolSuccessMessage.tsx.
  * State lives in AppState.classifierApprovals; writers take a setter scoped
- * to that slice (createClassifierApprovalsSetter / ToolUseContext.setClassifierApprovals).
+ * to that slice (createClassifierApprovalsSetter), passed along the permission
+ * chain; without one (no UI to show the progress) they do nothing.
  */
 
 import { feature } from 'bun:bundle'
@@ -72,10 +73,11 @@ export function getClassifierApproval(
 }
 
 export function setYoloClassifierApproval(
-  setClassifierApprovals: SetClassifierApprovals,
+  setClassifierApprovals: SetClassifierApprovals | undefined,
   toolUseID: string,
   reason: string,
 ): void {
+  if (!setClassifierApprovals) return
   if (!feature('TRANSCRIPT_CLASSIFIER')) {
     return
   }
@@ -103,9 +105,10 @@ export function getYoloClassifierApproval(
 }
 
 export function setClassifierChecking(
-  setClassifierApprovals: SetClassifierApprovals,
+  setClassifierApprovals: SetClassifierApprovals | undefined,
   toolUseID: string,
 ): void {
+  if (!setClassifierApprovals) return
   if (!feature('BASH_CLASSIFIER') && !feature('TRANSCRIPT_CLASSIFIER')) return
   setClassifierApprovals(prev => {
     if (prev.checking.has(toolUseID)) return prev
@@ -116,9 +119,10 @@ export function setClassifierChecking(
 }
 
 export function clearClassifierChecking(
-  setClassifierApprovals: SetClassifierApprovals,
+  setClassifierApprovals: SetClassifierApprovals | undefined,
   toolUseID: string,
 ): void {
+  if (!setClassifierApprovals) return
   if (!feature('BASH_CLASSIFIER') && !feature('TRANSCRIPT_CLASSIFIER')) return
   setClassifierApprovals(prev => {
     if (!prev.checking.has(toolUseID)) return prev
@@ -129,9 +133,10 @@ export function clearClassifierChecking(
 }
 
 export function deleteClassifierApproval(
-  setClassifierApprovals: SetClassifierApprovals,
+  setClassifierApprovals: SetClassifierApprovals | undefined,
   toolUseID: string,
 ): void {
+  if (!setClassifierApprovals) return
   setClassifierApprovals(prev => {
     if (!prev.approvals.has(toolUseID)) return prev
     const approvals = new Map(prev.approvals)
@@ -149,6 +154,3 @@ export function clearClassifierApprovals(
     return { approvals: new Map(), checking: new Set() }
   })
 }
-
-/** For ToolUseContexts with no AppState behind them. */
-export const NOOP_SET_CLASSIFIER_APPROVALS: SetClassifierApprovals = () => {}

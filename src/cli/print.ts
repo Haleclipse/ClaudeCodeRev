@@ -4890,12 +4890,11 @@ function runHeadlessStreaming(
               const backgrounded = backgroundTaskByToolUseId(
                 toolUseId,
                 taskRegistry,
-                undefined,
               )
               sendControlResponseSuccess(message, { backgrounded })
             } else {
               // Every foreground task, as Ctrl+B does
-              backgroundAll(taskRegistry, undefined)
+              backgroundAll(taskRegistry)
               sendControlResponseSuccess(message, {})
             }
           } catch (error) {
