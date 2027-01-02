@@ -460,6 +460,11 @@ export function convertToSandboxRuntimeConfig(
 
 let initializationPromise: Promise<void> | undefined
 let settingsSubscriptionCleanup: (() => void) | undefined
+// Set when initialization failed and sandboxing is not required; cleared by
+// reset()
+let disabledForSession = false
+// Error text of the last failed initialization
+let lastInitializationError: string | undefined
 
 // Cached main repo path for git worktrees, resolved once during initialize().
 // In a worktree, .git is a file containing "gitdir: /path/to/main/repo/.git/worktrees/name".
@@ -633,6 +638,10 @@ function isSandboxingEnabled(): boolean {
     return isScrubSandboxAvailable()
   }
 
+  if (disabledForSession) {
+    return false
+  }
+
   if (!isSupportedPlatform()) {
     return false
   }
@@ -803,7 +812,12 @@ function getExcludedCommands(): string[] {
 }
 
 /**
- * Wrap command with sandbox, optionally specifying the shell to use
+ * Wrap command with sandbox, optionally specifying the shell to use.
+ *
+ * Initializes the sandbox first when it is enabled and not yet initialized.
+ * When that fails the command throws; unless sandboxing is required
+ * (failIfUnavailable, or scrub mode with its sandbox available), sandboxing is
+ * then disabled for the rest of the session.
  */
 async function wrapWithSandbox(
   command: string,
@@ -813,11 +827,28 @@ async function wrapWithSandbox(
 ): Promise<string> {
   // If sandboxing is enabled, ensure initialization is complete
   if (isSandboxingEnabled()) {
-    if (initializationPromise) {
-      await initializationPromise
-    } else {
+    if (!initializationPromise) {
+      logFeatureSad('sandbox_exec', 'sandbox_exec_lazy_init')
+      await initialize()
+    }
+    if (initializationPromise) await initializationPromise
+    if (!initializationPromise) {
       logFeatureBad('sandbox_exec', 'sandbox_exec_not_initialized')
-      throw new Error('Sandbox failed to initialize. ')
+      const detail = lastInitializationError
+        ? `: ${lastInitializationError}`
+        : ''
+      if (
+        isSandboxRequired() ||
+        (isScrubEnabled() && isScrubSandboxAvailable())
+      ) {
+        throw new Error(
+          `Sandbox is required but failed to initialize${detail}. Restart to retry.`,
+        )
+      }
+      disabledForSession = true
+      throw new Error(
+        `Sandbox is enabled but failed to initialize${detail}. Sandboxing is disabled for the rest of this session; restart to retry.`,
+      )
     }
   }
 
@@ -891,10 +922,13 @@ async function initialize(
     } catch (error) {
       // Clear the promise on error so initialization can be retried
       initializationPromise = undefined
+      lastInitializationError = errorMessage(error)
       logFeatureSad('sandbox_init', 'sandbox_init_failed')
 
       // Log error but don't throw - let sandboxing fail gracefully
-      logForDebugging(`Failed to initialize sandbox: ${errorMessage(error)}`)
+      logForDebugging(
+        `Failed to initialize sandbox: ${lastInitializationError}`,
+      )
     }
   })()
 
@@ -927,6 +961,8 @@ async function reset(): Promise<void> {
   isSupportedPlatform.cache.clear?.()
   getTenguSandboxGbConfig.cache.clear?.()
   initializationPromise = undefined
+  disabledForSession = false
+  lastInitializationError = undefined
 
   // Reset the base sandbox manager
   return BaseSandboxManager.reset()
