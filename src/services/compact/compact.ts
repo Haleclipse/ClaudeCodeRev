@@ -36,14 +36,15 @@ import type {
   SystemMessage,
   UserMessage,
 } from '../../types/message.js'
+import { count } from '../../utils/array.js'
 import {
+  type Attachment,
   createAttachmentMessage,
   generateFileAttachment,
   getAgentListingDeltaAttachment,
   getDeferredToolsDeltaAttachment,
   getMcpInstructionsDeltaAttachment,
 } from '../../utils/attachments.js'
-import { count } from '../../utils/array.js'
 import { getMemoryPath } from '../../utils/config.js'
 import { COMPACT_MAX_OUTPUT_TOKENS } from '../../utils/context.js'
 import {
@@ -154,19 +155,72 @@ export const POST_COMPACT_MAX_TOKENS_PER_SKILL = 5_000
 export const POST_COMPACT_SKILLS_TOKEN_BUDGET = 25_000
 
 /**
- * Strip image blocks from user messages before sending for compaction.
- * Images are not needed for generating a conversation summary and can
- * cause the compaction API call itself to hit the prompt-too-long limit,
- * especially in CCD sessions where users frequently attach images.
- * Replaces image blocks with a text marker so the summary still notes
- * that an image was shared.
+ * The images and documents of an attachment replaced with text markers: in a
+ * queued command's prompt blocks, and as a whole for an image, notebook or PDF
+ * page file attachment. Other attachments are returned as they are.
+ */
+function stripAttachmentMedia(attachment: Attachment): Attachment {
+  if (
+    attachment.type === 'queued_command' &&
+    Array.isArray(attachment.prompt) &&
+    attachment.prompt.some(
+      block => block.type === 'image' || block.type === 'document',
+    )
+  ) {
+    return {
+      ...attachment,
+      prompt: attachment.prompt.map(block =>
+        block.type === 'image'
+          ? { type: 'text' as const, text: '[image]' }
+          : block.type === 'document'
+            ? { type: 'text' as const, text: '[document]' }
+            : block,
+      ),
+    }
+  }
+  if (
+    attachment.type === 'file' &&
+    (attachment.content.type === 'image' ||
+      attachment.content.type === 'notebook' ||
+      attachment.content.type === 'parts')
+  ) {
+    return {
+      ...attachment,
+      content: {
+        type: 'text',
+        file: {
+          filePath: attachment.filename,
+          content: `[${attachment.content.type}]`,
+          numLines: 1,
+          startLine: 1,
+          totalLines: 1,
+        },
+      },
+    }
+  }
+  return attachment
+}
+
+/**
+ * Strip images and documents from user messages and attachments before sending
+ * for compaction. Images are not needed for generating a conversation summary
+ * and can cause the compaction API call itself to hit the prompt-too-long
+ * limit, especially in CCD sessions where users frequently attach images.
+ * Replaces them with a text marker so the summary still notes that an image
+ * was shared.
  *
- * Note: Only user messages contain images (either directly attached or within
- * tool_result content from tools). Assistant messages contain text, tool_use,
- * and thinking blocks but not images.
+ * Note: Media sits in user messages (either directly attached or within
+ * tool_result content from tools) and in attachments. Assistant messages
+ * contain text, tool_use, and thinking blocks but not images.
  */
 export function stripImagesFromMessages(messages: Message[]): Message[] {
   return messages.map(message => {
+    if (message.type === 'attachment') {
+      const attachment = stripAttachmentMedia(message.attachment)
+      return attachment === message.attachment
+        ? message
+        : { ...message, attachment }
+    }
     if (message.type !== 'user') {
       return message
     }
