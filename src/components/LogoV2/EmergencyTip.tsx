@@ -14,18 +14,18 @@ export function EmergencyTip(): React.ReactNode {
     [],
   )
 
-  // Only show if this is a new/different tip
-  const shouldShow = tip.tip && tip.tip !== lastShownTip
+  // Only show if this is a new/different tip, or a persistent one
+  const shouldShow = tip.tip && (tip.persistent || tip.tip !== lastShownTip)
 
   // Save the tip we're showing so we don't show it again
   useEffect(() => {
-    if (shouldShow) {
+    if (shouldShow && !tip.persistent) {
       saveGlobalConfig(current => {
         if (current.lastShownEmergencyTip === tip.tip) return current
         return { ...current, lastShownEmergencyTip: tip.tip }
       })
     }
-  }, [shouldShow, tip.tip])
+  }, [shouldShow, tip.tip, tip.persistent])
 
   if (!shouldShow) {
     return null
@@ -49,6 +49,8 @@ export function EmergencyTip(): React.ReactNode {
 type TipOfFeed = {
   tip: string
   color?: 'dim' | 'warning' | 'error'
+  // Show on every startup and leave lastShownEmergencyTip alone
+  persistent?: boolean
 }
 
 const DEFAULT_TIP: TipOfFeed = { tip: '', color: 'dim' }
