@@ -92,14 +92,14 @@ const moduleLoadedAt = SHOULD_PROFILE ? Date.now() : undefined
 // Fields other modules add to the startup perf event
 const startupContext: Record<string, number> = {}
 
-// Checkpoints recorded with `once`
-const onceCheckpoints = new Set<string>()
-
 /** Adds fields to the startup perf event, when this session is sampled */
 export function addStartupContext(context: Record<string, number>): void {
   if (!STATSIG_LOGGING_SAMPLED) return
   Object.assign(startupContext, context)
 }
+
+// Checkpoints recorded with `once`
+const onceCheckpoints = new Set<string>()
 
 /**
  * Record a checkpoint with the given name, returning whether it was recorded.
