@@ -217,6 +217,7 @@ import {
 } from '../utils/config.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
+import { isEnvTruthy } from '../utils/envUtils.js'
 import { errorMessage } from '../utils/errors.js'
 import { formatDuration } from '../utils/format.js'
 import { tailFile } from '../utils/fsOperations.js'
@@ -581,6 +582,13 @@ export function deriveBand(state: JobState, status?: SessionStatus): Band {
   }
   if (state.tempo === 'blocked' || status === 'waiting') return 'blocked'
   return 'active'
+}
+
+/** The terminal title of the view, counting the jobs that await input. */
+export function fleetTitle(awaitingCount: number): string {
+  return awaitingCount > 0
+    ? `${awaitingCount} awaiting input · claude agents`
+    : 'claude agents'
 }
 
 /** How many done rows the state view shows before folding the rest. */
@@ -2379,7 +2387,6 @@ export function FleetView({
         }
         return next
       })
-  useTerminalTitle('claude agents')
   // Row (job id or group) to keep focused when the list changes
   const followIdRef = useRef<string | null>(null),
     followGroupRef = useRef<string | null>(null),
@@ -3357,6 +3364,20 @@ export function FleetView({
   const focusedRow = rows[focusIndex],
     focusedJob = focusedRow?.kind === 'job' ? focusedRow.job : undefined
   focusedJobRef.current = focusedJob
+  const isTitleDisabled = useMemo(
+    () => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE),
+    [],
+  )
+  useTerminalTitle(
+    isTitleDisabled
+      ? null
+      : fleetTitle(
+          count(
+            cwdJobs,
+            job => deriveBand(job.state, statusOf(job.state)) === 'blocked',
+          ),
+        ),
+  )
   const focusKey = followIdRef.current ?? focusedJob?.id ?? focusedRow?.group
   useEffect(() => {
     // Keep the confirmation while it is for the followed job
