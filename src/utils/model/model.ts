@@ -12,6 +12,7 @@ import {
 } from '../../bootstrap/state.js'
 import {
   getSubscriptionType,
+  hasAnthropicDirectApiKey,
   isClaudeAISubscriber,
   isEnterprisePAYGSubscriber,
   isMaxSubscriber,
@@ -51,8 +52,9 @@ export type ModelSetting = ModelName | ModelAlias | null
 /**
  * The model for background side requests. ANTHROPIC_SMALL_FAST_MODEL wins;
  * without it or ANTHROPIC_DEFAULT_HAIKU_MODEL, providers other than the
- * first-party API (at its own base URL), Claude Platform on AWS and Mantle get
- * the main loop model, as the default Haiku id may not exist there.
+ * first-party API (at its own base URL, or with a direct Anthropic API key) and
+ * Claude Platform on AWS get the main loop model, as the default Haiku id may
+ * not exist there.
  */
 export function getSmallFastModel(): ModelName {
   if (process.env.ANTHROPIC_SMALL_FAST_MODEL) {
@@ -60,9 +62,9 @@ export function getSmallFastModel(): ModelName {
   }
   const provider = getAPIProvider()
   const hasHaiku =
-    (provider === 'firstParty' && isFirstPartyAnthropicBaseUrl()) ||
-    provider === 'anthropicAws' ||
-    provider === 'mantle'
+    (provider === 'firstParty' &&
+      (isFirstPartyAnthropicBaseUrl() || hasAnthropicDirectApiKey())) ||
+    provider === 'anthropicAws'
   if (!process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL && !hasHaiku) {
     return getMainLoopModel()
   }
@@ -102,11 +104,15 @@ export function getUserSpecifiedModelSetting(): ModelSetting | undefined {
   if (modelOverride !== undefined) {
     specifiedModel = modelOverride
   } else {
+    // Startup records its choice, null (the default model) included; only
+    // without one do the environment and the settings apply
+    const initialModel = getInitialMainLoopModel()
     specifiedModel =
-      getInitialMainLoopModel() ??
-      process.env.ANTHROPIC_MODEL ??
-      getSettings_DEPRECATED()?.model ??
-      undefined
+      initialModel !== undefined
+        ? initialModel
+        : (process.env.ANTHROPIC_MODEL ??
+          getSettings_DEPRECATED()?.model ??
+          undefined)
   }
 
   // Ignore the user-specified model if it's not in the availableModels allowlist.

@@ -362,6 +362,17 @@ export function getAnthropicApiKey(): null | string {
   return key
 }
 
+/**
+ * Whether requests use the user's own first-party API key (an sk-ant-api… key):
+ * no ANTHROPIC_AUTH_TOKEN, and not the key that /login manages.
+ */
+export function hasAnthropicDirectApiKey(): boolean {
+  if (process.env.ANTHROPIC_AUTH_TOKEN) return false
+  const { key, source } = getAnthropicApiKeyWithSource()
+  if (!key || source === '/login managed key') return false
+  return key.startsWith('sk-ant-') && key.slice(7, 10) === 'api'
+}
+
 export function hasAnthropicApiKeyAuth(): boolean {
   const { key, source } = getAnthropicApiKeyWithSource({
     skipRetrievingKeyFromApiKeyHelper: true,
