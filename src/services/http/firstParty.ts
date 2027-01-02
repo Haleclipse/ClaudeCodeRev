@@ -39,6 +39,7 @@ export type FirstPartyRequestOptions = {
   host?: FirstPartyHost
   bypassEssentialTrafficOnly?: boolean
   headers?: Record<string, string>
+  /** 15 seconds by default */
   timeout?: number
   signal?: AbortSignal
   responseType?: ResponseType
@@ -135,7 +136,7 @@ async function firstPartyRequest<T>(
     baseURL: getFirstPartyBaseUrl(options.host ?? 'api'),
     url: path,
     data,
-    timeout: options.timeout,
+    timeout: options.timeout ?? 15000,
     signal: options.signal,
     responseType: options.responseType,
     validateStatus: options.validateStatus,

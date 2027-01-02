@@ -134,7 +134,7 @@ export async function enableExtraUsage(): Promise<boolean> {
     const billing = await firstPartyApi.post(
       '/api/oauth/organizations/:orgUUID/setup_overage_billing',
       { org_monthly_spend_limit: DEFAULT_SPEND_LIMIT_CENTS },
-      { auth: 'teleport-org' },
+      { auth: 'teleport-org', timeout: 30000 },
     )
     if (!billing.ok) {
       throw new Error(`setup_overage_billing unavailable: ${billing.reason}`)
@@ -220,7 +220,7 @@ export async function updateAutoReload(
         }),
         currency,
       },
-      { auth: 'teleport-org' },
+      { auth: 'teleport-org', timeout: 30000 },
     )
     if (!result.ok) {
       throw new Error(`auto_reload_settings unavailable: ${result.reason}`)
@@ -375,7 +375,7 @@ export async function purchaseCredits(
     const result = await firstPartyApi.post<PurchaseResult>(
       '/api/oauth/organizations/:orgUUID/contracts/prepaid/credits',
       body,
-      { auth: 'teleport-org' },
+      { auth: 'teleport-org', timeout: 30000 },
     )
     if (!result.ok) {
       throw new Error(
