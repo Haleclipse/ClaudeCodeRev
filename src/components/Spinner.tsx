@@ -318,6 +318,11 @@ function SpinnerWithVerbInner({
     ttftText = computeTtftText(apiMetricsRef.current)
   }
 
+  const showToolCallTimer = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_shining_fractals',
+    false,
+  )
+
   // When leader is idle but teammates are running (and we're viewing the leader),
   // show a static dim idle display instead of the animated spinner — otherwise
   // useStalledAnimation detects no new tokens after 10s and turns the spinner red.
@@ -441,6 +446,7 @@ function SpinnerWithVerbInner({
         effortSuffix={effortSuffix}
         isCompacting={isCompacting}
         compactingStartTime={compactingStartTime}
+        showToolCallTimer={showToolCallTimer}
       />
       {showSpinnerTree && hasRunningTeammates ? (
         <TeammateSpinnerTree

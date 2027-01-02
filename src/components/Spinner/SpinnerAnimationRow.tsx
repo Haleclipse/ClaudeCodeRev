@@ -43,11 +43,13 @@ const THINKING_INACTIVE_SHIMMER = { r: 185, g: 185, b: 185 }
 const THINKING_DELAY_MS = 3000
 const THINKING_GLOW_PERIOD_S = 2
 
-// Turn times between which the thinking indicator turns to the warning color
+// Turn times, tool runs aside, between which the thinking indicator turns to
+// the warning color
 const THINKING_AMBER_START_MS = 10_000
 const THINKING_AMBER_FULL_MS = 20_000
 
-// Elapsed times at which the thinking label moves on to the next wording
+// Elapsed times, tool runs aside, at which the thinking label moves on to the
+// next wording
 const THINKING_STILL_MS = 10_000
 const THINKING_MORE_MS = 20_000
 const THINKING_SOME_MORE_MS = 30_000
@@ -97,6 +99,8 @@ export type SpinnerAnimationRowProps = {
   /** Compaction is in progress, which does not count as a stall. */
   isCompacting?: boolean
   compactingStartTime?: number | null
+  /** Show how long the running (or just finished) tools take. */
+  showToolCallTimer?: boolean
 }
 
 function getThinkingStatusText(elapsedMs: number): string {
@@ -140,6 +144,7 @@ export function SpinnerAnimationRow({
   effortSuffix,
   isCompacting = false,
   compactingStartTime = null,
+  showToolCallTimer = false,
 }: SpinnerAnimationRowProps): React.ReactNode {
   const [viewportRef, time] = useAnimationFrame(reducedMotion ? null : 50)
   const theme = useResolvedTheme()
@@ -162,6 +167,26 @@ export function SpinnerAnimationRow({
   const turnStartRef = useRef(derivedStart)
   if (!hasRunningTeammates || derivedStart < turnStartRef.current) {
     turnStartRef.current = derivedStart
+  }
+
+  // Tool runs of the turn: when the current or last one started and ended
+  // (null while tools run) and how long all finished runs took
+  const toolStartRef = useRef<number | null>(null)
+  const toolEndRef = useRef<number | null>(null)
+  const toolTimeMsRef = useRef(0)
+  if (hasActiveTools) {
+    if (toolStartRef.current === null || toolEndRef.current !== null) {
+      toolStartRef.current = now
+    }
+    toolEndRef.current = null
+  } else if (toolStartRef.current !== null && toolEndRef.current === null) {
+    toolEndRef.current = now
+    toolTimeMsRef.current += now - toolStartRef.current
+  }
+  // A thinking status after the tools drops the finished run
+  if (!hasActiveTools && thinkingStatus !== null) {
+    toolStartRef.current = null
+    toolEndRef.current = null
   }
 
   // === Animation derivations from `time` ===
@@ -270,13 +295,23 @@ export function SpinnerAnimationRow({
   const effectiveElapsedMs = hasRunningTeammates
     ? Math.max(elapsedTimeMs, now - turnStartRef.current)
     : elapsedTimeMs
+  // The thinking indicator leaves out the time spent running tools
+  const runningToolMs =
+    hasActiveTools && toolStartRef.current !== null
+      ? now - toolStartRef.current
+      : 0
+  const thinkingElapsedMs = Math.max(
+    0,
+    effectiveElapsedMs - toolTimeMsRef.current - runningToolMs,
+  )
 
-  // === Thinking amber: the longer the turn, the closer to the warning color ===
+  // === Thinking amber: the longer the turn (tool runs aside), the closer to
+  // the warning color ===
   const targetThinkingIntensity =
     thinkingStatus === 'thinking'
       ? Math.min(
           Math.max(
-            (effectiveElapsedMs - THINKING_AMBER_START_MS) /
+            (thinkingElapsedMs - THINKING_AMBER_START_MS) /
               (THINKING_AMBER_FULL_MS - THINKING_AMBER_START_MS),
             0,
           ),
@@ -330,10 +365,26 @@ export function SpinnerAnimationRow({
     : `${figures.arrowDown} ${tokenCount} tokens`
   const tokensWidth = stringWidth(tokensText)
 
+  // === Tool timer, shown in place of the thinking text ===
+  const showToolTimer =
+    showToolCallTimer &&
+    toolStartRef.current !== null &&
+    (hasActiveTools || (toolEndRef.current !== null && thinkingStatus === null))
+  const toolTimerText = showToolTimer
+    ? formatDuration(
+        Math.max(
+          1000,
+          (hasActiveTools ? now : (toolEndRef.current ?? now)) -
+            toolStartRef.current!,
+        ),
+      )
+    : null
+
   // === Thinking text (may shrink to fit) ===
-  const thinkingLabel = getThinkingStatusText(effectiveElapsedMs)
-  let thinkingText =
-    thinkingStatus === 'thinking'
+  const thinkingLabel = getThinkingStatusText(thinkingElapsedMs)
+  let thinkingText = showToolTimer
+    ? `${hasActiveTools ? 'running' : 'ran'} tool for ${toolTimerText}`
+    : thinkingStatus === 'thinking'
       ? `${thinkingLabel}${effortSuffix}`
       : typeof thinkingStatus === 'number'
         ? `thought for ${Math.max(1, Math.round(thinkingStatus / 1000))}s`
@@ -364,7 +415,7 @@ export function SpinnerAnimationRow({
   const messageWidth = glimmerMessageWidth + 2
   const sep = SEP_WIDTH
 
-  const wantsThinking = thinkingStatus !== null
+  const wantsThinking = thinkingText !== null
   const wantsTimerAndTokens =
     verbose ||
     hasRunningTeammates ||
@@ -378,6 +429,7 @@ export function SpinnerAnimationRow({
   if (
     !showThinking &&
     wantsThinking &&
+    !showToolTimer &&
     thinkingStatus === 'thinking' &&
     (effortSuffix || thinkingLabel !== 'thinking')
   ) {
@@ -401,6 +453,7 @@ export function SpinnerAnimationRow({
 
   const thinkingOnly =
     showThinking &&
+    !showToolTimer &&
     thinkingStatus === 'thinking' &&
     !spinnerSuffix &&
     !showTimer &&
@@ -432,7 +485,8 @@ export function SpinnerAnimationRow({
   // Themes without RGB colors switch to the warning color past halfway
   const ansiThinkingColor =
     !warningRGB && thinkingIntensity > 0.5 ? 'warning' : undefined
-  const amberColor = thinkingIntensity > 0 ? 'warning' : undefined
+  const amberColor =
+    !showToolTimer && thinkingIntensity > 0 ? 'warning' : undefined
 
   // === Build status parts ===
   const parts = [
@@ -460,7 +514,7 @@ export function SpinnerAnimationRow({
       : []),
     ...(showThinking && thinkingText
       ? [
-          thinkingStatus === 'thinking' && !reducedMotion ? (
+          !showToolTimer && thinkingStatus === 'thinking' && !reducedMotion ? (
             <Text key="thinking" color={ansiThinkingColor ?? thinkingShimmerColor}>
               {thinkingOnly ? `(${thinkingText})` : thinkingText}
             </Text>
@@ -508,7 +562,9 @@ export function SpinnerAnimationRow({
           frame={frame}
           messageColor={messageColor}
           stalledIntensity={overrideColor ? 0 : stalledIntensity}
-          thinkingIntensity={overrideColor ? 0 : thinkingIntensity}
+          thinkingIntensity={
+            overrideColor || showToolTimer ? 0 : thinkingIntensity
+          }
           reducedMotion={reducedMotion}
           time={time}
         />
@@ -520,7 +576,9 @@ export function SpinnerAnimationRow({
           flashOpacity={flashOpacity}
           shimmerColor={shimmerColor}
           stalledIntensity={overrideColor ? 0 : stalledIntensity}
-          thinkingIntensity={overrideColor ? 0 : thinkingIntensity}
+          thinkingIntensity={
+            overrideColor || showToolTimer ? 0 : thinkingIntensity
+          }
         />
         {status}
       </Box>
