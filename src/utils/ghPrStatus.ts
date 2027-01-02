@@ -46,7 +46,7 @@ export type PrStatus = {
 
 const GH_TIMEOUT_MS = 5000
 
-/** Emitted after a tracked command that changes PR state, such as `git push`. */
+/** Emitted after a tracked `git push` or PR command. */
 export const prStatusChanged = createSignal()
 
 /**
