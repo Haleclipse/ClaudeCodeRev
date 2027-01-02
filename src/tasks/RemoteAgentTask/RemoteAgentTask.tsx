@@ -574,24 +574,20 @@ function extractTodoListFromLog(log: SDKMessage[]): TodoList {
 
 const TASK_CREATED_RESULT_RE = /^Task #(\S+) created successfully/
 const taskCreateInputSchema = lazySchema(() =>
-  z
-    .object({
-      subject: z.string(),
-      activeForm: z.string().optional(),
-    })
-    .passthrough(),
+  z.object({
+    subject: z.string(),
+    activeForm: z.string().optional(),
+  }),
 )
 const taskUpdateInputSchema = lazySchema(() =>
-  z
-    .object({
-      taskId: z.string(),
-      status: z
-        .enum(['pending', 'in_progress', 'completed', 'deleted'])
-        .optional(),
-      subject: z.string().optional(),
-      activeForm: z.string().optional(),
-    })
-    .passthrough(),
+  z.object({
+    taskId: z.string(),
+    status: z
+      .enum(['pending', 'in_progress', 'completed', 'deleted'])
+      .optional(),
+    subject: z.string().optional(),
+    activeForm: z.string().optional(),
+  }),
 )
 
 /**
