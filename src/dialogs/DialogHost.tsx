@@ -3,12 +3,14 @@
  */
 import * as React from 'react'
 import { useEffect } from 'react'
+import { useNotifyAfterTimeout } from '../hooks/useNotifyAfterTimeout.js'
 import { Box } from '../ink.js'
 import type { DialogBus } from './createDialogBus.js'
 import { openDialogs, useTopDialog } from './openDialogs.js'
 import {
   DIALOG_COMPONENTS,
   DIALOG_LAYOUTS,
+  DIALOG_NOTIFICATIONS,
   type DialogComponent,
   type DialogLayout,
 } from './registry.js'
@@ -20,6 +22,7 @@ type Props = {
   variant?: DialogLayout
   components?: Record<string, DialogComponent>
   layouts?: Record<string, DialogLayout>
+  notifications?: Record<string, string>
 }
 
 export function DialogHost({
@@ -27,15 +30,19 @@ export function DialogHost({
   variant,
   components,
   layouts,
+  notifications,
 }: Props): React.ReactNode {
   const shownVariant = variant === undefined ? 'inline' : variant
   const registry = components === undefined ? DIALOG_COMPONENTS : components
   const layoutOf = layouts === undefined ? DIALOG_LAYOUTS : layouts
+  const messageOf =
+    notifications === undefined ? DIALOG_NOTIFICATIONS : notifications
   useDialogChannel(channel)
   const topDialog = useTopDialog()
   if (!topDialog) return null
   const layout = layoutOf[topDialog.kind] ?? 'inline'
   if (layout !== shownVariant) return null
+  const message = messageOf[topDialog.kind]
   const Component = registry[topDialog.kind]
   if (!Component) {
     openDialogs.dismiss(topDialog.id)
@@ -43,12 +50,21 @@ export function DialogHost({
   }
   return (
     <Box flexDirection="column" width="100%">
+      {message !== undefined && (
+        <DialogNotification key={topDialog.id} message={message} />
+      )}
       <Component
         payload={topDialog.payload}
         answer={result => openDialogs.answer(topDialog.id, result)}
       />
     </Box>
   )
+}
+
+// Sends the dialog's notification when it stays unanswered
+function DialogNotification({ message }: { message: string }): null {
+  useNotifyAfterTimeout(message, 'permission_prompt')
+  return null
 }
 
 // Open the requests of the channel as dialogs and reply when they close.

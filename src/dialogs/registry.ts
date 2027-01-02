@@ -130,11 +130,38 @@ if (workflowPermissionComponent) {
     React.createElement(Component, { payload, answer })
 }
 
+const PERMISSION_NOTIFICATION = 'Claude needs your permission'
+
 /** Where a dialog kind is shown; kinds not listed are shown inline. */
 export type DialogLayout = 'inline' | 'modal'
 
 export const DIALOG_LAYOUTS: Record<string, DialogLayout> = {
   [exitPlanModePermissionDialog.kind]: 'modal',
+}
+
+/**
+ * The system notification sent when a dialog of a kind stays unanswered; kinds
+ * not listed send none.
+ */
+export const DIALOG_NOTIFICATIONS: Record<string, string> = {
+  [permissionPromptDialog.kind]: PERMISSION_NOTIFICATION,
+  [webFetchPermissionDialog.kind]: PERMISSION_NOTIFICATION,
+  [skillPermissionDialog.kind]: PERMISSION_NOTIFICATION,
+  [powerShellPermissionDialog.kind]: PERMISSION_NOTIFICATION,
+  [filePermissionDialog.kind]: PERMISSION_NOTIFICATION,
+  [askUserQuestionPermissionDialog.kind]: PERMISSION_NOTIFICATION,
+  [enterPlanModePermissionDialog.kind]: 'Claude Code wants to enter plan mode',
+  [exitPlanModePermissionDialog.kind]:
+    'Claude Code needs your approval for the plan',
+  [monitorPermissionDialog.kind]: PERMISSION_NOTIFICATION,
+  [bashPermissionDialog.kind]: PERMISSION_NOTIFICATION,
+  ...(reviewArtifactPermissionContract && {
+    [reviewArtifactPermissionContract.kind]:
+      'Claude needs your approval for a review artifact',
+  }),
+  ...(workflowPermissionContract && {
+    [workflowPermissionContract.kind]: PERMISSION_NOTIFICATION,
+  }),
 }
 
 export function useTopDialogLayout(): DialogLayout | undefined {
