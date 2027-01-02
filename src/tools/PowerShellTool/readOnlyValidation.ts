@@ -1503,13 +1503,17 @@ export function isAllowlistedCommand(
     }
   }
 
-  // Handle external commands via shared validation
-  if (isExternalTool) {
-    // Every argument has to be a literal or a parameter
+  // For non-cmdlets and applications, every argument has to be a literal or a
+  // parameter
+  if (!isCmdlet || cmd.nameType === 'application') {
     for (let i = 1; i < cmd.elementTypes.length; i++) {
       const t = cmd.elementTypes[i]
       if (t !== 'StringConstant' && t !== 'Parameter') return false
     }
+  }
+
+  // Handle external commands via shared validation
+  if (isExternalTool) {
     return isExternalCommandSafe(canonical, cmd.args)
   }
 
