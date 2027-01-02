@@ -18,6 +18,9 @@ const SPINNER_FRAMES = [
 const REDUCED_MOTION_DOT = '●'
 const REDUCED_MOTION_CYCLE_MS = 2000 // 2-second cycle: 1s visible, 1s dim
 const ERROR_RED = { r: 171, g: 43, b: 63 }
+// Color blend amounts are rounded to this many steps, to limit the number of
+// distinct colors drawn
+const INTENSITY_STEPS = 8
 
 type Props = {
   frame: number
@@ -61,7 +64,11 @@ export function SpinnerGlyph({
 
     if (baseRGB) {
       const amount = stalledIntensity
-      const interpolated = interpolateColor(baseRGB, ERROR_RED, amount)
+      const interpolated = interpolateColor(
+        baseRGB,
+        ERROR_RED,
+        quantizeIntensity(amount),
+      )
       return (
         <Box flexWrap="wrap" height={1} width={2}>
           <Text color={toRGBColor(interpolated)}>{spinnerChar}</Text>
@@ -87,7 +94,11 @@ export function SpinnerGlyph({
 
     if (baseRGB && warningRGB) {
       const amount = thinkingIntensity
-      const interpolated = interpolateColor(baseRGB, warningRGB, amount)
+      const interpolated = interpolateColor(
+        baseRGB,
+        warningRGB,
+        quantizeIntensity(amount),
+      )
       return (
         <Box flexWrap="wrap" height={1} width={2}>
           <Text bold={bold} color={toRGBColor(interpolated)}>
@@ -112,4 +123,8 @@ export function SpinnerGlyph({
       <Text color={messageColor}>{spinnerChar}</Text>
     </Box>
   )
+}
+
+function quantizeIntensity(amount: number): number {
+  return Math.round(amount * INTENSITY_STEPS) / INTENSITY_STEPS
 }

@@ -1,5 +1,6 @@
-import { useContext, useEffect, useState } from 'react'
-import { ClockContext } from '../components/ClockContext.js'
+import { useContext, useRef, useSyncExternalStore } from 'react'
+import { ClockContext, subscribeNothing } from '../components/ClockContext.js'
+import { FRAME_INTERVAL_MS } from '../constants.js'
 import type { DOMElement } from '../dom.js'
 import { useTerminalViewport } from './use-terminal-viewport.js'
 
@@ -32,26 +33,25 @@ export function useAnimationFrame(
 ): [ref: (element: DOMElement | null) => void, time: number] {
   const clock = useContext(ClockContext)
   const [viewportRef, { isVisible }] = useTerminalViewport()
-  const [time, setTime] = useState(() => clock?.now() ?? 0)
+  const active = !!clock && isVisible && intervalMs !== null
+  // The time advances in whole frames of the interval, rounded up to frames
+  const step =
+    intervalMs === null
+      ? null
+      : Math.ceil(intervalMs / FRAME_INTERVAL_MS) * FRAME_INTERVAL_MS
+  const lastTimeRef = useRef(0)
 
-  const active = isVisible && intervalMs !== null
-
-  useEffect(() => {
-    if (!clock || !active) return
-
-    let lastUpdate = clock.now()
-
-    const onChange = (): void => {
-      const now = clock.now()
-      if (now - lastUpdate >= intervalMs!) {
-        lastUpdate = now
-        setTime(now)
-      }
-    }
-
-    // Visible animations drive the clock
-    return clock.subscribeKeepAlive(onChange)
-  }, [clock, intervalMs, active])
+  // Visible animations drive the clock
+  const time = useSyncExternalStore(
+    active ? clock.subscribeKeepAlive : subscribeNothing,
+    () =>
+      active
+        ? (lastTimeRef.current = Math.max(
+            lastTimeRef.current,
+            Math.floor(clock.now() / step!) * step!,
+          ))
+        : lastTimeRef.current,
+  )
 
   return [viewportRef, time]
 }
