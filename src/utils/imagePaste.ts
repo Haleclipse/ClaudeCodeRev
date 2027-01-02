@@ -1,6 +1,6 @@
 import { feature } from 'bun:bundle'
 import { randomBytes } from 'crypto'
-import { basename, dirname, extname, isAbsolute, join } from 'path'
+import { basename, dirname, isAbsolute, join } from 'path'
 import type { ImageLimits } from '../constants/apiLimits.js'
 import {
   logFeatureBad,
@@ -11,7 +11,10 @@ import { quote } from './bash/shellQuote.js'
 import { logForDebugging } from './debug.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
-import { detectImageFormatFromBase64 } from './imageFormat.js'
+import {
+  detectImageFormatFromBase64,
+  detectImageFormatFromBuffer,
+} from './imageFormat.js'
 import {
   type ImageDimensions,
   maybeResizeAndDownsampleImageBuffer,
@@ -437,9 +440,18 @@ export async function tryReadImageFromPath(
     imageBuffer = await sharp(imageBuffer).png().toBuffer()
   }
 
+  // Go by the file contents, not its extension
+  const mediaType = detectImageFormatFromBuffer(imageBuffer)
+  if (mediaType === null) {
+    logForDebugging(
+      `Pasted path has image extension but content is not a supported image: ${imagePath}`,
+      { level: 'warn' },
+    )
+    return null
+  }
+
   // Resize if needed to stay under 5MB API limit
-  // Extract extension from path for format hint
-  const ext = extname(imagePath).slice(1).toLowerCase() || 'png'
+  const ext = mediaType.split('/')[1] || 'png'
   const resized = await maybeResizeAndDownsampleImageBuffer(
     imageBuffer,
     imageBuffer.length,
@@ -447,9 +459,6 @@ export async function tryReadImageFromPath(
     limits,
   )
   const base64Image = resized.buffer.toString('base64')
-
-  // Detect format from the actual file contents using magic bytes
-  const mediaType = detectImageFormatFromBase64(base64Image)
   return {
     path: imagePath,
     base64: base64Image,

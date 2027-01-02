@@ -11,10 +11,13 @@ export type ImageMediaType =
 /**
  * Detect image format from a buffer using magic bytes
  * @param buffer Buffer containing image data
- * @returns Media type string (e.g., 'image/png', 'image/jpeg') or 'image/png' as default
+ * @returns Media type string (e.g., 'image/png', 'image/jpeg'), or null when the
+ *   bytes are not a PNG, JPEG, GIF or WebP
  */
-export function detectImageFormatFromBuffer(buffer: Buffer): ImageMediaType {
-  if (buffer.length < 4) return 'image/png' // default
+export function detectImageFormatFromBuffer(
+  buffer: Buffer,
+): ImageMediaType | null {
+  if (buffer.length < 4) return null
 
   // Check PNG signature
   if (
@@ -51,8 +54,30 @@ export function detectImageFormatFromBuffer(buffer: Buffer): ImageMediaType {
     return 'image/webp'
   }
 
-  // Default to PNG if unknown
-  return 'image/png'
+  return null
+}
+
+/** What a file with an image extension actually holds, for an error message */
+export function describeNonImageContent(buffer: Buffer): string {
+  const head = buffer.subarray(0, 32)
+  const text = head.toString('latin1').replace(/[^\x20-\x7e]/g, '.')
+  const lower = text.toLowerCase()
+  if (lower.includes('<!doctype') || lower.includes('<html')) {
+    return `HTML document (starts with "${text.slice(0, 24)}")`
+  }
+  if (lower.startsWith('<?xml') || lower.startsWith('<svg')) {
+    return `XML/SVG document (starts with "${text.slice(0, 24)}")`
+  }
+  if (lower.startsWith('{') || lower.startsWith('[')) {
+    return `JSON/text (starts with "${text.slice(0, 24)}")`
+  }
+  if (lower.startsWith('%pdf')) return 'PDF document'
+  return `unrecognized bytes (hex: ${head.subarray(0, 8).toString('hex').replace(/(..)/g, '$1 ').trim()})`
+}
+
+/** Like detectImageFormatFromBuffer, with 'image/png' for unrecognized bytes */
+export function detectImageFormatOrPng(buffer: Buffer): ImageMediaType {
+  return detectImageFormatFromBuffer(buffer) ?? 'image/png'
 }
 
 /**
@@ -65,7 +90,7 @@ export function detectImageFormatFromBase64(
 ): ImageMediaType {
   try {
     const buffer = Buffer.from(base64Data, 'base64')
-    return detectImageFormatFromBuffer(buffer)
+    return detectImageFormatOrPng(buffer)
   } catch {
     // Default to PNG on any error
     return 'image/png'

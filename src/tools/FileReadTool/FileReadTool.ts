@@ -44,7 +44,10 @@ import {
 import { logFileOperation } from '../../utils/fileOperationAnalytics.js'
 import { formatFileSize } from '../../utils/format.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
-import { detectImageFormatFromBuffer } from '../../utils/imageFormat.js'
+import {
+  describeNonImageContent,
+  detectImageFormatFromBuffer,
+} from '../../utils/imageFormat.js'
 import {
   compressImageBufferWithTokenLimit,
   createImageMetadataText,
@@ -1129,6 +1132,11 @@ export async function readImageWithTokenBudget(
   }
 
   const detectedMediaType = detectImageFormatFromBuffer(imageBuffer)
+  if (detectedMediaType === null) {
+    throw new Error(
+      `File has an image extension but its content is not a valid PNG/JPEG/GIF/WebP. Detected: ${describeNonImageContent(imageBuffer)}. This usually means a download saved an error/login page instead of the image. Use \`file "${filePath}"\` to confirm, or read it as text with ${BASH_TOOL_NAME} (e.g. \`head -c 500\`).`,
+    )
+  }
   const detectedFormat = detectedMediaType.split('/')[1] || 'png'
 
   // Try standard resize

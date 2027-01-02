@@ -16,7 +16,7 @@ import { logForDebugging } from './debug.js'
 import { errorMessage } from './errors.js'
 import { formatFileSize } from './format.js'
 import {
-  detectImageFormatFromBuffer,
+  detectImageFormatOrPng,
   getImageDimensionsFromBuffer,
 } from './imageFormat.js'
 import { logError } from './log.js'
@@ -414,7 +414,7 @@ export async function maybeResizeAndDownsampleImageBuffer(
     })
 
     // Detect actual format from magic bytes instead of trusting extension
-    const detected = detectImageFormatFromBuffer(imageBuffer)
+    const detected = detectImageFormatOrPng(imageBuffer)
     const normalizedExt = detected.slice(6) // Remove 'image/' prefix
 
     // Calculate the base64 size (API limit is on base64-encoded length)
@@ -544,7 +544,7 @@ export async function maybeResizeAndDownsampleImageBlock({
     }
   }
 
-  const detectedMediaType = detectImageFormatFromBuffer(buffer)
+  const detectedMediaType = detectImageFormatOrPng(buffer)
 
   // Return resized image block with dimension info
   return {
@@ -668,7 +668,7 @@ export async function compressImageBuffer(
     // If original image is within the requested limit, allow it through
     if (imageBuffer.length <= maxBytes) {
       // Detect actual format from magic bytes instead of trusting the provided media type
-      const detected = detectImageFormatFromBuffer(imageBuffer)
+      const detected = detectImageFormatOrPng(imageBuffer)
       return {
         base64: imageBuffer.toString('base64'),
         mediaType: detected,

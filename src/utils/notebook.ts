@@ -15,6 +15,7 @@ import type {
   NotebookOutputImage,
 } from '../types/notebook.js'
 import { getFsImplementation } from './fsOperations.js'
+import { detectImageFormatFromBuffer } from './imageFormat.js'
 import { expandPath } from './path.js'
 import { isBashToolEnabled } from './shell/shellToolUtils.js'
 import { jsonParse } from './slowOperations.js'
@@ -40,22 +41,25 @@ function processOutputText(text: string | string[] | undefined): string {
   return truncatedContent
 }
 
+// The cell's PNG or JPEG output; none when the bytes are not an image
 function extractImage(
   data: Record<string, unknown>,
 ): NotebookOutputImage | undefined {
-  if (typeof data['image/png'] === 'string') {
+  for (const mediaType of ['image/png', 'image/jpeg'] as const) {
+    const value = data[mediaType]
+    if (typeof value !== 'string') continue
+    const imageData = value.replace(/\s/g, '')
+    if (
+      detectImageFormatFromBuffer(Buffer.from(imageData, 'base64')) === null
+    ) {
+      return
+    }
     return {
-      image_data: data['image/png'].replace(/\s/g, ''),
-      media_type: 'image/png',
+      image_data: imageData,
+      media_type: mediaType,
     }
   }
-  if (typeof data['image/jpeg'] === 'string') {
-    return {
-      image_data: data['image/jpeg'].replace(/\s/g, ''),
-      media_type: 'image/jpeg',
-    }
-  }
-  return undefined
+  return
 }
 
 function processOutput(output: NotebookCellOutput) {

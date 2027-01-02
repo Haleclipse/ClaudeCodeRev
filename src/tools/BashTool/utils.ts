@@ -1,5 +1,4 @@
 import type {
-  Base64ImageSource,
   ContentBlockParam,
   ToolResultBlockParam,
 } from '@anthropic-ai/sdk/resources/index.mjs'
@@ -12,6 +11,7 @@ import { pathInAllowedWorkingPath } from 'src/utils/permissions/filesystem.js'
 import { setCwd } from 'src/utils/Shell.js'
 import type { ImageLimits } from '../../constants/apiLimits.js'
 import { shouldMaintainProjectWorkingDir } from '../../utils/envUtils.js'
+import { detectImageFormatFromBuffer } from '../../utils/imageFormat.js'
 import { maybeResizeAndDownsampleImageBuffer } from '../../utils/imageResizer.js'
 import { getMaxOutputLength } from '../../utils/shell/outputLimits.js'
 import { countCharInString, plural } from '../../utils/stringUtils.js'
@@ -79,6 +79,11 @@ export function buildImageToolResult(
 ): ToolResultBlockParam | null {
   const parsed = parseDataUri(stdout)
   if (!parsed) return null
+  // The media type comes from the bytes, not the data URI
+  const mediaType = detectImageFormatFromBuffer(
+    Buffer.from(parsed.data, 'base64'),
+  )
+  if (mediaType === null) return null
   return {
     tool_use_id: toolUseID,
     type: 'tool_result',
@@ -87,7 +92,7 @@ export function buildImageToolResult(
         type: 'image',
         source: {
           type: 'base64',
-          media_type: parsed.mediaType as Base64ImageSource['media_type'],
+          media_type: mediaType,
           data: parsed.data,
         },
       },
