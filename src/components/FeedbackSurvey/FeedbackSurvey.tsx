@@ -6,6 +6,7 @@ import {
 import { setSurveyFeedbackSource } from '../../commands/feedback/surveyFeedbackSource.js'
 import { Box, Text } from '../../ink.js'
 import { usePreDispatch } from '../../keybindings/useKeybinding.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { useEffortLevelMetadata } from './effortLevelMetadata.js'
 import {
@@ -223,7 +224,14 @@ function FeedbackSurveyThanks({
       ? '/issue'
       : '/feedback'
     : null
-  const showFollowUp = Boolean(onRequestFeedback && response)
+  const isFeedbackCommandDisabled =
+    isEnvTruthy(process.env.DISABLE_FEEDBACK_COMMAND) ||
+    isEnvTruthy(process.env.DISABLE_BUG_COMMAND)
+  const showFollowUp = Boolean(
+    onRequestFeedback &&
+      response &&
+      !(feedbackCommand === '/feedback' && isFeedbackCommandDisabled),
+  )
   const effortMetadata = useEffortLevelMetadata()
   const effortMetadataRef = useRef(effortMetadata)
   effortMetadataRef.current = effortMetadata
@@ -279,7 +287,7 @@ function FeedbackSurveyThanks({
           {' \u00b7 '}
           {feedbackCommand}
         </Text>
-      ) : (
+      ) : isFeedbackCommandDisabled ? null : (
         <Text dimColor>Use /feedback to share detailed feedback anytime.</Text>
       )}
     </Box>
