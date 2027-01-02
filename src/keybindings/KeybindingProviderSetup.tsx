@@ -15,9 +15,12 @@ import React, {
 } from 'react'
 import { useNotifications } from '../context/notifications.js'
 import type { DOMElement } from '../ink/dom.js'
+import { ActionEvent } from '../ink/events/action-event.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import type { TerminalEvent } from '../ink/events/terminal-event.js'
 import type { WheelEvent } from '../ink/events/wheel-event.js'
-import { getFocusManager } from '../ink/focus.js'
+import { getFocusManager, getRootNode, isInTree } from '../ink/focus.js'
+import { dispatcher } from '../ink/reconciler.js'
 import { Box, type Key } from '../ink.js'
 import { count } from '../utils/array.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -36,7 +39,7 @@ import {
   type KeybindingsLoadResult,
   loadKeybindingsSyncWithWarnings,
 } from './loadUserBindings.js'
-import { resolveKeyWithChordState } from './resolver.js'
+import { resolveKeyInScopes, resolveKeyWithChordState } from './resolver.js'
 import { logKeybindingFired } from './telemetry.js'
 import type {
   KeybindingContextName,
@@ -119,7 +122,7 @@ function useKeybindingWarnings(
 
 export function KeybindingSetup({ children }: Props): React.ReactNode {
   // Already inside a keybinding context: render the children under it rather
-  // than adding a second provider and ChordInterceptor.
+  // than adding a second provider and KeybindingRoot.
   const keybindingContext = useOptionalKeybindingContext()
   if (keybindingContext) {
     return <>{children}</>
@@ -153,7 +156,7 @@ function KeybindingSetupProvider({ children }: Props): React.ReactNode {
   >(null)
   const chordTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  // Handler registry for action callbacks (used by ChordInterceptor to invoke handlers)
+  // Handler registry for action callbacks (used by KeybindingRoot to invoke handlers)
   const handlerRegistryRef = useRef(
     new Map<
       string,
@@ -260,16 +263,17 @@ function KeybindingSetupProvider({ children }: Props): React.ReactNode {
       preDispatchRef={preDispatchRef}
       keyHandlerRegistry={keyHandlerRegistry}
     >
-      <ChordInterceptor
+      <KeybindingRoot
         bindings={bindings}
         pendingChordRef={pendingChordRef}
         setPendingChord={setPendingChord}
         activeContexts={activeContextsRef.current}
         handlerRegistryRef={handlerRegistryRef}
         preDispatchRef={preDispatchRef}
+        keyHandlerRegistry={keyHandlerRegistry}
       >
         {children}
-      </ChordInterceptor>
+      </KeybindingRoot>
     </KeybindingProvider>
   )
 }
@@ -284,6 +288,10 @@ function KeybindingSetupProvider({ children }: Props): React.ReactNode {
  * Without this, the second key of a chord (e.g., 'r' in "ctrl+c r") would be
  * captured by PromptInput and added to the input field before the keybinding
  * system could recognize it as completing a chord.
+ *
+ * A key of an element inside keybinding scopes (Box `keybindingScope`) is first
+ * resolved against those scopes, and the action is dispatched to the element as
+ * an `action` event.
  */
 type HandlerRegistration = {
   action: string
@@ -292,13 +300,14 @@ type HandlerRegistration = {
   singleKey?: boolean
 }
 
-export function ChordInterceptor({
+export function KeybindingRoot({
   bindings,
   pendingChordRef,
   setPendingChord,
   activeContexts,
   handlerRegistryRef,
   preDispatchRef,
+  keyHandlerRegistry,
   children,
 }: {
   bindings: ParsedBinding[]
@@ -307,11 +316,17 @@ export function ChordInterceptor({
   activeContexts: Set<KeybindingContextName>
   handlerRegistryRef: React.RefObject<Map<string, Set<HandlerRegistration>>>
   preDispatchRef: React.RefObject<Set<PreDispatchHandler>>
+  keyHandlerRegistry: ReturnType<typeof createKeyHandlerRegistry>
   children?: React.ReactNode
 }): React.ReactNode {
+  // The scopes and element a chord started in, and which resolution started it
+  const chordScopesRef = useRef<KeybindingContextName[]>([])
+  const chordTargetRef = useRef<DOMElement | null>(null)
+  const chordModeRef = useRef<'legacy' | 'scopeChain'>('legacy')
+
   // Resolves one key or wheel event; `stop` consumes it. Chords resolve the
   // event, pre-dispatch handlers see its (input, key) pair
-  const dispatchKey = useCallback(
+  const legacyDispatch = useCallback(
     (
       event: KeystrokeEvent,
       input: string,
@@ -350,6 +365,7 @@ export function ChordInterceptor({
       switch (result.type) {
         case 'chord_started':
           // This key starts a chord - store pending state and stop propagation
+          chordModeRef.current = 'legacy'
           setPendingChord(result.pending)
           stop()
           return
@@ -455,10 +471,171 @@ export function ChordInterceptor({
     ],
   )
 
+  // Dispatches to the keybinding scopes of the focused element, and to
+  // legacyDispatch when they leave the key alone
+  const dispatchKey = useCallback(
+    (
+      sourceEvent: KeyboardEvent | WheelEvent,
+      stroke: KeystrokeEvent,
+      input: string,
+      key: Key,
+      sequence: string,
+      stop: () => void,
+    ) => {
+      const registry = keyHandlerRegistry
+      const trace = (_action: string | null, _consumed: boolean) => {
+        // Gated; contents not visible.
+        if ((0 as number)) registry.keyDispatchTrace.emit()
+      }
+      if (registry.swallowAll.size > 0) {
+        trace(null, true)
+        stop()
+        return
+      }
+      if (pendingChordRef.current !== null && chordModeRef.current === 'legacy') {
+        trace(null, false)
+        legacyDispatch(stroke, input, key, sequence, stop)
+        return
+      }
+      const scopes = getKeybindingScopes(sourceEvent.target)
+      const isScopeChord =
+        pendingChordRef.current !== null &&
+        chordModeRef.current === 'scopeChain'
+      if (
+        scopes.length === 0 &&
+        registry.preemptiveScopes.size === 0 &&
+        !isScopeChord
+      ) {
+        trace(null, false)
+        legacyDispatch(stroke, input, key, sequence, stop)
+        return
+      }
+      const target = toElementNode(sourceEvent.target)
+      // Preemptive scopes come before the scopes of the focused element
+      if (registry.preemptiveScopes.size > 0 && !isScopeChord) {
+        const preemptive: KeybindingContextName[] = [
+          ...registry.preemptiveScopes.keys(),
+          'Global',
+        ]
+        const result = resolveKeyInScopes(stroke, preemptive, bindings, null)
+        if (result.type === 'match' && target) {
+          if (
+            dispatchKeybindingAction(
+              target,
+              sourceEvent,
+              result.action,
+              false,
+              sourceEvent.type === 'wheel' ? 'wheel' : 'single',
+            )
+          ) {
+            trace(result.action, true)
+            logKeybindingFired(result.action)
+            return
+          }
+        }
+      }
+      // The next key of a chord started in DOM scopes
+      if (isScopeChord) {
+        const result = resolveKeyInScopes(
+          stroke,
+          chordScopesRef.current,
+          bindings,
+          pendingChordRef.current,
+        )
+        if (result.type === 'chord_started') {
+          chordModeRef.current = 'scopeChain'
+          setPendingChord(result.pending)
+          stop()
+          trace(null, true)
+          return
+        }
+        if (result.type === 'match') {
+          setPendingChord(null)
+          const start = chordTargetRef.current
+          const chordTarget =
+            start && target && isInTree(start, getRootNode(target))
+              ? start
+              : target
+          if (chordTarget) {
+            const consumed = dispatchKeybindingAction(
+              chordTarget,
+              sourceEvent,
+              result.action,
+              true,
+              'chord',
+            )
+            trace(result.action, consumed)
+            if (consumed) logKeybindingFired(result.action)
+          }
+          return
+        }
+        setPendingChord(null)
+        stop()
+        trace(null, true)
+        return
+      }
+      const result = resolveKeyInScopes(stroke, scopes, bindings, null)
+      switch (result.type) {
+        case 'chord_started': {
+          chordScopesRef.current = scopes
+          chordTargetRef.current = target ?? null
+          chordModeRef.current = 'scopeChain'
+          setPendingChord(result.pending)
+          stop()
+          trace(null, true)
+          return
+        }
+        case 'match': {
+          if (!target) {
+            trace(result.action, false)
+            legacyDispatch(stroke, input, key, sequence, stop)
+            return
+          }
+          if (
+            dispatchKeybindingAction(
+              target,
+              sourceEvent,
+              result.action,
+              false,
+              sourceEvent.type === 'wheel' ? 'wheel' : 'single',
+            )
+          ) {
+            setPendingChord(null)
+            trace(result.action, true)
+            logKeybindingFired(result.action)
+            return
+          }
+          trace(result.action, false)
+          legacyDispatch(stroke, input, key, sequence, stop)
+          return
+        }
+        case 'unbound': {
+          setPendingChord(null)
+          trace(null, false)
+          return
+        }
+        default: {
+          trace(null, false)
+          legacyDispatch(stroke, input, key, sequence, stop)
+          return
+        }
+      }
+    },
+    [
+      bindings,
+      keyHandlerRegistry,
+      legacyDispatch,
+      pendingChordRef,
+      setPendingChord,
+    ],
+  )
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       const { input, key } = eventToInput(event)
-      dispatchKey(event, input, key, event.sequence, () => consume(event))
+      dispatchKey(event, event, input, key, event.sequence, () =>
+        consume(event),
+      )
     },
     [dispatchKey],
   )
@@ -494,7 +671,7 @@ export function ChordInterceptor({
         meta: event.meta,
         super: false,
       }
-      dispatchKey(stroke, '', key, '', () => consume(event))
+      dispatchKey(event, stroke, '', key, '', () => consume(event))
     },
     [dispatchKey],
   )
@@ -542,4 +719,44 @@ export function ChordInterceptor({
 function consume(event: KeyboardEvent | WheelEvent): void {
   event.preventDefault()
   event.stopImmediatePropagation()
+}
+
+// Whether an event target is a DOM element
+function isElementNode(node: TerminalEvent['target']): node is DOMElement {
+  return node !== null && 'attributes' in node && 'nodeName' in node
+}
+
+function toElementNode(node: TerminalEvent['target']): DOMElement | undefined {
+  return isElementNode(node) ? node : undefined
+}
+
+// The keybinding scopes of the element and its ancestors, innermost first
+function getKeybindingScopes(
+  target: TerminalEvent['target'],
+): KeybindingContextName[] {
+  const scopes: KeybindingContextName[] = []
+  let node = toElementNode(target)
+  while (node) {
+    const scope = node.attributes.keybindingScope
+    if (typeof scope === 'string') scopes.push(scope as KeybindingContextName)
+    node = node.parentNode
+  }
+  return scopes
+}
+
+// Dispatches the action to the element; true when a handler consumed it
+function dispatchKeybindingAction(
+  target: DOMElement,
+  sourceEvent: KeyboardEvent | WheelEvent,
+  action: string,
+  isChordCompletion: boolean,
+  origin: 'single' | 'chord' | 'wheel',
+): boolean {
+  const event = new ActionEvent(action, {
+    sourceEvent,
+    isChordCompletion,
+    origin,
+  })
+  dispatcher.dispatch(target, event)
+  return event.consumed
 }

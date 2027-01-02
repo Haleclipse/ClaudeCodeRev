@@ -20,7 +20,7 @@ import { renderToAnsiString } from './staticRender.js'
 
 /**
  * Minimal keybinding provider for static/headless renders.
- * Provides keybinding context without the ChordInterceptor, which captures key
+ * Provides keybinding context without the KeybindingRoot, which captures key
  * and wheel events.
  */
 function StaticKeybindingProvider({

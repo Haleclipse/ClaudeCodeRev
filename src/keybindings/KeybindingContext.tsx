@@ -39,14 +39,17 @@ export type PreDispatchHandler = (
 ) => boolean | void
 
 /**
- * Keybinding declarations of DOM scopes. Nothing declares or reads them.
+ * Keybinding declarations of DOM scopes. KeybindingRoot reads
+ * `preemptiveScopes` and `swallowAll`; nothing declares them or subscribes the
+ * signals.
  */
 export function createKeyHandlerRegistry() {
   return {
     decls: new WeakMap<object, unknown>(),
     scopesChanged: createSignal(),
-    preemptiveScopes: new Map<unknown, unknown>(),
+    preemptiveScopes: new Map<KeybindingContextName, unknown>(),
     swallowAll: new Map<unknown, unknown>(),
+    keyDispatchTrace: createSignal(),
   }
 }
 
@@ -107,7 +110,7 @@ type ProviderProps = {
   activeContexts: Set<KeybindingContextName>
   registerActiveContext: (context: KeybindingContextName) => void
   unregisterActiveContext: (context: KeybindingContextName) => void
-  /** Ref to handler registry (used by ChordInterceptor) */
+  /** Ref to handler registry (used by KeybindingRoot) */
   handlerRegistryRef: RefObject<Map<string, Set<HandlerRegistration>>>
   /** Ref to the handlers that run before keybinding resolution */
   preDispatchRef: RefObject<Set<PreDispatchHandler>>

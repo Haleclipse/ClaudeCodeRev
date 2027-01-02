@@ -16,7 +16,7 @@ type Options = {
  * The handler stays in the component (React way).
  * The binding (keystroke → action) comes from config.
  *
- * The handler is registered with KeybindingProvider; ChordInterceptor
+ * The handler is registered with KeybindingProvider; KeybindingRoot
  * resolves keys (including chord sequences such as "ctrl+k ctrl+s") and
  * invokes it. Unless it returns false, the event is consumed and later
  * handlers do not see it.
@@ -38,7 +38,7 @@ export function useKeybinding(
   const handlerRef = useRef(handler)
   handlerRef.current = handler
 
-  // Register handler with the context for ChordInterceptor to invoke
+  // Register handler with the context for KeybindingRoot to invoke
   useEffect(() => {
     if (!keybindingContext || !isActive) return
     return keybindingContext.registerHandler({
@@ -79,7 +79,7 @@ export function useKeybindings(
   // The registration effect below re-runs only when the set of actions changes
   const actionNames = Object.keys(handlers).sort().join('|')
 
-  // Register all handlers with the context for ChordInterceptor to invoke
+  // Register all handlers with the context for KeybindingRoot to invoke
   useEffect(() => {
     if (!keybindingContext || !isActive) return
 

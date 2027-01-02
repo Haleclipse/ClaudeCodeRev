@@ -45,9 +45,12 @@ export type Props = Except<Styles, 'textWrap'> & {
    */
   onWheel?: (event: WheelEvent) => void
   onWheelCapture?: (event: WheelEvent) => void
-  /** Names the keybinding scope of this element. Nothing reads it. */
+  /**
+   * Names the keybinding scope of this element: keys of it and of its
+   * descendants resolve against the scope first (see KeybindingRoot).
+   */
   keybindingScope?: string
-  /** Handlers of `action` events. Nothing dispatches them. */
+  /** Handlers of `action` events, which KeybindingRoot dispatches. */
   onAction?: (event: TerminalEvent) => void
   onActionCapture?: (event: TerminalEvent) => void
   /**

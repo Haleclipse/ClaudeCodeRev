@@ -299,3 +299,66 @@ export function resolveKeyWithChordState(
 
   return { type: 'none' }
 }
+
+/**
+ * Like resolveKeyWithChordState, for DOM scopes listed by priority: of the
+ * bindings of the whole key sequence, the one of the first scope that has one
+ * wins.
+ */
+export function resolveKeyInScopes(
+  event: KeystrokeEvent,
+  scopes: KeybindingContextName[],
+  bindings: ParsedBinding[],
+  pending: ParsedKeystroke[] | null,
+): ChordResolveResult {
+  if (event.name === 'escape' && pending !== null) {
+    return { type: 'chord_cancelled' }
+  }
+
+  const currentKeystroke = buildKeystroke(event)
+  if (!currentKeystroke) {
+    if (pending !== null) {
+      return { type: 'chord_cancelled' }
+    }
+    return { type: 'none' }
+  }
+
+  const testChord = pending
+    ? [...pending, currentKeystroke]
+    : [currentKeystroke]
+  const scopeSet = new Set(scopes)
+  // The longer chords the keys could start, and the exact binding of each scope
+  const chordWinners = new Map<string, string | null>()
+  const exactMatches = new Map<KeybindingContextName, ParsedBinding>()
+  for (const binding of bindings) {
+    if (!scopeSet.has(binding.context)) continue
+    if (binding.chord.length > testChord.length) {
+      if (chordPrefixMatches(testChord, binding)) {
+        chordWinners.set(chordToString(binding.chord), binding.action)
+      }
+    } else if (chordExactlyMatches(testChord, binding)) {
+      exactMatches.set(binding.context, binding)
+    }
+  }
+  for (const action of chordWinners.values()) {
+    if (action !== null) {
+      return { type: 'chord_started', pending: testChord }
+    }
+  }
+
+  for (const scope of scopes) {
+    const match = exactMatches.get(scope)
+    if (match) {
+      if (match.action === null) {
+        return { type: 'unbound' }
+      }
+      return { type: 'match', action: match.action }
+    }
+  }
+
+  if (pending !== null) {
+    return { type: 'chord_cancelled' }
+  }
+
+  return { type: 'none' }
+}
