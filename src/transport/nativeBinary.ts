@@ -24,17 +24,19 @@ export function resolveNativeBinary(
   const binaryName = process.env.SDK_NATIVE_BIN ?? 'claude'
   const extension = platform === 'win32' ? '.exe' : ''
   const packageNames =
-    platform === 'linux'
-      ? isMusl
-        ? [
-            `${PACKAGE_PREFIX}-linux-${arch}-musl`,
-            `${PACKAGE_PREFIX}-linux-${arch}`,
-          ]
-        : [
-            `${PACKAGE_PREFIX}-linux-${arch}`,
-            `${PACKAGE_PREFIX}-linux-${arch}-musl`,
-          ]
-      : [`${PACKAGE_PREFIX}-${platform}-${arch}`]
+    platform === 'android'
+      ? [`${PACKAGE_PREFIX}-linux-${arch}-android`]
+      : platform === 'linux'
+        ? isMusl
+          ? [
+              `${PACKAGE_PREFIX}-linux-${arch}-musl`,
+              `${PACKAGE_PREFIX}-linux-${arch}`,
+            ]
+          : [
+              `${PACKAGE_PREFIX}-linux-${arch}`,
+              `${PACKAGE_PREFIX}-linux-${arch}-musl`,
+            ]
+        : [`${PACKAGE_PREFIX}-${platform}-${arch}`]
   const candidates = packageNames.map(
     packageName => `${packageName}/${binaryName}${extension}`,
   )

@@ -120,9 +120,14 @@ export function getPlatform(): string {
 
   if (isRunningUnderRosetta) arch = 'arm64'
 
-  // Check for musl on Linux and adjust platform accordingly
-  if (os === 'linux' && envDynamic.isMuslEnvironment()) {
-    return `linux-${arch}-musl`
+  // Check for Android and musl on Linux and adjust platform accordingly
+  if (os === 'linux') {
+    if (envDynamic.isAndroidEnvironment()) {
+      return `linux-${arch}-android`
+    }
+    if (envDynamic.isMuslEnvironment()) {
+      return `linux-${arch}-musl`
+    }
   }
 
   return `${os}-${arch}`

@@ -81,6 +81,10 @@ function isMuslEnvironment(): boolean {
   return muslRuntimeCache ?? false
 }
 
+function isAndroidEnvironment(): boolean {
+  return false
+}
+
 // Cache for async JetBrains detection
 let jetBrainsIDECache: string | null | undefined
 
@@ -171,6 +175,7 @@ export const envDynamic = {
   getIsContainedNoInternet,
   getIsContainedNoInternetCached,
   isMuslEnvironment,
+  isAndroidEnvironment,
   getTerminalWithJetBrainsDetectionAsync,
   initJetBrainsDetection,
 }

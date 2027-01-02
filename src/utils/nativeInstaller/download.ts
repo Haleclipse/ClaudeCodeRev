@@ -451,7 +451,7 @@ export async function downloadVersionFromBinaryRepo(
     logFeatureBad('update_download', 'update_download_platform_not_found')
     logEvent('tengu_binary_platform_not_found', {})
     throw new Error(
-      `Platform ${platform} not found in manifest for version ${version}`,
+      `Native binaries for ${platform} are not available on this release channel (version ${version} ships: ${Object.keys(manifest.platforms).sort().join(', ')}).`,
     )
   }
 
