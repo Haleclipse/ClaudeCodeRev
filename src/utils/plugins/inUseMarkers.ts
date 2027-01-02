@@ -9,9 +9,9 @@ import { z } from 'zod'
 import { logForDebugging } from '../debug.js'
 import { isFsInaccessible } from '../errors.js'
 import {
-  getCurrentProcessStartTokenAsync,
+  ownProcStartAsync,
   isProcessRunning,
-  isSameProcessStart,
+  isSameProcessAsync,
 } from '../genericProcessUtils.js'
 import { safeParseJSON } from '../json.js'
 import { lazySchema } from '../lazySchema.js'
@@ -34,7 +34,7 @@ export async function writeInUseMarker(versionPath: string): Promise<void> {
       join(markerDir, String(process.pid)),
       jsonStringify({
         pid: process.pid,
-        procStart: await getCurrentProcessStartTokenAsync(),
+        procStart: await ownProcStartAsync(),
       }),
       'utf-8',
     )
@@ -71,7 +71,7 @@ export async function hasLiveInUseMarker(
     if (
       marker.success &&
       (marker.data.pid === 1 || isProcessRunning(marker.data.pid)) &&
-      (await isSameProcessStart(marker.data.pid, marker.data.procStart))
+      (await isSameProcessAsync(marker.data.pid, marker.data.procStart))
     ) {
       inUse = true
       continue

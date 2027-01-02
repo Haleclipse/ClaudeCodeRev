@@ -2,8 +2,8 @@ import { join } from 'path'
 import { getConfigFs } from '../utils/configFs.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import {
-  getCurrentProcessStartToken,
-  isSameProcessStart,
+  ownProcStart,
+  isSameProcessAsync,
 } from '../utils/genericProcessUtils.js'
 import { safeParseJSON } from '../utils/json.js'
 import { jsonStringify } from '../utils/slowOperations.js'
@@ -27,7 +27,7 @@ export async function writeDaemonStatus(
 ): Promise<void> {
   const status: DaemonStatusFile = {
     supervisorPid: process.pid,
-    supervisorProcStart: getCurrentProcessStartToken(),
+    supervisorProcStart: ownProcStart(),
     writtenAt: Date.now(),
     workers,
   }
@@ -75,6 +75,6 @@ export async function readDaemonStatus(): Promise<DaemonStatusFile | null> {
     typeof status.supervisorProcStart === 'string'
       ? status.supervisorProcStart
       : undefined
-  if (!(await isSameProcessStart(status.supervisorPid, procStart))) return null
+  if (!(await isSameProcessAsync(status.supervisorPid, procStart))) return null
   return parsed as DaemonStatusFile
 }

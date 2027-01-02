@@ -8,7 +8,7 @@ import { CROSS_SESSION_MESSAGE_TAG } from '../constants/xml.js'
 import type { SessionKind } from './concurrentSessions.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
-import { isProcessRunning, isSameProcessStart } from './genericProcessUtils.js'
+import { isProcessRunning, isSameProcessAsync } from './genericProcessUtils.js'
 import { getPlatform } from './platform.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 
@@ -228,7 +228,7 @@ export async function listAllLiveSessions(): Promise<LiveSession[]> {
   const live = await Promise.all(
     records.map(
       (record, i) =>
-        running[i] && isSameProcessStart(record.pid, record.procStart),
+        running[i] && isSameProcessAsync(record.pid, record.procStart),
     ),
   )
   const removeDead = getPlatform() !== 'wsl'

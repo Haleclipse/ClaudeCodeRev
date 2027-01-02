@@ -20,7 +20,7 @@ import { errorMessage, isENOENT, isFsInaccessible } from './errors.js'
 // Side-effect import; no visible usage.
 import './execFileNoThrow.js'
 import {
-  getProcessStartTime,
+  getProcessStartTimeAsync,
   isProcessRunning,
 } from './genericProcessUtils.js'
 import { lazySchema } from './lazySchema.js'
@@ -161,7 +161,7 @@ export async function registerSession(): Promise<boolean> {
         sessionId: getSessionId(),
         cwd: getOriginalCwd(),
         startedAt: Date.now(),
-        procStart: await getProcessStartTime(process.pid),
+        procStart: await getProcessStartTimeAsync(process.pid),
         version: MACRO.VERSION,
         peerProtocol: PEER_PROTOCOL_VERSION,
         kind,

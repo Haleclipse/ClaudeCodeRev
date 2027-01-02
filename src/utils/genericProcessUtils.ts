@@ -34,7 +34,7 @@ export function isProcessRunning(pid: number): boolean {
  * the process itself. After 5s that one gets SIGKILL, if the first pid still
  * has the recorded start time. False when none could be signalled.
  */
-export function sigtermWithEscalation(
+export function sigtermThenKill(
   pids: number[],
   procStart?: string,
 ): boolean {
@@ -46,7 +46,7 @@ export function sigtermWithEscalation(
     }
     setTimeout(
       (target: number, leader: number, recorded: string | undefined) => {
-        if (!isSameProcessStartSync(leader, recorded)) return
+        if (!isSameProcess(leader, recorded)) return
         try {
           process.kill(target, 'SIGKILL')
         } catch {}
@@ -141,11 +141,11 @@ export function getProcessCommand(pid: string | number): string | null {
 }
 
 /**
- * Synchronous counterpart of getProcessStartTime().
+ * Synchronous counterpart of getProcessStartTimeAsync().
  * @param pid - The process ID
  * @returns The start time string, or undefined if it cannot be read
  */
-export function getProcessStartTokenSync(pid: number): string | undefined {
+export function getProcessStartTime(pid: number): string | undefined {
   try {
     const result = execSyncWithDefaults_BLOCKS_EVENT_LOOP_WILL_FREEZE_UI_MAKE_SURE_YOU_KNOW_WHAT_YOU_ARE_DOING(
       `LC_ALL=C TZ=UTC ps -o lstart= -p ${pid}`,
@@ -157,13 +157,13 @@ export function getProcessStartTokenSync(pid: number): string | undefined {
   }
 }
 
-/** Synchronous counterpart of isSameProcessStart(). */
-export function isSameProcessStartSync(
+/** Synchronous counterpart of isSameProcessAsync(). */
+export function isSameProcess(
   pid: number,
   recorded: string | undefined,
 ): boolean {
   if (recorded === undefined) return true
-  const current = getProcessStartTokenSync(pid)
+  const current = getProcessStartTime(pid)
   return current === undefined || current === recorded
 }
 
@@ -173,18 +173,18 @@ export function isSameProcessStartSync(
  * @param pid - The process ID
  * @param recorded - The start time recorded for the process
  */
-export async function isSameProcessStart(
+export async function isSameProcessAsync(
   pid: number,
   recorded: string | undefined,
 ): Promise<boolean> {
   if (recorded === undefined) return true
-  const current = await getProcessStartTime(pid)
+  const current = await getProcessStartTimeAsync(pid)
   return current === undefined || current === recorded
 }
 
 let currentProcessStartToken: string | undefined
 
-// How long a start time read by getProcessStartTime() is reused
+// How long a start time read by getProcessStartTimeAsync() is reused
 const PROCESS_START_TIME_TTL_MS = 60_000
 // The latest ps read per PID
 const processStartTimeReads = new Map<
@@ -193,15 +193,15 @@ const processStartTimeReads = new Map<
 >()
 
 /** Start time of the current process, read on first use. */
-export function getCurrentProcessStartToken(): string | undefined {
-  return (currentProcessStartToken ??= getProcessStartTokenSync(process.pid))
+export function ownProcStart(): string | undefined {
+  return (currentProcessStartToken ??= getProcessStartTime(process.pid))
 }
 
-/** Asynchronous counterpart of getCurrentProcessStartToken(). */
-export async function getCurrentProcessStartTokenAsync(): Promise<
-  string | undefined
-> {
-  return (currentProcessStartToken ??= await getProcessStartTime(process.pid))
+/** Asynchronous counterpart of ownProcStart(). */
+export async function ownProcStartAsync(): Promise<string | undefined> {
+  return (currentProcessStartToken ??= await getProcessStartTimeAsync(
+    process.pid,
+  ))
 }
 
 /**
@@ -212,7 +212,7 @@ export async function getCurrentProcessStartTokenAsync(): Promise<
  * @param options.skipCache - Run ps even when a recent read is cached
  * @returns The start time string, or undefined if it cannot be read
  */
-export async function getProcessStartTime(
+export async function getProcessStartTimeAsync(
   pid: number,
   options?: { skipCache?: boolean },
 ): Promise<string | undefined> {
@@ -229,6 +229,11 @@ export async function getProcessStartTime(
     processStartTimeReads.delete(pid)
   }
   return startTime
+}
+
+export function _resetProcStartCacheForTesting(): void {
+  processStartTimeReads.clear()
+  currentProcessStartToken = undefined
 }
 
 async function queryProcessStartTime(pid: number): Promise<string | undefined> {

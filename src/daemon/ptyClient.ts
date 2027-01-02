@@ -10,10 +10,10 @@ import {
 import { logForDebugging } from '../utils/debug.js'
 import { getErrnoCode } from '../utils/errors.js'
 import {
+  getProcessStartTimeAsync,
   getProcessStartTime,
-  getProcessStartTokenSync,
-  isSameProcessStartSync,
-  sigtermWithEscalation,
+  isSameProcess,
+  sigtermThenKill,
 } from '../utils/genericProcessUtils.js'
 import { getPlatform } from '../utils/platform.js'
 import { createSignal } from '../utils/signal.js'
@@ -84,7 +84,7 @@ export function connectPtyHost(
   let socketMissing = false
   let startTime = procStart
   if (startTime === undefined) {
-    void getProcessStartTime(pid, { skipCache: true }).then(value => {
+    void getProcessStartTimeAsync(pid, { skipCache: true }).then(value => {
       startTime = value
     })
   }
@@ -174,7 +174,7 @@ export function connectPtyHost(
         }),
       )
     // A hung host still has a live pid: check it is the same process
-    sigtermWithEscalation(
+    sigtermThenKill(
       replPid ? [-pid, replPid] : [-pid],
       via !== 'hung' ? undefined : startTime,
     )
@@ -288,7 +288,7 @@ export function connectPtyHost(
         `[bg-pty] ${sock}: ${attempts} connect attempts failed; treating host as dead`,
         { level: 'warn' },
       )
-      const currentStartTime = startTime && getProcessStartTokenSync(pid)
+      const currentStartTime = startTime && getProcessStartTime(pid)
       // Spare the process only if it is clearly not the one we started
       if (
         !startTime ||
@@ -343,7 +343,7 @@ export function connectPtyHost(
         if (killTimer) clearTimeout(killTimer)
         killTimer = setTimeout(
           (hostPid: number, fail: (exitCode: number) => void) => {
-            if (!isSameProcessStartSync(hostPid, startTime)) {
+            if (!isSameProcess(hostPid, startTime)) {
               fail(-1)
               return
             }
@@ -374,7 +374,7 @@ export function connectPtyHost(
         if (killTimer) clearTimeout(killTimer)
         killTimer = setTimeout(
           (hostPid: number, fail: (exitCode: number) => void) => {
-            if (!isSameProcessStartSync(hostPid, startTime)) {
+            if (!isSameProcess(hostPid, startTime)) {
               fail(-1)
               return
             }

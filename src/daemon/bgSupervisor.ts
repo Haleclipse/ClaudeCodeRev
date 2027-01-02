@@ -26,9 +26,9 @@ import {
 } from '../services/analytics/index.js'
 import { getErrnoCode } from '../utils/errors.js'
 import {
-  getProcessStartTime,
+  getProcessStartTimeAsync,
   isProcessRunning,
-  sigtermWithEscalation,
+  sigtermThenKill,
 } from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
@@ -361,7 +361,7 @@ export async function startBgSupervisor(
           entry.ptySock &&
           (await canConnectSocket(entry.ptySock))
         ) {
-          entry.procStart = await getProcessStartTime(entry.pid)
+          entry.procStart = await getProcessStartTimeAsync(entry.pid)
           try {
             worker = await BgWorker.adopt(
               short,
@@ -405,7 +405,7 @@ export async function startBgSupervisor(
               try {
                 process.kill(entry.pid, 0)
               } catch {
-                sigtermWithEscalation([-entry.pid])
+                sigtermThenKill([-entry.pid])
               }
             }
           }

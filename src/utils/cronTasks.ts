@@ -25,7 +25,7 @@ import { computeNextCronRun, parseCronExpression } from './cron.js'
 import { logForDebugging } from './debug.js'
 import { isFsInaccessible } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
-import { getCurrentProcessStartToken } from './genericProcessUtils.js'
+import { ownProcStart } from './genericProcessUtils.js'
 import { safeParseJSON } from './json.js'
 import { logError } from './log.js'
 import { jsonStringify } from './slowOperations.js'
@@ -248,7 +248,7 @@ export async function addCronTask(
     ...task,
     createdBySessionId: getSessionId(),
     createdByPid: process.pid,
-    createdByProcStart: getCurrentProcessStartToken(),
+    createdByProcStart: ownProcStart(),
   })
   await writeCronTasks(tasks)
   return id

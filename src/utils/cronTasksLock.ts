@@ -17,9 +17,9 @@ import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
 import { getErrnoCode } from './errors.js'
 import {
-  getCurrentProcessStartToken,
+  ownProcStart,
   isProcessRunning,
-  isSameProcessStart,
+  isSameProcessAsync,
 } from './genericProcessUtils.js'
 import { safeParseJSON } from './json.js'
 import { lazySchema } from './lazySchema.js'
@@ -126,7 +126,7 @@ export async function tryAcquireSchedulerLock(
   const lock: SchedulerLock = {
     sessionId,
     pid: process.pid,
-    procStart: getCurrentProcessStartToken(),
+    procStart: ownProcStart(),
     acquiredAt: Date.now(),
   }
 
@@ -157,7 +157,7 @@ export async function tryAcquireSchedulerLock(
   if (
     existing &&
     isProcessRunning(existing.pid) &&
-    (await isSameProcessStart(existing.pid, existing.procStart))
+    (await isSameProcessAsync(existing.pid, existing.procStart))
   ) {
     if (lastBlockedBy !== existing.sessionId) {
       lastBlockedBy = existing.sessionId

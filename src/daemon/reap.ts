@@ -7,8 +7,8 @@ import { join } from 'path'
 import { settleJob } from '../jobs/state.js'
 import { withFeatureHealth } from '../services/analytics/featureHealth.js'
 import {
-  isSameProcessStart,
-  sigtermWithEscalation,
+  isSameProcessAsync,
+  sigtermThenKill,
 } from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
@@ -183,12 +183,12 @@ async function killProcessGroup(
   procStart: string | undefined,
 ): Promise<boolean> {
   if (procStart !== undefined) {
-    if (!(await isSameProcessStart(pid, procStart))) return false
+    if (!(await isSameProcessAsync(pid, procStart))) return false
   } else {
     try {
       process.kill(pid, 0)
       return false
     } catch {}
   }
-  return sigtermWithEscalation([-pid, pid], procStart)
+  return sigtermThenKill([-pid, pid], procStart)
 }

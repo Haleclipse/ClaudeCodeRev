@@ -40,8 +40,8 @@ import {
 } from './cronTasksLock.js'
 import { logForDebugging } from './debug.js'
 import {
-  getCurrentProcessStartToken,
-  getProcessStartTokenSync,
+  ownProcStart,
+  getProcessStartTime,
   isProcessRunning,
 } from './genericProcessUtils.js'
 
@@ -224,7 +224,7 @@ export function createCronScheduler(
     const now = Date.now()
     let cached = startTokenByPid.get(pid)
     if (!cached || now - cached.at >= 60_000) {
-      cached = { at: now, token: getProcessStartTokenSync(pid) }
+      cached = { at: now, token: getProcessStartTime(pid) }
       startTokenByPid.set(pid, cached)
     }
     return cached.token !== undefined && cached.token !== recorded
@@ -275,7 +275,7 @@ export function createCronScheduler(
         t.createdByPid !== process.pid
       ) {
         t.createdByPid = process.pid
-        t.createdByProcStart = getCurrentProcessStartToken()
+        t.createdByProcStart = ownProcStart()
         refreshed = true
       }
     }

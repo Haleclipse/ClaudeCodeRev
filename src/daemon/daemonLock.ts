@@ -2,7 +2,7 @@ import { readFile, rename, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
-import { isSameProcessStart } from '../utils/genericProcessUtils.js'
+import { isSameProcessAsync } from '../utils/genericProcessUtils.js'
 import { safeParseJSON } from '../utils/json.js'
 import { killProcess } from '../utils/killProcess.js'
 import { jsonStringify } from '../utils/slowOperations.js'
@@ -134,7 +134,7 @@ export async function readLiveDaemonLock(): Promise<DaemonLock | null> {
     return null
   }
   if (!(await isClaudeDaemonProcess(lock.pid))) return null
-  if (!(await isSameProcessStart(lock.pid, lock.procStart))) return null
+  if (!(await isSameProcessAsync(lock.pid, lock.procStart))) return null
   return lock
 }
 

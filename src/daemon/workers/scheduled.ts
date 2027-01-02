@@ -12,8 +12,8 @@ import {
 } from '../../utils/cronTasks.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import {
-  getCurrentProcessStartToken,
-  isSameProcessStart,
+  ownProcStart,
+  isSameProcessAsync,
 } from '../../utils/genericProcessUtils.js'
 import { safeParseJSON } from '../../utils/json.js'
 import { lazySchema } from '../../utils/lazySchema.js'
@@ -88,7 +88,7 @@ async function writeScheduledStatus(
 ): Promise<void> {
   const status = {
     workerPid: process.pid,
-    workerProcStart: getCurrentProcessStartToken(),
+    workerProcStart: ownProcStart(),
     writtenAt: Date.now(),
     tasks,
   }
@@ -125,7 +125,7 @@ export async function readScheduledWorkerStatus(): Promise<{
     return null
   }
   if (
-    !(await isSameProcessStart(
+    !(await isSameProcessAsync(
       status.workerPid,
       status.workerProcStart as string | undefined,
     ))

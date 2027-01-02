@@ -14,8 +14,8 @@ import {
 } from '../services/analytics/index.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import {
-  getProcessStartTime,
-  isSameProcessStart,
+  getProcessStartTimeAsync,
+  isSameProcessAsync,
 } from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
@@ -181,7 +181,7 @@ export async function runSupervisor(
     startedAt: Date.now(),
     origin,
     spawnedBy,
-    procStart: await getProcessStartTime(process.pid),
+    procStart: await getProcessStartTimeAsync(process.pid),
   }
   let locked = await tryCreateDaemonLock(lock)
   if (!locked) {
@@ -192,7 +192,7 @@ export async function runSupervisor(
         process.kill(holder.pid, 0)
         holderIsDaemon =
           (await isClaudeDaemonProcess(holder.pid)) &&
-          (await isSameProcessStart(holder.pid, holder.procStart))
+          (await isSameProcessAsync(holder.pid, holder.procStart))
       } catch (error) {
         if (getErrnoCode(error) !== 'ESRCH') holderIsDaemon = true
       }

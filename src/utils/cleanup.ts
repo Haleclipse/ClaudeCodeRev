@@ -12,7 +12,7 @@ import { isENOENT } from './errors.js'
 import { type FsOperations, getFsImplementation } from './fsOperations.js'
 import {
   isProcessRunning,
-  isSameProcessStart,
+  isSameProcessAsync,
 } from './genericProcessUtils.js'
 import { cleanupOldImageCaches } from './imageStore.js'
 import * as lockfile from './lockfile.js'
@@ -674,7 +674,7 @@ async function cleanupOldDaemonJobFiles(): Promise<CleanupResult> {
             'pid' in worker &&
             typeof worker.pid === 'number' &&
             isProcessRunning(worker.pid) &&
-            (await isSameProcessStart(
+            (await isSameProcessAsync(
               worker.pid,
               'procStart' in worker && typeof worker.procStart === 'string'
                 ? worker.procStart

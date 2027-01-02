@@ -19,8 +19,8 @@ import {
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode, isENOENT } from '../utils/errors.js'
 import {
+  getProcessStartTimeAsync,
   getProcessStartTime,
-  getProcessStartTokenSync,
 } from '../utils/genericProcessUtils.js'
 import { getPlatform } from '../utils/platform.js'
 import { getRelaunchCommand } from '../utils/relaunchCommand.js'
@@ -772,7 +772,7 @@ export class BgWorker {
     )
     worker.resize(dispatch.cols ?? 200, dispatch.rows ?? 50)
     worker.connectRv()
-    void getProcessStartTime(spare.pid, { skipCache: true }).then(procStart => {
+    void getProcessStartTimeAsync(spare.pid, { skipCache: true }).then(procStart => {
       if (
         worker.record.pid !== spare.pid ||
         worker.isDetached ||
@@ -825,7 +825,7 @@ export class BgWorker {
       const code = getErrnoCode(error)
       if (code === 'ESRCH' || code === 'EPERM') return null
     }
-    const procStart = await getProcessStartTime(entry.pid)
+    const procStart = await getProcessStartTimeAsync(entry.pid)
     // A start time that can be read has to be the one the roster recorded
     if (procStart && entry.procStart !== procStart) {
       return null
@@ -1377,7 +1377,7 @@ export class BgWorker {
       launch_mode: this.dispatch.launch
         .mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
-    void getProcessStartTime(pty.pid, { skipCache: true }).then(procStart => {
+    void getProcessStartTimeAsync(pty.pid, { skipCache: true }).then(procStart => {
       if (
         !procStart ||
         this.record.pid !== pty.pid ||
@@ -1666,13 +1666,13 @@ export class BgWorker {
 
   private pidRecycled(): boolean {
     if (!this.procStart || !this.record.pid) return false
-    const current = getProcessStartTokenSync(this.record.pid)
+    const current = getProcessStartTime(this.record.pid)
     return current !== undefined && current !== this.procStart
   }
 
   private async pidRecycledAsync(): Promise<boolean> {
     if (!this.procStart || !this.record.pid) return false
-    const current = await getProcessStartTime(this.record.pid)
+    const current = await getProcessStartTimeAsync(this.record.pid)
     return current !== undefined && current !== this.procStart
   }
 

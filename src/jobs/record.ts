@@ -29,7 +29,7 @@ import {
 } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
-import { isSameProcessStart } from '../utils/genericProcessUtils.js'
+import { isSameProcessAsync } from '../utils/genericProcessUtils.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { logError } from '../utils/log.js'
 import { redact } from '../utils/redact.js'
@@ -208,7 +208,7 @@ async function isWorkerAlive(
     const code = getErrnoCode(error)
     return code !== 'ESRCH' && code !== 'EPERM'
   }
-  return isSameProcessStart(pid, procStart)
+  return isSameProcessAsync(pid, procStart)
 }
 
 /** The state shown once a reply has been sent, before the job reacts. */
