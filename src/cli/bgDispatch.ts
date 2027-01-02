@@ -42,6 +42,11 @@ export type DispatchResult =
 
 // Whether a dispatch from this process has succeeded
 let dispatchedBefore = false
+// The daemon start that concurrent first dispatches share
+let ensuringDaemon: Promise<
+  | Awaited<ReturnType<typeof ensureDaemonOrOfferInstall>>
+  | Awaited<ReturnType<typeof ensureDaemon>>
+> | null = null
 
 export async function dispatchBgSession(
   dispatch: Dispatch,
@@ -55,10 +60,14 @@ export async function dispatchBgSession(
   if (!viaSocket) {
     // Only a shell dispatch may ask to install the service; the others go
     // straight to a transient daemon
-    const daemon =
+    ensuringDaemon ??= (
       dispatch.source === 'shell'
-        ? await ensureDaemonOrOfferInstall()
-        : await ensureDaemon({ forceTransient: true })
+        ? ensureDaemonOrOfferInstall()
+        : ensureDaemon({ forceTransient: true })
+    ).finally(() => {
+      ensuringDaemon = null
+    })
+    const daemon = await ensuringDaemon
     if (!daemon.ok) {
       recordDispatchFallback(
         'daemon-unreachable',
