@@ -308,7 +308,10 @@ import {
   runElicitationHooks,
   runElicitationResultHooks,
 } from 'src/services/mcp/elicitationHandler.js'
-import { executeNotificationHooks } from 'src/utils/hooks.js'
+import {
+  executeNotificationHooks,
+  flushPendingAsyncRewakeHooks,
+} from 'src/utils/hooks.js'
 import {
   ElicitRequestSchema,
   ElicitationCompleteNotificationSchema,
@@ -1306,6 +1309,8 @@ export async function runHeadless(
   if (feature('EXTRACT_MEMORIES') && isExtractModeActive()) {
     await extractMemoriesModule!.drainPendingExtraction()
   }
+  // Let asyncRewake hooks finish, so their wake-ups and metrics are not lost
+  await flushPendingAsyncRewakeHooks()
 
   const transportClosedPermanently =
     structuredIO instanceof RemoteIO &&

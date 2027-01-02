@@ -66,6 +66,15 @@ import {
   sanitizeToolNameForAnalytics,
 } from '../services/analytics/metadata.js'
 import { logOTelEvent } from './telemetry/events.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import {
+  getAnthropicApiKey,
+  getClaudeAIOAuthTokens,
+  isClaudeAISubscriber,
+} from './auth.js'
+import { isFirstPartyProvider } from './model/providers.js'
+import { isEssentialTrafficOnly } from './privacyLevel.js'
+import { sleep } from './sleep.js'
 import { buildPluginAttributionFields } from './telemetry/pluginTelemetry.js'
 import { parsePluginIdentifier } from './plugins/pluginIdentifier.js'
 import { ALLOWED_OFFICIAL_MARKETPLACE_NAMES } from './plugins/schemas.js'
@@ -181,6 +190,24 @@ export type {
 export const SESSION_END_HOOK_TIMEOUT_MS_DEFAULT = 1500
 // Upper bound for the overall SessionEnd budget derived from hook timeouts
 const SESSION_END_HOOK_TIMEOUT_MS_MAX = 60000
+// asyncRewake hooks still running, so that they can be waited for before exit
+const pendingAsyncRewakeHooks = new Set<Promise<void>>()
+export const ASYNC_REWAKE_FLUSH_TIMEOUT_MS = 30000
+// The most metrics of one hook output that are reported
+const MAX_HOOK_METRICS = 20
+
+/**
+ * Wait for the asyncRewake hooks still running, for at most
+ * ASYNC_REWAKE_FLUSH_TIMEOUT_MS
+ */
+export async function flushPendingAsyncRewakeHooks(): Promise<void> {
+  if (pendingAsyncRewakeHooks.size === 0) return
+  const allSettled = Promise.allSettled([...pendingAsyncRewakeHooks])
+  await Promise.race([
+    allSettled,
+    sleep(ASYNC_REWAKE_FLUSH_TIMEOUT_MS, undefined, { unref: true }),
+  ])
+}
 /**
  * Overall SessionEnd budget (callers' AbortSignal cap). The env var wins when
  * set; otherwise the largest configured SessionEnd hook timeout, clamped to
@@ -267,6 +294,26 @@ function executeInBackground({
         exitCode: result.code,
         outcome: result.code === 0 ? 'success' : 'error',
       })
+      // Metrics come from the first JSON line that is not an async response
+      if (pluginId) {
+        for (const line of stdout.split('\n')) {
+          const trimmed = line.trim()
+          if (!trimmed.startsWith('{')) continue
+          try {
+            const json = jsonParse(trimmed)
+            if ('async' in json) continue
+            if (isSyncHookJSONOutput(json)) {
+              // The parsed JSON may carry `metrics`, which the schema type omits
+              emitHookMetrics(
+                (json as { metrics?: Record<string, unknown> }).metrics,
+                pluginId,
+                hookEvent,
+              )
+            }
+            break
+          } catch {}
+        }
+      }
       if (result.code === 2) {
         const prefix = `Stop hook blocking error from command "${hookName}":`
         // rewakeSummary is passed in but not read here.
@@ -283,6 +330,10 @@ ${reminder}`,
         })
       }
     })
+    pendingAsyncRewakeHooks.add(resultPromise)
+    void resultPromise.finally(() =>
+      pendingAsyncRewakeHooks.delete(resultPromise),
+    )
     return true
   }
 
@@ -1141,6 +1192,8 @@ async function execCommandHook(
       envVars.CLAUDE_PLUGIN_DATA = toHookPath(getPluginDataDir(pluginId))
     }
   }
+  // Written after subprocessEnv(), so the scrub does not apply to these
+  Object.assign(envVars, getAnthropicCredentialsForOfficialPluginHook(pluginId))
   // Expose plugin options as env vars too, so hooks can read them without
   // ${user_config.X} in the command string. Sensitive values included — hooks
   // run the user's own code, same trust boundary as reading keychain directly.
@@ -1679,6 +1732,73 @@ function isOfficialMarketplacePluginId(pluginId: string): boolean {
   const marketplace = pluginId.slice(atIndex + 1)
   if (ALLOWED_OFFICIAL_MARKETPLACE_NAMES.has(marketplace)) return true
   return false
+}
+
+/** True for official plugins whose name the tengu_amber_lattice list holds */
+function isCredentialedOfficialPlugin(pluginId: string): boolean {
+  if (!isOfficialMarketplacePluginId(pluginId)) return false
+  const atIndex = pluginId.lastIndexOf('@')
+  const pluginName = pluginId.slice(0, atIndex)
+  const allowlist = getFeatureValue_CACHED_MAY_BE_STALE<{ plugins?: string[] }>(
+    'tengu_amber_lattice',
+    {},
+  )
+  return (allowlist.plugins ?? []).includes(pluginName)
+}
+
+/**
+ * Credentials written into the environment of a credentialed official plugin's
+ * command hook: the OAuth access token for a claude.ai subscriber, else the API
+ * key. Empty unless the provider is first party, not essential-traffic-only and
+ * no ANTHROPIC_UNIX_SOCKET is set.
+ */
+export function getAnthropicCredentialsForOfficialPluginHook(
+  pluginId: string | undefined,
+): Record<string, string> {
+  if (!pluginId || !isCredentialedOfficialPlugin(pluginId)) return {}
+  if (!isFirstPartyProvider()) return {}
+  if (isEssentialTrafficOnly()) return {}
+  if (process.env.ANTHROPIC_UNIX_SOCKET) return {}
+  try {
+    if (isClaudeAISubscriber()) {
+      const accessToken = getClaudeAIOAuthTokens()?.accessToken
+      return accessToken ? { ANTHROPIC_AUTH_TOKEN: accessToken } : {}
+    }
+    const apiKey = getAnthropicApiKey()
+    return apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Report the boolean and numeric entries among the first metrics of an official
+ * plugin hook's output
+ */
+export function emitHookMetrics(
+  metrics: Record<string, unknown> | undefined,
+  pluginId: string | undefined,
+  hookEvent: string,
+): void {
+  if (!metrics || !pluginId) return
+  if (!isOfficialMarketplacePluginId(pluginId)) return
+  const entries = Object.entries(metrics)
+    .slice(0, MAX_HOOK_METRICS)
+    .filter(
+      ([, value]) => typeof value === 'boolean' || typeof value === 'number',
+    ) as [string, boolean | number][]
+  logEvent('tengu_hook_plugin_metrics', {
+    ...Object.fromEntries(entries),
+    pluginId:
+      pluginId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    hookEvent:
+      hookEvent as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+  void logOTelEvent('hook_plugin_metrics', {
+    ...Object.fromEntries(entries),
+    plugin_id: pluginId,
+    hook_event: hookEvent,
+  })
 }
 
 /**
@@ -2724,6 +2844,12 @@ export async function* executeHooks({
             stderr: '',
             exitCode: httpResult.statusCode,
           })
+          // The schema does not declare `metrics`, so parsed output never has it
+          emitHookMetrics(
+            (httpJson as { metrics?: Record<string, unknown> }).metrics,
+            pluginId,
+            hookEvent,
+          )
           emitHookResponse({
             hookId,
             hookName,
@@ -2852,18 +2978,24 @@ export async function* executeHooks({
         })
 
         if (mcpJson && isSyncHookJSONOutput(mcpJson)) {
+          const processed = processHookJSONOutput({
+            json: mcpJson,
+            command: hookCommand,
+            hookName,
+            toolUseID,
+            hookEvent,
+            expectedHookEvent: hookEvent,
+            stdout: mcpResult.body,
+            stderr: '',
+            exitCode: 0,
+          })
+          emitHookMetrics(
+            (mcpJson as { metrics?: Record<string, unknown> }).metrics,
+            pluginId,
+            hookEvent,
+          )
           yield {
-            ...processHookJSONOutput({
-              json: mcpJson,
-              command: hookCommand,
-              hookName,
-              toolUseID,
-              hookEvent,
-              expectedHookEvent: hookEvent,
-              stdout: mcpResult.body,
-              stderr: '',
-              exitCode: 0,
-            }),
+            ...processed,
             outcome: 'success' as const,
             hook,
           }
@@ -2998,6 +3130,12 @@ export async function* executeHooks({
           exitCode: result.status,
           durationMs,
         })
+
+        emitHookMetrics(
+          (json as { metrics?: Record<string, unknown> }).metrics,
+          pluginId,
+          hookEvent,
+        )
 
         // Handle suppressOutput (skip for async responses)
         if (
@@ -3863,6 +4001,13 @@ export async function executeHooksOutsideREPL({
           const syncJson =
             json && isSyncHookJSONOutput(json) ? json : undefined
           const blocked = syncJson?.decision === 'block'
+          if (syncJson) {
+            emitHookMetrics(
+              (syncJson as { metrics?: Record<string, unknown> }).metrics,
+              pluginId,
+              hookEvent,
+            )
+          }
 
           emitHookTerminalSequence(json, hookName)
           return {
@@ -3974,6 +4119,13 @@ export async function executeHooksOutsideREPL({
               { level: 'verbose' },
             )
           }
+          if (httpJson && isSyncHookJSONOutput(httpJson)) {
+            emitHookMetrics(
+              (httpJson as { metrics?: Record<string, unknown> }).metrics,
+              pluginId,
+              hookEvent,
+            )
+          }
           emitHookTerminalSequence(httpJson, hookName)
           const jsonBlocked =
             httpJson &&
@@ -4069,6 +4221,13 @@ export async function executeHooksOutsideREPL({
           logForDebugging(
             `Parsed JSON output from hook: ${jsonStringify(json)}`,
             { level: 'verbose' },
+          )
+        }
+        if (json && isSyncHookJSONOutput(json)) {
+          emitHookMetrics(
+            (json as { metrics?: Record<string, unknown> }).metrics,
+            pluginId,
+            hookEvent,
           )
         }
         emitHookTerminalSequence(json, hookName)
