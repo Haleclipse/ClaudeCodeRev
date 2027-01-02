@@ -161,11 +161,10 @@ export async function markTeamArtifactsSeen(): Promise<void> {
       ...previous.filter(path => !current.has(path)),
       ...paths,
     ].slice(-MAX_SEEN_PATHS)
-    if (
+    const samePaths =
       next.length === previous.length &&
-      next.every((path, i) => path === previous[i]) &&
-      config.hasUnseenTeamArtifacts === false
-    ) {
+      next.every((path, i) => path === previous[i])
+    if (samePaths && config.hasUnseenTeamArtifacts === false) {
       return config
     }
     return {
