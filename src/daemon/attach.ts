@@ -4,6 +4,7 @@ import chalk from 'chalk'
 import { randomUUID } from 'crypto'
 import { connect, type Socket } from 'net'
 import type { AttacherCaps } from '../bootstrap/state.js'
+import { bgSupervisorNoun, daemonHint } from '../cli/fleetGate.js'
 import { markAgentsFleetUsed } from '../cli/fleetUsage.js'
 import { isBsAsCtrlBackspace } from '../ink/parse-keypress.js'
 import { isWheelFloodTerminal } from '../ink/scrollWheelConfig.js'
@@ -35,6 +36,7 @@ import { env } from '../utils/env.js'
 import { errorMessage } from '../utils/errors.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
 import { getPlatform } from '../utils/platform.js'
+import { safeSetRawMode } from '../utils/setRawMode.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { sendControlRequest } from './link.js'
 // Keep this import after link: import order is module init order
@@ -180,6 +182,15 @@ export async function attachToSession(
   } catch (error) {
     return { outcome: 'error', msg: errorMessage(error) }
   }
+  // No ack within 10s: the service is probably stalled
+  socket.setTimeout(10_000, () => {
+    if (!attached) {
+      finish(
+        'error',
+        `${bgSupervisorNoun()} did not respond — it may be stalled${daemonHint('restart')}`,
+      )
+    }
+  })
 
   function finish(outcome: AttachResult['outcome'], msg?: string): void {
     if (done) return
@@ -211,7 +222,7 @@ export async function attachToSession(
           (holdScreen ? '' : leaveAltScreenSequence()),
       )
     }
-    if ('setRawMode' in stdin && !wasRaw) stdin.setRawMode(false)
+    if (!wasRaw) safeSetRawMode(stdin, false)
     stdin.removeListener('readable', onReadable)
     stdin.removeListener('end', onStdinEnd)
     if ('removeListener' in stdout) stdout.removeListener('resize', onResize)
@@ -404,6 +415,7 @@ export async function attachToSession(
     }
     if (!ack.ok) return finish('error', `${ack.code}: ${ack.error}`)
     attached = true
+    socket.setTimeout(0)
     ackMs = Date.now() - startedAt
     via = ack.op === 'attach' ? ack.via : undefined
     tempo = ack.op === 'attach' ? ack.tempo : undefined
@@ -429,7 +441,7 @@ export async function attachToSession(
             '\n  \x1B[2mAttaching…\x1B[0m\n',
     )
     if ('ref' in stdin) stdin.ref()
-    if ('setRawMode' in stdin) stdin.setRawMode(true)
+    safeSetRawMode(stdin, true)
     if ('on' in stdout) stdout.on('resize', onResize)
     stdin.on('readable', onReadable)
     // Leaves stdin paused, its data read through 'readable'

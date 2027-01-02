@@ -1,5 +1,6 @@
 import { connect, type Socket } from 'net'
 import { StringDecoder } from 'string_decoder'
+import { bgSupervisorNoun, daemonHint } from '../cli/fleetGate.js'
 import { getCwd } from '../utils/cwd.js'
 import { errorMessage } from '../utils/errors.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
@@ -141,11 +142,21 @@ export function subscribeToWorker(
     return () => {}
   }
   let closed = false
+  let responded = false
   const close = (reason: string) => {
     if (closed) return
     closed = true
     onClose(reason)
   }
+  // No line within 10s: the service is probably stalled
+  socket.setTimeout(10_000, () => {
+    if (!responded) {
+      close(
+        `${bgSupervisorNoun()} did not respond — it may be stalled${daemonHint('restart')}`,
+      )
+      socket.destroy()
+    }
+  })
   socket.on('error', error => close(errorMessage(error)))
   socket.on('close', () => close('control socket closed'))
   socket.on('connect', () =>
@@ -159,6 +170,10 @@ export function subscribeToWorker(
     ),
   )
   const stopReading = readLines(socket, line => {
+    if (!responded) {
+      responded = true
+      socket.setTimeout(0)
+    }
     try {
       const frame = jsonParse(line)
       if ('ok' in frame && frame.ok === false) close(frame.error)
