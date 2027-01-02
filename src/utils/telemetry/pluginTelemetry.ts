@@ -500,6 +500,15 @@ export function logPluginLoadErrors(
     logEvent('tengu_plugin_load_failed', {
       error_category:
         err.type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...('component' in err && {
+        component:
+          err.component as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
+      ...('errno' in err &&
+        err.errno && {
+          errno:
+            err.errno as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
       ...buildPluginAttributionFields(pluginName, marketplace, managedNames),
     })
   }

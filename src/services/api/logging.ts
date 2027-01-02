@@ -515,7 +515,9 @@ function logAPISuccess({
   const now = Date.now()
   const lastCompletion = getLastApiCompletionTimestamp()
   const timeSinceLastApiCallMs =
-    lastCompletion !== null ? now - lastCompletion : undefined
+    lastCompletion !== null
+      ? Math.max(0, Math.round(now - lastCompletion))
+      : undefined
 
   const invocation = consumeInvokingRequestId()
 

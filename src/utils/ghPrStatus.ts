@@ -267,6 +267,11 @@ async function fetchPrStatusViaRest(
           : response.status === 403 || response.status === 429
             ? 'rate_limited'
             : 'http_error',
+        {
+          http_status: String(
+            response.status,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        },
       )
       logForDebugging(
         `[ghPrStatus] REST list ${response.status} on ${origin.host}`,
