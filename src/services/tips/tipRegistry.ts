@@ -74,6 +74,7 @@ import { shouldExcludeDefaultTips } from './spinnerTipsOverride.js'
 import {
   formatTeamArtifactTip,
   getUnseenTeamArtifacts,
+  isTeamArtifactTipRelevant,
   logTeamArtifactTipShown,
   markTeamArtifactsSeen,
 } from './teamArtifacts.js'
@@ -238,41 +239,29 @@ async function hasUserDefined(kind: 'skills' | 'agents'): Promise<boolean> {
   }
 }
 
-const isDesktopInstalledMemo = memoize(isDesktopInstalled)
+const isDesktopInstalledMemo = memoize(() => isDesktopInstalled())
 
 const externalTips: Tip[] = [
   {
     id: 'team-artifacts',
     priority: 4,
     content: async () => {
-      const unseen = await getUnseenTeamArtifacts()
+      const unseen = await getUnseenTeamArtifacts().catch(error => {
+        logFeatureSad(
+          'tips_team_artifact_show',
+          error instanceof Error
+            ? 'content_scan_error'
+            : 'content_unknown_error',
+        )
+        return []
+      })
+      if (unseen.length === 0) return ''
       logTeamArtifactTipShown(unseen)
       void markTeamArtifactsSeen()
       return formatTeamArtifactTip(unseen)
     },
     cooldownSessions: 1,
-    isRelevant: async () => {
-      if (
-        !getFeatureValue_CACHED_MAY_BE_STALE('tengu_tussock_oriole', false)
-      ) {
-        return false
-      }
-      // A scan that is slow or fails leaves the tip out
-      const unseen = await withTimeout(
-        getUnseenTeamArtifacts(),
-        50,
-        'team-artifact scan',
-      ).catch(error => {
-        logFeatureSad(
-          'tips_team_artifact_show',
-          error instanceof Error && error.message.includes('team-artifact scan')
-            ? 'is_relevant_timeout'
-            : 'is_relevant_error',
-        )
-        return null
-      })
-      return unseen !== null && unseen.length > 0
-    },
+    isRelevant: async () => isTeamArtifactTipRelevant(),
   },
   {
     id: 'powerup-onboarding',

@@ -146,6 +146,8 @@ export type ProjectConfig = {
   remoteControlSpawnMode?: 'same-dir' | 'worktree'
   // Skill and command paths already announced by the team-artifacts tip
   seenTeamArtifactPaths?: string[]
+  // Whether the last team-artifact scan found paths not yet announced
+  hasUnseenTeamArtifacts?: boolean
 }
 
 const DEFAULT_PROJECT_CONFIG: ProjectConfig = {

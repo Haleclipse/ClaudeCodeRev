@@ -2434,19 +2434,20 @@ export function REPL({
       readFileState: readFileState.current,
       bashTools: bashTools.current,
     }).then(async tip => {
-      if (tip) {
-        const content = await tip.content({ theme })
-        setAppState(prev => ({
-          ...prev,
-          spinnerTip: content,
-        }))
-        recordShownTip(tip)
-      } else {
-        setAppState(prev => {
-          if (prev.spinnerTip === undefined) return prev
-          return { ...prev, spinnerTip: undefined }
-        })
+      const content = tip ? await tip.content({ theme }) : ''
+      if (!content) {
+        setAppState(prev =>
+          prev.spinnerTip === undefined
+            ? prev
+            : { ...prev, spinnerTip: undefined },
+        )
+        return
       }
+      setAppState(prev => ({
+        ...prev,
+        spinnerTip: content,
+      }))
+      if (tip) recordShownTip(tip)
     })
   }, [setAppState, theme])
 

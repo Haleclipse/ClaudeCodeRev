@@ -4,6 +4,7 @@ import {
   saveCurrentProjectConfig,
 } from '../../utils/config.js'
 import { getCwd } from '../../utils/cwd.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
 import { findGitRoot, gitExe } from '../../utils/git.js'
 import { getGitEmail } from '../../utils/user.js'
@@ -91,6 +92,17 @@ const getRecentTeamArtifacts = memoize(async (): Promise<TeamArtifact[]> => {
     if (parsed) artifacts.push({ path: line, author, ...parsed })
   }
   latestTeamArtifacts = artifacts
+  const seen = new Set(getCurrentProjectConfig().seenTeamArtifactPaths ?? [])
+  const hasUnseen = artifacts.some(artifact => !seen.has(artifact.path))
+  try {
+    saveCurrentProjectConfig(config =>
+      config.hasUnseenTeamArtifacts === hasUnseen
+        ? config
+        : { ...config, hasUnseenTeamArtifacts: hasUnseen },
+    )
+  } catch (error) {
+    logForDebugging(`team-artifact eligibility persist failed: ${error}`)
+  }
   return artifacts
 })
 
@@ -120,6 +132,18 @@ export function getTeamArtifactAuthor(
   )
 }
 
+/**
+ * Whether the team tip applies: starts a scan in the background and answers
+ * from the value the last scan stored for this project.
+ */
+export function isTeamArtifactTipRelevant(): boolean {
+  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_tussock_oriole', false)) {
+    return false
+  }
+  getRecentTeamArtifacts().catch(() => {})
+  return getCurrentProjectConfig().hasUnseenTeamArtifacts === true
+}
+
 export async function getUnseenTeamArtifacts(): Promise<TeamArtifact[]> {
   const artifacts = await getRecentTeamArtifacts()
   if (artifacts.length === 0) return []
@@ -139,11 +163,16 @@ export async function markTeamArtifactsSeen(): Promise<void> {
     ].slice(-MAX_SEEN_PATHS)
     if (
       next.length === previous.length &&
-      next.every((path, i) => path === previous[i])
+      next.every((path, i) => path === previous[i]) &&
+      config.hasUnseenTeamArtifacts === false
     ) {
       return config
     }
-    return { ...config, seenTeamArtifactPaths: next }
+    return {
+      ...config,
+      seenTeamArtifactPaths: next,
+      hasUnseenTeamArtifacts: false,
+    }
   })
 }
 
