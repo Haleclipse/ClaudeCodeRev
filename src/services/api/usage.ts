@@ -1,5 +1,4 @@
 import {
-  getClaudeAIOAuthTokens,
   hasProfileScope,
   isClaudeAISubscriber,
 } from '../../utils/auth.js'
@@ -7,7 +6,6 @@ import { logForDebugging } from '../../utils/debug.js'
 import { withOAuth401Retry } from '../../utils/http.js'
 import { withFeatureHealth } from '../analytics/featureHealth.js'
 import { firstPartyApi } from '../http/firstParty.js'
-import { isOAuthTokenExpired } from '../oauth/client.js'
 
 export type RateLimit = {
   utilization: number | null // a percentage from 0 to 100
@@ -37,12 +35,6 @@ export async function fetchUtilization(): Promise<Utilization | null> {
       return {}
     }
 
-    // Skip API call if OAuth token is expired to avoid 401 errors
-    const tokens = getClaudeAIOAuthTokens()
-    if (tokens && isOAuthTokenExpired(tokens.expiresAt)) {
-      return null
-    }
-
     let attempts = 0
     // Auth headers are read anew on each attempt
     const response = await withOAuth401Retry(async () => {
@@ -55,6 +47,7 @@ export async function fetchUtilization(): Promise<Utilization | null> {
         headers: {
           'Content-Type': 'application/json',
         },
+        refreshOAuth: true,
       })
       if (!result.ok) {
         throw new Error(
