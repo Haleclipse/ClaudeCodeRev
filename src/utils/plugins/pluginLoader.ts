@@ -320,22 +320,19 @@ export async function cacheMatchesDeclaredPaths(
   }
   if (declared.length === 0) return true
 
-  const missing = (
-    await Promise.all(
-      declared.map(async ({ relPath, mustBeDirectory }) => {
-        const fullPath = resolveContainedPluginPath(cachePath, relPath)
-        if (fullPath === null) return { relPath, ok: true }
-        try {
-          const stats = await stat(fullPath)
-          return { relPath, ok: mustBeDirectory ? stats.isDirectory() : true }
-        } catch {
-          return { relPath, ok: false }
-        }
-      }),
-    )
+  const checks = await Promise.all(
+    declared.map(async ({ relPath, mustBeDirectory }) => {
+      const fullPath = resolveContainedPluginPath(cachePath, relPath)
+      if (fullPath === null) return { relPath, ok: true }
+      try {
+        const stats = await stat(fullPath)
+        return { relPath, ok: mustBeDirectory ? stats.isDirectory() : true }
+      } catch {
+        return { relPath, ok: false }
+      }
+    }),
   )
-    .filter(check => !check.ok)
-    .map(check => check.relPath)
+  const missing = checks.filter(check => !check.ok).map(check => check.relPath)
   if (missing.length > 0) {
     logForDebugging(
       `Cache at ${cachePath} for ${pluginId} is missing entry-declared component paths (${missing.join(', ')}); treating as stale`,
