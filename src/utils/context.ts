@@ -6,6 +6,7 @@ import { getCanonicalName } from './model/model.js'
 import { getModelCapability } from './model/modelCapabilities.js'
 import {
   getAPIProviderForModel,
+  isFirstPartyAnthropicBaseUrl,
   isFirstPartyFeatureProvider,
 } from './model/providers.js'
 
@@ -34,12 +35,21 @@ export function has1mContext(model: string): boolean {
   return /\[1m\]/i.test(model)
 }
 
-// Opus 4.7 has a native 1M context window: no [1m] suffix or beta needed
+// Opus 4.7 has a native 1M context window (no [1m] suffix or beta needed) on
+// the first-party API at its own base URL, Claude Platform on AWS and Mantle
 export function hasNative1MContext(model: string): boolean {
   if (is1mContextDisabled()) {
     return false
   }
-  return getCanonicalName(model) === 'claude-opus-4-7'
+  if (getCanonicalName(model) !== 'claude-opus-4-7') {
+    return false
+  }
+  const provider = getAPIProviderForModel(model)
+  return (
+    (provider === 'firstParty' && isFirstPartyAnthropicBaseUrl()) ||
+    provider === 'anthropicAws' ||
+    provider === 'mantle'
+  )
 }
 
 // @[MODEL LAUNCH]: Update these lists if the new model supports 1M context
