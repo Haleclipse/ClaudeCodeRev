@@ -14,6 +14,13 @@ import { formatShellPrefixCommand } from './bash/shellPrefix.js'
 import { getHookEnvFilePath } from './sessionEnvironment.js'
 import { subprocessEnv } from './subprocessEnv.js'
 import {
+  buildChildProcessEnv,
+  type ChildEnvHookInput,
+  type ChildProcessEnvParams,
+  childEnvParamsFromHookInput,
+} from './childProcessEnv.js'
+import { removeClaudeCodeHintTags } from './claudeCodeHints.js'
+import {
   type EffortValue,
   getDisplayedEffortLevel,
   modelSupportsEffort,
@@ -76,7 +83,6 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growt
 import {
   startHookSpan,
   endHookSpan,
-  getTraceparent,
   isBetaTracingEnabled,
 } from './telemetry/sessionTracing.js'
 import {
@@ -970,6 +976,7 @@ async function execCommandHook(
   hookEvent: HookEvent | 'StatusLine' | 'FileSuggestion',
   hookName: string,
   jsonInput: string,
+  envParams: ChildProcessEnvParams,
   signal: AbortSignal,
   hookId: string,
   hookIndex?: number,
@@ -1174,18 +1181,9 @@ async function execCommandHook(
   // Build env vars — all paths go through toHookPath for Windows POSIX conversion
   const envVars: NodeJS.ProcessEnv = {
     ...subprocessEnv(),
+    ...buildChildProcessEnv(envParams),
     CLAUDE_PROJECT_DIR: toHookPath(projectDir),
   }
-
-  // Trace context of the active span, as for Bash subprocesses
-  const traceparent = getTraceparent()
-  if (traceparent) envVars.TRACEPARENT = traceparent
-
-  // The effort level of the hook input, when it carries one
-  try {
-    const level = JSON.parse(jsonInput).effort?.level
-    if (typeof level === 'string') envVars.CLAUDE_EFFORT = level
-  } catch {}
 
   // Plugin and skill hooks both set CLAUDE_PLUGIN_ROOT (skills use the same
   // name for consistency — skills can migrate to plugins without code changes)
@@ -1535,7 +1533,12 @@ async function execCommandHook(
     ])
     diagExitCode = result.status
     diagAborted = result.aborted ?? false
-    return result
+    return {
+      ...result,
+      stdout: removeClaudeCodeHintTags(result.stdout),
+      stderr: removeClaudeCodeHintTags(result.stderr),
+      output: removeClaudeCodeHintTags(result.output),
+    }
   } catch (error) {
     // Handle errors from stdin write or child process
     const code = getErrnoCode(error)
@@ -3030,6 +3033,7 @@ export async function* executeHooks({
         hookEvent,
         hookName,
         jsonInput,
+        childEnvParamsFromHookInput(hookInput),
         abortSignal,
         hookId,
         hookIndex,
@@ -4187,6 +4191,7 @@ export async function executeHooksOutsideREPL({
           hookEvent,
           hookName,
           jsonInput,
+          childEnvParamsFromHookInput(hookInput),
           abortSignal,
           randomUUID(),
           hookIndex,
@@ -4464,6 +4469,10 @@ export async function executeStatusLineCommand(
       'StatusLine',
       'statusLine',
       jsonInput,
+      // StatusLineCommandInput is a stub type without these fields
+      childEnvParamsFromHookInput(
+        statusLineInput as unknown as ChildEnvHookInput,
+      ),
       abortSignal,
       randomUUID(),
     )
@@ -4555,6 +4564,10 @@ export async function executeFileSuggestionCommand(
       'FileSuggestion',
       'FileSuggestion',
       jsonInput,
+      // FileSuggestionCommandInput is a stub type without these fields
+      childEnvParamsFromHookInput(
+        fileSuggestionInput as unknown as ChildEnvHookInput,
+      ),
       abortSignal,
       randomUUID(),
     )

@@ -987,13 +987,11 @@ export const BashTool = buildTool({
         toolUseId: toolUseContext.toolUseId,
         agentId: toolUseContext.agentId,
         sessionEnvVars: toolUseContext.sessionEnvVars,
-        extraEnv: modelSupportsEffort(toolUseContext.options.mainLoopModel)
-          ? {
-              CLAUDE_EFFORT: getDisplayedEffortLevel(
-                toolUseContext.options.mainLoopModel,
-                getEffortValue(toolUseContext),
-              ),
-            }
+        effortLevel: modelSupportsEffort(toolUseContext.options.mainLoopModel)
+          ? getDisplayedEffortLevel(
+              toolUseContext.options.mainLoopModel,
+              getEffortValue(toolUseContext),
+            )
           : undefined,
       })
 
@@ -1292,7 +1290,7 @@ async function* runShellCommand({
   toolUseId,
   agentId,
   sessionEnvVars,
-  extraEnv,
+  effortLevel,
 }: {
   input: BashToolInput
   abortController: AbortController
@@ -1304,7 +1302,7 @@ async function* runShellCommand({
   toolUseId?: string
   agentId?: AgentId
   sessionEnvVars?: ReadonlyMap<string, string>
-  extraEnv?: Record<string, string>
+  effortLevel?: string
 }): AsyncGenerator<
   {
     type: 'progress'
@@ -1365,7 +1363,7 @@ async function* runShellCommand({
     shouldUseSandbox: shouldUseSandbox(input),
     shouldAutoBackground,
     sessionEnvVars,
-    extraEnv,
+    effortLevel,
   })
 
   // Start the command execution

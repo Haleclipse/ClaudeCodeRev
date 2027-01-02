@@ -33,6 +33,7 @@ export type { ExecResult } from './ShellCommand.js'
 
 import { accessSync } from 'fs'
 import { parseForSecurity } from './bash/ast.js'
+import { buildChildProcessEnv } from './childProcessEnv.js'
 import { normalizeShellName } from './env.js'
 import { onCwdChangedForHooks } from './hooks/fileChangedWatcher.js'
 import { getPlatform } from './platform.js'
@@ -53,8 +54,6 @@ import {
   scrubSandboxConfig,
   subprocessEnv,
 } from './subprocessEnv.js'
-import { getTraceparent } from './telemetry/sessionTracing.js'
-import { getAiAgentName } from './userAgent.js'
 import { posixPathToWindowsPath } from './windowsPaths.js'
 
 const DEFAULT_TIMEOUT = 30 * 60 * 1000 // 30 minutes
@@ -213,8 +212,8 @@ export type ExecOptions = {
   onStdout?: (data: string) => void
   /** Session-scoped environment variables, passed to the provider's getEnvironmentOverrides. */
   sessionEnvVars?: ReadonlyMap<string, string>
-  /** Variables set on top of the provider's environment overrides. */
-  extraEnv?: Record<string, string>
+  /** The effort level of the command, set as CLAUDE_EFFORT. */
+  effortLevel?: string
 }
 
 /**
@@ -235,7 +234,7 @@ export async function exec(
     shouldAutoBackground,
     onStdout,
     sessionEnvVars,
-    extraEnv,
+    effortLevel,
   } = options ?? {}
   const commandTimeout = timeout || DEFAULT_TIMEOUT
 
@@ -414,7 +413,6 @@ export async function exec(
   }
 
   try {
-    const traceparent = getTraceparent()
     // Linux native builds pass the embedded apply-seccomp helper to sandboxed
     // commands as an inherited fd
     seccompFd = shouldUseSandbox ? await openSelfExecutable() : undefined
@@ -423,12 +421,12 @@ export async function exec(
         ...subprocessEnv(),
         SHELL: shellType === 'bash' ? binShell : undefined,
         GIT_EDITOR: 'true',
-        CLAUDECODE: '1',
-        AI_AGENT: getAiAgentName('agent'),
-        CLAUDE_CODE_SESSION_ID: getSessionId(),
         ...envOverrides,
-        ...extraEnv,
-        ...(traceparent && { TRACEPARENT: traceparent }),
+        ...buildChildProcessEnv({
+          sessionId: getSessionId(),
+          effortLevel,
+          source: 'agent',
+        }),
       },
       cwd,
       stdio: buildStdio(usePipeMode, outputHandle?.fd, seccompFd),

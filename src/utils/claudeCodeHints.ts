@@ -119,6 +119,12 @@ export function extractClaudeCodeHints(
   return { hints, stripped: collapsed }
 }
 
+/** `output` without its hint tag lines; the hints are not recorded. */
+export function removeClaudeCodeHintTags(output: string): string {
+  if (!output.includes('<claude-code-hint')) return output
+  return output.replace(HINT_TAG_RE, '').replace(/\n{3,}/g, '\n\n')
+}
+
 function parseAttrs(tagBody: string): Record<string, string> {
   const attrs: Record<string, string> = {}
   for (const m of tagBody.matchAll(ATTR_RE)) {

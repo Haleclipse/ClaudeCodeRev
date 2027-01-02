@@ -2,6 +2,10 @@ import { z } from 'zod/v4'
 import { getProjectRoot } from '../bootstrap/state.js'
 import { describeTeammateActivity } from '../components/tasks/taskStatusUtils.js'
 import type { TaskState } from '../tasks/types.js'
+import {
+  buildChildProcessEnv,
+  childEnvParamsFromHookInput,
+} from './childProcessEnv.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
@@ -128,6 +132,7 @@ export async function runSubagentStatusLine(
     isWindows && gitBashPath ? windowsPathToPosixPath : (path: string) => path
   const envVars = {
     ...subprocessEnv(),
+    ...buildChildProcessEnv(childEnvParamsFromHookInput(input)),
     CLAUDE_PROJECT_DIR: toCommandPath(getProjectRoot()),
   }
   const execOptions = {
