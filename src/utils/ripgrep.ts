@@ -4,7 +4,6 @@ import memoize from 'lodash-es/memoize.js'
 import { homedir } from 'os'
 import * as path from 'path'
 import { logEvent } from 'src/services/analytics/index.js'
-import { fileURLToPath } from 'url'
 import { isInBundledMode } from './bundledMode.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
@@ -16,15 +15,8 @@ import { getPlatform } from './platform.js'
 import { countCharInString } from './stringUtils.js'
 import { whichSync } from './which.js'
 
-const __filename = fileURLToPath(import.meta.url)
-// we use node:path.join instead of node:url.resolve because the former doesn't encode spaces
-const __dirname = path.join(
-  __filename,
-  process.env.NODE_ENV === 'test' ? '../../../' : '../',
-)
-
 type RipgrepConfig = {
-  mode: 'system' | 'builtin' | 'embedded'
+  mode: 'system' | 'embedded'
   command: string
   args: string[]
   argv0?: string
@@ -62,14 +54,29 @@ const getRipgrepConfig = memoize((): RipgrepConfig => {
     return embedded
   }
 
-  const rgRoot = path.resolve(__dirname, 'vendor', 'ripgrep')
-  const command =
-    process.platform === 'win32'
-      ? path.resolve(rgRoot, `${process.arch}-win32`, 'rg.exe')
-      : path.resolve(rgRoot, `${process.arch}-${process.platform}`, 'rg')
-
-  return { mode: 'builtin', command, args: [] }
+  const { cmd: systemPath } = findExecutable('rg', [])
+  return { mode: 'system', command: systemPath, args: [] }
 })
+
+const RIPGREP_NOT_FOUND_MESSAGE =
+  'ripgrep not found on PATH. Install it (brew install ripgrep / apt install ripgrep / winget install BurntSushi.ripgrep.MSVC) or use the native claude binary which embeds it.'
+
+/**
+ * A missing system ripgrep (ENOENT while the config mode is `system`) is
+ * reported with install instructions; any other error is returned unchanged.
+ */
+function wrapRipgrepNotFoundError(
+  error: NodeJS.ErrnoException | ExecFileException,
+) {
+  if (error.code === 'ENOENT' && getRipgrepConfig().mode === 'system') {
+    const wrapped: NodeJS.ErrnoException = new Error(RIPGREP_NOT_FOUND_MESSAGE, {
+      cause: error,
+    })
+    wrapped.code = 'ENOENT'
+    return wrapped
+  }
+  return error
+}
 
 export function ripgrepCommand(): {
   rgPath: string
@@ -259,7 +266,6 @@ async function ripGrepFileCount(
   target: string,
   abortSignal: AbortSignal,
 ): Promise<number> {
-  await codesignRipgrepIfNecessary()
   const { rgPath, rgArgs, argv0 } = ripgrepCommand()
 
   return new Promise<number>((resolve, reject) => {
@@ -287,9 +293,10 @@ async function ripGrepFileCount(
     child.on('error', (err: NodeJS.ErrnoException) => {
       if (settled) return
       settled = true
+      const error = wrapRipgrepNotFoundError(err)
       // Embedded spawn failed: re-resolve the ripgrep path on the next call
       if (err.code === 'ENOENT' && argv0) resetRipgrepConfig()
-      reject(err)
+      reject(error)
     })
   })
 }
@@ -312,7 +319,6 @@ export async function ripGrepStream(
   abortSignal: AbortSignal,
   onLines: (lines: string[]) => void,
 ): Promise<void> {
-  await codesignRipgrepIfNecessary()
   const { rgPath, rgArgs, argv0 } = ripgrepCommand()
 
   return new Promise<void>((resolve, reject) => {
@@ -361,8 +367,6 @@ export async function ripGrep(
   target: string,
   abortSignal: AbortSignal,
 ): Promise<string[]> {
-  await codesignRipgrepIfNecessary()
-
   // Test ripgrep on first use and cache the result (fire and forget)
   void testRipgrepOnFirstUse().catch(error => {
     logError(error)
@@ -397,7 +401,7 @@ export async function ripGrep(
       // These should be surfaced to the user rather than silently returning empty results
       const CRITICAL_ERROR_CODES = ['ENOENT', 'EACCES', 'EPERM']
       if (CRITICAL_ERROR_CODES.includes(error.code as string)) {
-        reject(error)
+        reject(wrapRipgrepNotFoundError(error))
         return
       }
 
@@ -562,7 +566,7 @@ let ripgrepStatus: {
  * Returns current configuration immediately, with working status if available
  */
 export function getRipgrepStatus(): {
-  mode: 'system' | 'builtin' | 'embedded'
+  mode: 'system' | 'embedded'
   path: string
   working: boolean | null // null if not yet tested
 } {
@@ -660,65 +664,5 @@ function resetRipgrepConfig(): void {
   if (ripgrepStatus?.working !== false) {
     testRipgrepOnFirstUse.cache?.clear?.()
     ripgrepStatus = null
-  }
-}
-
-let alreadyDoneSignCheck = false
-async function codesignRipgrepIfNecessary() {
-  if (process.platform !== 'darwin' || alreadyDoneSignCheck) {
-    return
-  }
-
-  alreadyDoneSignCheck = true
-
-  // Only sign the standalone vendored rg binary (npm builds)
-  const config = getRipgrepConfig()
-  if (config.mode !== 'builtin') {
-    return
-  }
-  const builtinPath = config.command
-
-  // First, check to see if ripgrep is already signed
-  const lines = (
-    await execFileNoThrow('codesign', ['-vv', '-d', builtinPath], {
-      preserveOutputOnError: false,
-    })
-  ).stdout.split('\n')
-
-  const needsSigned = lines.find(line => line.includes('linker-signed'))
-  if (!needsSigned) {
-    return
-  }
-
-  try {
-    const signResult = await execFileNoThrow('codesign', [
-      '--sign',
-      '-',
-      '--force',
-      '--preserve-metadata=entitlements,requirements,flags,runtime',
-      builtinPath,
-    ])
-
-    if (signResult.code !== 0) {
-      logForDebugging(
-        `Failed to sign ripgrep: ${signResult.stdout} ${signResult.stderr}`,
-        { level: 'error' },
-      )
-    }
-
-    const quarantineResult = await execFileNoThrow('xattr', [
-      '-d',
-      'com.apple.quarantine',
-      builtinPath,
-    ])
-
-    if (quarantineResult.code !== 0) {
-      logForDebugging(
-        `Failed to remove quarantine: ${quarantineResult.stdout} ${quarantineResult.stderr}`,
-        { level: 'error' },
-      )
-    }
-  } catch (e) {
-    logError(e)
   }
 }
