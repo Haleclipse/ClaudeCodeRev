@@ -58,6 +58,7 @@ export type { FeedbackScope } from './recentSessionTranscripts.js'
  */
 export type FeedbackAvailability =
   | { kind: 'post' }
+  | { kind: 'share' }
   | { kind: 'disabled'; reason: string }
   | { kind: 'bundle'; cause: 'provider' | 'no_creds'; label: string }
 
@@ -146,12 +147,18 @@ export function getFeedbackAvailability(): FeedbackAvailability {
 // Why the report can't be uploaded from this session, or null when it can.
 export function getFeedbackUnavailableReason(): string | null {
   const availability = getFeedbackAvailability()
-  if (availability.kind === 'post') return null
-  if (availability.kind === 'disabled') return availability.reason
-  if (availability.cause === 'no_creds') {
-    return `/feedback requires Anthropic credentials (OAuth or API key). Report issues at ${ISSUES_URL}`
+  switch (availability.kind) {
+    case 'post':
+    case 'share':
+      return null
+    case 'disabled':
+      return availability.reason
+    case 'bundle':
+      if (availability.cause === 'no_creds') {
+        return `/feedback requires Anthropic credentials (OAuth or API key). Report issues at ${ISSUES_URL}`
+      }
+      return `/feedback is not available when using ${availability.label}. Report issues at ${ISSUES_URL}`
   }
-  return `/feedback is not available when using ${availability.label}. Report issues at ${ISSUES_URL}`
 }
 
 const ISSUES_URL = 'https://github.com/anthropics/claude-code/issues'
