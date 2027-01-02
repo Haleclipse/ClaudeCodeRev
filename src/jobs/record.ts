@@ -33,10 +33,6 @@ import { isSameProcessStart } from '../utils/genericProcessUtils.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { logError } from '../utils/log.js'
 import { redact } from '../utils/redact.js'
-import {
-  canonicalizePath,
-  getProjectDir,
-} from '../utils/sessionStoragePortable.js'
 import { sleep } from '../utils/sleep.js'
 import { truncate } from '../utils/truncate.js'
 import { listAllLiveSessions, sendToUdsSocket } from '../utils/udsClient.js'
@@ -573,7 +569,8 @@ export async function attachToJob(
 }
 
 /**
- * End the job, remove its worktree and delete its transcripts and directory.
+ * End the job, remove its worktree and delete its directory; the session
+ * transcripts are kept.
  * Nothing is removed unless the worker is confirmed gone. A worktree with
  * uncommitted changes is kept and returned as `keptWorktree` unless `force` is
  * set; one that git has on another branch than the job's is left in place and
@@ -665,14 +662,6 @@ export async function deleteJob(
         keptReason = 'remove_failed'
         keptCode = 'worktree_kept_remove_failed'
       }
-    }
-  }
-  if (state) {
-    const projectDir = getProjectDir(await canonicalizePath(state.cwd))
-    for (const id of new Set(
-      [state.sessionId, state.resumeSessionId].filter(Boolean),
-    )) {
-      await rm(join(projectDir, `${id}.jsonl`), { force: true }).catch(() => {})
     }
   }
   await rm(getJobDir(short), { recursive: true, force: true }).catch(() => {})
