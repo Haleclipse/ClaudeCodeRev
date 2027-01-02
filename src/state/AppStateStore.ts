@@ -100,6 +100,7 @@ export type FooterItem =
   | 'bagel'
   | 'teams'
   | 'bridge'
+  | 'frame'
 
 export type { ReplContext }
 
@@ -273,8 +274,12 @@ export type AppState = DeepImmutable<{
   // Reset along with the conversation; no reader or writer of entries is
   // visible.
   frameUrls: Record<string, string>
-  // Reset along with the conversation; no reader is visible.
+  // Reset along with the conversation.
   frameBannerHidden: boolean
+  // The frame link the footer has selected (a frameUrls key), and whether its
+  // URL is shown below the links
+  frameNavPath: string | null
+  frameExpanded: boolean
   elicitation: {
     queue: ElicitationRequestEvent[]
   }
@@ -622,6 +627,8 @@ export function getDefaultAppState(): AppState {
     autoUpdaterResult: null,
     frameUrls: {},
     frameBannerHidden: false,
+    frameNavPath: null,
+    frameExpanded: false,
     elicitation: {
       queue: [],
     },

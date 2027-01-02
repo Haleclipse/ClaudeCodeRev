@@ -196,6 +196,8 @@ export async function* clearConversation({
         activeGoal: undefined,
         frameUrls: {},
         frameBannerHidden: false,
+        frameNavPath: null,
+        frameExpanded: false,
         // Clear standalone agent context (name/color set by /rename, /color)
         // so the new session doesn't display the old session's identity badge;
         // a prideGradient is carried over

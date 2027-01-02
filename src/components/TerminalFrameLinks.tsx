@@ -1,6 +1,7 @@
+import figures from 'figures'
 import { parse } from 'path'
 import * as React from 'react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { FRAME_ICON } from '../constants/figures.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { stringWidth } from '../ink/stringWidth.js'
@@ -20,24 +21,31 @@ import { parseChord } from '../keybindings/parser.js'
 // How long the open shortcut is offered after the links change
 const OPEN_HINT_MS = 30_000
 const SEPARATOR = ' · '
-const FRAME_PREFIX = `${FRAME_ICON}  `
+const SEPARATOR_WIDTH = stringWidth(SEPARATOR)
+// Columns of the pointer slot in front of the icon
+const POINTER_WIDTH = 2
+// Columns taken by the pointer slot, the icon and its spacing
+const PREFIX_WIDTH = POINTER_WIDTH + stringWidth(`${FRAME_ICON}  `)
+const NAVIGATE_HINT_WIDTH = stringWidth(`←/→ to navigate${SEPARATOR}`)
+const OPEN_HINT_WIDTH = stringWidth('Enter to open')
 
 /**
- * The frame links of the footer (AppState.frameUrls): one line of the newest
- * names, or with `expanded` one row per link with its URL.
+ * The frame links of the footer (AppState.frameUrls): one line of names around
+ * the selected one, and with `frameExpanded` the selected link's URL below.
  */
-export const TerminalFrameLinks = memo(function TerminalFrameLinks({
-  expanded,
-}: {
-  expanded: boolean
-}) {
+// Built but not rendered anywhere
+const TerminalFrameLinks = memo(function TerminalFrameLinks() {
   const frameUrls = useAppState(s => s.frameUrls)
+  const selected = useAppState(s => s.footerSelection === 'frame')
+  const navPath = useAppState(s => s.frameNavPath)
+  const expanded = useAppState(s => s.frameExpanded)
   const chord = useShortcutChord('app:openFrame', 'Global', 'ctrl+]')
   const { columns } = useTerminalSize()
   const [showHint, setShowHint] = useState(false)
   const hintTimerRef = useRef<(() => void) | null>(null)
   const clock = useClock()
-  const entries = Object.entries(frameUrls)
+  const entries = useMemo(() => Object.entries(frameUrls), [frameUrls])
+  const current = frameLinkIndex(entries, navPath)
 
   useEffect(() => {
     setShowHint(true)
@@ -54,118 +62,199 @@ export const TerminalFrameLinks = memo(function TerminalFrameLinks({
     [],
   )
 
-  if (!expanded) {
-    const prefixWidth = stringWidth(FRAME_PREFIX)
-    const hintShown = showHint && chord !== ''
-    const hintWidth = hintShown
-      ? stringWidth(
-          `${SEPARATOR}${formatChords([parseChord(chord)])} to open frame`,
-        )
+  const highlighted = selected || expanded ? current : null
+  const expandedUrl = expanded ? entries[current]?.[1] : undefined
+  const pointer = selected ? `${figures.pointer} ` : '  '
+  const openHintShown = !selected && showHint && chord !== ''
+  let hintWidth = 0
+  if (selected) {
+    hintWidth =
+      OPEN_HINT_WIDTH + (entries.length > 1 ? NAVIGATE_HINT_WIDTH : 0)
+  } else if (openHintShown) {
+    hintWidth = stringWidth(`${formatChords([parseChord(chord)])} to open`)
+  }
+  // The hint is left out when it would not leave room for the name in focus
+  const focused = highlighted ?? entries.length - 1
+  const focusedNameWidth = stringWidth(
+    parse(entries[focused]?.[0] ?? '').name,
+  )
+  const beforeWidth =
+    focused > 0 ? stringWidth(`+${focused}`) + SEPARATOR_WIDTH : 0
+  const afterWidth =
+    focused < entries.length - 1
+      ? SEPARATOR_WIDTH + stringWidth(`+${entries.length - 1 - focused}`)
       : 0
-    const maxWidth = columns - prefixWidth
-    const alone = fitFrameLinks(entries, maxWidth)
-    const besideHint = hintShown
-      ? fitFrameLinks(entries, maxWidth - hintWidth)
-      : null
-    // The hint shares the line when that costs no link
-    const inlineHint =
-      besideHint !== null &&
-      besideHint.hidden === alone.hidden &&
-      besideHint.visible[0]?.[2] === alone.visible[0]?.[2]
-    const { visible, hidden } = inlineHint ? besideHint : alone
-    return (
-      <Box flexDirection="column" marginTop={1} width="100%">
-        <Box flexDirection="row">
-          <Box flexShrink={0}>
-            <Text color="claude">{FRAME_PREFIX}</Text>
-          </Box>
-          {hidden > 0 && (
-            <Box flexShrink={0}>
-              <Text dimColor>
-                +{hidden}
-                {SEPARATOR}
-              </Text>
-            </Box>
-          )}
-          {visible.map(([key, url, name], index) => (
-            <React.Fragment key={key}>
-              {index > 0 && <Text dimColor>{SEPARATOR}</Text>}
-              <FrameLink name={name} url={url} />
-            </React.Fragment>
-          ))}
-          {inlineHint && (
-            <Box flexShrink={0}>
-              <Text dimColor>
-                {SEPARATOR}
-                <KeyboardShortcutHint chord={chord} action="open frame" />
-              </Text>
-            </Box>
-          )}
+  const roomForHint =
+    hintWidth > 0 &&
+    columns -
+      PREFIX_WIDTH -
+      hintWidth -
+      SEPARATOR_WIDTH -
+      beforeWidth -
+      afterWidth >=
+      Math.min(focusedNameWidth, 16)
+  const hint =
+    roomForHint && selected ? (
+      <>
+        {entries.length > 1 && (
+          <KeyboardShortcutHint chord={['left', 'right']} action="navigate" />
+        )}
+        {entries.length > 1 && SEPARATOR}
+        <KeyboardShortcutHint chord="enter" action="open" />
+      </>
+    ) : roomForHint && openHintShown ? (
+      <KeyboardShortcutHint chord={chord} action="open" />
+    ) : null
+  const linksWidth = Math.max(
+    8,
+    columns - PREFIX_WIDTH - (roomForHint ? hintWidth + SEPARATOR_WIDTH : 0),
+  )
+  const { visible, before, after } = fitFrameLinks(
+    entries,
+    linksWidth,
+    highlighted,
+  )
+
+  return (
+    <Box flexDirection="column" width="100%">
+      <Box flexDirection="row">
+        <Box flexShrink={0}>
+          <Text
+            color={selected ? 'claude' : undefined}
+            dimColor={!selected}
+          >
+            {pointer}
+          </Text>
+          <Text color="claude">{FRAME_ICON}  </Text>
         </Box>
-        {hintShown && !inlineHint && (
-          <Box flexShrink={0} paddingLeft={prefixWidth}>
+        {before > 0 && (
+          <Box flexShrink={0}>
             <Text dimColor>
-              <KeyboardShortcutHint chord={chord} action="open frame" />
+              +{before}
+              {SEPARATOR}
+            </Text>
+          </Box>
+        )}
+        {visible.map(({ idx, name, url }, index) => (
+          <React.Fragment key={`${idx}-${name}`}>
+            {index > 0 && <Text dimColor>{SEPARATOR}</Text>}
+            <FrameLink
+              name={name}
+              url={url}
+              highlighted={idx === highlighted}
+              navSelected={selected && idx === current}
+            />
+          </React.Fragment>
+        ))}
+        {after > 0 && (
+          <Box flexShrink={0}>
+            <Text dimColor>
+              {SEPARATOR}+{after}
+            </Text>
+          </Box>
+        )}
+        {hint && (
+          <Box flexShrink={0}>
+            <Text dimColor>
+              {SEPARATOR}
+              {hint}
             </Text>
           </Box>
         )}
       </Box>
-    )
-  }
-
-  return (
-    <Box flexDirection="column" marginTop={1} width="100%">
-      {entries.map(([key, url]) => (
-        <Box key={key} flexDirection="row">
-          <Box flexShrink={0}>
-            <Text color="claude">{FRAME_PREFIX}</Text>
-          </Box>
-          <Box flexDirection="column" flexGrow={1}>
-            <FrameLink name={parse(key).name} url={url} />
-            <Link url={url}>
-              <Text dimColor>{url}</Text>
-            </Link>
-          </Box>
+      {expandedUrl && (
+        <Box paddingLeft={PREFIX_WIDTH}>
+          <Link url={expandedUrl}>
+            <Text dimColor>{expandedUrl}</Text>
+          </Link>
         </Box>
-      ))}
-      <Text dimColor>
-        {'   '}
-        /hide-frame to hide
-      </Text>
+      )}
     </Box>
   )
 })
 
+/** The index of the link `navPath` selects; the newest one when none matches. */
+export function frameLinkIndex(
+  entries: [string, string][],
+  navPath: string | null | undefined,
+): number {
+  if (entries.length === 0) return 0
+  if (navPath != null) {
+    const index = entries.findIndex(([key]) => key === navPath)
+    if (index !== -1) return index
+  }
+  return entries.length - 1
+}
+
 /**
- * The newest links that fit `maxWidth` on one line, oldest first, each with its
- * name, and how many older ones are left out.
+ * The links that fit `maxWidth` on one line around the one in focus (the
+ * newest when there is none), each with its name, and how many are left out
+ * before and after them.
  */
-function fitFrameLinks(entries: [string, string][], maxWidth: number) {
-  const separatorWidth = stringWidth(SEPARATOR)
-  const visible: [string, string, string][] = []
-  let width = 0
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const [key, url] = entries[i]!,
-      name = parse(key).name,
-      gap = visible.length > 0 ? separatorWidth : 0,
-      countWidth = i > 0 ? stringWidth(`+${i}${SEPARATOR}`) : 0
-    if (width + gap + stringWidth(name) + countWidth > maxWidth) break
-    width += gap + stringWidth(name)
-    visible.unshift([key, url, name])
+function fitFrameLinks(
+  entries: [string, string][],
+  maxWidth: number,
+  focus: number | null,
+) {
+  const count = entries.length
+  if (count === 0) return { visible: [], before: 0, after: 0 }
+  const links = entries.map(([key, url], idx) => ({
+    idx,
+    name: parse(key).name,
+    url,
+  }))
+  const center = Math.min(Math.max(focus ?? count - 1, 0), count - 1)
+
+  // Width of links `from`..`to` with the `+N` markers of the ones left out
+  function width(from: number, to: number): number {
+    let total = 0
+    for (let i = from; i <= to; i++) {
+      total += (i > from ? SEPARATOR_WIDTH : 0) + stringWidth(links[i]!.name)
+    }
+    if (from > 0) total += stringWidth(`+${from}`) + SEPARATOR_WIDTH
+    if (to < count - 1) {
+      total += SEPARATOR_WIDTH + stringWidth(`+${count - 1 - to}`)
+    }
+    return total
   }
-  // Not even the newest name fits: show it cut short
-  if (visible.length === 0 && entries.length > 0) {
-    const [key, url] = entries.at(-1)!,
-      rest = entries.length - 1,
-      countWidth = rest > 0 ? stringWidth(`+${rest}${SEPARATOR}`) : 0,
-      nameWidth = Math.max(1, maxWidth - countWidth)
-    visible.push([key, url, truncateToWidth(parse(key).name, nameWidth)])
+
+  let start = center,
+    end = center
+  for (;;) {
+    if (end < count - 1 && width(start, end + 1) <= maxWidth) {
+      end++
+      continue
+    }
+    if (start > 0 && width(start - 1, end) <= maxWidth) {
+      start--
+      continue
+    }
+    break
   }
-  return { visible, hidden: entries.length - visible.length }
+  let visible = links.slice(start, end + 1)
+  // Not even the focused name fits: show it cut short
+  if (visible.length === 1 && width(start, end) > maxWidth) {
+    const taken = width(start, end) - stringWidth(visible[0]!.name),
+      nameWidth = Math.max(1, maxWidth - taken)
+    visible = [
+      { ...visible[0]!, name: truncateToWidth(visible[0]!.name, nameWidth) },
+    ]
+  }
+  return { visible, before: start, after: count - 1 - end }
 }
 
 /** A link's name: clicking it opens the URL, hovering highlights it */
-function FrameLink({ name, url }: { name: string; url: string }) {
+function FrameLink({
+  name,
+  url,
+  highlighted,
+  navSelected,
+}: {
+  name: string
+  url: string
+  highlighted: boolean
+  navSelected: boolean
+}) {
   const [hovered, setHovered] = useState(false)
   return (
     <Box
@@ -174,7 +263,11 @@ function FrameLink({ name, url }: { name: string; url: string }) {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <Text underline={hovered} color={hovered ? 'claude' : undefined}>
+      <Text
+        underline={hovered}
+        inverse={navSelected}
+        color={highlighted || hovered ? 'claude' : undefined}
+      >
         {name}
       </Text>
     </Box>

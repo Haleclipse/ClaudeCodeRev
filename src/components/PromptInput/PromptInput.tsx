@@ -35,6 +35,7 @@ import {
 } from 'src/utils/messageQueueManager.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { FastModePicker } from '../../commands/fast/fast.js'
+import { setDefaultModel } from '../../commands/model/setModel.js'
 import { isUltrareviewEnabled } from '../../commands/review/ultrareviewEnabled.js'
 import { getNativeCSIuTerminalDisplayName } from '../../commands/terminalSetup/terminalSetup.js'
 import { type Command, hasCommand } from '../../commands.js'
@@ -130,6 +131,7 @@ import type {
 import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { count } from '../../utils/array.js'
+import { openBrowser } from '../../utils/browser.js'
 import { Cursor } from '../../utils/Cursor.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
 import {
@@ -234,6 +236,7 @@ import { BackgroundTasksDialog } from '../tasks/BackgroundTasksDialog.js'
 import { shouldHideTasksFooter } from '../tasks/taskStatusUtils.js'
 import { TeamsDialog } from '../teams/TeamsDialog.js'
 import VimTextInput from '../VimTextInput.js'
+import { frameLinkIndex } from '../TerminalFrameLinks.js'
 import { getModeFromInput, getValueFromInput } from './inputModes.js'
 import { useInputSelection } from './inputSelectionContext.js'
 import {
@@ -515,6 +518,11 @@ function PromptInput({
   const bagelFooterVisible = useAppState(s =>
         false,
   )
+  // Inputs of the frame pill, which is off: a subscription that is always
+  // false, and the hidden flag that is read but not used
+  const hasFrameLinks = useAppState(s => false)
+  const frameBannerHidden = useAppState(s => !!s.frameBannerHidden)
+  const frameFooterVisible = false as boolean
   const teamContext = useAppState(s => s.teamContext)
   const queuedCommands = useCommandQueue()
   const promptSuggestionState = useAppState(s => s.promptSuggestion)
@@ -764,6 +772,7 @@ function PromptInput({
         bagelFooterVisible && 'bagel',
         teamsFooterVisible && 'teams',
         bridgeFooterVisible && 'bridge',
+        frameFooterVisible && 'frame',
       ].filter(Boolean) as FooterItem[],
     [
       tasksFooterVisible,
@@ -771,6 +780,7 @@ function PromptInput({
       bagelFooterVisible,
       teamsFooterVisible,
       bridgeFooterVisible,
+      frameFooterVisible,
     ],
   )
 
@@ -789,7 +799,7 @@ function PromptInput({
       setAppState(prev =>
         prev.footerSelection === null
           ? prev
-          : { ...prev, footerSelection: null },
+          : { ...prev, footerSelection: null, frameExpanded: false },
       )
     }
   }, [rawFooterSelection, footerItemSelected, setAppState])
@@ -799,11 +809,25 @@ function PromptInput({
   const bagelSelected = footerItemSelected === 'bagel'
   const teamsSelected = footerItemSelected === 'teams'
   const bridgeSelected = footerItemSelected === 'bridge'
+  const frameSelected = footerItemSelected === 'frame'
 
   function selectFooterItem(item: FooterItem | null): void {
-    setAppState(prev =>
-      prev.footerSelection === item ? prev : { ...prev, footerSelection: item },
-    )
+    setAppState(prev => {
+      if (prev.footerSelection === item) return prev
+      if (item === 'frame') {
+        // The newest link is selected on entry
+        return {
+          ...prev,
+          footerSelection: item,
+          frameNavPath: Object.keys(prev.frameUrls).at(-1) ?? null,
+          frameExpanded: false,
+        }
+      }
+      if (prev.footerSelection === 'frame') {
+        return { ...prev, footerSelection: item, frameExpanded: false }
+      }
+      return { ...prev, footerSelection: item }
+    })
     if (item === 'tasks') {
       setTeammateFooterIndex(0)
       setCoordinatorTaskIndex(minCoordinatorIndex)
@@ -1284,7 +1308,7 @@ function PromptInput({
       setAppState(prev =>
         prev.footerSelection === null
           ? prev
-          : { ...prev, footerSelection: null },
+          : { ...prev, footerSelection: null, frameExpanded: false },
       )
 
       trackAndSetInput(processedValue)
@@ -2792,11 +2816,31 @@ function PromptInput({
     navigateFooter(1)
   }
 
+  // Moves the selected frame link by `delta`, wrapping around
+  function moveFrameSelection(delta: 1 | -1) {
+    setAppState(prev => {
+      const keys = Object.keys(prev.frameUrls),
+        count = keys.length
+      if (count <= 1) return prev
+      const index = frameLinkIndex(
+          Object.entries(prev.frameUrls),
+          prev.frameNavPath,
+        ),
+        navPath = keys[(index + delta + count) % count] ?? null
+      if (navPath === prev.frameNavPath && !prev.frameExpanded) return prev
+      return { ...prev, frameNavPath: navPath, frameExpanded: false }
+    })
+  }
+
   function handleFooterNext() {
     // Teammate mode: ←/→ cycles within the team member list
     if (tasksSelected && isTeammateMode) {
       const totalAgents = 1 + inProcessTeammates.length
       setTeammateFooterIndex(prev => (prev + 1) % totalAgents)
+      return
+    }
+    if (frameSelected) {
+      moveFrameSelection(1)
       return
     }
     navigateFooter(1)
@@ -2806,6 +2850,10 @@ function PromptInput({
     if (tasksSelected && isTeammateMode) {
       const totalAgents = 1 + inProcessTeammates.length
       setTeammateFooterIndex(prev => (prev - 1 + totalAgents) % totalAgents)
+      return
+    }
+    if (frameSelected) {
+      moveFrameSelection(-1)
       return
     }
     navigateFooter(-1)
@@ -2871,9 +2919,29 @@ function PromptInput({
             setShowBridgeDialog(true)
             selectFooterItem(null)
             break
+          case 'frame': {
+            const state = store.getState(),
+              entries = Object.entries(state.frameUrls),
+              url = entries[frameLinkIndex(entries, state.frameNavPath)]?.[1]
+            if (url) {
+              void openBrowser(url)
+              logFeatureOk('frame_link_open')
+            }
+            setAppState(prev =>
+              prev.frameExpanded ? prev : { ...prev, frameExpanded: true },
+            )
+            break
+          }
         }
       },
       'footer:clearSelection': () => {
+        // Escape first closes the expanded frame link
+        if (frameSelected && store.getState().frameExpanded) {
+          setAppState(prev =>
+            !prev.frameExpanded ? prev : { ...prev, frameExpanded: false },
+          )
+          return
+        }
         handleEscapeDismiss()
         selectFooterItem(null)
       },
@@ -3056,6 +3124,9 @@ function PromptInput({
   // Calculate if input has multiple lines
   const isInputWrapped = useMemo(() => input.includes('\n'), [input])
 
+  // Set when the picker's "set as default" key saved the model being selected
+  const savedAsDefaultRef = useRef(false)
+
   // Memoized callbacks for model picker to prevent re-renders when unrelated
   // state (like notifications) changes. This prevents the inline model picker
   // from visually "jumping" when notifications arrive.
@@ -3077,11 +3148,12 @@ function PromptInput({
       })
       setShowModelPicker(false)
       const effectiveFastMode = (isFastMode ?? false) && !wasFastModeDisabled
-      let message = `Model set to ${modelDisplayString(model)}`
+      let message = `Model set to ${modelDisplayString(model)}${savedAsDefaultRef.current ? ' and saved as default' : ' for this session'}`
+      savedAsDefaultRef.current = false
       if (
         isBilledAsExtraUsage(model, effectiveFastMode, isOpus1mMergeEnabled())
       ) {
-        message += ' · Billed as extra usage'
+        message += ' · Draws from usage credits'
       }
       if (wasFastModeDisabled) {
         message += ' · Fast mode OFF'
@@ -3101,6 +3173,7 @@ function PromptInput({
   )
 
   const handleModelCancel = useCallback(() => {
+    savedAsDefaultRef.current = false
     setShowModelPicker(false)
   }, [])
 
@@ -3114,6 +3187,10 @@ function PromptInput({
           initial={mainLoopModel_}
           sessionModel={mainLoopModelForSession}
           onSelect={handleModelSelect}
+          onSetDefault={m => {
+            savedAsDefaultRef.current = true
+            setDefaultModel(m)
+          }}
           onCancel={handleModelCancel}
           isStandaloneCommand
           showFastModeNotice={
@@ -3562,6 +3639,7 @@ function PromptInput({
           isFullscreenEnvEnabled() ? handleOpenTasksDialog : undefined
         }
       />
+      {null}
       {isFullscreenEnvEnabled() ? null : autoModeOptInDialog}
       {isFullscreenEnvEnabled() ? (
         // position=absolute takes zero layout height so the spinner
