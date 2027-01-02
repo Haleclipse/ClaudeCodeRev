@@ -6204,8 +6204,12 @@ async function readLiteMetadata(
     head.includes('"isSidechain":true') || head.includes('"isSidechain": true')
   const projectPath = extractJsonStringField(head, 'cwd')
   const teamName = extractJsonStringField(head, 'teamName')
-  // Only the spawner-set kinds; anything else is treated as a normal session
-  const rawSessionKind = extractJsonStringField(head, 'sessionKind')
+  // Only the spawner-set kinds; anything else is treated as a normal session.
+  // Read from the first message line: a forked session's head can carry the
+  // source session's kind on non-message entries.
+  const firstMessageLine =
+    head.split('\n').find(line => line.includes('"parentUuid":')) ?? head
+  const rawSessionKind = extractJsonStringField(firstMessageLine, 'sessionKind')
   const sessionKind =
     rawSessionKind === 'bg' ||
     rawSessionKind === 'daemon' ||
@@ -6552,7 +6556,7 @@ async function enrichLog(
   if (!enriched.firstPrompt && !enriched.customTitle && !enriched.aiTitle) {
     enriched.firstPrompt = '(session)'
   }
-  // Filter: skip sidechains, agent sessions, bg/daemon, SDK and /loop sessions
+  // Filter: skip sidechains, agent sessions, daemon, SDK and /loop sessions
   if (enriched.isSidechain) {
     logForDebugging(
       `Session ${log.sessionId} filtered from /resume: isSidechain=true`,
@@ -6565,7 +6569,10 @@ async function enrichLog(
     )
     return null
   }
-  if (enriched.sessionKind) {
+  if (
+    enriched.sessionKind === 'daemon' ||
+    enriched.sessionKind === 'daemon-worker'
+  ) {
     logForDebugging(
       `Session ${log.sessionId} filtered from /resume: sessionKind=${enriched.sessionKind}`,
     )
