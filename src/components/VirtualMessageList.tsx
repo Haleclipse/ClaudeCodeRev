@@ -274,9 +274,16 @@ export function VirtualMessageList({
     uuids: [],
     seen: new Map(),
     itemKey,
+    loggedDups: new Set(),
   })
   const keys = useMemo(
-    () => computeSiblingKeys(messages, itemKey, keyCacheRef.current),
+    () =>
+      computeSiblingKeys(
+        messages,
+        itemKey,
+        keyCacheRef.current,
+        describeMessageType,
+      ),
     [messages, itemKey],
   )
   const {
@@ -1064,16 +1071,38 @@ type SiblingKeyCache = {
   uuids: string[]
   seen: Map<string, number>
   itemKey: (msg: RenderableMessage) => string
+  /** Duplicate keys already reported */
+  loggedDups: Set<string>
+}
+
+// Names a message's type, and its first content block or subtype, in the
+// duplicate key report
+function describeMessageType(msg: RenderableMessage): string {
+  switch (msg.type) {
+    case 'user':
+    case 'assistant':
+      return `${msg.type}/${msg.message.content[0]?.type ?? '?'}`
+    case 'system':
+      return `system/${msg.subtype}`
+    case 'attachment':
+      return `attachment/${msg.attachment.type}`
+    case 'grouped_tool_use':
+    case 'collapsed_read_search':
+      return msg.type
+    default:
+      return (msg as RenderableMessage).type
+  }
 }
 
 // Duplicate keys are renamed `${key}#n` so every item stays a distinct
-// sibling; the first few duplicates met in a pass are reported via logError.
-// While itemKey is unchanged and the cached uuids are still a prefix of
+// sibling; each duplicated key is reported via logError once, the first few
+// met in a pass. While itemKey is unchanged and the cached uuids are still a prefix of
 // messages, only the appended tail is keyed; otherwise all keys are rebuilt.
 function computeSiblingKeys(
   messages: RenderableMessage[],
   itemKey: (msg: RenderableMessage) => string,
   cache: SiblingKeyCache,
+  describe: (msg: RenderableMessage) => string = msg => msg.type ?? '?',
 ): string[] {
   let i = 0
   if (cache.itemKey === itemKey && messages.length >= cache.keys.length) {
@@ -1087,7 +1116,8 @@ function computeSiblingKeys(
     i = 0
   }
   cache.itemKey = itemKey
-  let duplicates: Set<string> | null = null
+  // Newly met duplicate keys, with their types
+  let duplicates: Map<string, string> | null = null
   for (; i < messages.length; i++) {
     const msg = messages[i]!
     const key = itemKey(msg)
@@ -1098,17 +1128,20 @@ function computeSiblingKeys(
     } else {
       cache.seen.set(key, seen + 1)
       cache.keys.push(`${key}#${seen}`)
-      ;(duplicates ??= new Set()).add(key)
+      if (!cache.loggedDups.has(key)) {
+        cache.loggedDups.add(key)
+        ;(duplicates ??= new Map()).set(key, describe(msg))
+      }
     }
     cache.uuids.push(msg.uuid)
   }
   if (duplicates) {
     const dupes = [...duplicates]
       .slice(0, 3)
-      .map(k => `${k} ×${cache.seen.get(k)}`)
+      .map(([k, type]) => `[${type}] ${k} ×${cache.seen.get(k)}`)
     logError(
       new Error(
-        `VirtualMessageList: duplicate sibling keys (leaks DOM nodes via mapRemainingChildren overwrite): ${dupes.join(', ')}`,
+        `VirtualMessageList: duplicate sibling itemKeys (deduped via #N suffix; upstream uuid-dup): ${dupes.join(', ')}`,
       ),
     )
   }
