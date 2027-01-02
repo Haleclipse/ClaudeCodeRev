@@ -294,6 +294,7 @@ function buildFork(
       isSidechain: false,
       teamName: undefined,
       agentName: undefined,
+      sessionKind: undefined,
       slug: undefined,
       sourceToolAssistantUUID: undefined,
       forkedFrom: {

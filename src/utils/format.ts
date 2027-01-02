@@ -207,12 +207,14 @@ export function formatRelativeTimeAgo(
 }
 
 /**
- * Formats log metadata for display (time, size or message count, branch, tag, PR)
+ * Formats log metadata for display (time, bg marker, branch, size or message
+ * count, tag, PR)
  */
 export function formatLogMetadata(log: {
   modified: Date
   messageCount: number
   fileSize?: number
+  sessionKind?: string
   gitBranch?: string
   tag?: string
   agentSetting?: string
@@ -225,6 +227,7 @@ export function formatLogMetadata(log: {
       : `${log.messageCount} messages`
   const parts = [
     formatRelativeTimeAgo(log.modified, { style: 'short' }),
+    ...(log.sessionKind === 'bg' ? ['bg'] : []),
     ...(log.gitBranch ? [log.gitBranch] : []),
     sizeOrCount,
   ]

@@ -568,8 +568,8 @@ export async function loadConversationForResume(
     let sessionId: UUID | undefined
 
     if (source === undefined) {
-      // --continue: most recent session, skipping live --bg/daemon sessions
-      // that are actively writing their own transcript.
+      // --continue: most recent session, skipping --bg/daemon sessions and
+      // sessions that are live under a non-interactive kind.
       const logsPromise = loadMessageLogs()
       let skip = new Set<string>()
       if (feature('BG_SESSIONS')) {
@@ -590,6 +590,8 @@ export async function loadConversationForResume(
       const logs = await logsPromise
       log =
         logs.find(l => {
+          // --bg/daemon transcripts are listed by /resume but not continued
+          if (l.sessionKind) return false
           const id = getSessionIdFromLog(l)
           return !id || !skip.has(id)
         }) ?? null

@@ -17,6 +17,7 @@ import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
 import type { LogOption } from '../../types/logs.js'
 import { agenticSessionSearch } from '../../utils/agenticSessionSearch.js'
+import { findLiveNonInteractiveSession } from '../../utils/conversationRecovery.js'
 import { checkCrossProjectResume } from '../../utils/crossProjectResume.js'
 import { errorMessage } from '../../utils/errors.js'
 import { getWorktreePaths } from '../../utils/getWorktreePaths.js'
@@ -246,6 +247,13 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
     log: LogOption,
     entrypoint: ResumeEntrypoint,
   ) => {
+    if (await findLiveNonInteractiveSession(sessionId)) {
+      onDone(
+        'That session is still running as a background agent. Open `claude agents` to attach to it, or stop it there first to resume here.',
+        { display: 'user' },
+      )
+      return
+    }
     try {
       await context.resume?.(sessionId, log, entrypoint)
       onDone(undefined, { display: 'skip' })

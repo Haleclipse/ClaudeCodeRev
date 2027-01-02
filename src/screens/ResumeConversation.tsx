@@ -35,8 +35,12 @@ import type { Message } from '../types/message.js'
 import { agenticSessionSearch } from '../utils/agenticSessionSearch.js'
 import { mergeAgentMcpServers } from '../utils/agentMcpServers.js'
 import { renameRecordingForSession } from '../utils/asciicast.js'
+import { quote } from '../utils/bash/shellQuote.js'
 import { updateSessionName } from '../utils/concurrentSessions.js'
-import { loadConversationForResume } from '../utils/conversationRecovery.js'
+import {
+  findLiveNonInteractiveSession,
+  loadConversationForResume,
+} from '../utils/conversationRecovery.js'
 import { checkCrossProjectResume } from '../utils/crossProjectResume.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { toError } from '../utils/errors.js'
@@ -51,6 +55,7 @@ import {
 import {
   adoptResumedSessionFile,
   enrichLogs,
+  getSessionIdFromLog,
   isCustomTitleEnabled,
   loadAllProjectsMessageLogsProgressive,
   loadSameRepoMessageLogsProgressive,
@@ -137,6 +142,11 @@ export function ResumeConversation({
   const [crossProjectCommand, setCrossProjectCommand] = useState<
     string | null
   >(null)
+  // Set when the selected session still runs as a background agent
+  const [liveBgSession, setLiveBgSession] = useState<{
+    sessionId: string
+    projectPath: string | undefined
+  } | null>(null)
   const sessionLogResultRef = useRef<SessionLogResult | null>(null)
   const [reloadGeneration, setReloadGeneration] = useState(0)
   // Mirror of logs.length so loadMoreLogs can compute value indices outside
@@ -280,6 +290,16 @@ export function ResumeConversation({
         const raw = await setClipboard(crossProjectCheck.command)
         if (raw) process.stdout.write(raw)
         setCrossProjectCommand(crossProjectCheck.command)
+        return
+      }
+    }
+
+    // A session still running as a background agent is not resumed in place;
+    // --fork-session branches off a copy instead.
+    if (!forkSession) {
+      const sessionId = getSessionIdFromLog(log)
+      if (sessionId && (await findLiveNonInteractiveSession(sessionId))) {
+        setLiveBgSession({ sessionId, projectPath: log.projectPath })
         return
       }
     }
@@ -451,6 +471,10 @@ export function ResumeConversation({
     }
   }
 
+  if (liveBgSession) {
+    return <LiveBgMessage {...liveBgSession} />
+  }
+
   if (crossProjectCommand) {
     return <CrossProjectMessage command={crossProjectCommand} />
   }
@@ -564,6 +588,45 @@ function CrossProjectMessage({
         <Text> {command}</Text>
       </Box>
       <Text dimColor>(Command copied to clipboard)</Text>
+    </Box>
+  )
+}
+
+/** Shown in place of resuming a session that still runs in the background */
+export function LiveBgMessage({
+  sessionId,
+  projectPath,
+}: {
+  sessionId: string
+  projectPath: string | undefined
+}): React.ReactNode {
+  useTimeout(
+    () => {
+      // eslint-disable-next-line custom-rules/no-process-exit
+      process.exit(0)
+    },
+    100,
+    [],
+  )
+
+  const cd =
+    projectPath && projectPath !== getOriginalCwd()
+      ? `cd ${quote([projectPath])} && `
+      : ''
+
+  return (
+    <Box flexDirection="column" gap={1}>
+      <Text>That session is still running as a background agent.</Text>
+      <Box flexDirection="column">
+        <Text>
+          Open <Text bold>claude agents</Text> to attach to it, or run:
+        </Text>
+        <Text>
+          {' '}
+          {cd}claude --resume {sessionId} --fork-session
+        </Text>
+      </Box>
+      <Text dimColor>to branch off a copy.</Text>
     </Box>
   )
 }
