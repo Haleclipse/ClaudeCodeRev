@@ -1662,6 +1662,17 @@ async function validatePluginPaths(
         component,
       })
     } else if (expectDirectory && !isDirectory) {
+      const parentDir = dirname(relPath)
+      const parentHint =
+        component === 'skills' &&
+        basename(relPath).toLowerCase() === 'skill.md' &&
+        parentDir !== '.'
+          ? ` — point to the parent directory '${parentDir}' instead`
+          : ''
+      const reason =
+        component === 'skills'
+          ? `path is a file; skills entries must be directories containing SKILL.md${parentHint}`
+          : 'path is a file; expected a directory'
       logForDebugging(
         `${componentLabel} path ${relPath} ${contextLabel} is a file, not a directory, for ${pluginName}`,
         { level: 'error' },
@@ -1672,7 +1683,7 @@ async function validatePluginPaths(
         plugin: pluginName,
         path: relPath,
         component,
-        reason: 'path is a file; expected a directory',
+        reason,
       })
     } else {
       validPaths.push(fullPath)

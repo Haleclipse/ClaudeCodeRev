@@ -218,14 +218,33 @@ export async function validatePluginManifest(
       })
     }
 
-    // Check skills
+    // Check skills: each entry names a directory, relative to the plugin root
     if (obj.skills) {
       const skills = Array.isArray(obj.skills) ? obj.skills : [obj.skills]
-      skills.forEach((skill, i) => {
-        if (typeof skill === 'string') {
-          checkPathTraversal(skill, `skills[${i}]`, errors)
-        }
-      })
+      const manifestDir = path.dirname(absolutePath)
+      const pluginRoot =
+        path.basename(manifestDir) === '.claude-plugin'
+          ? path.dirname(manifestDir)
+          : manifestDir
+      for (const [i, skill] of skills.entries()) {
+        if (typeof skill !== 'string') continue
+        checkPathTraversal(skill, `skills[${i}]`, errors)
+        if (skill.includes('..')) continue
+        try {
+          if (!(await stat(path.resolve(pluginRoot, skill))).isDirectory()) {
+            const parentDir = path.dirname(skill)
+            const parentHint =
+              path.basename(skill).toLowerCase() === 'skill.md' &&
+              parentDir !== '.'
+                ? ` — point to the parent directory '${parentDir}' instead`
+                : ''
+            errors.push({
+              path: `skills[${i}]`,
+              message: `Path is a file; skills entries must be directories containing SKILL.md${parentHint}: ${skill}`,
+            })
+          }
+        } catch {}
+      }
     }
   }
 
