@@ -159,17 +159,19 @@ function isFullscreenDisabledByEnv(): boolean {
 
 /**
  * Whether the fullscreen renderer is enabled. Always off for the local-agent
- * entrypoint. Otherwise the env opt-outs decide first
- * (CLAUDE_CODE_NO_FLICKER=0 or CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN), then
- * CLAUDE_CODE_NO_FLICKER=1 opts in, then tmux -CC (off), then Windows over
- * SSH (off), then a background session (on), then the `tui` setting; when
- * that is unset, the tengu_amber_creek gate turns it on, else the
- * tengu_pewter_brook gate decides (both default off, cached).
+ * entrypoint. A background session is always on. Otherwise the env opt-outs
+ * decide first (CLAUDE_CODE_NO_FLICKER=0 or
+ * CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN), then CLAUDE_CODE_NO_FLICKER=1 opts
+ * in, then tmux -CC (off), then Windows over SSH (off), then the `tui`
+ * setting; when that is unset, the tengu_amber_creek gate turns it on, else
+ * the tengu_pewter_brook gate decides (both default off, cached).
  */
 export function isFullscreenEnvEnabled(
   state: FullscreenState = defaultState,
 ): boolean {
   if (getKnownEntrypoint() === 'local-agent') return false
+  // Background sessions are always fullscreen, ahead of the env opt-outs.
+  if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return true
   // Explicit user opt-out always wins.
   if (isFullscreenDisabledByEnv()) return false
   // Explicit opt-in overrides auto-detection (escape hatch).
@@ -194,7 +196,6 @@ export function isFullscreenEnvEnabled(
     }
     return false
   }
-  if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return true
   switch (getInitialSettings().tui) {
     case 'fullscreen':
       return true
@@ -256,11 +257,11 @@ export function getFullscreenEntryPath(
   | 'downsell_on'
   | 'gb_on'
   | 'gb_off' {
+  if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return 'bg_forced_on'
   if (isFullscreenDisabledByEnv()) return 'env_off'
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return 'env_on'
   if (isTmuxControlMode(state)) return 'tmux_cc_auto_off'
   if (isWindowsOverSsh()) return 'win_ssh_auto_off'
-  if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return 'bg_forced_on'
   switch (getInitialSettings().tui) {
     case 'fullscreen':
       return 'settings_on'
