@@ -2213,6 +2213,9 @@ export async function getChangedFiles(
         const result = await FileReadTool.call(fileInput, toolUseContext)
         // Extract only the changed section
         if (result.data.type === 'text') {
+          if (result.data.file.truncatedByTokenCap === true) {
+            return null
+          }
           if (fileStateMatchesContent(fileState, result.data.file.content)) {
             return null
           }
@@ -3268,6 +3271,7 @@ export async function generateFileAttachment(
       // indicating it was stored by FileEdit/WriteTool with actual mtimeMs.
 
       if (
+        !existingFileState.isPartialView &&
         existingFileState.timestamp <= mtimeMs &&
         mtimeMs === existingFileState.timestamp &&
         (existingFileState.content !== '' ||
@@ -3366,6 +3370,12 @@ export async function generateFileAttachment(
 
     try {
       const result = await FileReadTool.call(fileInput, toolUseContext)
+      if (
+        result.data.type === 'text' &&
+        result.data.file.truncatedByTokenCap === true
+      ) {
+        return await readTruncatedFile()
+      }
       logEvent(successEventName, {})
       if (mode === 'at-mention') {
         logAtMentionEvent({ mentionType: 'file', success: true })

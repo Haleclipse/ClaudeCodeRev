@@ -82,7 +82,9 @@ import { readFileInRange } from '../../utils/readFileInRange.js'
 import { semanticNumber } from '../../utils/semanticNumber.js'
 import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import { countCharInString } from '../../utils/stringUtils.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
+import { GREP_TOOL_NAME } from '../GrepTool/prompt.js'
 import { POWERSHELL_TOOL_NAME } from '../PowerShellTool/toolName.js'
 import { getImageProcessor } from './imageProcessor.js'
 import {
@@ -98,6 +100,7 @@ import {
   LINE_FORMAT_INSTRUCTION_TAB_AWARE,
   OFFSET_INSTRUCTION_DEFAULT,
   OFFSET_INSTRUCTION_TARGETED,
+  PARTIAL_VIEW_NOTICE_PREFIX,
   renderPromptTemplate,
 } from './prompt.js'
 import {
@@ -250,6 +253,12 @@ const outputSchema = lazySchema(() => {
           .describe('Number of lines in the returned content'),
         startLine: z.number().describe('The starting line number'),
         totalLines: z.number().describe('Total number of lines in the file'),
+        truncatedByTokenCap: z
+          .boolean()
+          .optional()
+          .describe(
+            'True when a whole-file read was auto-paginated because it exceeded the token cap (the content is a partial first page). A programmatic signal for internal consumers; survives output reconstruction (unlike the render-time banner).',
+          ),
       }),
     }),
     z.object({
@@ -716,7 +725,27 @@ export const FileReadTool = buildTool({
         let content: string
 
         if (data.file.content) {
-          content = memoryFileFreshnessPrefix(data) + formatFileLines(data.file)
+          let partialViewNotice = partialViewNotices.get(data)
+          if (partialViewNotice !== undefined) {
+            if (
+              partialViewNoticesByToolUseId.size >=
+              PARTIAL_VIEW_NOTICE_CACHE_LIMIT
+            ) {
+              const oldestId = partialViewNoticesByToolUseId.keys().next().value
+              if (oldestId !== undefined) {
+                partialViewNoticesByToolUseId.delete(oldestId)
+              }
+            }
+            partialViewNoticesByToolUseId.set(toolUseID, partialViewNotice)
+          } else {
+            partialViewNotice = partialViewNoticesByToolUseId.get(toolUseID)
+          }
+          content =
+            (partialViewNotice
+              ? `<system-reminder>${partialViewNotice}</system-reminder>\n\n`
+              : '') +
+            memoryFileFreshnessPrefix(data) +
+            formatFileLines(data.file)
         } else {
           // Determine the appropriate warning message
           content =
@@ -757,6 +786,15 @@ function formatFileLines(file: { content: string; startLine: number }): string {
  * when the data object becomes unreachable after rendering.
  */
 const memoryFileMtimes = new WeakMap<object, number>()
+
+/**
+ * Side-channel from call() to mapToolResultToToolResultBlockParam: the notice
+ * of a partial view, keyed by the `data` object identity.
+ */
+const partialViewNotices = new WeakMap<object, string>()
+const PARTIAL_VIEW_NOTICE_CACHE_LIMIT = 512
+/** The same notices keyed by tool_use id, up to the limit above. */
+const partialViewNoticesByToolUseId = new Map<string, string>()
 
 function memoryFileFreshnessPrefix(data: object): string {
   const mtimeMs = memoryFileMtimes.get(data)
@@ -1050,13 +1088,79 @@ async function callInner(
       context.abortController.signal,
     )
 
-  await validateContentTokens(content, ext, maxTokens)
+  let returnedContent = content
+  let returnedLineCount = lineCount
+  let effectiveLimit = limit
+  let partialViewNotice: string | undefined
+  const isWholeFileRead =
+    (offset ?? 1) <= 1 && limit === undefined && pages === undefined
+  try {
+    await validateContentTokens(content, ext, maxTokens)
+  } catch (error) {
+    // A whole-file read over the token cap returns its first page instead
+    if (error instanceof MaxFileReadTokenExceededError && isWholeFileRead) {
+      const lines = content.split('\n')
+      const charsPerToken = Math.max(
+        0.5,
+        content.length / Math.max(1, error.tokenCount),
+      )
+      const estimateTokens = (text: string) => text.length / charsPerToken
+      let pageLines = Math.max(
+        1,
+        Math.min(
+          lines.length,
+          Math.floor(
+            ((lines.length * maxTokens) / Math.max(1, error.tokenCount)) * 0.85,
+          ),
+        ),
+      )
+      let page = lines.slice(0, pageLines).join('\n')
+      for (let i = 0; i < 6; i++) {
+        if (estimateTokens(page) <= maxTokens || pageLines <= 1) break
+        pageLines = Math.max(1, Math.floor(pageLines * 0.7))
+        page = lines.slice(0, pageLines).join('\n')
+      }
+      let isCharacterSlice = false
+      if (estimateTokens(page) > maxTokens || page.trim() === '') {
+        let charCount = Math.max(
+          1,
+          Math.floor(maxTokens * charsPerToken * 0.85),
+        )
+        for (let i = 0; i < 6; i++) {
+          page = content.slice(0, charCount)
+          if (estimateTokens(page) <= maxTokens) break
+          charCount = Math.max(1, Math.floor(charCount * 0.7))
+        }
+        // Do not end on a lone high surrogate
+        const lastCharCode = page.charCodeAt(page.length - 1)
+        if (lastCharCode >= 0xd800 && lastCharCode <= 0xdbff) {
+          page = page.slice(0, -1)
+        }
+        isCharacterSlice = true
+      }
+      returnedContent = page
+      returnedLineCount = isCharacterSlice
+        ? countCharInString(page, '\n') + 1
+        : pageLines
+      effectiveLimit = returnedLineCount
+      const hasNextPage =
+        !isCharacterSlice && returnedLineCount < totalLines
+      partialViewNotice = hasNextPage
+          ? PARTIAL_VIEW_NOTICE_PREFIX +
+            `showing lines 1-${returnedLineCount} of ${totalLines} total (${error.tokenCount} tokens, cap ${maxTokens}). Call ${FILE_READ_TOOL_NAME} with offset=${returnedLineCount + 1} limit=${returnedLineCount} for the next page, or ${GREP_TOOL_NAME} to find a specific section. Do NOT answer from this page alone if the answer may be further in the file.]`
+          : PARTIAL_VIEW_NOTICE_PREFIX +
+            `showing the first ${page.length} of ${content.length} characters (${error.tokenCount} tokens, cap ${maxTokens}); this file has very long lines and cannot be paginated by line. Use ${GREP_TOOL_NAME} to find a specific section, or ${FILE_READ_TOOL_NAME} with offset/limit to page through it. Do NOT answer from this excerpt alone if the answer may be elsewhere in the file.]`
+    } else {
+      throw error
+    }
+  }
 
   readFileState.set(fullFilePath, {
-    content,
+    content: returnedContent,
     timestamp: Math.floor(mtimeMs),
     offset,
-    limit,
+    limit: effectiveLimit,
+    ...(partialViewNotice !== undefined && { isPartialView: true }),
   })
   const triggers = context.nestedMemoryAttachmentTriggers
   if (triggers && !triggers.includes(fullFilePath)) {
@@ -1068,30 +1172,38 @@ async function callInner(
     type: 'text' as const,
     file: {
       filePath: file_path,
-      content,
-      numLines: lineCount,
-      startLine: offset,
+      content: returnedContent,
+      numLines: returnedLineCount,
+      startLine:
+        partialViewNotice !== undefined ? Math.max(1, offset) : offset,
       totalLines,
+      ...(partialViewNotice !== undefined && { truncatedByTokenCap: true }),
     },
   }
   if (isAutoMemFile(fullFilePath)) {
     memoryFileMtimes.set(data, mtimeMs)
+  }
+  if (partialViewNotice !== undefined) {
+    partialViewNotices.set(data, partialViewNotice)
   }
 
   logFileOperation({
     operation: 'read',
     tool: 'FileReadTool',
     filePath: fullFilePath,
-    content,
+    content: returnedContent,
   })
 
   const sessionFileType = detectSessionFileType(fullFilePath)
   const analyticsExt = getFileExtensionForAnalytics(fullFilePath)
   logEvent('tengu_session_file_read', {
     totalLines,
-    readLines: lineCount,
+    readLines: returnedLineCount,
     totalBytes,
-    readBytes,
+    readBytes:
+      partialViewNotice !== undefined
+        ? Buffer.byteLength(returnedContent, 'utf8')
+        : readBytes,
     offset,
     ...(limit !== undefined && { limit }),
     ...(analyticsExt !== undefined && { ext: analyticsExt }),

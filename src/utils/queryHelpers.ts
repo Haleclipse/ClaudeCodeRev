@@ -14,6 +14,7 @@ import type { Input as FileReadInput } from '../tools/FileReadTool/FileReadTool.
 import {
   FILE_READ_TOOL_NAME,
   isFileUnchangedStub,
+  PARTIAL_VIEW_NOTICE_PREFIX,
 } from '../tools/FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME } from '../tools/FileWriteTool/prompt.js'
 import { getPermissionContext } from './contextLayers.js'
@@ -569,6 +570,12 @@ export function extractReadFilesFromMessages(
             // overwrite the real entry with stub text.
             !isFileUnchangedStub(content.content)
           ) {
+            // A result that starts with the partial view notice held only part
+            // of the file
+            const isPartialView = content.content.startsWith(
+              '<system-reminder>' + PARTIAL_VIEW_NOTICE_PREFIX,
+            )
+
             // Remove system-reminder blocks from the content
             const processedContent = content.content.replace(
               /<system-reminder>[\s\S]*?<\/system-reminder>/g,
@@ -596,6 +603,7 @@ export function extractReadFilesFromMessages(
                 // as priorOp 'read' in tengu_file_read_reread.
                 offset: 1,
                 limit: undefined,
+                ...(isPartialView && { isPartialView: true }),
               })
             }
           }

@@ -30,6 +30,9 @@ export const FILE_UNCHANGED_STUB =
 export const FILE_UNCHANGED_STUB_NOREREAD =
   'Wasted call — file unchanged since your last Read. Refer to that earlier tool_result instead.'
 
+/** Start of the notice on a Read result that holds only part of the file. */
+export const PARTIAL_VIEW_NOTICE_PREFIX = '[Truncated: PARTIAL view — '
+
 export const MAX_LINES_TO_READ = 2000
 
 export const DESCRIPTION = 'Read a file from the local filesystem.'
