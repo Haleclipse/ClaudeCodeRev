@@ -2,7 +2,11 @@ import { homedir } from 'os'
 import { isAbsolute, resolve } from 'path'
 import type { z } from 'zod/v4'
 import type { ToolPermissionContext } from '../../Tool.js'
-import type { Redirect, SimpleCommand } from '../../utils/bash/ast.js'
+import {
+  containsAnyPlaceholder,
+  type Redirect,
+  type SimpleCommand,
+} from '../../utils/bash/ast.js'
 import {
   extractOutputRedirections,
   parseCommandArgv,
@@ -838,6 +842,23 @@ function validateCommandPaths(
   const extractor = PATH_EXTRACTORS[command]
   const paths = extractor(args)
   const operationType = operationTypeOverride ?? COMMAND_OPERATION_TYPE[command]
+
+  // A write to a path only known at runtime (command substitution or an
+  // untracked variable) cannot be validated
+  if (
+    operationType !== 'read' &&
+    paths.some(path => containsAnyPlaceholder(path))
+  ) {
+    return {
+      behavior: 'ask',
+      message: `${command} target contains command-substitution or untracked-variable output — the path is runtime-determined and cannot be validated`,
+      decisionReason: {
+        type: 'other',
+        reason: `${command} path argument is runtime-determined`,
+        bashMissKind: 'shell-expansion',
+      },
+    }
+  }
 
   // SECURITY: Check command-specific validators (e.g., to block flags that could bypass path validation)
   // Some commands like mv/cp have flags (--target-directory=PATH) that can bypass path extraction,

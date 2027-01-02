@@ -11,6 +11,7 @@ import {
   TEST_ARITH_CMP_OPS,
 } from '../../utils/bash/ast.js'
 import { getParserModule } from '../../utils/bash/bashParser.js'
+import type { Node } from '../../utils/bash/parser.js'
 import {
   extractOutputRedirections,
   parseCommandArgv,
@@ -1840,6 +1841,8 @@ function containsUnquotedExpansion(
   let hasGlob = false
   // An unquoted `[` seen earlier in the current word
   let openBracketInWord = false
+  // Whether the next character starts a word (a `#` there starts a comment)
+  let atWordStart = true
 
   for (let i = 0; i < command.length; i++) {
     const currentChar = command[i]
@@ -1847,6 +1850,7 @@ function containsUnquotedExpansion(
     // Handle escape sequences
     if (escaped) {
       escaped = false
+      atWordStart = false
       continue
     }
 
@@ -1866,14 +1870,28 @@ function containsUnquotedExpansion(
       continue
     }
 
+    // A comment runs to the end of the line
+    if (
+      currentChar === '#' &&
+      atWordStart &&
+      !inSingleQuote &&
+      !inDoubleQuote
+    ) {
+      while (i < command.length && command[i] !== '\n') i++
+      atWordStart = true
+      continue
+    }
+
     // Update quote state
     if (currentChar === "'" && !inDoubleQuote) {
       inSingleQuote = !inSingleQuote
+      atWordStart = false
       continue
     }
 
     if (currentChar === '"' && !inSingleQuote) {
       inDoubleQuote = !inDoubleQuote
+      atWordStart = false
       continue
     }
 
@@ -1910,8 +1928,10 @@ function containsUnquotedExpansion(
       currentChar === '>'
     ) {
       openBracketInWord = false
+      atWordStart = true
       continue
     }
+    atWordStart = false
 
     // Check for glob characters outside all quotes.
     // These could expand to anything, including dangerous flags.
@@ -2300,6 +2320,17 @@ function stripCommandPrefixes(command: string): string {
   return stripped
 }
 
+// Whether the parse tree holds a subshell or a `{ …; }` group anywhere
+function containsSubshellOrGroup(node: Node): boolean {
+  if (node.type === 'subshell' || node.type === 'compound_statement') {
+    return true
+  }
+  for (const child of node.children) {
+    if (child && containsSubshellOrGroup(child)) return true
+  }
+  return false
+}
+
 /**
  * Checks read-only constraints for bash commands.
  * This is the single exported function that validates whether a command is read-only.
@@ -2326,6 +2357,13 @@ export function checkReadOnlyConstraints(
     return {
       behavior: 'passthrough',
       message: `Not a simple read-only command: ${parsed.reason}`,
+    }
+  }
+  // Only checked when a parse tree is available
+  if (root && containsSubshellOrGroup(root)) {
+    return {
+      behavior: 'passthrough',
+      message: 'Not a simple read-only command: contains a subshell',
     }
   }
 
@@ -2431,8 +2469,8 @@ export function checkReadOnlyConstraints(
       const argv = stripCommandPrefixesFromArgv(cmd.argv)
       // Commands with glob arguments are judged by command name alone
       if (
-        expansion === 'glob' &&
-        (containsUnquotedExpansion(cmd.text) === 'glob' ||
+        containsUnquotedExpansion(cmd.text) === 'glob' ||
+        (expansion === 'glob' &&
           cmd.argv.some(arg => /[*?]|\[.*\]/.test(arg)))
       ) {
         return GLOB_READONLY_COMMANDS.has(argv[0] ?? '')
