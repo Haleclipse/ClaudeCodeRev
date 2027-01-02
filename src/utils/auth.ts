@@ -70,7 +70,6 @@ import {
 import { logAntError, logForDebugging } from './debug.js'
 import { isHostManagedEntrypoint } from './entrypoint.js'
 import {
-  getClaudeConfigHomeDir,
   isBareMode,
   isEnvTruthy,
   isRunningOnHomespace,
@@ -90,6 +89,7 @@ import {
 import {
   clearKeychainCache,
   getMacOsKeychainStorageServiceName,
+  getSecureStorageConfigDir,
   getUsername,
 } from './secureStorage/macOsKeychainHelpers.js'
 import {
@@ -1535,7 +1535,7 @@ let lastCredentialsMtimeMs = 0
 async function invalidateOAuthCacheIfDiskChanged(): Promise<void> {
   try {
     const { mtimeMs } = await stat(
-      join(getClaudeConfigHomeDir(), '.credentials.json'),
+      join(getSecureStorageConfigDir(), '.credentials.json'),
     )
     if (mtimeMs !== lastCredentialsMtimeMs) {
       lastCredentialsMtimeMs = mtimeMs
@@ -1767,7 +1767,7 @@ export async function withOAuthRefreshLock<T>(
     lockAttempts: number
   }) => Promise<T>,
 ): Promise<T> {
-  const configDir = getClaudeConfigHomeDir()
+  const configDir = getSecureStorageConfigDir()
   await mkdir(configDir, { recursive: true })
   let release: (() => Promise<void>) | undefined
   let lockAttempts = 0
@@ -1876,7 +1876,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
   }
 
   // Still the same token, try to acquire lock and refresh
-  const claudeDir = getClaudeConfigHomeDir()
+  const claudeDir = getSecureStorageConfigDir()
   await mkdir(claudeDir, { recursive: true })
 
   let release
@@ -1957,7 +1957,14 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     clearKeychainCache()
     return true
   } catch (error) {
-    logError(error)
+    if (isInvalidGrantError(error)) {
+      logForDebugging(
+        `OAuth refresh: invalid_grant (refresh token dead) — ${errorMessage(error)}`,
+        { level: 'error' },
+      )
+    } else {
+      logError(error)
+    }
 
     getClaudeAIOAuthTokens.cache?.clear?.()
     getClaudeAIOAuthTokensAsync.cache?.clear?.()
