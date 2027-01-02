@@ -78,6 +78,7 @@ import {
   getAgentContext,
   runWithAgentContext,
 } from '../agentContext.js'
+import { getPermissionContext } from '../contextLayers.js'
 import { count, uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
 import { cloneFileStateCache } from '../fileStateCache.js'
@@ -192,7 +193,7 @@ function createInProcessCanUseTool(
       return { behavior: 'ask', message: SUBAGENT_REJECT_MESSAGE }
     }
 
-    const toolPermissionContext = toolUseContext.getToolPermissionContext()
+    const toolPermissionContext = getPermissionContext(toolUseContext)
 
     const description = await (tool as Tool).description(input as never, {
       isNonInteractiveSession: toolUseContext.options.isNonInteractiveSession,
@@ -274,7 +275,7 @@ function createInProcessCanUseTool(
                 getLeaderSetToolPermissionContext()
               if (setToolPermissionContext) {
                 const updatedContext = applyPermissionUpdates(
-                  toolUseContext.getToolPermissionContext(),
+                  getPermissionContext(toolUseContext),
                   permissionUpdates,
                 )
                 // Preserve the leader's mode to prevent workers'
@@ -1080,7 +1081,7 @@ export async function runInProcessTeammate(
         tokenCount >
         getAutoCompactThresholdForModel(
           toolUseContext.options.mainLoopModel,
-          toolUseContext.getAutoCompactWindow(),
+          toolUseContext.options.autoCompactWindow,
         )
       ) {
         logForDebugging(

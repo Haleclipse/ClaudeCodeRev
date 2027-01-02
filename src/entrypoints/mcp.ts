@@ -19,7 +19,6 @@ import {
 import { getTools } from '../tools.js'
 import { createAbortController } from '../utils/abortController.js'
 import { NOOP_AGENT_LIFECYCLE } from '../utils/agentLifecycle.js'
-import { NOOP_SET_CLASSIFIER_APPROVALS } from '../utils/classifierApprovals.js'
 import { logForDebugging } from '../utils/debug.js'
 import { AbortError, ShellError } from '../utils/errors.js'
 import { createFileStateCacheWithSizeLimit } from '../utils/fileStateCache.js'
@@ -125,20 +124,11 @@ export function createMCPServer(debug: boolean, verbose: boolean): Server {
         },
         getAppState: () => getDefaultAppState(),
         setAppState: () => {},
-        getToolPermissionContext: () =>
-          getDefaultAppState().toolPermissionContext,
-        getEffortValue: () => undefined,
-        getAutoCompactWindow: () => undefined,
-        getFastMode: () => false,
-        getCacheBreakerPhrase: () => undefined,
         getMcp: () => getDefaultAppState().mcp,
         getWebBrowser: () => getDefaultAppState().webBrowser,
-        getComputerUseMcpState: () => getDefaultAppState().computerUseMcpState,
-        applyFlagSettings: () => {},
         setToolPermissionContext: () => {},
         taskRegistry: NOOP_TASK_REGISTRY,
         sessionHooksRegistry: NOOP_SESSION_HOOKS_REGISTRY,
-        setClassifierApprovals: NOOP_SET_CLASSIFIER_APPROVALS,
         getReplContexts: () => ({}),
         setReplContext: () => {},
         setWebBrowserSlice: () => {},

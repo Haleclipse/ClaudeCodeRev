@@ -20,6 +20,7 @@ import {
   shortRequestId,
   truncateForPreview,
 } from '../../../services/mcp/channelPermissions.js'
+import { getPermissionContext } from '../../../utils/contextLayers.js'
 import { clearClassifierChecking } from '../../../utils/classifierApprovals.js'
 import { logForDebugging } from '../../../utils/debug.js'
 import { errorMessage } from '../../../utils/errors.js'
@@ -82,7 +83,7 @@ function handleInteractivePermission(
     onReprompt,
   } = params
 
-  const { setClassifierApprovals } = ctx.toolUseContext
+  const { setClassifierApprovals } = ctx
   let bridgeRequestId = bridgeCallbacks ? randomUUID() : undefined
   // Hoisted so the local, hook and channel settle paths (not only abort) can
   // drop the bridge response subscription.
@@ -292,7 +293,7 @@ function handleInteractivePermission(
     void (async () => {
       if (isResolved()) return
       const hookDecision = await ctx.runHooks(
-        ctx.toolUseContext.getToolPermissionContext().mode,
+        getPermissionContext(ctx.toolUseContext).mode,
         result.suggestions,
         result.updatedInput,
         permissionPromptStartTimeMs,

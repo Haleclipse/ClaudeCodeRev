@@ -13,6 +13,7 @@ import { isMainSessionTask } from '../../tasks/LocalMainSessionTask.js'
 import { toAgentId } from '../../types/ids.js'
 import { generateRequestId } from '../../utils/agentId.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { truncate } from '../../utils/format.js'
@@ -371,7 +372,7 @@ async function handlePlanApproval(
     )
   }
 
-  const leaderMode = context.getToolPermissionContext().mode
+  const leaderMode = getPermissionContext(context).mode
   const modeToInherit = leaderMode === 'plan' ? 'default' : leaderMode
 
   const approvalResponse = {

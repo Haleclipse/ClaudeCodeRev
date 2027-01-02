@@ -21,6 +21,7 @@ import {
   summarizeForReactiveCompact,
 } from '../../services/compact/reactiveCompact.js'
 import { roughTokenCountEstimationForMessages } from '../../services/tokenEstimation.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { LocalCommandCall } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
@@ -281,7 +282,7 @@ async function getCacheSharingParams(
     context.options.tools,
     context.options.mainLoopModel,
     Array.from(
-      context.getToolPermissionContext().additionalWorkingDirectories.keys(),
+      getPermissionContext(context).additionalWorkingDirectories.keys(),
     ),
   )
   const systemPrompt = buildEffectiveSystemPrompt({

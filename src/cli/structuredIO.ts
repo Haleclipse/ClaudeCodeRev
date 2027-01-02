@@ -67,6 +67,7 @@ import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
 import type { CommandLifecycleListener } from '../utils/commandLifecycle.js'
 import { formatToolDisplayName } from '../bridge/bridgePermissionCallbacks.js'
+import { getPermissionContext } from '../utils/contextLayers.js'
 import { normalizeControlMessageKeys } from '../utils/controlMessageCompat.js'
 import { executePermissionRequestHooks } from '../utils/hooks.js'
 import {
@@ -1114,7 +1115,7 @@ async function executePermissionRequestHooksForSDK(
   toolUseContext: ToolUseContext,
   suggestions: PermissionUpdate[] | undefined,
 ): Promise<PermissionDecision | undefined> {
-  const permissionMode = toolUseContext.getToolPermissionContext().mode
+  const permissionMode = getPermissionContext(toolUseContext).mode
 
   // Iterate directly over the generator instead of using `all`
   const hookGenerator = executePermissionRequestHooks(

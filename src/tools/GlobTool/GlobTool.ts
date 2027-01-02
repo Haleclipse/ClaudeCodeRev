@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 import type { ValidationResult } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { getCwd } from '../../utils/cwd.js'
 import { isENOENT } from '../../utils/errors.js'
 import {
@@ -136,7 +137,7 @@ export const GlobTool = buildTool({
     return checkReadPermissionForTool(
       GlobTool,
       input,
-      context.getToolPermissionContext(),
+      getPermissionContext(context),
     )
   },
   async prompt({ model }) {
@@ -150,7 +151,8 @@ export const GlobTool = buildTool({
   extractSearchText({ filenames }) {
     return filenames.join('\n')
   },
-  async call(input, { abortController, getToolPermissionContext, globLimits }) {
+  async call(input, context) {
+    const { abortController, globLimits } = context
     const start = Date.now()
     const limit = globLimits?.maxResults ?? 100
     const { files, truncated } = await glob(
@@ -158,7 +160,7 @@ export const GlobTool = buildTool({
       GlobTool.getPath(input),
       { limit, offset: 0 },
       abortController.signal,
-      getToolPermissionContext(),
+      getPermissionContext(context),
     )
     // Relativize paths under cwd to save tokens (same as GrepTool)
     const filenames = files.map(toRelativePath)

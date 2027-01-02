@@ -456,6 +456,7 @@ import {
   incrementPromptCount,
 } from '../utils/commitAttribution.js'
 import '../utils/attributionHooks.js'
+import { getPermissionContext } from '../utils/contextLayers.js'
 import {
   computeStandaloneAgentContext,
   restoreAgentFromSession,
@@ -667,7 +668,6 @@ import { createAgentLifecycle } from '../utils/agentLifecycle.js'
 import { createTeammateColors } from '../utils/swarm/teammateColors.js'
 import { createTaskRegistry } from '../utils/task/framework.js'
 import { createSessionHooksRegistry } from '../utils/hooks/sessionHooks.js'
-import { createClassifierApprovalsSetter } from '../utils/classifierApprovals.js'
 import { makeSetWebBrowserSlice } from '../state/webBrowserState.js'
 import { createReplContextSetter } from '../state/replContexts.js'
 import { logTerminalProbe } from '../utils/terminalProbe.js'
@@ -3668,18 +3668,14 @@ export function REPL({
           // The query loop picks up MCP servers that connect during the turn
           refreshMcpClients: () =>
             mergeClients(initialMcpClients, store.getState().mcp.clients),
+          autoCompactWindow: s.autoCompactWindow,
+          fastMode: s.fastMode,
+          cacheBreakerPhrase: s.cacheBreakerPhrase,
         },
         getAppState: () => store.getState(),
         setAppState,
-        getToolPermissionContext: () => store.getState().toolPermissionContext,
-        getEffortValue: () => store.getState().effortValue,
-        getAutoCompactWindow: () => store.getState().autoCompactWindow,
-        getFastMode: () => store.getState().fastMode,
-        getCacheBreakerPhrase: () => store.getState().cacheBreakerPhrase,
         getMcp: () => store.getState().mcp,
         getWebBrowser: () => store.getState().webBrowser,
-        getComputerUseMcpState: () => store.getState().computerUseMcpState,
-        applyFlagSettings: flags => applyFlagSettings(flags, setAppState),
         setToolPermissionContext: update =>
           setAppState(prev => {
             const next =
@@ -3702,7 +3698,6 @@ export function REPL({
         setReplContext: createReplContextSetter(setAppState),
         taskRegistry,
         sessionHooksRegistry: createSessionHooksRegistry(setAppState),
-        setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
         abortSpeculation: () => abortSpeculation(setAppState),
         agentLifecycle: createAgentLifecycle(setAppState),
         teammateColors,
@@ -3759,6 +3754,8 @@ export function REPL({
           if (event.type === 'conversation_reset') {
             setConversationId(event.newConversationId)
             resetTerminalTitle()
+          } else if (event.type === 'apply_flag_settings') {
+            applyFlagSettings(event.settings, setAppState)
           }
         },
         addResponseLength,
@@ -3846,7 +3843,7 @@ export function REPL({
             ),
           ),
           getUserContext(),
-          getSystemContext(toolUseContext.getCacheBreakerPhrase()),
+          getSystemContext(toolUseContext.options.cacheBreakerPhrase),
         ])
 
       const systemPrompt = buildEffectiveSystemPrompt({
@@ -4204,10 +4201,13 @@ export function REPL({
         toolUseContext.options
 
       // Scope the skill's effort override to this turn's context only —
-      // overriding getEffortValue keeps it out of the global store so
+      // a permission layer keeps it out of the global store so
       // background agents and UI subscribers (Spinner, LogoV2) never see it.
       if (effort !== undefined) {
-        toolUseContext.getEffortValue = () => effort
+        toolUseContext.permissionLayers = [
+          ...(toolUseContext.permissionLayers ?? []),
+          { kind: 'effort', effort },
+        ]
       }
 
       queryCheckpoint('query_context_loading_start')
@@ -4230,7 +4230,7 @@ export function REPL({
             ? checkAndDisableAutoModeIfNeeded(
                 freshToolPermissionContext,
                 setAppState,
-                toolUseContext.getFastMode(),
+                toolUseContext.options.fastMode,
               )
             : undefined,
           getSystemPrompt(
@@ -4241,7 +4241,7 @@ export function REPL({
             ),
           ),
           getUserContext(),
-          getSystemContext(toolUseContext.getCacheBreakerPhrase()),
+          getSystemContext(toolUseContext.options.cacheBreakerPhrase),
         ])
       const userContext = {
         ...baseUserContext,
@@ -7466,7 +7466,7 @@ export function REPL({
 
                         const appState = context.getAppState()
                         const toolPermissionContext =
-                          context.getToolPermissionContext()
+                          getPermissionContext(context)
                         const defaultSysPrompt = await getSystemPrompt(
                           context.options.tools,
                           getRuntimeMainLoopModel({

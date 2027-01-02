@@ -33,6 +33,7 @@ import { createAbortController } from '../../utils/abortController.js'
 import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
 // Side-effect import; no visible usage.
 import '../../utils/config.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { addCronTask, listAllCronTasks } from '../../utils/cronTasks.js'
 import { getCwd } from '../../utils/cwd.js'
 import { errorMessage } from '../../utils/errors.js'
@@ -562,7 +563,7 @@ function startAutofixPrTeammate(
     abortController,
     awaitingPlanApproval: false,
     permissionMode: teammatePermissionMode(
-      context.getToolPermissionContext().mode,
+      getPermissionContext(context).mode,
       false,
     ),
     isIdle: false,

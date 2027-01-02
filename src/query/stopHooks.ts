@@ -80,6 +80,7 @@ import { getQuerySourceCategory } from '../services/analytics/querySourceCategor
 import { executeAutoDream } from '../services/autoDream/autoDream.js'
 import { executePromptSuggestion } from '../services/PromptSuggestion/promptSuggestion.js'
 import { isBgSession } from '../utils/concurrentSessions.js'
+import { getPermissionContext } from '../utils/contextLayers.js'
 import {
   isBareMode,
   isEnvDefinedFalsy,
@@ -135,7 +136,7 @@ export async function* handleStopHooksForYield(
   const hookStartTime = Date.now()
   try {
     const generator = executeStopHooks(
-      toolUseContext.getToolPermissionContext().mode,
+      getPermissionContext(toolUseContext).mode,
       toolUseContext.abortController.signal,
       undefined,
       stopHookActive,
@@ -470,7 +471,7 @@ export async function* handleStopHooks(
     if (briefReminder) blockingErrors.push(briefReminder)
     if (followUpReminder) blockingErrors.push(followUpReminder)
     const appState = toolUseContext.getAppState()
-    const permissionMode = toolUseContext.getToolPermissionContext().mode
+    const permissionMode = getPermissionContext(toolUseContext).mode
     const activeGoal = appState.activeGoal
     if (activeGoal) {
       const tasks = toolUseContext.taskRegistry.all()

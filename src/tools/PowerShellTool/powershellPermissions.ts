@@ -9,6 +9,7 @@ import type {
   PermissionDecisionReason,
   PermissionResult,
 } from '../../types/permissions.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { getCwd } from '../../utils/cwd.js'
 import { isCurrentDirectoryBareGitRepo } from '../../utils/git.js'
 import type { PermissionRule } from '../../utils/permissions/PermissionRule.js'
@@ -645,7 +646,7 @@ export async function powershellToolHasPermission(
   input: PowerShellInput,
   context: ToolUseContext,
 ): Promise<PermissionResult> {
-  const toolPermissionContext = context.getToolPermissionContext()
+  const toolPermissionContext = getPermissionContext(context)
   const command = input.command.trim()
 
   // Empty command check

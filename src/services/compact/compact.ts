@@ -48,6 +48,7 @@ import {
   analyzeContext,
   tokenStatsToStatsigMetrics,
 } from '../../utils/contextAnalysis.js'
+import { getPermissionContext, getEffortValue } from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getSupportedEffortLevel } from '../../utils/effort.js'
 import { errorMessage, hasExactErrorMessage } from '../../utils/errors.js'
@@ -566,7 +567,7 @@ export async function compactConversation(
 
     const appState = context.getAppState()
     void logPermissionContextForAnts(
-      context.getToolPermissionContext(),
+      getPermissionContext(context),
       'summary',
     )
 
@@ -841,7 +842,7 @@ export async function compactConversation(
       ) ?? 'unknown'
     const effortLevel = getSupportedEffortLevel(
       context.options.mainLoopModel,
-      context.getEffortValue(),
+      getEffortValue(context),
     )
 
     logEvent('tengu_compact', {
@@ -1235,7 +1236,7 @@ export async function partialCompactConversation(
     const compactionUsage = getTokenUsage(summaryResponse)
     const effortLevel = getSupportedEffortLevel(
       context.options.mainLoopModel,
-      context.getEffortValue(),
+      getEffortValue(context),
     )
 
     logEvent('tengu_partial_compact', {
@@ -1652,7 +1653,7 @@ async function streamCompactSummary({
         querySource: 'compact',
         agents: context.options.agentDefinitions.activeAgents,
         mcpTools: [],
-        effortValue: context.getEffortValue(),
+        effortValue: getEffortValue(context),
         enablePromptCaching: false,
         promptTooLongIsHandled: true,
       },
@@ -1860,7 +1861,7 @@ export function createSkillAttachmentIfNeeded(
 export async function createPlanModeAttachmentIfNeeded(
   context: ToolUseContext,
 ): Promise<AttachmentMessage | null> {
-  if (context.getToolPermissionContext().mode !== 'plan') {
+  if (getPermissionContext(context).mode !== 'plan') {
     return null
   }
 

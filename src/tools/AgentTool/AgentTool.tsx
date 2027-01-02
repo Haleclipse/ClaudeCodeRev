@@ -148,6 +148,7 @@ import {
   userFacingName,
   userFacingNameBackgroundColor,
 } from './UI.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 
 // Progress display constants (for showing background hint)
 const PROGRESS_THRESHOLD_MS = 2000 // Show background hint after 2 seconds
@@ -424,7 +425,7 @@ export const AgentTool = buildTool({
 
     // Get app state for permission mode and agent filtering
     const appState = toolUseContext.getAppState()
-    const toolPermissionContext = toolUseContext.getToolPermissionContext()
+    const toolPermissionContext = getPermissionContext(toolUseContext)
     const permissionMode = toolPermissionContext.mode
     const { taskRegistry } = toolUseContext
 
@@ -1444,7 +1445,7 @@ export const AgentTool = buildTool({
                           agentMessages,
                           tools: toolUseContext.options.tools,
                           toolPermissionContext:
-                            toolUseContext.getToolPermissionContext(),
+                            getPermissionContext(toolUseContext),
                           abortSignal: task.abortController!.signal,
                           subagentType: selectedAgent.agentType,
                           totalToolUseCount: agentResult.totalToolUseCount,
@@ -1801,7 +1802,7 @@ export const AgentTool = buildTool({
             const handoffWarning = await classifyHandoffIfNeeded({
               agentMessages,
               tools: toolUseContext.options.tools,
-              toolPermissionContext: toolUseContext.getToolPermissionContext(),
+              toolPermissionContext: getPermissionContext(toolUseContext),
               abortSignal: toolUseContext.abortController.signal,
               subagentType: selectedAgent.agentType,
               totalToolUseCount: agentResult.totalToolUseCount,
@@ -1853,7 +1854,7 @@ export const AgentTool = buildTool({
     // Note: "external" === 'ant' guard enables dead code elimination for external builds
     if (
       "external" === 'ant' &&
-      context.getToolPermissionContext().mode === 'auto'
+      getPermissionContext(context).mode === 'auto'
     ) {
       return {
         behavior: 'passthrough',

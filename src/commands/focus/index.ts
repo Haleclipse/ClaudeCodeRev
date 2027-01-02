@@ -30,7 +30,10 @@ const focus = {
             context.getAppState().briefTranscript ||
             getGlobalConfig().briefTranscript
           ) {
-            context.applyFlagSettings({ briefTranscript: false })
+            context.onQueryEvent?.({
+              type: 'apply_flag_settings',
+              settings: { briefTranscript: false },
+            })
             if (getGlobalConfig().briefTranscript) {
               saveGlobalConfig(prev => ({ ...prev, briefTranscript: false }))
             }
@@ -46,7 +49,10 @@ const focus = {
         }
 
         const enabled = !context.getAppState().briefTranscript
-        context.applyFlagSettings({ briefTranscript: enabled })
+        context.onQueryEvent?.({
+          type: 'apply_flag_settings',
+          settings: { briefTranscript: enabled },
+        })
         if (getGlobalConfig().briefTranscript !== enabled) {
           saveGlobalConfig(prev => ({ ...prev, briefTranscript: enabled }))
         }

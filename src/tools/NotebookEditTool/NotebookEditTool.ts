@@ -9,6 +9,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef, type ToolUseContext } from '../../Tool.js'
 import type { NotebookCell, NotebookContent } from '../../types/notebook.js'
 import { checkBgIsolation } from '../../utils/bgIsolationGuard.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { isENOENT } from '../../utils/errors.js'
 import {
   getFileModificationTime,
@@ -146,7 +147,7 @@ export const NotebookEditTool = buildTool({
     return checkWritePermissionForTool(
       NotebookEditTool,
       input,
-      context.getToolPermissionContext(),
+      getPermissionContext(context),
     )
   },
   mapToolResultToToolResultBlockParam(

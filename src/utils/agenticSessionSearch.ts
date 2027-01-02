@@ -9,7 +9,6 @@ import type { LogOption } from '../types/logs.js'
 import type { Message } from '../types/message.js'
 import { NOOP_AGENT_LIFECYCLE } from './agentLifecycle.js'
 import { uniq } from './array.js'
-import { NOOP_SET_CLASSIFIER_APPROVALS } from './classifierApprovals.js'
 import { logForDebugging } from './debug.js'
 import {
   createFileStateCacheWithSizeLimit,
@@ -90,6 +89,9 @@ function createSearchToolUseContext(
       mcpResources: {},
       isNonInteractiveSession: true,
       agentDefinitions: { activeAgents: [], allAgents: [] },
+      autoCompactWindow: appState.autoCompactWindow,
+      fastMode: appState.fastMode,
+      cacheBreakerPhrase: appState.cacheBreakerPhrase,
     },
     abortController,
     readFileState: createFileStateCacheWithSizeLimit(
@@ -97,19 +99,11 @@ function createSearchToolUseContext(
     ),
     getAppState: () => appState,
     setAppState: () => {},
-    getToolPermissionContext: () => appState.toolPermissionContext,
-    getEffortValue: () => appState.effortValue,
-    getAutoCompactWindow: () => appState.autoCompactWindow,
-    getFastMode: () => appState.fastMode,
-    getCacheBreakerPhrase: () => appState.cacheBreakerPhrase,
     getMcp: () => appState.mcp,
     getWebBrowser: () => appState.webBrowser,
-    getComputerUseMcpState: () => appState.computerUseMcpState,
-    applyFlagSettings: () => {},
     setToolPermissionContext: () => {},
     taskRegistry: NOOP_TASK_REGISTRY,
     sessionHooksRegistry: NOOP_SESSION_HOOKS_REGISTRY,
-    setClassifierApprovals: NOOP_SET_CLASSIFIER_APPROVALS,
     getReplContexts: () => ({}),
     setReplContext: () => {},
     setWebBrowserSlice: () => {},

@@ -75,6 +75,10 @@ import type {
 } from '../../types/message.js'
 import { count } from '../../utils/array.js'
 import { createAttachmentMessage } from '../../utils/attachments.js'
+import {
+  getPermissionContext,
+  type PermissionLayer,
+} from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
   AbortError,
@@ -372,9 +376,9 @@ export function isToolEvent(update: object): update is ToolEvent {
 
 export type MessageUpdateLazy<M extends Message = Message> = {
   message: M
-  contextModifier?: {
+  contextLayers?: {
     toolUseID: string
-    modifyContext: (context: ToolUseContext) => ToolUseContext
+    layers: PermissionLayer[]
   }
 }
 
@@ -939,7 +943,7 @@ async function checkPermissionsAndCallTool(
   ) {
     startSpeculativeClassifierCheck(
       (parsedInput.data as BashToolInput).command,
-      toolUseContext.getToolPermissionContext(),
+      getPermissionContext(toolUseContext),
       toolUseContext.abortController.signal,
       toolUseContext.options.isNonInteractiveSession,
     )
@@ -1078,7 +1082,7 @@ async function checkPermissionsAndCallTool(
             toolInput: processedInput,
             hookName: result.hookName,
             hookEvent: 'PreToolUse',
-            permissionMode: toolUseContext.getToolPermissionContext().mode,
+            permissionMode: getPermissionContext(toolUseContext).mode,
           }),
         })
         return resultingMessages
@@ -1178,7 +1182,7 @@ async function checkPermissionsAndCallTool(
 
   // Check whether we have permission to use the tool,
   // and ask the user for permission if we don't
-  const permissionMode = toolUseContext.getToolPermissionContext().mode
+  const permissionMode = getPermissionContext(toolUseContext).mode
   const permissionStart = Date.now()
 
   const resolved = await resolveHookPermissionDecision(
@@ -1750,7 +1754,7 @@ async function checkPermissionsAndCallTool(
     // Run PostToolUse hooks
     let toolOutput = result.data
     const hookResults = []
-    const toolContextModifier = result.contextModifier
+    const toolContextLayers = result.contextLayers
     const mcpMeta = result.mcpMeta
 
     async function addToolResult(
@@ -1818,12 +1822,13 @@ async function checkPermissionsAndCallTool(
           mcpMeta: toolUseContext.agentId ? undefined : mcpMeta,
           sourceToolAssistantUUID: assistantMessage.uuid,
         }),
-        contextModifier: toolContextModifier
-          ? {
-              toolUseID: toolUseID,
-              modifyContext: toolContextModifier,
-            }
-          : undefined,
+        contextLayers:
+          toolContextLayers && toolContextLayers.length > 0
+            ? {
+                toolUseID: toolUseID,
+                layers: toolContextLayers,
+              }
+            : undefined,
       })
     }
 

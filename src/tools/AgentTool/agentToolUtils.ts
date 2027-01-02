@@ -45,6 +45,7 @@ import {
 import { asAgentId } from '../../types/ids.js'
 import type { Message as MessageType } from '../../types/message.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { countEditLines, EDIT_TOOL_NAMES } from '../../utils/editDiffStats.js'
 import { hasEmbeddedSearchTools } from '../../utils/embeddedTools.js'
@@ -982,7 +983,7 @@ export async function runAsyncAgentLifecycle({
       const handoffWarning = await classifyHandoffIfNeeded({
         agentMessages,
         tools: toolUseContext.options.tools,
-        toolPermissionContext: toolUseContext.getToolPermissionContext(),
+        toolPermissionContext: getPermissionContext(toolUseContext),
         abortSignal: abortController.signal,
         subagentType: metadata.agentType,
         totalToolUseCount: agentResult.totalToolUseCount,

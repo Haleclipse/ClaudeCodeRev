@@ -19,6 +19,7 @@ import {
 } from '../../Tool.js'
 import { formatAgentId, generateRequestId } from '../../utils/agentId.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
   findInProcessTeammateTaskId,
@@ -185,7 +186,8 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // For non-teammates, require user confirmation to exit plan mode
     return true
   },
-  async validateInput(_input, { getToolPermissionContext, options }) {
+  async validateInput(_input, context) {
+    const { options } = context
     // Teammate AppState may show leader's mode (runAgent.ts skips override in
     // acceptEdits/bypassPermissions/auto); isPlanModeRequired() is the real source
     if (isTeammate()) {
@@ -194,7 +196,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // The deferred-tool list announces this tool regardless of mode, so the
     // model can call it after plan approval (fresh delta on compact/clear).
     // Reject before checkPermissions to avoid showing the approval dialog.
-    const mode = getToolPermissionContext().mode
+    const mode = getPermissionContext(context).mode
     if (mode !== 'plan') {
       logEvent('tengu_exit_plan_mode_called_outside_plan', {
         model:
@@ -337,7 +339,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     let gateFallbackNotification: string | null = null
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       const prePlanRaw =
-        context.getToolPermissionContext().prePlanMode ?? 'default'
+        getPermissionContext(context).prePlanMode ?? 'default'
       if (
         prePlanRaw === 'auto' &&
         !(permissionSetupModule?.isAutoModeGateEnabled() ?? false)
@@ -369,7 +371,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
       })
     }
 
-    const currentPermissionContext = context.getToolPermissionContext()
+    const currentPermissionContext = getPermissionContext(context)
     if (currentPermissionContext.mode === 'plan') {
       setHasExitedPlanMode(true)
       setNeedsPlanModeExitAttachment(true)

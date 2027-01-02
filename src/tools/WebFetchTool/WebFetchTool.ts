@@ -5,6 +5,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import type { PermissionUpdate } from '../../types/permissions.js'
 import { formatFileSize } from '../../utils/format.js'
 import { lazySchema } from '../../utils/lazySchema.js'
@@ -122,7 +123,7 @@ export const WebFetchTool = buildTool({
     return input.prompt ? `${input.url}: ${input.prompt}` : input.url
   },
   async checkPermissions(input, context): Promise<PermissionDecision> {
-    const permissionContext = context.getToolPermissionContext()
+    const permissionContext = getPermissionContext(context)
 
     // Check if the hostname is in the preapproved list
     try {

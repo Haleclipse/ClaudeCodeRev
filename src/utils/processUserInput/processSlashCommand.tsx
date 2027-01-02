@@ -57,6 +57,7 @@ import {
   createAttachmentMessage,
   getAttachmentMessages,
 } from '../attachments.js'
+import { getPermissionContext, getEffortValue } from '../contextLayers.js'
 import { logForDebugging } from '../debug.js'
 import { getSupportedEffortLevel } from '../effort.js'
 import { isEnvTruthy } from '../envUtils.js'
@@ -159,11 +160,16 @@ async function executeForkedSlashCommand(
   const {
     skillContent,
     modifiedGetAppState,
-    modifiedGetToolPermissionContext,
+    contextLayers,
     baseAgent,
     promptMessages,
   } = await prepareForkedCommandContext(command, args, context)
   promptMessages.push(...hookMessages)
+  // The command's allowed tools are a layer over the parent's
+  const forkedLayers =
+    contextLayers.length > 0
+      ? [...(context.permissionLayers ?? []), ...contextLayers]
+      : context.permissionLayers
 
   // Merge skill's effort into the agent definition so runAgent applies it
   const agentDefinition =
@@ -244,7 +250,7 @@ async function executeForkedSlashCommand(
         toolUseContext: {
           ...context,
           getAppState: modifiedGetAppState,
-          getToolPermissionContext: modifiedGetToolPermissionContext,
+          permissionLayers: forkedLayers,
           abortController: bgAbortController,
         },
         canUseTool,
@@ -339,7 +345,7 @@ async function executeForkedSlashCommand(
       toolUseContext: {
         ...context,
         getAppState: modifiedGetAppState,
-        getToolPermissionContext: modifiedGetToolPermissionContext,
+        permissionLayers: forkedLayers,
       },
       canUseTool,
       isAsync: false,
@@ -580,7 +586,7 @@ export async function processSlashCommand(
     setPromptId(promptId)
     const effortLevel = getSupportedEffortLevel(
       context.options.mainLoopModel,
-      context.getEffortValue(),
+      getEffortValue(context),
     )
     logEvent('tengu_input_prompt', {
       ...(effortLevel && {
@@ -1336,7 +1342,7 @@ export async function runUserPromptExpansionHook(
     args,
     command.source,
     prompt,
-    context.getToolPermissionContext().mode,
+    getPermissionContext(context).mode,
     context,
   )) {
     if ((result.message as Message | undefined)?.type === 'progress') {

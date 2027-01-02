@@ -12,6 +12,7 @@ import {
   getAgentContext,
   runWithAgentContext,
 } from '../../utils/agentContext.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { createUserMessage } from '../../utils/messages.js'
 import { getAgentModel } from '../../utils/model/agent.js'
 import { getQuerySourceForAgent } from '../../utils/promptCategory.js'
@@ -84,7 +85,7 @@ export async function spawnForkFromDirective(
       FORK_AGENT.model,
       toolUseContext.options.mainLoopModel,
       undefined,
-      toolUseContext.getToolPermissionContext().mode,
+      getPermissionContext(toolUseContext).mode,
     ),
     isBuiltInAgent: true,
     startTime,
@@ -165,9 +166,9 @@ async function buildForkSystemPrompt(
       )
     : undefined
   const additionalWorkingDirectories = Array.from(
-    toolUseContext
-      .getToolPermissionContext()
-      .additionalWorkingDirectories.keys(),
+    getPermissionContext(
+      toolUseContext,
+    ).additionalWorkingDirectories.keys(),
   )
   const defaultSystemPrompt = await getSystemPrompt(
     toolUseContext.options.tools,

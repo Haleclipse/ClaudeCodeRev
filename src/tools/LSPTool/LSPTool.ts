@@ -20,6 +20,7 @@ import {
 } from '../../services/lsp/manager.js'
 import type { ValidationResult } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { uniq } from '../../utils/array.js'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -210,7 +211,7 @@ export const LSPTool = buildTool({
     return checkReadPermissionForTool(
       LSPTool,
       input,
-      context.getToolPermissionContext(),
+      getPermissionContext(context),
     )
   },
   async prompt() {

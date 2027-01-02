@@ -23,6 +23,7 @@ import { semanticBoolean } from '../../utils/semanticBoolean.js'
 import { semanticNumber } from '../../utils/semanticNumber.js'
 import { plural } from '../../utils/stringUtils.js'
 import { GREP_TOOL_NAME, getDescription } from './prompt.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import {
   getToolUseSummary,
   renderToolResultMessage,
@@ -237,7 +238,7 @@ export const GrepTool = buildTool({
     return checkReadPermissionForTool(
       GrepTool,
       input,
-      context.getToolPermissionContext(),
+      getPermissionContext(context),
     )
   },
   async prompt({ model }) {
@@ -327,8 +328,9 @@ export const GrepTool = buildTool({
       offset = 0,
       multiline = false,
     },
-    { abortController, getToolPermissionContext },
+    toolUseContext,
   ) {
+    const { abortController } = toolUseContext
     const absolutePath = path ? expandPath(path) : getCwd()
     const args = ['--hidden']
 
@@ -418,7 +420,7 @@ export const GrepTool = buildTool({
 
     // Add ignore patterns
     const ignorePatterns = normalizePatternsToPath(
-      getFileReadIgnorePatterns(getToolPermissionContext()),
+      getFileReadIgnorePatterns(getPermissionContext(toolUseContext)),
       getCwd(),
     )
     for (const ignorePattern of ignorePatterns) {

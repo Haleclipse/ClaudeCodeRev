@@ -30,6 +30,7 @@ import {
   parseArgumentNames,
   substituteArguments,
 } from '../utils/argumentSubstitution.js'
+import { getEffortValue } from '../utils/contextLayers.js'
 // Side-effect import; no visible usage.
 import '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -451,7 +452,7 @@ export function createSkillCommand({
         '${CLAUDE_EFFORT}',
         getDisplayedEffortLevel(
           model ?? toolUseContext.options.mainLoopModel,
-          effort ?? toolUseContext.getEffortValue(),
+          effort ?? getEffortValue(toolUseContext),
         ),
       )
 
@@ -469,16 +470,6 @@ export function createSkillCommand({
           finalContent,
           {
             ...toolUseContext,
-            getToolPermissionContext() {
-              const permissionContext = toolUseContext.getToolPermissionContext()
-              return {
-                ...permissionContext,
-                alwaysAllowRules: {
-                  ...permissionContext.alwaysAllowRules,
-                  command: allowedTools,
-                },
-              }
-            },
             getAppState() {
               const appState = toolUseContext.getAppState()
               return {

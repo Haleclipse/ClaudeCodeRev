@@ -18,6 +18,7 @@ import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { refreshGrowthBookAfterAuthChange } from '../../services/analytics/growthbook.js'
 import { refreshPolicyLimits } from '../../services/policyLimits/index.js'
 import { refreshRemoteManagedSettings } from '../../services/remoteManagedSettings/index.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { stripSignatureBlocks } from '../../utils/messages.js'
 import {
@@ -67,13 +68,13 @@ export async function runPostLoginHooks(
   resetBypassPermissionsCheck()
   const appState = context.getAppState()
   void checkAndDisableBypassPermissionsIfNeeded(
-    context.getToolPermissionContext(),
+    getPermissionContext(context),
     context.setToolPermissionContext,
   )
   if (feature('TRANSCRIPT_CLASSIFIER')) {
     resetAutoModeGateCheck()
     void checkAndDisableAutoModeIfNeeded(
-      context.getToolPermissionContext(),
+      getPermissionContext(context),
       context.setAppState,
       appState.fastMode,
     )

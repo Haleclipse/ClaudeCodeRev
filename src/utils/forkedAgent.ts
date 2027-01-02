@@ -28,6 +28,7 @@ import type { AgentId } from '../types/ids.js'
 import type { Message } from '../types/message.js'
 import { createChildAbortController } from './abortController.js'
 import { uniq } from './array.js'
+import type { PermissionLayer } from './contextLayers.js'
 import { logForDebugging } from './debug.js'
 import { cloneFileStateCache } from './fileStateCache.js'
 import type { REPLHookContext } from './hooks/postSamplingHooks.js'
@@ -196,8 +197,8 @@ export type PreparedForkedContext = {
   skillContent: string
   /** Modified getAppState with allowed tools */
   modifiedGetAppState: ToolUseContext['getAppState']
-  /** Modified getToolPermissionContext with allowed tools */
-  modifiedGetToolPermissionContext: ToolUseContext['getToolPermissionContext']
+  /** The allowed tools as permission layers, for the forked agent's context */
+  contextLayers: PermissionLayer[]
   /** The general-purpose agent to use */
   baseAgent: AgentDefinition
   /** Initial prompt messages */
@@ -227,14 +228,8 @@ export async function prepareForkedCommandContext(
     context.getAppState,
     allowedTools,
   )
-  const modifiedGetToolPermissionContext =
-    allowedTools.length === 0
-      ? context.getToolPermissionContext
-      : () =>
-          addAllowedToolsToPermissionContext(
-            context.getToolPermissionContext(),
-            allowedTools,
-          )
+  const contextLayers: PermissionLayer[] =
+    allowedTools.length === 0 ? [] : [{ kind: 'allowed_tools', allowedTools }]
 
   // Use command.agent if specified, otherwise 'general-purpose'
   const agentTypeName = command.agent ?? 'general-purpose'
@@ -254,7 +249,7 @@ export async function prepareForkedCommandContext(
   return {
     skillContent,
     modifiedGetAppState,
-    modifiedGetToolPermissionContext,
+    contextLayers,
     baseAgent,
     promptMessages,
   }
@@ -301,10 +296,8 @@ export type SubagentContextOverrides = {
   abortController?: AbortController
   /** Override the getAppState function */
   getAppState?: ToolUseContext['getAppState']
-  /** Override the getToolPermissionContext function */
-  getToolPermissionContext?: ToolUseContext['getToolPermissionContext']
-  /** Override the getEffortValue function */
-  getEffortValue?: ToolUseContext['getEffortValue']
+  /** Layers appended after the parent's permission layers */
+  permissionLayers?: ToolUseContext['permissionLayers']
 
   /**
    * Explicit opt-in to share parent's setAppState callback.
@@ -353,8 +346,9 @@ const SUBAGENT_WRITEBACK_STATE_KEYS = [
  * By default, ALL mutable state is isolated to prevent interference:
  * - readFileState: cloned from parent
  * - abortController: new controller linked to parent (parent abort propagates)
- * - getAppState / getToolPermissionContext: wrapped to set
- *   shouldAvoidPermissionPrompts
+ * - getAppState: wrapped to set shouldAvoidPermissionPrompts, and an
+ *   avoid_prompts permission layer is added, unless the abortController is
+ *   shared (the layer is also skipped when getAppState is overridden)
  * - Mutation callbacks: no-op; setAppState only writes the frameUrls and
  *   frameBannerHidden keys of an update back to the parent's state
  * - Fresh collections: nestedMemoryAttachmentTriggers, toolDecisions
@@ -399,7 +393,7 @@ export function createSubagentContext(
       ? parentContext.abortController
       : createChildAbortController(parentContext.abortController))
 
-  // Determine getAppState / getToolPermissionContext - wrap to set shouldAvoidPermissionPrompts unless sharing abortController
+  // Determine getAppState - wrap to set shouldAvoidPermissionPrompts unless sharing abortController
   // (if sharing abortController, it's an interactive agent that CAN show UI)
   const getAppState: ToolUseContext['getAppState'] = overrides?.getAppState
     ? overrides.getAppState
@@ -418,21 +412,17 @@ export function createSubagentContext(
             },
           }
         }
-  const getToolPermissionContext: ToolUseContext['getToolPermissionContext'] =
-    overrides?.getToolPermissionContext
-      ? overrides.getToolPermissionContext
-      : overrides?.shareAbortController
-        ? parentContext.getToolPermissionContext
-        : () => {
-            const permissionContext = parentContext.getToolPermissionContext()
-            if (permissionContext.shouldAvoidPermissionPrompts) {
-              return permissionContext
-            }
-            return {
-              ...permissionContext,
-              shouldAvoidPermissionPrompts: true,
-            }
-          }
+  // The avoid_prompts layer is added unless the abortController is shared or
+  // getAppState is overridden
+  const avoidPromptsLayers: PermissionLayer[] =
+    overrides?.shareAbortController || overrides?.getAppState
+      ? []
+      : [{ kind: 'avoid_prompts' }]
+  const permissionLayers = [
+    ...(parentContext.permissionLayers ?? []),
+    ...avoidPromptsLayers,
+    ...(overrides?.permissionLayers ?? []),
+  ]
 
   return {
     messageQueue: parentContext.messageQueue,
@@ -475,8 +465,7 @@ export function createSubagentContext(
 
     // AppState access
     getAppState,
-    getToolPermissionContext,
-    getEffortValue: overrides?.getEffortValue ?? parentContext.getEffortValue,
+    permissionLayers,
     setAppState: overrides?.shareSetAppState
       ? parentContext.setAppState
       : updater =>
@@ -496,15 +485,8 @@ export function createSubagentContext(
     setToolPermissionContext: overrides?.shareSetAppState
       ? parentContext.setToolPermissionContext
       : () => {},
-    applyFlagSettings: overrides?.shareSetAppState
-      ? parentContext.applyFlagSettings
-      : () => {},
-    getAutoCompactWindow: parentContext.getAutoCompactWindow,
-    getFastMode: parentContext.getFastMode,
-    getCacheBreakerPhrase: parentContext.getCacheBreakerPhrase,
     getMcp: parentContext.getMcp,
     getWebBrowser: parentContext.getWebBrowser,
-    getComputerUseMcpState: parentContext.getComputerUseMcpState,
     isolationLatch: overrides?.isolationLatch ?? parentContext.isolationLatch,
     // Registries and slice setters are the parent's, so they reach the root
     // store even when setAppState is isolated — otherwise async agents'
@@ -512,7 +494,6 @@ export function createSubagentContext(
     // zombie).
     taskRegistry: parentContext.taskRegistry,
     sessionHooksRegistry: parentContext.sessionHooksRegistry,
-    setClassifierApprovals: parentContext.setClassifierApprovals,
     getReplContexts: parentContext.getReplContexts,
     setReplContext: parentContext.setReplContext,
     setWebBrowserSlice: parentContext.setWebBrowserSlice,

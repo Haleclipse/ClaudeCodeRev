@@ -10,6 +10,7 @@ import { registerCleanup } from '../../../utils/cleanupRegistry.js'
 import { logForDebugging } from '../../../utils/debug.js'
 import { jsonStringify } from '../../../utils/slowOperations.js'
 import { writeToMailbox } from '../../../utils/teammateMailbox.js'
+import { getPermissionContext } from '../../contextLayers.js'
 import {
   buildInheritedCliFlags,
   buildInheritedEnvVars,
@@ -134,7 +135,7 @@ export class PaneBackendExecutor implements TeammateExecutor {
       // Build CLI flags to propagate to teammate
       let inheritedFlags = buildInheritedCliFlags({
         planModeRequired: config.planModeRequired,
-        permissionMode: this.context.getToolPermissionContext().mode,
+        permissionMode: getPermissionContext(this.context).mode,
       })
 
       // If teammate has a custom model, add --model flag (or replace inherited one)

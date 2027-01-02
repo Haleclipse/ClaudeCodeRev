@@ -14,6 +14,7 @@ import type { Message } from '../../types/message.js'
 import { createAttachmentMessage } from '../attachments.js'
 import { createCombinedAbortSignal } from '../combinedAbortSignal.js'
 import { has1mContext, MODEL_CONTEXT_WINDOW_DEFAULT } from '../context.js'
+import { getPermissionContext } from '../contextLayers.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
 import type { HookResult } from '../hooks.js'
@@ -107,7 +108,7 @@ Always include a "reason" field.`
         signal: combinedSignal,
         options: {
           async getToolPermissionContext() {
-            return toolUseContext.getToolPermissionContext()
+            return getPermissionContext(toolUseContext)
           },
           model: evaluatorModel,
           toolChoice: undefined,
@@ -157,12 +158,7 @@ Always include a "reason" field.`
       }
 
       // Extract text content from response
-      const content = extractTextContent(response.message.content)
-
-      // Update response length for spinner display
-      toolUseContext.addResponseLength(content.length)
-
-      const fullResponse = content.trim()
+      const fullResponse = extractTextContent(response.message.content).trim()
       logForDebugging(`Hooks: Model response: ${fullResponse}`)
 
       const json = safeParseJSON(stripCodeFence(fullResponse))

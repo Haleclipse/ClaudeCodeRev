@@ -16,6 +16,7 @@ import {
   isFileUnchangedStub,
 } from '../tools/FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME } from '../tools/FileWriteTool/prompt.js'
+import { getPermissionContext } from './contextLayers.js'
 import type { Message } from '../types/message.js'
 import type { OrphanedPermission } from '../types/textInputTypes.js'
 import type { HookDeferredToolAttachment } from './attachments.js'
@@ -273,7 +274,7 @@ export async function* resumeDeferredTool(
   processUserInputContext: ProcessUserInputContext,
 ): AsyncGenerator<SDKMessage, void, unknown> {
   const persistSession = !isSessionPersistenceDisabled()
-  const currentMode = processUserInputContext.getToolPermissionContext().mode
+  const currentMode = getPermissionContext(processUserInputContext).mode
   if (currentMode !== deferred.permissionMode) {
     logForDebugging(
       `Deferred tool resume: permissionMode mismatch (deferred under '${deferred.permissionMode}', resuming under '${currentMode}'). --resume does not restore permissionMode — pass --permission-mode ${deferred.permissionMode} to match.`,

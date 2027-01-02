@@ -12,6 +12,7 @@ import type {
 } from '../../Tool.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/AskUserQuestionTool/prompt.js'
 import { awaitClassifierAutoApproval } from '../../tools/BashTool/bashPermissions.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/ExitPlanModeTool/constants.js'
 import type { AssistantMessage } from '../../types/message.js'
@@ -21,7 +22,10 @@ import type {
   PermissionDecisionReason,
   PermissionDenyDecision,
 } from '../../types/permissions.js'
-import { setClassifierApproval } from '../../utils/classifierApprovals.js'
+import {
+  type SetClassifierApprovals,
+  setClassifierApproval,
+} from '../../utils/classifierApprovals.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { executePermissionRequestHooks } from '../../utils/hooks.js'
 import {
@@ -101,6 +105,7 @@ function createPermissionContext(
   assistantMessage: AssistantMessage,
   toolUseID: string,
   setToolPermissionContext: (context: ToolPermissionContext) => void,
+  setClassifierApprovals: SetClassifierApprovals,
 ) {
   const messageId = assistantMessage.message.id
   const ctx = {
@@ -110,6 +115,7 @@ function createPermissionContext(
     assistantMessage,
     messageId,
     toolUseID,
+    setClassifierApprovals,
     logDecision(
       args: PermissionDecisionArgs,
       opts?: {
@@ -141,7 +147,7 @@ function createPermissionContext(
       persistPermissionUpdates(updates)
       setToolPermissionContext(
         applyPermissionUpdates(
-          toolUseContext.getToolPermissionContext(),
+          getPermissionContext(toolUseContext),
           updates,
         ),
       )
@@ -199,7 +205,7 @@ function createPermissionContext(
               )?.[1]
               if (matchedRule) {
                 setClassifierApproval(
-                  toolUseContext.setClassifierApprovals,
+                  setClassifierApprovals,
                   toolUseID,
                   matchedRule,
                 )

@@ -25,6 +25,7 @@ import type { Message } from '../../types/message.js'
 import { createChildAbortController } from '../../utils/abortController.js'
 import { count } from '../../utils/array.js'
 import { getGlobalConfig } from '../../utils/config.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import {
@@ -540,7 +541,7 @@ export async function startSpeculation(
         // Check permission mode BEFORE allowing file edits
         if (isWriteTool) {
           const { mode, isBypassPermissionsModeAvailable } =
-            context.toolUseContext.getToolPermissionContext()
+            getPermissionContext(context.toolUseContext)
 
           const canAutoAcceptEdits =
             mode === 'acceptEdits' ||

@@ -13,6 +13,7 @@ import {
 } from '../../Tool.js'
 import { filterToolsByDenyRules } from '../../tools.js'
 import { createChildAbortController } from '../../utils/abortController.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { shortErrorStack } from '../../utils/errors.js'
 import { getGithubRepo } from '../../utils/git.js'
@@ -466,7 +467,7 @@ export const REPLTool = buildTool({
         ctx,
         mergeReplTools(
           toolUseContext.options.tools,
-          toolUseContext.getToolPermissionContext(),
+          getPermissionContext(toolUseContext),
         ),
         innerContext,
         canUseTool,
@@ -478,7 +479,7 @@ export const REPLTool = buildTool({
       existing?.console.clear()
       const tools = mergeReplTools(
         toolUseContext.options.tools,
-        toolUseContext.getToolPermissionContext(),
+        getPermissionContext(toolUseContext),
       )
       ctx = createReplContext(
         tools,

@@ -21,6 +21,7 @@ import {
   renderToolUseMessage,
   renderToolUseProgressMessage,
 } from './UI.js'
+import { getPermissionContext, getEffortValue } from '../../utils/contextLayers.js'
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -288,7 +289,7 @@ export const WebSearchTool = buildTool({
       tools: [],
       signal: context.abortController.signal,
       options: {
-        getToolPermissionContext: async () => context.getToolPermissionContext(),
+        getToolPermissionContext: async () => getPermissionContext(context),
         model: useHaiku ? getSmallFastModel() : context.options.mainLoopModel,
         toolChoice: useHaiku ? { type: 'tool', name: 'web_search' } : undefined,
         isNonInteractiveSession: context.options.isNonInteractiveSession,
@@ -299,7 +300,7 @@ export const WebSearchTool = buildTool({
         agents: context.options.agentDefinitions.activeAgents,
         mcpTools: [],
         agentId: context.agentId,
-        effortValue: context.getEffortValue(),
+        effortValue: getEffortValue(context),
       },
     })
 

@@ -10,6 +10,7 @@ import { MessageResponse } from '../../components/MessageResponse.js'
 import { AddWorkspaceDirectory } from '../../components/permissions/rules/AddWorkspaceDirectory.js'
 import { Box, Text } from '../../ink.js'
 import { addRespawnFlag } from '../../jobs/state.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import {
   applyPermissionUpdate,
@@ -58,7 +59,7 @@ export async function call(
   args?: string,
 ): Promise<React.ReactNode> {
   const directoryPath = (args ?? '').trim()
-  const toolPermissionContext = context.getToolPermissionContext()
+  const toolPermissionContext = getPermissionContext(context)
 
   // Helper to handle adding a directory (shared by both with-path and no-path cases)
   const handleAddDirectory = async (path: string, remember = false) => {

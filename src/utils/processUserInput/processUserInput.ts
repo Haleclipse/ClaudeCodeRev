@@ -35,6 +35,7 @@ import {
   createAttachmentMessage,
   getAttachmentMessages,
 } from '../attachments.js'
+import { getPermissionContext, getEffortValue } from '../contextLayers.js'
 import type { PastedContent } from '../config.js'
 import { type EffortValue, getSupportedEffortLevel } from '../effort.js'
 import { toArray } from '../generators.js'
@@ -173,7 +174,7 @@ export async function processUserInput({
     isAlreadyProcessing,
     querySource,
     canUseTool,
-    context.getToolPermissionContext().mode,
+    getPermissionContext(context).mode,
     skipSlashCommands,
     bridgeOrigin,
     isMeta,
@@ -194,7 +195,7 @@ export async function processUserInput({
 
   for await (const hookResult of executeUserPromptSubmitHooks(
     inputMessage,
-    context.getToolPermissionContext().mode,
+    getPermissionContext(context).mode,
     context,
   )) {
     // We only care about the result
@@ -642,7 +643,7 @@ async function processUserInputBase(
       isMeta,
       getSupportedEffortLevel(
         context.options.mainLoopModel,
-        context.getEffortValue(),
+        getEffortValue(context),
       ),
     ),
     imageMetadataTexts,

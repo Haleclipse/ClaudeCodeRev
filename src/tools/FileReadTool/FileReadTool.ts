@@ -29,6 +29,7 @@ import {
 } from '../../skills/loadSkillsDir.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from '../../utils/envUtils.js'
@@ -392,7 +393,7 @@ export const FileReadTool = buildTool({
     return checkReadPermissionForTool(
       FileReadTool,
       input,
-      context.getToolPermissionContext(),
+      getPermissionContext(context),
     )
   },
   renderToolUseMessage,
@@ -461,7 +462,7 @@ export const FileReadTool = buildTool({
 
     const denyRule = matchingRuleForInput(
       fullFilePath,
-      toolUseContext.getToolPermissionContext(),
+      getPermissionContext(toolUseContext),
       'read',
       'deny',
     )

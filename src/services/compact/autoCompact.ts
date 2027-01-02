@@ -451,7 +451,7 @@ export async function* autoCompactIfNeeded(
   }
 
   const model = toolUseContext.options.mainLoopModel
-  const autoCompactWindow = toolUseContext.getAutoCompactWindow()
+  const autoCompactWindow = toolUseContext.options.autoCompactWindow
   const shouldCompact = await shouldAutoCompact(
     messages,
     model,

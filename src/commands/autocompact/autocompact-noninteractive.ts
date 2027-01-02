@@ -90,7 +90,10 @@ export function applyAutoCompactWindow(
   const { window, source } = resolveAutoCompactWindow(model, effectiveSetting)
   const overridden = source === 'env' || effectiveSetting !== tokens
   const nextSetting = overridden ? effectiveSetting : tokens
-  context.applyFlagSettings({ autoCompactWindow: nextSetting ?? null })
+  context.onQueryEvent?.({
+    type: 'apply_flag_settings',
+    settings: { autoCompactWindow: nextSetting ?? null },
+  })
   logEvent('tengu_autocompact_command', {
     action: (requested === 'auto'
       ? 'auto'
@@ -119,7 +122,7 @@ export const call: LocalCommandCall = async (args, context) => {
       type: 'text',
       value: describeAutoCompactWindow(
         context.options.mainLoopModel,
-        context.getAutoCompactWindow(),
+        context.options.autoCompactWindow,
       ),
     }
   }

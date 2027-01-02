@@ -142,21 +142,6 @@ When done, return your result using the ${SYNTHETIC_OUTPUT_TOOL_NAME} tool with:
           isNonInteractiveSession: true,
           thinkingConfig: { type: 'disabled' as const },
         },
-        getToolPermissionContext: () => {
-          const permissionContext = toolUseContext.getToolPermissionContext()
-          return {
-            ...permissionContext,
-            mode: 'dontAsk' as const,
-            alwaysAllowRules: {
-              ...permissionContext.alwaysAllowRules,
-              // Add session rule to allow reading transcript file
-              session: [
-                ...(permissionContext.alwaysAllowRules.session ?? []),
-                `Read(/${transcriptPath})`,
-              ],
-            },
-          }
-        },
         getAppState() {
           const appState = toolUseContext.getAppState()
           // Add session rule to allow reading transcript file
@@ -199,7 +184,7 @@ When done, return your result using the ${SYNTHETIC_OUTPUT_TOOL_NAME} tool with:
         // Process stream events to update response length in the spinner
         handleMessageFromStream(message, {
           onMessage: () => {}, // we handle messages below
-          onUpdateLength: toolUseContext.addResponseLength,
+          onUpdateLength: () => {},
           onSetStreamMode: () => {},
           onStreamingToolUses: () => {}, // not needed for hooks
         })

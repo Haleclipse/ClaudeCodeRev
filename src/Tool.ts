@@ -86,7 +86,6 @@ import type { HookProgress } from './types/hooks.js'
 import type { AgentId } from './types/ids.js'
 import type { DeepImmutable } from './types/utils.js'
 import type { AgentLifecycle } from './utils/agentLifecycle.js'
-import type { ClassifierApprovalsState } from './utils/classifierApprovals.js'
 import type { AttributionOp } from './utils/commitAttribution.js'
 import type { FileHistoryOp, FileHistoryState } from './utils/fileHistory.js'
 import type { SessionHooksRegistry } from './utils/hooks/sessionHooks.js'
@@ -255,16 +254,8 @@ export type ToolUseContext = {
    * toolPermissionContext and effortValue.
    */
   permissionLayers?: PermissionLayer[]
-  getToolPermissionContext: () => ToolPermissionContext
-  getEffortValue: () => AppState['effortValue']
-  getAutoCompactWindow: () => AppState['autoCompactWindow']
-  getFastMode: () => AppState['fastMode']
-  getCacheBreakerPhrase: () => AppState['cacheBreakerPhrase']
   getMcp: () => AppState['mcp']
   getWebBrowser: () => AppState['webBrowser']
-  getComputerUseMcpState: () => AppState['computerUseMcpState']
-  /** Change session settings. No-op for subagents that don't share the app state. */
-  applyFlagSettings: (flags: FlagSettingsPatch) => void
   /** Update only toolPermissionContext; accepts a value or an updater. No-op for async subagents. */
   setToolPermissionContext: (
     update:
@@ -273,9 +264,6 @@ export type ToolUseContext = {
   ) => void
   taskRegistry: TaskRegistry
   sessionHooksRegistry: SessionHooksRegistry
-  setClassifierApprovals: (
-    f: (prev: ClassifierApprovalsState) => ClassifierApprovalsState,
-  ) => void
   getReplContexts: () => AppState['replContexts']
   setReplContext: (agentId: string, ctx: ReplContext | undefined) => void
   setWebBrowserSlice: (f: (prev: WebBrowserSlice) => WebBrowserSlice) => void
@@ -352,8 +340,8 @@ export type ToolUseContext = {
   getFileHistoryState: () => FileHistoryState | undefined
   applyFileHistoryOp: (op: FileHistoryOp) => void
   applyAttributionOp: (op: AttributionOp) => void
-  /** Consumer of the events that /clear yields */
-  onQueryEvent?: (event: ConversationResetEvent) => void
+  /** Consumer of the events that commands send to the host of the query stream */
+  onQueryEvent?: (event: ContextEvent) => void
   agentId?: AgentId // Only set for subagents; use getSessionId() for session ID. Hooks use this to distinguish subagent calls.
   agentType?: string // Subagent type name. For the main thread's --agent type, hooks fall back to getMainThreadAgentType().
   /** When true, canUseTool must always be called even when hooks auto-approve.
@@ -439,6 +427,15 @@ export type ToolStateEvent =
 /** The events, other than progress, of tools and the query loop. */
 export type ToolEvent = ToolNotification | ToolStateEvent
 
+/** A command asks the host to change session settings */
+export type ApplyFlagSettingsEvent = {
+  type: 'apply_flag_settings'
+  settings: FlagSettingsPatch
+}
+
+/** Events that commands send through ToolUseContext.onQueryEvent */
+export type ContextEvent = ConversationResetEvent | ApplyFlagSettingsEvent
+
 /**
  * Tool results that microcompaction cleared for a model request, yielded by the
  * query loop so that the host applies them to its messages
@@ -485,8 +482,7 @@ export type ToolResult<T> = {
     | SystemMessage
   )[]
   newTools?: Tools
-  // contextModifier is only honored for tools that aren't concurrency safe.
-  contextModifier?: (context: ToolUseContext) => ToolUseContext
+  // contextLayers is only honored for tools that aren't concurrency safe.
   /** Layers the tool adds to the context of the tool calls after it */
   contextLayers?: PermissionLayer[]
   /** MCP protocol metadata (structuredContent, _meta) to pass through to SDK consumers */

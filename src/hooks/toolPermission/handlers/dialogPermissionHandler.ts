@@ -54,6 +54,7 @@ import { ExitPlanModeV2Tool } from '../../../tools/ExitPlanModeTool/ExitPlanMode
 import { PowerShellTool } from '../../../tools/PowerShellTool/PowerShellTool.js'
 import { SkillTool } from '../../../tools/SkillTool/SkillTool.js'
 import { WebFetchTool } from '../../../tools/WebFetchTool/WebFetchTool.js'
+import { getPermissionContext } from '../../../utils/contextLayers.js'
 import { env } from '../../../utils/env.js'
 import { errorMessage } from '../../../utils/errors.js'
 import type {
@@ -342,7 +343,7 @@ function dispatchInteractivePermission(
       })
       return
     }
-    const toolPermissionContext = ctx.toolUseContext.getToolPermissionContext()
+    const toolPermissionContext = getPermissionContext(ctx.toolUseContext)
     handleDialogPermission(params, resolver, {
       dialog: bashPermissionDialog,
       buildDescriptor: ({ input, permissionResult }) =>
@@ -432,7 +433,7 @@ function handleDialogPermission<Payload>(
   function logShownOnce(): void {
     if (requestLogged) return
     requestLogged = true
-    const permissionMode = ctx.toolUseContext.getToolPermissionContext().mode
+    const permissionMode = getPermissionContext(ctx.toolUseContext).mode
     ctx.toolUseContext.applyAttributionOp({
       kind: 'incrementPermissionPrompt',
     })

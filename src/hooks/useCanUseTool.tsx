@@ -11,7 +11,9 @@ import {
   type AutoModeDenial,
   useAutoModeDenials,
 } from '../context/autoModeDenials.js'
+import { useNotifications } from '../context/notifications.js'
 import { Text, useClock } from '../ink.js'
+import { useSetAppState } from '../state/appStoreContext.js'
 import type {
   ToolPermissionContext,
   Tool as ToolType,
@@ -21,10 +23,12 @@ import {
   consumeSpeculativeClassifierCheck,
   peekSpeculativeClassifierCheck,
 } from '../tools/BashTool/bashPermissions.js'
+import { getPermissionContext } from '../utils/contextLayers.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
 import type { AssistantMessage } from '../types/message.js'
 import {
   clearClassifierChecking,
+  createClassifierApprovalsSetter,
   setClassifierApproval,
   setYoloClassifierApproval,
 } from '../utils/classifierApprovals.js'
@@ -32,7 +36,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { AbortError } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import type { PermissionDecision } from '../utils/permissions/PermissionResult.js'
-import { hasPermissionsToUseTool } from '../utils/permissions/permissions.js'
+import { hasPermissionsToUseToolWithSink } from '../utils/permissions/permissions.js'
 import { SHELL_TOOL_NAMES } from '../utils/shell/shellToolUtils.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { handleCoordinatorPermission } from './toolPermission/handlers/coordinatorHandler.js'
@@ -68,6 +72,10 @@ function useCanUseTool(
 ): CanUseToolFn {
   const clock = useClock()
   const { recordDenial, getDenials, removeDenial } = useAutoModeDenials()
+  const { addNotification } = useNotifications()
+  const setClassifierApprovals = createClassifierApprovalsSetter(
+    useSetAppState(),
+  )
   return useCallback<CanUseToolFn>(
     async (
       tool,
@@ -77,7 +85,6 @@ function useCanUseTool(
       toolUseID,
       forceDecision,
     ) => {
-      const { setClassifierApprovals } = toolUseContext
       // A recent auto mode denial of this same call, if there is one
       let priorDenial: AutoModeDenial | undefined
       if (feature('TRANSCRIPT_CLASSIFIER')) {
@@ -97,6 +104,7 @@ function useCanUseTool(
           assistantMessage,
           toolUseID,
           setToolPermissionContext,
+          setClassifierApprovals,
         )
 
         if (ctx.resolveIfAborted(resolve)) return
@@ -104,12 +112,14 @@ function useCanUseTool(
         const decisionPromise =
           forceDecision !== undefined
             ? Promise.resolve(forceDecision)
-            : hasPermissionsToUseTool(
+            : hasPermissionsToUseToolWithSink(
                 tool,
                 input,
                 toolUseContext,
                 assistantMessage,
                 toolUseID,
+                undefined,
+                setClassifierApprovals,
               )
 
         return decisionPromise
@@ -158,7 +168,7 @@ function useCanUseTool(
 
             const appState = toolUseContext.getAppState()
             const toolPermissionContext =
-              toolUseContext.getToolPermissionContext()
+              getPermissionContext(toolUseContext)
             const description = await tool.description(input as never, {
               isNonInteractiveSession:
                 toolUseContext.options.isNonInteractiveSession,
@@ -193,7 +203,7 @@ function useCanUseTool(
                     reason: result.decisionReason.reason ?? '',
                     timestamp: Date.now(),
                   })
-                  toolUseContext.addNotification?.({
+                  addNotification({
                     key: 'auto-mode-denied',
                     priority: 'immediate',
                     jsx: (
@@ -395,6 +405,8 @@ function useCanUseTool(
       recordDenial,
       getDenials,
       removeDenial,
+      addNotification,
+      setClassifierApprovals,
       clock,
     ],
   )

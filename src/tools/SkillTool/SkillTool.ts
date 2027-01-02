@@ -24,6 +24,10 @@ import type {
   ValidationResult,
 } from 'src/Tool.js'
 import { buildTool, type ToolDef } from 'src/Tool.js'
+import {
+  getPermissionContext,
+  type PermissionLayer,
+} from '../../utils/contextLayers.js'
 import type { Command } from 'src/types/command.js'
 import type {
   AssistantMessage,
@@ -69,7 +73,6 @@ import { errorMessage } from '../../utils/errors.js'
 import { findClosestCommand } from '../../utils/findClosestCommand.js'
 import {
   extractResultText,
-  addAllowedToolsToPermissionContext,
   prepareForkedCommandContext,
 } from '../../utils/forkedAgent.js'
 import { parseFrontmatter } from '../../utils/frontmatterParser.js'
@@ -281,7 +284,7 @@ async function executeForkedSkill(
 
   const {
     modifiedGetAppState,
-    modifiedGetToolPermissionContext,
+    contextLayers,
     baseAgent,
     promptMessages,
     skillContent,
@@ -308,7 +311,10 @@ async function executeForkedSkill(
       toolUseContext: {
         ...context,
         getAppState: modifiedGetAppState,
-        getToolPermissionContext: modifiedGetToolPermissionContext,
+        permissionLayers:
+          contextLayers.length > 0
+            ? [...(context.permissionLayers ?? []), ...contextLayers]
+            : context.permissionLayers,
       },
       canUseTool,
       isAsync: false,
@@ -581,7 +587,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     // Remove leading slash if present (for compatibility)
     const commandName = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed
 
-    const permissionContext = context.getToolPermissionContext()
+    const permissionContext = getPermissionContext(context)
 
     // Look up the command object to pass as metadata
     const commands = await getAllCommands(context)
@@ -914,8 +920,28 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     // calling them again here would double-register hooks and rebuild
     // skillContent redundantly.
 
-    // Return success with newMessages and contextModifier
+    // Return success with newMessages and contextLayers
     logFeatureOk('skill_invoke')
+    const contextLayers: PermissionLayer[] = []
+    // Allowed tools of the skill apply to the tool calls after it
+    if (allowedTools.length > 0) {
+      contextLayers.push({ kind: 'allowed_tools', allowedTools })
+    }
+    // Carry [1m] suffix over — otherwise a skill with `model: opus` on an
+    // opus[1m] session drops the effective window to 200K and trips autocompact.
+    if (model) {
+      contextLayers.push({
+        kind: 'model',
+        mainLoopModel: resolveSkillModelOverride(
+          model,
+          context.options.mainLoopModel,
+        ),
+      })
+    }
+    // Override effort level if skill specifies one
+    if (effort !== undefined) {
+      contextLayers.push({ kind: 'effort', effort })
+    }
     return {
       data: {
         success: true,
@@ -924,64 +950,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         model,
       },
       newMessages,
-      contextModifier(ctx) {
-        let modifiedContext = ctx
-
-        // Update allowed tools if specified
-        if (allowedTools.length > 0) {
-          // Capture the current accessors to chain modifications properly
-          const {
-            getAppState: previousGetAppState,
-            getToolPermissionContext: previousGetToolPermissionContext,
-          } = modifiedContext
-          const getToolPermissionContext = () =>
-            addAllowedToolsToPermissionContext(
-              previousGetToolPermissionContext(),
-              allowedTools,
-            )
-          modifiedContext = {
-            ...modifiedContext,
-            getToolPermissionContext,
-            getAppState() {
-              // Use the previous getAppState, not the closure's context.getAppState,
-              // to properly chain context modifications
-              const appState = previousGetAppState()
-              return {
-                ...appState,
-                toolPermissionContext: addAllowedToolsToPermissionContext(
-                  appState.toolPermissionContext,
-                  allowedTools,
-                ),
-              }
-            },
-          }
-        }
-
-        // Carry [1m] suffix over — otherwise a skill with `model: opus` on an
-        // opus[1m] session drops the effective window to 200K and trips autocompact.
-        if (model) {
-          modifiedContext = {
-            ...modifiedContext,
-            options: {
-              ...modifiedContext.options,
-              mainLoopModel: resolveSkillModelOverride(
-                model,
-                ctx.options.mainLoopModel,
-              ),
-            },
-          }
-        }
-
-        // Override effort level if skill specifies one
-        if (effort !== undefined) {
-          modifiedContext = {
-            ...modifiedContext,
-            getEffortValue: () => effort,
-          }
-        }
-
-        return modifiedContext
-      },
+      ...(contextLayers.length > 0 && { contextLayers }),
     }
   },
 

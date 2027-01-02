@@ -30,6 +30,7 @@ import {
   splitIntoSimpleCommands,
 } from '../../utils/bash/commands.js'
 import { parseCommandRaw } from '../../utils/bash/parser.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { getCwd } from '../../utils/cwd.js'
 import { AbortError } from '../../utils/errors.js'
 import type {
@@ -2431,7 +2432,7 @@ export async function bashToolHasPermission(
   context: ToolUseContext,
   getCommandSubcommandPrefixFn = getCommandSubcommandPrefix,
 ): Promise<PermissionResult> {
-  let toolPermissionContext = context.getToolPermissionContext()
+  let toolPermissionContext = getPermissionContext(context)
 
   // 0. AST-based security parse. This replaces both tryParseShellCommand
   // (the shell-quote pre-check) and the bashCommandIsSafe misparsing gate.
@@ -2695,7 +2696,7 @@ export async function bashToolHasPermission(
       // Dangerous patterns (backticks, $(), etc.) in redirect targets — e.g.
       // `echo x | xargs echo > \`pwd\`/evil.txt` — already returned
       // too-complex from the AST parse above.
-      toolPermissionContext = context.getToolPermissionContext()
+      toolPermissionContext = getPermissionContext(context)
       // SECURITY: Compute compoundCommandHasCd from the full command, NOT
       // hardcode false. The pipe-handling path previously passed `false` here,
       // disabling the cd+redirect check at pathValidation.ts:821. Appending
@@ -2721,7 +2722,7 @@ export async function bashToolHasPermission(
     // When pipe segments return 'ask' (individual segments not allowed by rules),
     // attach pending classifier check - may auto-approve before user responds.
     if (commandOperatorResult.behavior === 'ask') {
-      toolPermissionContext = context.getToolPermissionContext()
+      toolPermissionContext = getPermissionContext(context)
       return {
         ...commandOperatorResult,
         ...(feature('BASH_CLASSIFIER')
@@ -2852,7 +2853,7 @@ export async function bashToolHasPermission(
     }
   }
 
-  toolPermissionContext = context.getToolPermissionContext() // re-compute the latest in case the user hit shift+tab
+  toolPermissionContext = getPermissionContext(context) // re-compute the latest in case the user hit shift+tab
 
   // SECURITY FIX: Check Bash deny/ask rules BEFORE path constraints
   // This ensures that explicit deny rules like Bash(ls:*) take precedence over
@@ -3009,7 +3010,7 @@ export async function bashToolHasPermission(
   }
 
   // If there is only one command, no need to process subcommands
-  toolPermissionContext = context.getToolPermissionContext() // re-compute the latest in case the user hit shift+tab
+  toolPermissionContext = getPermissionContext(context) // re-compute the latest in case the user hit shift+tab
   if (subcommands.length === 1) {
     const result = await checkCommandAndSuggestRules(
       { command: subcommands[0]! },

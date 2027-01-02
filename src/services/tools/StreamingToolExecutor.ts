@@ -1,5 +1,9 @@
 import type { ToolUseBlock } from '@anthropic-ai/sdk/resources/index.mjs'
 import {
+  addPermissionLayers,
+  type PermissionLayer,
+} from '../../utils/contextLayers.js'
+import {
   createUserMessage,
   REJECT_MESSAGE,
   withMemoryCorrectionHint,
@@ -39,7 +43,7 @@ type TrackedTool = {
   pendingProgress: Message[]
   // Events passed through to the query stream, yielded ahead of progress
   pendingBridgeEvents: ToolEvent[]
-  contextModifiers?: Array<(context: ToolUseContext) => ToolUseContext>
+  contextLayers?: PermissionLayer[]
 }
 
 /**
@@ -295,8 +299,7 @@ export class StreamingToolExecutor {
     this.updateInterruptibleState()
 
     const messages: Message[] = []
-    const contextModifiers: Array<(context: ToolUseContext) => ToolUseContext> =
-      []
+    const contextLayers: PermissionLayer[] = []
 
     const collectResults = async () => {
       // If already aborted (by error or user), generate synthetic error block instead of running the tool
@@ -310,7 +313,7 @@ export class StreamingToolExecutor {
           ),
         )
         tool.results = messages
-        tool.contextModifiers = contextModifiers
+        tool.contextLayers = contextLayers
         tool.status = 'completed'
         this.updateInterruptibleState()
         return
@@ -414,22 +417,23 @@ export class StreamingToolExecutor {
             messages.push(update.message)
           }
         }
-        if (update.contextModifier) {
-          contextModifiers.push(update.contextModifier.modifyContext)
+        if (update.contextLayers) {
+          contextLayers.push(...update.contextLayers.layers)
         }
       }
       tool.results = messages
-      tool.contextModifiers = contextModifiers
+      tool.contextLayers = contextLayers
       tool.status = 'completed'
       this.updateInterruptibleState()
 
-      // NOTE: we currently don't support context modifiers for concurrent
+      // NOTE: we currently don't support context layers for concurrent
       //       tools. None are actively being used, but if we want to use
       //       them in concurrent tools, we need to support that here.
-      if (!tool.isConcurrencySafe && contextModifiers.length > 0) {
-        for (const modifier of contextModifiers) {
-          this.toolUseContext = modifier(this.toolUseContext)
-        }
+      if (!tool.isConcurrencySafe && contextLayers.length > 0) {
+        this.toolUseContext = addPermissionLayers(
+          this.toolUseContext,
+          contextLayers,
+        )
       }
     }
 

@@ -172,6 +172,7 @@ import { count } from './utils/array.js'
 import { matchesBreakSuggestion } from './utils/userPromptKeywords.js'
 import { expandPath } from './utils/path.js'
 import { SCHEDULE_WAKEUP_TOOL_NAME } from './tools/ScheduleWakeupTool/prompt.js'
+import { getPermissionContext, getEffortValue } from './utils/contextLayers.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const snipModule = feature('HISTORY_SNIP')
@@ -689,7 +690,7 @@ async function* queryLoop(
       } = compactionResult
       const effortLevel = getSupportedEffortLevel(
         toolUseContext.options.mainLoopModel,
-        toolUseContext.getEffortValue(),
+        getEffortValue(toolUseContext),
       )
 
       logEvent('tengu_auto_compact_succeeded', {
@@ -778,7 +779,7 @@ async function* queryLoop(
             bytesPerTokenForModel(toolUseContext.options.mainLoopModel),
           ) - snipTokensFreed,
         model: toolUseContext.options.mainLoopModel,
-        autoCompactWindow: toolUseContext.getAutoCompactWindow(),
+        autoCompactWindow: toolUseContext.options.autoCompactWindow,
       })
     ) {
       startPrecompute({
@@ -823,7 +824,7 @@ async function* queryLoop(
       : null
 
     const appState = toolUseContext.getAppState()
-    const permissionMode = toolUseContext.getToolPermissionContext().mode
+    const permissionMode = getPermissionContext(toolUseContext).mode
     let currentModel = getRuntimeMainLoopModel({
       permissionMode,
       mainLoopModel: toolUseContext.options.mainLoopModel,
@@ -881,7 +882,7 @@ async function* queryLoop(
       isAutoCompactEnabled() &&
       !isAutoCompactWindowUserConfigured(
         toolUseContext.options.mainLoopModel,
-        toolUseContext.getAutoCompactWindow(),
+        toolUseContext.options.autoCompactWindow,
       )
     if (
       !compactionResult &&
@@ -895,7 +896,7 @@ async function* queryLoop(
           bytesPerTokenForModel(toolUseContext.options.mainLoopModel),
         ) - snipTokensFreed,
         toolUseContext.options.mainLoopModel,
-        toolUseContext.getAutoCompactWindow(),
+        toolUseContext.options.autoCompactWindow,
       )
       if (pressure.level === 'blocked') {
         logEvent('tengu_ptl_surfaced_to_user', {
@@ -969,11 +970,11 @@ async function* queryLoop(
             signal: toolUseContext.abortController.signal,
             options: {
               async getToolPermissionContext() {
-                return toolUseContext.getToolPermissionContext()
+                return getPermissionContext(toolUseContext)
               },
               model: currentModel,
               ...(config.gates.fastModeEnabled && {
-                fastMode: toolUseContext.getFastMode(),
+                fastMode: toolUseContext.options.fastMode,
               }),
               toolChoice: undefined,
               isNonInteractiveSession:
@@ -1025,7 +1026,7 @@ async function* queryLoop(
                 c => c.type === 'pending',
               ),
               queryTracking,
-              effortValue: toolUseContext.getEffortValue(),
+              effortValue: getEffortValue(toolUseContext),
               advisorModel: appState.advisorModel,
               skipCacheWrite,
               forkPointUuid,
@@ -2210,7 +2211,7 @@ async function* queryLoop(
         })),
         batchToolUseID,
         updatedToolUseContext,
-        updatedToolUseContext.getToolPermissionContext().mode,
+        getPermissionContext(updatedToolUseContext).mode,
         updatedToolUseContext.abortController.signal,
       )) {
         // A blocking error surfaces through hook_stopped_continuation below

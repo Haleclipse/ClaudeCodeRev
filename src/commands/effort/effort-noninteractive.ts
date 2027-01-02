@@ -1,4 +1,5 @@
 import { COMMON_HELP_ARGS } from '../../constants/xml.js'
+import { getEffortValue } from '../../utils/contextLayers.js'
 import type {
   LocalCommandResult,
   LocalJSXCommandContext,
@@ -28,7 +29,7 @@ export async function call(
         appState.mainLoopModel ??
         getDefaultMainLoopModelSetting(),
     )
-    const { message } = showCurrentEffort(context.getEffortValue(), model)
+    const { message } = showCurrentEffort(getEffortValue(context), model)
     return { type: 'text', value: message }
   }
   if (!arg) {

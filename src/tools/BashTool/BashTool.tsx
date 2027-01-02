@@ -130,6 +130,7 @@ import {
   stdErrAppendShellResetMessage,
   stripEmptyLines,
 } from './utils.js'
+import { getEffortValue } from '../../utils/contextLayers.js'
 
 const EOL = '\n'
 
@@ -991,7 +992,7 @@ export const BashTool = buildTool({
           ? {
               CLAUDE_EFFORT: getDisplayedEffortLevel(
                 toolUseContext.options.mainLoopModel,
-                toolUseContext.getEffortValue(),
+                getEffortValue(toolUseContext),
               ),
             }
           : undefined,

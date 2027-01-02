@@ -125,7 +125,6 @@ import {
 import { abortSpeculation } from './services/PromptSuggestion/speculation.js'
 import { createReplContextSetter } from './state/replContexts.js'
 import { makeSetWebBrowserSlice } from './state/webBrowserState.js'
-import { createClassifierApprovalsSetter } from './utils/classifierApprovals.js'
 import type { SessionState } from './utils/sessionState.js'
 
 // Lazy: MessageSelector.tsx pulls React/ink; only needed for message filtering at query time
@@ -507,18 +506,14 @@ export class QueryEngine {
         maxBudgetUsd,
         messageClientPlatform: options?.clientPlatform,
         forwardSubagentText,
+        autoCompactWindow: initialAppState.autoCompactWindow,
+        fastMode: initialAppState.fastMode,
+        cacheBreakerPhrase: initialAppState.cacheBreakerPhrase,
       },
       getAppState,
       setAppState,
-      getToolPermissionContext: () => getAppState().toolPermissionContext,
-      getEffortValue: () => getAppState().effortValue,
-      getAutoCompactWindow: () => getAppState().autoCompactWindow,
-      getFastMode: () => getAppState().fastMode,
-      getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
       getMcp: () => getAppState().mcp,
       getWebBrowser: () => getAppState().webBrowser,
-      getComputerUseMcpState: () => getAppState().computerUseMcpState,
-      applyFlagSettings: flags => applyFlagSettings(flags, setAppState),
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =
@@ -531,7 +526,6 @@ export class QueryEngine {
         }),
       taskRegistry: createTaskRegistry(getAppState, setAppState),
       sessionHooksRegistry: createSessionHooksRegistry(setAppState),
-      setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
       getReplContexts: () => getAppState().replContexts,
       setReplContext: createReplContextSetter(setAppState),
       setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
@@ -568,6 +562,11 @@ export class QueryEngine {
       onCompactEvent: event => {
         if (event.type === 'sdk_status') {
           setSDKStatus?.(event.status, event.metadata)
+        }
+      },
+      onQueryEvent: event => {
+        if (event.type === 'apply_flag_settings') {
+          applyFlagSettings(event.settings, setAppState)
         }
       },
     }
@@ -801,8 +800,9 @@ export class QueryEngine {
     const mainLoopModel = modelFromUserInput ?? initialMainLoopModel
     const activeSkill = processUserInputContext.options.activeSkill
 
-    // Recreate after processing the prompt to pick up updated messages and
-    // model (from slash commands).
+    // Recreate after processing the prompt to pick up updated messages,
+    // model (from slash commands) and the options read from the app state.
+    const currentAppState = getAppState()
     processUserInputContext = {
       messages,
       messageQueue,
@@ -842,18 +842,14 @@ export class QueryEngine {
         messageClientPlatform: options?.clientPlatform,
         forwardSubagentText,
         activeSkill,
+        autoCompactWindow: currentAppState.autoCompactWindow,
+        fastMode: currentAppState.fastMode,
+        cacheBreakerPhrase: currentAppState.cacheBreakerPhrase,
       },
       getAppState,
       setAppState,
-      getToolPermissionContext: () => getAppState().toolPermissionContext,
-      getEffortValue: () => getAppState().effortValue,
-      getAutoCompactWindow: () => getAppState().autoCompactWindow,
-      getFastMode: () => getAppState().fastMode,
-      getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
       getMcp: () => getAppState().mcp,
       getWebBrowser: () => getAppState().webBrowser,
-      getComputerUseMcpState: () => getAppState().computerUseMcpState,
-      applyFlagSettings: flags => applyFlagSettings(flags, setAppState),
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =
@@ -866,7 +862,6 @@ export class QueryEngine {
         }),
       taskRegistry: createTaskRegistry(getAppState, setAppState),
       sessionHooksRegistry: createSessionHooksRegistry(setAppState),
-      setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
       getReplContexts: () => getAppState().replContexts,
       setReplContext: createReplContextSetter(setAppState),
       setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
@@ -891,6 +886,11 @@ export class QueryEngine {
       onCompactEvent: event => {
         if (event.type === 'sdk_status') {
           setSDKStatus?.(event.status, event.metadata)
+        }
+      },
+      onQueryEvent: event => {
+        if (event.type === 'apply_flag_settings') {
+          applyFlagSettings(event.settings, setAppState)
         }
       },
     }

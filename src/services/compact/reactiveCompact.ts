@@ -30,6 +30,7 @@ import {
   analyzeContext,
   tokenStatsToStatsigMetrics,
 } from '../../utils/contextAnalysis.js'
+import { getPermissionContext, getEffortValue } from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getSupportedEffortLevel } from '../../utils/effort.js'
 import { errorMessage } from '../../utils/errors.js'
@@ -182,7 +183,7 @@ export async function tryReactiveCompact(params: {
   const { toolUseContext } = cacheSafeParams
   const effortLevel = getSupportedEffortLevel(
     toolUseContext.options.mainLoopModel,
-    toolUseContext.getEffortValue(),
+    getEffortValue(toolUseContext),
   )
   logEvent('tengu_reactive_compact_triggered', {
     ...(effortLevel && {
@@ -196,7 +197,7 @@ export async function tryReactiveCompact(params: {
   })
 
   void logPermissionContextForAnts(
-    toolUseContext.getToolPermissionContext(),
+    getPermissionContext(toolUseContext),
     'summary',
   )
 
@@ -371,7 +372,7 @@ export async function summarizeForReactiveCompact(
   if (!summary.ok) {
     const effortLevel = getSupportedEffortLevel(
       cacheSafeParams.toolUseContext.options.mainLoopModel,
-      cacheSafeParams.toolUseContext.getEffortValue(),
+      getEffortValue(cacheSafeParams.toolUseContext),
     )
     logEvent('tengu_reactive_compact_failed', {
       ...(effortLevel && {
@@ -542,7 +543,7 @@ export async function reactiveCompactOnPromptTooLong(params: {
     usage.cache_read_input_tokens
   const effortLevel = getSupportedEffortLevel(
     toolUseContext.options.mainLoopModel,
-    toolUseContext.getEffortValue(),
+    getEffortValue(toolUseContext),
   )
   logFeatureOk('compact_reactive')
   logEvent('tengu_reactive_compact_succeeded', {

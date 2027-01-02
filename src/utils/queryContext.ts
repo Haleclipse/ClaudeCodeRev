@@ -25,8 +25,6 @@ import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type { Message } from '../types/message.js'
 import { createAbortController } from './abortController.js'
 import { createAgentLifecycle } from './agentLifecycle.js'
-import { applyFlagSettings } from './applyFlagSettings.js'
-import { createClassifierApprovalsSetter } from './classifierApprovals.js'
 import type { FileStateCache } from './fileStateCache.js'
 import type { CacheSafeParams } from './forkedAgent.js'
 import { createSessionHooksRegistry } from './hooks/sessionHooks.js'
@@ -197,20 +195,16 @@ export async function buildSideQuestionFallbackParams({
       agentDefinitions: { activeAgents: agents, allAgents: [] },
       customSystemPrompt,
       appendSystemPrompt,
+      autoCompactWindow: appState.autoCompactWindow,
+      fastMode: appState.fastMode,
+      cacheBreakerPhrase: appState.cacheBreakerPhrase,
     },
     abortController: createAbortController(),
     readFileState,
     getAppState,
     setAppState,
-    getToolPermissionContext: () => getAppState().toolPermissionContext,
-    getEffortValue: () => getAppState().effortValue,
-    getAutoCompactWindow: () => getAppState().autoCompactWindow,
-    getFastMode: () => getAppState().fastMode,
-    getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
     getMcp: () => getAppState().mcp,
     getWebBrowser: () => getAppState().webBrowser,
-    getComputerUseMcpState: () => getAppState().computerUseMcpState,
-    applyFlagSettings: flags => applyFlagSettings(flags, setAppState),
     setToolPermissionContext: update =>
       setAppState(prev => {
         const next =
@@ -223,7 +217,6 @@ export async function buildSideQuestionFallbackParams({
       }),
     taskRegistry: createTaskRegistry(getAppState, setAppState),
     sessionHooksRegistry: createSessionHooksRegistry(setAppState),
-    setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
     getReplContexts: () => getAppState().replContexts,
     setReplContext: createReplContextSetter(setAppState),
     setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),

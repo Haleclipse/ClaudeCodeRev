@@ -19,6 +19,7 @@ import {
 import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { checkBgIsolation } from '../../utils/bgIsolationGuard.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { countLinesChanged, getPatchFromContents } from '../../utils/diff.js'
@@ -171,7 +172,7 @@ export const FileWriteTool = buildTool({
     return checkWritePermissionForTool(
       FileWriteTool,
       input,
-      context.getToolPermissionContext(),
+      getPermissionContext(context),
     )
   },
   renderToolUseRejectedMessage,
@@ -221,7 +222,7 @@ export const FileWriteTool = buildTool({
     // Check if path should be ignored based on permission settings
     const denyRule = matchingRuleForInput(
       fullFilePath,
-      toolUseContext.getToolPermissionContext(),
+      getPermissionContext(toolUseContext),
       'edit',
       'deny',
     )

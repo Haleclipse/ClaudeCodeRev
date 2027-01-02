@@ -79,8 +79,10 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../../services/analytics/metadata.js'
+import { getPermissionContext } from '../contextLayers.js'
 import {
   clearClassifierChecking,
+  type SetClassifierApprovals,
   setClassifierChecking,
 } from '../classifierApprovals.js'
 import { isInProtectedNamespace } from '../envUtils.js'
@@ -556,7 +558,31 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
   assistantMessage,
   toolUseID,
 ): Promise<PermissionDecision> => {
-  const result = await hasPermissionsToUseToolInner(tool, input, context)
+  return hasPermissionsToUseToolWithSink(
+    tool,
+    input,
+    context,
+    assistantMessage,
+    toolUseID,
+    undefined,
+  )
+}
+
+/**
+ * hasPermissionsToUseTool with two more arguments: a value handed on to the
+ * inner check, which does not read it, and the setter that shows the
+ * classifier's progress (absent where nothing renders it).
+ */
+export const hasPermissionsToUseToolWithSink = async (
+  tool: Parameters<CanUseToolFn>[0],
+  input: Parameters<CanUseToolFn>[1],
+  context: Parameters<CanUseToolFn>[2],
+  assistantMessage: Parameters<CanUseToolFn>[3],
+  toolUseID: Parameters<CanUseToolFn>[4],
+  sink: undefined,
+  setClassifierApprovals?: SetClassifierApprovals,
+): Promise<PermissionDecision> => {
+  const result = await hasPermissionsToUseToolInner(tool, input, context, sink)
 
 
   // Reset consecutive denials on any allowed tool use in auto mode.
@@ -568,7 +594,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       const currentDenialState =
         context.localDenialTracking ?? appState.denialTracking
       if (
-        context.getToolPermissionContext().mode === 'auto' &&
+        getPermissionContext(context).mode === 'auto' &&
         currentDenialState &&
         currentDenialState.consecutiveDenials > 0
       ) {
@@ -583,7 +609,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
   // This is done at the end so it can't be bypassed by early returns
   if (result.behavior === 'ask') {
     const appState = context.getAppState()
-    const toolPermissionContext = context.getToolPermissionContext()
+    const toolPermissionContext = getPermissionContext(context)
 
     if (toolPermissionContext.mode === 'dontAsk') {
       return {
@@ -722,10 +748,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
           const parsedInput = tool.inputSchema.parse(input)
           const acceptEditsResult = await tool.checkPermissions(parsedInput, {
             ...context,
-            getToolPermissionContext: () => ({
-              ...context.getToolPermissionContext(),
-              mode: 'acceptEdits' as const,
-            }),
             getAppState: () => {
               const state = context.getAppState()
               return {
@@ -822,18 +844,18 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // Run the auto mode classifier
       const action = formatActionForClassifier(tool.name, input)
       // The checking indicator lives in AppState.classifierApprovals.
-      setClassifierChecking(context.setClassifierApprovals, toolUseID)
+      setClassifierChecking(setClassifierApprovals, toolUseID)
       let classifierResult
       try {
         classifierResult = await classifyYoloAction(
           context.messages,
           action,
           context.options.tools,
-          context.getToolPermissionContext(),
+          getPermissionContext(context),
           context.abortController.signal,
         )
       } finally {
-        clearClassifierChecking(context.setClassifierApprovals, toolUseID)
+        clearClassifierChecking(setClassifierApprovals, toolUseID)
       }
 
       // Notify ants when classifier error dumped prompts (will be in /share)
@@ -1089,7 +1111,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
     // When permission prompts should be avoided (e.g., background/headless agents),
     // run PermissionRequest hooks first to give them a chance to allow/deny.
     // Only auto-deny if no hook provides a decision.
-    const latestPermissionContext = context.getToolPermissionContext()
+    const latestPermissionContext = getPermissionContext(context)
     if (latestPermissionContext.shouldAvoidPermissionPrompts) {
       const hookDecision = await runPermissionRequestHooksForHeadlessAgent(
         tool,
@@ -1156,7 +1178,7 @@ function handleDenialLimitExceeded(
 
   const hitTotalLimit = denialState.totalDenials >= DENIAL_LIMITS.maxTotal
   const isHeadless =
-    context.getToolPermissionContext().shouldAvoidPermissionPrompts
+    getPermissionContext(context).shouldAvoidPermissionPrompts
   // Capture counts before persistDenialState, which may mutate denialState
   // in-place via Object.assign for subagents with localDenialTracking.
   const totalCount = denialState.totalDenials
@@ -1262,7 +1284,7 @@ export async function checkRuleBasedPermissions(
   input: { [key: string]: unknown },
   context: ToolUseContext,
 ): Promise<PermissionAskDecision | PermissionDenyDecision | null> {
-  const toolPermissionContext = context.getToolPermissionContext()
+  const toolPermissionContext = getPermissionContext(context)
 
   // 1a. Entire tool is denied by rule
   const denyRule = getDenyRuleForTool(toolPermissionContext, tool)
@@ -1360,6 +1382,7 @@ async function hasPermissionsToUseToolInner(
   tool: Tool,
   input: { [key: string]: unknown },
   context: ToolUseContext,
+  sink?: undefined,
 ): Promise<PermissionDecision> {
   if (context.abortController.signal.aborted) {
     throw new AbortError()
@@ -1367,7 +1390,7 @@ async function hasPermissionsToUseToolInner(
 
   // 1. Check if the tool is denied
   // 1a. Entire tool is denied
-  const denyRule = getDenyRuleForTool(context.getToolPermissionContext(), tool)
+  const denyRule = getDenyRuleForTool(getPermissionContext(context), tool)
   if (denyRule) {
     return {
       behavior: 'deny',
@@ -1380,7 +1403,7 @@ async function hasPermissionsToUseToolInner(
   }
 
   // 1b. Check if the entire tool should always ask for permission
-  const askRule = getAskRuleForTool(context.getToolPermissionContext(), tool)
+  const askRule = getAskRuleForTool(getPermissionContext(context), tool)
   if (askRule) {
     // When autoAllowBashIfSandboxed is on, sandboxed commands skip the ask rule and
     // auto-allow via Bash's checkPermissions. Commands that won't be sandboxed (excluded
@@ -1459,7 +1482,7 @@ async function hasPermissionsToUseToolInner(
   }
 
   // Read the context again: it may have changed while checkPermissions ran
-  const bypassContext = context.getToolPermissionContext()
+  const bypassContext = getPermissionContext(context)
   // Check if permissions should be bypassed:
   // - Direct bypassPermissions mode
   // - Plan mode when the user originally started with bypass mode (isBypassPermissionsModeAvailable)
@@ -1501,14 +1524,14 @@ async function hasPermissionsToUseToolInner(
       updatedInput: getUpdatedInputOrFallback(toolPermissionResult, input),
       decisionReason: {
         type: 'mode',
-        mode: context.getToolPermissionContext().mode,
+        mode: getPermissionContext(context).mode,
       },
     }
   }
 
   // 2b. Entire tool is allowed
   const alwaysAllowedRule = toolAlwaysAllowedRule(
-    context.getToolPermissionContext(),
+    getPermissionContext(context),
     tool,
   )
   if (alwaysAllowedRule) {

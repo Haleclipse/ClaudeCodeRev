@@ -26,7 +26,7 @@ export async function call(
   let enable: boolean
   if (arg === 'on') enable = true
   else if (arg === 'off') enable = false
-  else if (arg === '') enable = !context.getFastMode()
+  else if (arg === '') enable = !context.options.fastMode
   else {
     return {
       type: 'text',

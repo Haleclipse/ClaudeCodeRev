@@ -22,13 +22,14 @@ import {
   logFeatureOk,
 } from '../../services/analytics/featureHealth.js'
 import type { AppState } from '../../state/AppStateStore.js'
-import type { ToolPermissionContext } from '../../Tool.js'
+import type { ToolUseContext } from '../../Tool.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
 import type {
   InProcessTeammateTaskState,
   TeammateIdentity,
 } from '../../tasks/InProcessTeammateTask/types.js'
 import { createAbortController } from '../abortController.js'
+import { getPermissionContext } from '../contextLayers.js'
 import { formatAgentId } from '../agentId.js'
 import { logForDebugging } from '../debug.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
@@ -45,16 +46,8 @@ import { removeMemberByAgentId } from './teamHelpers.js'
 
 type SetAppStateFn = (updater: (prev: AppState) => AppState) => void
 
-/**
- * Minimal context required for spawning an in-process teammate.
- * This is a subset of ToolUseContext - only what spawnInProcessTeammate actually uses.
- */
-export type SpawnContext = {
-  taskRegistry: TaskRegistry
-  getAppState: () => AppState
-  getToolPermissionContext: () => ToolPermissionContext
-  toolUseId?: string
-}
+/** The context spawnInProcessTeammate reads: the spawning tool's context */
+export type SpawnContext = ToolUseContext
 
 /**
  * Configuration for spawning an in-process teammate.
@@ -187,7 +180,7 @@ export async function spawnInProcessTeammate(
       spinnerVerb: sample(getSpinnerVerbs()),
       pastTenseVerb: sample(getTurnCompletionVerbs()),
       permissionMode: teammatePermissionMode(
-        context.getToolPermissionContext().mode,
+        getPermissionContext(context).mode,
         planModeRequired,
       ),
       isIdle: false,

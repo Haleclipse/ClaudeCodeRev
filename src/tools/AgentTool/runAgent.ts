@@ -58,6 +58,10 @@ import {
   getDeferredToolsDeltaAttachment,
   getSkillListingAttachments,
 } from '../../utils/attachments.js'
+import {
+  getPermissionContext,
+  type PermissionLayer,
+} from '../../utils/contextLayers.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { AbortError } from '../../utils/errors.js'
 import { getDisplayPath } from '../../utils/file.js'
@@ -398,7 +402,7 @@ export async function* runAgent({
 }): AsyncGenerator<Message, void> {
   // Track subagent usage for feature discovery
 
-  const parentPermissionContext = toolUseContext.getToolPermissionContext()
+  const parentPermissionContext = getPermissionContext(toolUseContext)
   const permissionMode = parentPermissionContext.mode
 
   const resolvedAgentModel = getAgentModel(
@@ -446,7 +450,7 @@ export async function* runAgent({
   const [baseUserContext, baseSystemContext] = await Promise.all([
     override?.userContext ?? getUserContext(),
     override?.systemContext ??
-      getSystemContext(toolUseContext.getCacheBreakerPhrase()),
+      getSystemContext(toolUseContext.options.cacheBreakerPhrase),
   ])
 
   // Read-only agents (Explore, Plan) don't act on commit/PR/lint rules from
@@ -571,8 +575,6 @@ export async function* runAgent({
     lastPermissionContextOutput = toolPermissionContext
     return toolPermissionContext
   }
-  const agentGetToolPermissionContext = () =>
-    deriveAgentPermissionContext(toolUseContext.getToolPermissionContext())
   const agentGetAppState = () => {
     const state = toolUseContext.getAppState()
     const toolPermissionContext = deriveAgentPermissionContext(
@@ -587,10 +589,10 @@ export async function* runAgent({
     }
   }
   // Override effort level if agent defines one
-  const agentGetEffortValue =
+  const effortLayers: PermissionLayer[] =
     agentDefinition.effort !== undefined
-      ? () => agentDefinition.effort
-      : toolUseContext.getEffortValue
+      ? [{ kind: 'effort', effort: agentDefinition.effort }]
+      : []
 
   const resolvedTools = useExactTools
     ? availableTools
@@ -822,6 +824,9 @@ export async function* runAgent({
     agentDefinitions: toolUseContext.options.agentDefinitions,
     messageClientPlatform: toolUseContext.options.messageClientPlatform,
     toolAliases: toolUseContext.options.toolAliases,
+    autoCompactWindow: toolUseContext.options.autoCompactWindow,
+    fastMode: toolUseContext.options.fastMode,
+    cacheBreakerPhrase: toolUseContext.options.cacheBreakerPhrase,
     // Fork children (useExactTools path) need querySource on context.options
     // for the recursive-fork guard at AgentTool.tsx call() — it checks
     // options.querySource === 'agent:builtin:fork'. This survives autocompact
@@ -843,8 +848,7 @@ export async function* runAgent({
     readFileState: agentReadFileState,
     abortController: agentAbortController,
     getAppState: agentGetAppState,
-    getToolPermissionContext: agentGetToolPermissionContext,
-    getEffortValue: agentGetEffortValue,
+    permissionLayers: effortLayers,
     // Sync agents share these callbacks with parent
     shareSetAppState: !isAsync,
     shareSetResponseLength: true, // Both sync and async contribute to response metrics

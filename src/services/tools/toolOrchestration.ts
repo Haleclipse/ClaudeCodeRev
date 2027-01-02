@@ -5,6 +5,10 @@ import {
   type ToolEvent,
   type ToolUseContext,
 } from '../../Tool.js'
+import {
+  addPermissionLayers,
+  type PermissionLayer,
+} from '../../utils/contextLayers.js'
 import type { AssistantMessage, Message } from '../../types/message.js'
 import { all } from '../../utils/generators.js'
 import {
@@ -35,10 +39,7 @@ export async function* runTools(
     currentContext,
   )) {
     if (isConcurrencySafe) {
-      const queuedContextModifiers: Record<
-        string,
-        ((context: ToolUseContext) => ToolUseContext)[]
-      > = {}
+      const queuedContextLayers: Record<string, PermissionLayer[]> = {}
       // Run read-only batch concurrently
       for await (const update of runToolsConcurrently(
         blocks,
@@ -50,12 +51,12 @@ export async function* runTools(
           yield update
           continue
         }
-        if (update.contextModifier) {
-          const { toolUseID, modifyContext } = update.contextModifier
-          if (!queuedContextModifiers[toolUseID]) {
-            queuedContextModifiers[toolUseID] = []
+        if (update.contextLayers) {
+          const { toolUseID, layers } = update.contextLayers
+          if (!queuedContextLayers[toolUseID]) {
+            queuedContextLayers[toolUseID] = []
           }
-          queuedContextModifiers[toolUseID].push(modifyContext)
+          queuedContextLayers[toolUseID].push(...layers)
         }
         yield {
           message: update.message,
@@ -63,13 +64,11 @@ export async function* runTools(
         }
       }
       for (const block of blocks) {
-        const modifiers = queuedContextModifiers[block.id]
-        if (!modifiers) {
+        const layers = queuedContextLayers[block.id]
+        if (!layers || layers.length === 0) {
           continue
         }
-        for (const modifier of modifiers) {
-          currentContext = modifier(currentContext)
-        }
+        currentContext = addPermissionLayers(currentContext, layers)
       }
       yield { newContext: currentContext }
     } else {
@@ -157,8 +156,11 @@ async function* runToolsSerially(
         yield update
         continue
       }
-      if (update.contextModifier) {
-        currentContext = update.contextModifier.modifyContext(currentContext)
+      if (update.contextLayers) {
+        currentContext = addPermissionLayers(
+          currentContext,
+          update.contextLayers.layers,
+        )
       }
       yield {
         message: update.message,

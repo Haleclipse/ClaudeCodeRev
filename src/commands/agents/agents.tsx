@@ -2,13 +2,14 @@ import * as React from 'react'
 import { AgentsMenu } from '../../components/agents/AgentsMenu.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { getTools } from '../../tools.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 
 export async function call(
   onDone: LocalJSXCommandOnDone,
   context: ToolUseContext,
 ): Promise<React.ReactNode> {
-  const permissionContext = context.getToolPermissionContext()
+  const permissionContext = getPermissionContext(context)
   const tools = getTools(permissionContext)
 
   return (

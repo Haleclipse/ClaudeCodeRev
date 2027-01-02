@@ -17,6 +17,7 @@ import {
   parseArgumentNames,
   substituteArguments,
 } from '../argumentSubstitution.js'
+import { getEffortValue } from '../contextLayers.js'
 import { logForDebugging } from '../debug.js'
 import {
   EFFORT_LEVELS,
@@ -440,7 +441,7 @@ function createPluginCommand(
           '${CLAUDE_EFFORT}',
           getDisplayedEffortLevel(
             model ?? context.options.mainLoopModel,
-            effort ?? context.getEffortValue(),
+            effort ?? getEffortValue(context),
           ),
         )
 
@@ -452,16 +453,6 @@ function createPluginCommand(
             finalContent,
             {
               ...context,
-              getToolPermissionContext() {
-                const permissionContext = context.getToolPermissionContext()
-                return {
-                  ...permissionContext,
-                  alwaysAllowRules: {
-                    ...permissionContext.alwaysAllowRules,
-                    command: allowedTools,
-                  },
-                }
-              },
               getAppState() {
                 const appState = context.getAppState()
                 return {

@@ -292,6 +292,7 @@ import {
 } from './teammate.js'
 import { isInProcessTeammate } from './teammateContext.js'
 import { removeTeammateFromTeamFile } from './swarm/teamHelpers.js'
+import { getPermissionContext } from './contextLayers.js'
 import { unassignTeammateTasks } from './tasks.js'
 
 export const TODO_REMINDER_CONFIG = {
@@ -1051,7 +1052,7 @@ export async function getAttachments(
             getTokenUsageAttachment(
               messages ?? [],
               toolUseContext.options.mainLoopModel,
-              toolUseContext.getAutoCompactWindow(),
+              toolUseContext.options.autoCompactWindow,
             ),
           ),
         ),
@@ -1282,7 +1283,7 @@ async function getPlanModeAttachments(
   toolUseContext: ToolUseContext,
   options?: { planSlugSeed?: string },
 ): Promise<Attachment[]> {
-  const permissionMode = toolUseContext.getToolPermissionContext().mode
+  const permissionMode = getPermissionContext(toolUseContext).mode
   if (permissionMode !== 'plan') {
     return []
   }
@@ -1346,7 +1347,7 @@ async function getPlanModeExitAttachment(
   messages: Message[] | undefined,
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  if (toolUseContext.getToolPermissionContext().mode === 'plan') {
+  if (getPermissionContext(toolUseContext).mode === 'plan') {
     setNeedsPlanModeExitAttachment(false)
     return []
   }
@@ -1437,7 +1438,7 @@ async function getAutoModeAttachments(
 ): Promise<Attachment[]> {
   // Only in auto mode itself: in plan mode (classifier active or not) the auto
   // mode instructions are not attached
-  const permissionMode = toolUseContext.getToolPermissionContext().mode
+  const permissionMode = getPermissionContext(toolUseContext).mode
   if (permissionMode !== 'auto') {
     return []
   }
@@ -1492,7 +1493,7 @@ async function getAutoModeExitAttachment(
   // Suppress when auto is still active — covers both mode==='auto' and
   // plan-with-auto-active (where mode==='plan' but classifier runs).
   if (
-    toolUseContext.getToolPermissionContext().mode === 'auto' ||
+    getPermissionContext(toolUseContext).mode === 'auto' ||
     (autoModeStateModule?.isAutoModeActive() ?? false)
   ) {
     return []
@@ -1648,7 +1649,7 @@ export function getAgentListingDeltaAttachment(
     const serverName = getMcpServerNameForTool(tool)
     if (serverName) mcpServers.add(serverName)
   }
-  const permissionContext = toolUseContext.getToolPermissionContext()
+  const permissionContext = getPermissionContext(toolUseContext)
   let filtered = filterDeniedAgents(
     filterAgentsByMcpRequirements(activeAgents, [...mcpServers]),
     permissionContext,
@@ -1776,7 +1777,7 @@ async function getSelectedLinesFromIDE(
   if (
     isFileReadDenied(
       ideSelection.filePath,
-      toolUseContext.getToolPermissionContext(),
+      getPermissionContext(toolUseContext),
     )
   ) {
     return []
@@ -2022,7 +2023,7 @@ async function getOpenedFileFromIDE(
     return []
   }
 
-  const toolPermissionContext = toolUseContext.getToolPermissionContext()
+  const toolPermissionContext = getPermissionContext(toolUseContext)
   if (isFileReadDenied(ideSelection.filePath, toolPermissionContext)) {
     return []
   }
@@ -2051,7 +2052,7 @@ async function processAtMentionedFiles(
   const files = extractAtMentionedFiles(input)
   if (files.length === 0) return []
 
-  const toolPermissionContext = toolUseContext.getToolPermissionContext()
+  const toolPermissionContext = getPermissionContext(toolUseContext)
   const results = await Promise.all(
     files.map(async file => {
       try {
@@ -2241,7 +2242,7 @@ export async function getChangedFiles(
   const filePaths = cacheKeys(toolUseContext.readFileState)
   if (filePaths.length === 0) return []
 
-  const toolPermissionContext = toolUseContext.getToolPermissionContext()
+  const toolPermissionContext = getPermissionContext(toolUseContext)
   const results = await Promise.all(
     filePaths.map(async filePath => {
       const fileState = toolUseContext.readFileState.get(filePath)
@@ -2369,7 +2370,7 @@ async function getNestedMemoryAttachments(
     return []
   }
 
-  const toolPermissionContext = toolUseContext.getToolPermissionContext()
+  const toolPermissionContext = getPermissionContext(toolUseContext)
   const attachments: Attachment[] = []
 
   for (const filePath of toolUseContext.nestedMemoryAttachmentTriggers) {
@@ -3283,7 +3284,7 @@ export async function generateFileAttachment(
   const { offset, limit } = options ?? {}
 
   // Check if file has a deny rule configured
-  if (isFileReadDenied(filename, toolUseContext.getToolPermissionContext())) {
+  if (isFileReadDenied(filename, getPermissionContext(toolUseContext))) {
     return null
   }
 
@@ -3393,7 +3394,7 @@ export async function generateFileAttachment(
 
       // Check deny rules before reading truncated file
       if (
-        isFileReadDenied(filename, toolUseContext.getToolPermissionContext())
+        isFileReadDenied(filename, getPermissionContext(toolUseContext))
       ) {
         return null
       }

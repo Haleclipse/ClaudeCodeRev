@@ -7,6 +7,7 @@ import {
 } from '../../bootstrap/state.js'
 import type { Tool } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { applyPermissionUpdate } from '../../utils/permissions/PermissionUpdate.js'
 import { prepareContextForPlanMode } from '../../utils/permissions/permissionSetup.js'
@@ -81,7 +82,7 @@ export const EnterPlanModeTool: Tool<InputSchema, Output> = buildTool({
       throw new Error('EnterPlanMode tool cannot be used in agent contexts')
     }
 
-    handlePlanModeTransition(context.getToolPermissionContext().mode, 'plan')
+    handlePlanModeTransition(getPermissionContext(context).mode, 'plan')
 
     // Update the permission mode to 'plan'. prepareContextForPlanMode runs
     // the classifier activation side effects when the user's defaultMode is

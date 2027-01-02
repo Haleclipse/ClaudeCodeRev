@@ -14,6 +14,7 @@ import type {
 } from '../../types/message.js'
 import type { PermissionDecision } from '../../types/permissions.js'
 import { createAttachmentMessage } from '../../utils/attachments.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
   executePostToolHooks,
@@ -50,7 +51,7 @@ export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
 ): AsyncGenerator<PostToolUseHooksResult<Output>> {
   const postToolStartTime = Date.now()
   try {
-    const permissionMode = toolUseContext.getToolPermissionContext().mode
+    const permissionMode = getPermissionContext(toolUseContext).mode
 
     for await (const result of executePostToolHooks(
       tool.name,
@@ -210,7 +211,7 @@ export async function* runPostToolUseFailureHooks<Input extends AnyObject>(
 > {
   const postToolStartTime = Date.now()
   try {
-    const permissionMode = toolUseContext.getToolPermissionContext().mode
+    const permissionMode = getPermissionContext(toolUseContext).mode
 
     for await (const result of executePostToolUseFailureHooks(
       tool.name,
@@ -488,7 +489,7 @@ export async function* runPreToolUseHooks(
       toolUseID,
       processedInput,
       toolUseContext,
-      toolUseContext.getToolPermissionContext().mode,
+      getPermissionContext(toolUseContext).mode,
       toolUseContext.abortController.signal,
     )) {
       try {

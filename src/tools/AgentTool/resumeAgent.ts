@@ -16,6 +16,7 @@ import {
   getAgentContext,
   runWithAgentContext,
 } from '../../utils/agentContext.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 import { filterAgentMcpTools } from '../../utils/agentToolFilter.js'
 import { runWithCwdScope } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -64,7 +65,7 @@ export async function resumeAgentBackground({
 }): Promise<ResumeAgentResult> {
   const startTime = Date.now()
   const appState = toolUseContext.getAppState()
-  const toolPermissionContext = toolUseContext.getToolPermissionContext()
+  const toolPermissionContext = getPermissionContext(toolUseContext)
   const { taskRegistry } = toolUseContext
   const permissionMode = toolPermissionContext.mode
 

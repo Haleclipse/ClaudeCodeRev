@@ -111,6 +111,7 @@ import {
   renderToolUseProgressMessage,
   renderToolUseQueuedMessage,
 } from './UI.js'
+import { getPermissionContext } from '../../utils/contextLayers.js'
 
 // Never use os.EOL for terminal output — \r\n on Windows breaks Ink rendering
 const EOL = '\n'
@@ -745,7 +746,7 @@ export const PowerShellTool = buildTool({
       // backgrounded results flow through resetCwdIfOutsideProject at :945.
       let stderrForShellReset = ''
       if (isMainThread) {
-        if (resetCwdIfOutsideProject(toolUseContext.getToolPermissionContext())) {
+        if (resetCwdIfOutsideProject(getPermissionContext(toolUseContext))) {
           stderrForShellReset = stdErrAppendShellResetMessage('')
         }
       }

@@ -404,7 +404,7 @@ async function buildCacheSafeParams(
       [],
     ),
     getUserContext(),
-    getSystemContext(context.getCacheBreakerPhrase()),
+    getSystemContext(context.options.cacheBreakerPhrase),
   ])
   return {
     systemPrompt: asSystemPrompt(rawSystemPrompt),
