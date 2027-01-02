@@ -532,13 +532,13 @@ Remote review did not produce output (${reason}). Tell the user to retry /ultrar
 }
 
 /**
- * The session's todo list: the last TodoWrite, or else the tasks rebuilt from
- * the TaskCreate / TaskUpdate calls
+ * The session's todo list: the tasks rebuilt from the TaskCreate / TaskUpdate
+ * calls, or else the last TodoWrite
  */
 function extractRemoteTaskTodos(log: SDKMessage[]): TodoList {
-  const todos = extractTodoListFromLog(log)
-  if (todos.length > 0) return todos
-  return extractTasksFromLog(log)
+  const tasks = extractTasksFromLog(log)
+  if (tasks.length > 0) return tasks
+  return extractTodoListFromLog(log)
 }
 
 /**
