@@ -40,7 +40,7 @@ In order to encourage learning, before and after writing code, always provide br
 
 These insights should be included in the conversation, not in the codebase. You should generally focus on interesting insights that are specific to the codebase or the code you just wrote, rather than general programming concepts.`
 
-// Used by the Proactive style and the auto mode instructions
+// Used by the Proactive style
 export const AUTONOMOUS_EXECUTION_INSTRUCTIONS = `The user chose continuous, autonomous execution. You should:
 
 1. **Execute immediately** — Start implementing right away. Make reasonable assumptions and proceed on low-risk work.

@@ -23,14 +23,11 @@ import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js
 import type { AgentId } from 'src/types/ids.js'
 import { CHANNEL_MESSAGE_ARRIVAL_PREFIX } from '../constants/channelMessage.js'
 import {
+  AUTO_MODE_ACTIVE_TITLE,
   NO_CONTENT_MESSAGE,
   SYNTHETIC_MODEL,
 } from '../constants/messages.js'
-import {
-  AUTONOMOUS_EXECUTION_INSTRUCTIONS,
-  AUTONOMOUS_TURN_REMINDER,
-  OUTPUT_STYLE_CONFIG,
-} from '../constants/outputStyles.js'
+import { OUTPUT_STYLE_CONFIG } from '../constants/outputStyles.js'
 import { INPUT_SOURCE_TAG_OPEN } from '../constants/xml.js'
 import { isAutoMemoryEnabled } from '../memdir/paths.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
@@ -4113,43 +4110,6 @@ Answer the user's query comprehensively, using the ${ASK_USER_QUESTION_TOOL_NAME
   ])
 }
 
-function getAutoModeInstructions(attachment: {
-  reminderType: 'full' | 'sparse' | 'once'
-}): UserMessage[] {
-  if (attachment.reminderType === 'sparse') {
-    return getAutoModeSparseInstructions()
-  } else if (attachment.reminderType === 'once') {
-    return getAutoModeOnceInstructions()
-  }
-  return getAutoModeFullInstructions()
-}
-
-function getAutoModeFullInstructions(): UserMessage[] {
-  const content = `## Auto Mode Active
-
-Auto mode is active. ${AUTONOMOUS_EXECUTION_INSTRUCTIONS}`
-
-  return wrapMessagesInSystemReminder([
-    createUserMessage({ content, isMeta: true }),
-  ])
-}
-
-function getAutoModeSparseInstructions(): UserMessage[] {
-  const content = `Auto mode still active (see full instructions earlier in conversation). ${AUTONOMOUS_TURN_REMINDER}`
-
-  return wrapMessagesInSystemReminder([
-    createUserMessage({ content, isMeta: true }),
-  ])
-}
-
-function getAutoModeOnceInstructions(): UserMessage[] {
-  const content = `The user has asked you to work without stopping for clarifying questions. When you'd normally pause to check, make the reasonable call and continue; they'll redirect if needed.`
-
-  return wrapMessagesInSystemReminder([
-    createUserMessage({ content, isMeta: true }),
-  ])
-}
-
 /**
  * Attachment types whose API rendering needs no state beyond the attachment
  * itself. normalizeAttachmentForAPI looks these up before its switch.
@@ -4689,7 +4649,14 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
       ])
     }
     case 'auto_mode': {
-      return getAutoModeInstructions(attachment)
+      return wrapMessagesInSystemReminder([
+        createUserMessage({
+          content: `## ${AUTO_MODE_ACTIVE_TITLE}
+
+Work without stopping for clarifying questions. When you'd normally pause to check, make the reasonable call and keep going — they'll redirect you if needed.`,
+          isMeta: true,
+        }),
+      ])
     }
     case 'mcp_resource': {
       // Format the resource content similar to how file attachments work
