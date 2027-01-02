@@ -38,13 +38,23 @@ export function registerPluginCommands(program: CommanderCommand): void {
       'Treat warnings as errors (exit 1). Use in CI to fail on unrecognized fields, missing metadata, and other issues that the runtime tolerates.',
     )
     .addOption(coworkOption())
-    .action(async (manifestPath: string, options: { cowork?: boolean; strict?: boolean }) => {
-      const [{ pluginValidateHandler }, { createSubcommandRoot }] = await Promise.all([
-        import('./handlers/plugins.js'),
-        import('./handlers/util.js'),
-      ])
-      await pluginValidateHandler(await createSubcommandRoot(), manifestPath, options)
-    })
+    .action(
+      async (
+        manifestPath: string,
+        options: { cowork?: boolean; strict?: boolean },
+      ) => {
+        const [{ pluginValidateHandler }, { createSubcommandRoot }] =
+          await Promise.all([
+            import('./handlers/plugins.js'),
+            import('./handlers/util.js'),
+          ])
+        await pluginValidateHandler(
+          await createSubcommandRoot(),
+          manifestPath,
+          options,
+        )
+      },
+    )
 
   // Plugin tag command
   pluginCmd
