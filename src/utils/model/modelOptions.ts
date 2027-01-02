@@ -603,7 +603,10 @@ export function getModelOptions(fastMode = false): ModelOption[] {
   const initialMainLoopModel = getInitialMainLoopModel()
   if (currentMainLoopModel !== undefined && currentMainLoopModel !== null) {
     customModel = currentMainLoopModel
-  } else if (initialMainLoopModel !== null) {
+  } else if (
+    initialMainLoopModel !== undefined &&
+    initialMainLoopModel !== null
+  ) {
     customModel = initialMainLoopModel
   }
   if (customModel === null || options.some(opt => opt.value === customModel)) {
