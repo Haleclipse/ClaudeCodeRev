@@ -282,7 +282,8 @@ export function logStartupPerf(
 
   const remoteSessionId = process.env.CLAUDE_CODE_REMOTE_SESSION_ID
   if (remoteSessionId) {
-    metadata.ccr_session_id = remoteSessionId as unknown as number
+    metadata.ccr_session_id =
+      remoteSessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
   }
   const spawnedAt = Number.parseInt(
     process.env.CCR_SPAWN_TIMESTAMP_MS ?? '',

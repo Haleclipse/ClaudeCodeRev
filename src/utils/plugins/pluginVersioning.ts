@@ -13,7 +13,6 @@
 import { createHash } from 'crypto'
 import { clean, maxSatisfying } from 'semver'
 import { logForDebugging } from '../debug.js'
-import { isEnvTruthy } from '../envUtils.js'
 import { execFileNoThrow } from '../execFileNoThrow.js'
 import { getHeadForDir } from '../git/gitFilesystem.js'
 import {

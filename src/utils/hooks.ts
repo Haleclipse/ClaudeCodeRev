@@ -208,6 +208,7 @@ export async function flushPendingAsyncRewakeHooks(): Promise<void> {
     sleep(ASYNC_REWAKE_FLUSH_TIMEOUT_MS, undefined, { unref: true }),
   ])
 }
+
 /**
  * Overall SessionEnd budget (callers' AbortSignal cap). The env var wins when
  * set; otherwise the largest configured SessionEnd hook timeout, clamped to

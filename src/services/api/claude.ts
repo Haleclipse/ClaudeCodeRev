@@ -154,7 +154,6 @@ import {
   toHeaderStrings,
 } from 'src/constants/betas.js'
 import type { QuerySource } from 'src/constants/querySource.js'
-import type { Notification } from 'src/context/notifications.js'
 import { addToTotalSessionCost } from 'src/cost-tracker.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import type { AgentId } from 'src/types/ids.js'
@@ -819,7 +818,6 @@ export type Options = {
   outputFormat?: BetaJSONOutputFormat
   fastMode?: boolean
   advisorModel?: string
-  addNotification?: (notif: Notification) => void
   // API-side task budget (output_config.task_budget). Distinct from the
   // tokenBudget.ts +500k auto-continue feature — this one is sent to the API
   // so the model can pace itself. `remaining` is computed by the caller

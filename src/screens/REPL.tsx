@@ -172,6 +172,7 @@ import {
   applyStreamMetricsEvent,
   BriefIdleStatus,
   SpinnerWithVerb,
+  type StreamMetricsEntry,
   type StreamMetricsEvent,
 } from '../components/Spinner.js'
 import {
@@ -535,7 +536,6 @@ import { startBackgroundSession } from '../tasks/LocalMainSessionTask.js'
 import { useSessionBackgrounding } from '../hooks/useSessionBackgrounding.js'
 import { diagnosticTracker } from '../services/diagnosticTracking.js'
 import {
-  abortSpeculation,
   handleSpeculationAccept,
   type ActiveSpeculationState,
 } from '../services/PromptSuggestion/speculation.js'
@@ -2182,23 +2182,7 @@ export function REPL({
   const responseLengthRef = useRef(0)
   // API performance metrics ref for ant-only spinner display (TTFT/OTPS).
   // Accumulates metrics from all API requests in a turn for P50 aggregation.
-  const apiMetricsRef = useRef<
-    Array<{
-      id?: string
-      ttftMs: number
-      firstTokenTime: number
-      lastTokenTime: number
-      responseLengthBaseline: number
-      // Tracks responseLengthRef at the time of the last content addition.
-      // Updated by both streaming deltas and subagent message content.
-      // lastTokenTime is also updated at the same time, so the OTPS
-      // denominator correctly includes subagent processing time.
-      endResponseLength: number
-      // Set by the request's end event; the entry stops tracking content
-      // additions after that.
-      outputTokens?: number
-    }>
-  >([])
+  const apiMetricsRef = useRef<StreamMetricsEntry[]>([])
   // API message id of the reply streaming now, for reporting a cancel
   const inFlightMessageIdRef = useRef<string | null>(null)
   const addResponseLength = useCallback((length: number) => {
