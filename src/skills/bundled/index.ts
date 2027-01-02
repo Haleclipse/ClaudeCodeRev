@@ -72,10 +72,16 @@ export function initBundledSkills(): void {
   if (shouldAutoEnableClaudeInChrome()) {
     registerClaudeInChromeSkill()
   }
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { registerRunSkill } = feature('RUN_SKILL_GENERATOR')
+    ? require('./run.js')
+    : {}
+  const { registerRunSkillGeneratorSkill } = feature('RUN_SKILL_GENERATOR')
+    ? require('./runSkillGenerator.js')
+    : {}
+  /* eslint-enable @typescript-eslint/no-require-imports */
   if (feature('RUN_SKILL_GENERATOR')) {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const { registerRunSkillGeneratorSkill } = require('./runSkillGenerator.js')
-    /* eslint-enable @typescript-eslint/no-require-imports */
+    registerRunSkill()
     registerRunSkillGeneratorSkill()
   }
 }
