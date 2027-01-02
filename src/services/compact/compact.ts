@@ -43,6 +43,7 @@ import {
   getDeferredToolsDeltaAttachment,
   getMcpInstructionsDeltaAttachment,
 } from '../../utils/attachments.js'
+import { count } from '../../utils/array.js'
 import { getMemoryPath } from '../../utils/config.js'
 import { COMPACT_MAX_OUTPUT_TOKENS } from '../../utils/context.js'
 import {
@@ -131,6 +132,10 @@ import {
 import { logPermissionContextForAnts } from '../internalLogging.js'
 import { roughTokenCountEstimation } from '../roughTokenEstimation.js'
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
+import {
+  getForkSummaryMessage,
+  getForkSummaryText,
+} from './forkSummaryText.js'
 import { groupMessagesByApiRound } from './grouping.js'
 import {
   getCompactPrompt,
@@ -1454,6 +1459,13 @@ function addErrorNotificationIfNeeded(
   }
 }
 
+/** What kind of reply the fork's last assistant message is. */
+function classifyLastReply(message: AssistantMessage | undefined): string {
+  if (!message) return 'none'
+  if (message.isApiErrorMessage) return 'api_error'
+  return message.message.content[0]?.type ?? 'empty'
+}
+
 export function createCompactCanUseTool(): CanUseToolFn {
   return async () => ({
     behavior: 'deny' as const,
@@ -1541,9 +1553,11 @@ async function streamCompactSummary({
           overrides: { abortController: context.abortController },
         })
         const assistantMsg = getLastAssistantMessage(result.messages)
-        const assistantText = assistantMsg
-          ? getAssistantMessageText(assistantMsg)
-          : null
+        const assistantText = getForkSummaryText(result.messages)
+        const assistantMessageCount = count(
+          result.messages,
+          m => m.type === 'assistant' && !m.isApiErrorMessage,
+        )
         // Guard isApiErrorMessage: query() catches API errors (including
         // APIUserAbortError on ESC) and yields them as synthetic assistant
         // messages. Without this check, an aborted compact "succeeds" with
@@ -1566,9 +1580,10 @@ async function streamCompactSummary({
                       result.totalUsage.cache_creation_input_tokens +
                       result.totalUsage.input_tokens)
                   : 0,
+              forkAssistantMessageCount: assistantMessageCount,
             })
           }
-          return assistantMsg
+          return getForkSummaryMessage(result.messages) ?? assistantMsg
         }
         // A cancel is not a reason to fall back
         if (context.abortController.signal.aborted) {
@@ -1582,6 +1597,17 @@ async function streamCompactSummary({
           reason:
             'no_text_response' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           preCompactTokenCount,
+          lastAssistantKind: classifyLastReply(
+            assistantMsg,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          assistantTextLength: assistantText?.length ?? 0,
+          forkAssistantMessageCount: assistantMessageCount,
+          stopReason: (assistantMsg?.isApiErrorMessage
+            ? undefined
+            : (assistantMsg?.message.stop_reason ??
+              undefined)) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          assistantErrorKind: (assistantMsg?.error ??
+            undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
       } catch (error) {
         if (
@@ -1601,7 +1627,7 @@ async function streamCompactSummary({
 
     // Regular streaming path (fallback when cache sharing fails or is disabled)
     let hasStartedStreaming = false
-    let response: AssistantMessage | undefined
+    const responses: AssistantMessage[] = []
     onResponseLength?.({ type: 'response_length', op: 'reset' })
 
     // Check if tool search is enabled using the main loop's tools list.
@@ -1712,14 +1738,17 @@ async function streamCompactSummary({
       }
 
       if (event.type === 'assistant') {
-        response = event
+        responses.push(event)
       }
 
       next = await streamIter.next()
     }
 
+    const response = responses.at(-1)
     if (response) {
-      return response
+      return response.isApiErrorMessage
+        ? response
+        : (getForkSummaryMessage(responses) ?? response)
     }
     if (context.abortController.signal.aborted) {
       throw new Error(ERROR_MESSAGE_USER_ABORT)

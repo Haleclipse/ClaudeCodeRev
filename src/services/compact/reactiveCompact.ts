@@ -412,6 +412,10 @@ export async function summarizeForReactiveCompact(
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       reason:
         summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      detail: summary.detail?.slice(
+        0,
+        80,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       trigger:
         trigger as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       preCompactTokens,
@@ -593,6 +597,7 @@ export async function reactiveCompactOnPromptTooLong(params: {
     attempts: compactResult.attempt,
     groupsPreserved: compactResult.groupsPreserved,
     totalGroups: compactResult.totalGroups,
+    forkAssistantMessageCount: compactResult.forkAssistantMessageCount,
     trigger:
       trigger as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     preCompactTokens,

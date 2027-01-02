@@ -9,6 +9,7 @@ import {
   isReplModeEnabled,
 } from '../../tools/REPLTool/constants.js'
 import type { Message, UserMessage } from '../../types/message.js'
+import { count } from '../../utils/array.js'
 import { COMPACT_MAX_OUTPUT_TOKENS } from '../../utils/context.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
@@ -35,6 +36,7 @@ import {
   getPromptTooLongTokenGap,
   isMediaSizeErrorMessage,
   isPromptTooLongMessage,
+  startsWithApiErrorPrefix,
 } from '../api/errors.js'
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
 import {
@@ -42,6 +44,7 @@ import {
   stripImagesFromMessages,
   stripReinjectedAttachments,
 } from './compact.js'
+import { getForkSummaryText } from './forkSummaryText.js'
 import { groupMessagesByApiRound } from './grouping.js'
 import { getCompactPrompt, getCompactUserSummaryMessage } from './prompt.js'
 
@@ -49,6 +52,8 @@ type SummarizeResult =
   | {
       ok: true
       summaryText: string
+      /** Assistant messages of the fork that are not API errors */
+      forkAssistantMessageCount: number
       totalUsage: ForkedAgentResult['totalUsage']
       messages: UserMessage[]
     }
@@ -80,6 +85,7 @@ export type GroupedSummaryResult =
         messagesToPreserve: Message[]
         attempt: number
         totalUsage: ForkedAgentResult['totalUsage']
+        forkAssistantMessageCount: number
         groupsPreserved: number
         totalGroups: number
       }
@@ -133,11 +139,18 @@ async function summarizeMessages(
       skipCacheWrite: true,
     })
   } catch (error) {
-    logError(error)
+    const detail = errorMessage(error)
+    if (startsWithApiErrorPrefix(detail)) {
+      logForDebugging(`Reactive compact API call failed: ${detail}`, {
+        level: 'error',
+      })
+    } else {
+      logError(error)
+    }
     return {
       ok: false,
       reason: 'error',
-      detail: errorMessage(error),
+      detail,
       status: undefined,
       isTimeout: false,
     }
@@ -187,7 +200,7 @@ async function summarizeMessages(
     }
   }
 
-  const summaryText = getAssistantMessageText(assistantMsg)
+  const summaryText = getForkSummaryText(forkResult.messages)
   if (!summaryText) {
     logError(
       new Error('Reactive compact: empty summary text in summarization response'),
@@ -211,6 +224,10 @@ async function summarizeMessages(
   return {
     ok: true,
     summaryText,
+    forkAssistantMessageCount: count(
+      forkResult.messages,
+      m => m.type === 'assistant' && !m.isApiErrorMessage,
+    ),
     totalUsage: forkResult.totalUsage,
     messages: [
       createUserMessage({
@@ -364,6 +381,7 @@ export async function summarizeGroupsForReactiveCompact(
           messagesToPreserve: preserveGroups.flat(),
           attempt,
           totalUsage: summary.totalUsage,
+          forkAssistantMessageCount: summary.forkAssistantMessageCount,
           groupsPreserved,
           totalGroups,
         },
