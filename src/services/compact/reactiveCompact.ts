@@ -476,7 +476,11 @@ export async function reactiveCompactOnPromptTooLong(params: {
   // Store the current file state before clearing
   const preCompactReadFileState = cacheToObject(toolUseContext.readFileState)
   toolUseContext.readFileState.clear()
-  toolUseContext.loadedNestedMemoryPaths?.clear()
+  if (toolUseContext.loadedNestedMemoryPaths) {
+    for (const path of Object.keys(toolUseContext.loadedNestedMemoryPaths)) {
+      delete toolUseContext.loadedNestedMemoryPaths[path]
+    }
+  }
   resetMemorySelector(toolUseContext.memorySelector)
 
   // Reset cache read baseline so the post-compact drop isn't flagged as a break
