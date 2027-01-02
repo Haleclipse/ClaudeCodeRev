@@ -54,7 +54,10 @@ import {
 } from './addDirPluginSettings.js'
 import { markPluginVersionOrphaned } from './cacheUtils.js'
 import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
-import { GIT_NO_PROMPT_ENV } from './gitNonInteractive.js'
+import {
+  GIT_NO_PROMPT_ENV,
+  prefersHttpsForGitHub,
+} from './gitNonInteractive.js'
 import { removeAllPluginsForMarketplace } from './installedPluginsManager.js'
 import { formatSourceForDisplay } from './marketplaceHelpers.js'
 import {
@@ -543,6 +546,16 @@ function getPluginGitTimeoutMs(): number {
     }
   }
   return DEFAULT_PLUGIN_GIT_TIMEOUT_MS
+}
+
+// Point the origin remote of an existing clone at `url`. The result is not
+// checked.
+async function setOriginRemoteUrl(cwd: string, url: string): Promise<void> {
+  await execFileNoThrowWithCwd(
+    gitExe(),
+    ['--git-dir=.git', 'remote', 'set-url', 'origin', url],
+    { cwd, stdin: 'ignore' },
+  )
 }
 
 export async function gitPull(
@@ -1553,6 +1566,23 @@ async function loadAndCacheMarketplace(
         const httpsUrl = `https://github.com/${source.repo}.git`
         temporaryCachePath = join(cacheDir, tempName)
         cleanupNeeded = true
+
+        if (prefersHttpsForGitHub()) {
+          safeCallProgress(onProgress, `Cloning via HTTPS: ${httpsUrl}`)
+          await setOriginRemoteUrl(temporaryCachePath, httpsUrl)
+          await cacheMarketplaceFromGit(
+            httpsUrl,
+            temporaryCachePath,
+            source.ref,
+            source.sparsePaths,
+            onProgress,
+          )
+          marketplacePath = join(
+            temporaryCachePath,
+            source.path || '.claude-plugin/marketplace.json',
+          )
+          break
+        }
 
         let lastError: Error | null = null
 
@@ -2636,8 +2666,8 @@ async function refreshMarketplaceUncoalesced(
         const sshUrl = `git@github.com:${source.repo}.git`
         const httpsUrl = `https://github.com/${source.repo}.git`
 
-        if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
-          // CCR: always HTTPS (no SSH keys available)
+        if (prefersHttpsForGitHub()) {
+          await setOriginRemoteUrl(installLocation, httpsUrl)
           await cacheMarketplaceFromGit(
             httpsUrl,
             installLocation,

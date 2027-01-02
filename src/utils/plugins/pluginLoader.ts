@@ -943,16 +943,6 @@ async function installFromGit(
 }
 
 /**
- * Whether GitHub shorthand sources are cloned over HTTPS instead of SSH.
- */
-function prefersHttpsForGitHub(): boolean {
-  return (
-    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_PLUGIN_PREFER_HTTPS)
-  )
-}
-
-/**
  * Install a plugin from GitHub
  */
 async function installFromGitHub(

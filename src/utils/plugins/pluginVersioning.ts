@@ -19,6 +19,7 @@ import { getHeadForDir } from '../git/gitFilesystem.js'
 import {
   GIT_NO_PROMPT_ENV,
   GIT_SSH_BATCH_MODE_ARGS,
+  prefersHttpsForGitHub,
 } from './gitNonInteractive.js'
 import type { PluginManifest, PluginSource } from './schemas.js'
 
@@ -191,8 +192,7 @@ export function getGitUrlForPluginSource(source: PluginSource): string | null {
 }
 
 function githubRepoToGitUrl(repo: string): string {
-  return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_PLUGIN_PREFER_HTTPS)
+  return prefersHttpsForGitHub()
     ? `https://github.com/${repo}.git`
     : `git@github.com:${repo}.git`
 }
