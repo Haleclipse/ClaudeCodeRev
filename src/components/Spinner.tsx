@@ -671,3 +671,105 @@ function findNextPendingTask(tasks: Task[] | undefined): Task | undefined {
     pendingTasks[0]
   )
 }
+
+/** One API request's streaming metrics, for the spinner's TTFT and OTPS */
+export type StreamMetricsEntry = {
+  id?: string
+  ttftMs: number
+  firstTokenTime: number
+  lastTokenTime: number
+  responseLengthBaseline: number
+  // The response length at the last content addition, updated by streaming
+  // deltas and subagent message content. lastTokenTime is updated at the same
+  // time, so the OTPS denominator includes subagent processing time.
+  endResponseLength: number
+  // Set by the request's end event; the entry stops tracking content additions
+  // after that.
+  outputTokens?: number
+  // The current thinking block's reported token estimate, the response length
+  // when the block started, and whether an estimate arrived in it
+  thinkingTokenEstimate?: number
+  thinkingBlockBaseline?: number
+  sawEstimatedTokensThisBlock?: boolean
+}
+
+export type StreamMetricsEvent =
+  | { type: 'start'; id?: string; messageId?: string; ttftMs: number }
+  | { type: 'end'; id?: string; outputTokens: number }
+  | { type: 'content_block_start'; id?: string }
+  | { type: 'thinking_progress'; id?: string; estimatedTokensDelta: number }
+  | { type: 'thinking_signature'; id?: string; chars: number }
+
+/**
+ * Applies a stream event to the per-request metrics and returns the response
+ * length, advanced by thinking content the stream only reports as estimates.
+ */
+export function applyStreamMetricsEvent({
+  entries,
+  responseLength,
+  event,
+}: {
+  entries: StreamMetricsEntry[]
+  responseLength: number
+  event: StreamMetricsEvent
+}): number {
+  if (event.type === 'start') {
+    entries.push({
+      id: event.id,
+      ttftMs: event.ttftMs,
+      firstTokenTime: Date.now(),
+      lastTokenTime: Date.now(),
+      responseLengthBaseline: responseLength,
+      endResponseLength: responseLength,
+    })
+    return responseLength
+  }
+  const entry =
+    event.id != null
+      ? entries.find(e => e.id === event.id)
+      : entries.findLast(e => e.id == null)
+  if (!entry) return responseLength
+  if (event.type === 'content_block_start') {
+    entry.thinkingTokenEstimate = 0
+    entry.thinkingBlockBaseline = responseLength
+    entry.sawEstimatedTokensThisBlock = false
+    return responseLength
+  }
+  if (event.type === 'thinking_progress') {
+    entry.sawEstimatedTokensThisBlock = true
+    entry.thinkingTokenEstimate =
+      (entry.thinkingTokenEstimate ?? 0) + event.estimatedTokensDelta
+    if (entry.outputTokens == null && event.id == null) {
+      const baseline =
+        entry.thinkingBlockBaseline ?? entry.responseLengthBaseline
+      return Math.max(
+        responseLength,
+        baseline + entry.thinkingTokenEstimate * 4,
+      )
+    }
+    return responseLength
+  }
+  if (event.type === 'thinking_signature') {
+    if (event.chars > 0 && entry.outputTokens == null) {
+      entry.lastTokenTime = Date.now()
+      if (entry.sawEstimatedTokensThisBlock) {
+        entry.endResponseLength = responseLength
+        return responseLength
+      }
+      const length = responseLength + event.chars
+      entry.endResponseLength = length
+      return length
+    }
+    return responseLength
+  }
+  entry.outputTokens = event.outputTokens
+  entry.lastTokenTime = Date.now()
+  if (event.id == null) {
+    return Math.max(
+      responseLength,
+      entry.responseLengthBaseline + event.outputTokens * 4,
+    )
+  }
+  return responseLength
+}
+

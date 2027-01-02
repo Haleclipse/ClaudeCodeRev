@@ -3522,6 +3522,9 @@ export type StreamingThinking = {
 export type ApiMetricsEvent =
   | { type: 'start'; ttftMs: number; messageId?: string }
   | { type: 'end'; outputTokens: number }
+  | { type: 'content_block_start' }
+  | { type: 'thinking_progress'; estimatedTokensDelta: number }
+  | { type: 'thinking_signature'; chars: number }
 
 /**
  * Number of thinking characters that a thinking block counts as, estimated from
@@ -3749,6 +3752,7 @@ export function handleMessageFromStream(
 
   switch (message.event.type) {
     case 'content_block_start':
+      onApiMetrics?.({ type: 'content_block_start' })
       onStreamingText?.(() => null)
       if (
         feature('CONNECTOR_TEXT') &&
@@ -3823,16 +3827,28 @@ export function handleMessageFromStream(
           })
           return
         }
-        case 'thinking_delta':
+        case 'thinking_delta': {
+          const { delta } = message.event
+          if (
+            'estimated_tokens' in delta &&
+            typeof delta.estimated_tokens === 'number'
+          ) {
+            onApiMetrics?.({
+              type: 'thinking_progress',
+              estimatedTokensDelta: delta.estimated_tokens,
+            })
+          }
           return
+        }
         case 'signature_delta':
-          // The signature is not model output itself; thinking is counted
-          // here by the estimate derived from its length.
-          onUpdateLength(
-            estimateThinkingCharsFromSignature(
+          // The signature is not model output itself; thinking is counted by
+          // the estimate derived from its length when none was sent.
+          onApiMetrics?.({
+            type: 'thinking_signature',
+            chars: estimateThinkingCharsFromSignature(
               message.event.delta.signature.length,
             ),
-          )
+          })
           return
         default:
           return
