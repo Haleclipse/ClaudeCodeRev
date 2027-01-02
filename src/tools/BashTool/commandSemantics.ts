@@ -47,6 +47,22 @@ const COMMAND_SEMANTICS: Map<string, CommandSemantic> = new Map([
     }),
   ],
 
+  // egrep / fgrep: the same as grep
+  [
+    'egrep',
+    (exitCode, _stdout, _stderr) => ({
+      isError: exitCode >= 2,
+      message: exitCode === 1 ? 'No matches found' : undefined,
+    }),
+  ],
+  [
+    'fgrep',
+    (exitCode, _stdout, _stderr) => ({
+      isError: exitCode >= 2,
+      message: exitCode === 1 ? 'No matches found' : undefined,
+    }),
+  ],
+
   // find: 0=success, 1=partial success (some dirs inaccessible), 2+=error
   [
     'find',
@@ -94,8 +110,43 @@ const COMMAND_SEMANTICS: Map<string, CommandSemantic> = new Map([
 function getCommandSemantic(command: string): CommandSemantic {
   // Extract the base command (first word, handling pipes)
   const baseCommand = heuristicallyExtractBaseCommand(command)
+  // `git diff` and `git grep` exit 1 without it being an error
+  if (baseCommand === 'git') {
+    const subcommand = extractGitSubcommand(command)
+    if (subcommand === 'diff' || subcommand === 'grep') {
+      return (exitCode, _stdout, _stderr) => ({
+        isError: exitCode >= 2,
+        message:
+          exitCode === 1
+            ? subcommand === 'grep'
+              ? 'No matches found'
+              : 'Files differ'
+            : undefined,
+      })
+    }
+  }
   const semantic = COMMAND_SEMANTICS.get(baseCommand)
   return semantic !== undefined ? semantic : DEFAULT_SEMANTIC
+}
+
+/**
+ * The subcommand of the last command when it is `git`: the first word that is
+ * not an option (`-C` and `-c` also take the next word).
+ */
+function extractGitSubcommand(command: string): string | undefined {
+  const words = (splitCommand_DEPRECATED(command).at(-1) || command)
+    .trim()
+    .split(/\s+/)
+  if (words[0] !== 'git') return
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i]!
+    if (word.startsWith('-')) {
+      if (word === '-C' || word === '-c') i++
+      continue
+    }
+    return word
+  }
+  return
 }
 
 /**

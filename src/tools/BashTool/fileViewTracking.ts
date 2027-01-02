@@ -14,7 +14,13 @@ type FileView = {
   filePath: string
   startLine: number | undefined
   endLine: number | undefined
+  // `tail`: the number of lines shown from the end of the file
+  tailLines?: number
 }
+
+// Lines `head` / `tail` show when no count is given
+const HEAD_DEFAULT_LINES = 10
+const TAIL_DEFAULT_LINES = 10
 
 // sed -n 'X,Yp' / sed -n 'Xp'
 const SED_RANGE_PRINT_RE = /^(\d+),(\d+)p$/
@@ -25,9 +31,10 @@ const SED_LINE_PRINT_RE = /^(\d+)p$/
 const NEUTRAL_COMMAND_RE = /^\s*(echo|printf|true|:)\b/
 
 /**
- * Extracts the file views from a command made only of `cat` / `sed -n`
- * views (plus neutral echo/printf). Anything else — pipes, redirections,
- * other commands — means the output can't be trusted to be the file content.
+ * Extracts the file views from a command made only of `cat` / `sed -n` /
+ * `head` / `tail` views (plus neutral echo/printf). Anything else — pipes,
+ * redirections, other commands — means the output can't be trusted to be the
+ * file content.
  */
 function extractFileViews(command: string): FileView[] {
   if (/[|<>]/.test(command)) return []
@@ -41,7 +48,11 @@ function extractFileViews(command: string): FileView[] {
 
   const views: FileView[] = []
   for (const part of parts) {
-    const view = parseSedPrintView(part) ?? parseCatView(part)
+    const view =
+      parseSedPrintView(part) ??
+      parseCatView(part) ??
+      parseHeadView(part) ??
+      parseTailView(part)
     if (view) {
       views.push(view)
     } else if (parts.length > 1 && !NEUTRAL_COMMAND_RE.test(part)) {
@@ -128,8 +139,87 @@ function parseCatView(command: string): FileView | null {
 }
 
 /**
- * Records files viewed via `cat` / `sed -n` in readFileState, so Edit works on
- * them without a separate Read call. Existing entries (from Read) win.
+ * The count and single file of a `head` / `tail` command line. Only `-n N`,
+ * `--lines N`, `--lines=N`, `-nN` and `-N` are accepted; `-` (stdin), a zero
+ * count, a second file or any other option gives null.
+ */
+function parseHeadTailArgs(
+  argv: string[],
+  defaultCount: number,
+): { count: number; filePath: string } | null {
+  let count: number | null = null
+  let filePath: string | null = null
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i]!
+    if (arg === '-n' || arg === '--lines') {
+      const value = argv[++i]
+      if (value === undefined) return null
+      if (!/^\d+$/.test(value)) return null
+      count = Number(value)
+      continue
+    }
+    if (arg.startsWith('--lines=')) {
+      const value = arg.slice(8)
+      if (!/^\d+$/.test(value)) return null
+      count = Number(value)
+      continue
+    }
+    if (/^-n\d+$/.test(arg)) {
+      count = Number(arg.slice(2))
+      continue
+    }
+    if (/^-\d+$/.test(arg)) {
+      count = Number(arg.slice(1))
+      continue
+    }
+    if (arg.startsWith('-')) return null
+    if (filePath !== null) return null
+    filePath = arg
+  }
+  if (filePath === null || filePath === '-') return null
+  if (count === 0) return null
+  return { count: count ?? defaultCount, filePath }
+}
+
+/** `head file` → a view of lines 1 to N. */
+function parseHeadView(command: string): FileView | null {
+  let argv: string[]
+  try {
+    argv = parseCommandArgv(command)
+  } catch {
+    return null
+  }
+  if (argv[0] !== 'head') return null
+
+  const parsed = parseHeadTailArgs(argv, HEAD_DEFAULT_LINES)
+  if (parsed === null) return null
+  return { filePath: parsed.filePath, startLine: 1, endLine: parsed.count }
+}
+
+/** `tail file` → a view of the last N lines. */
+function parseTailView(command: string): FileView | null {
+  let argv: string[]
+  try {
+    argv = parseCommandArgv(command)
+  } catch {
+    return null
+  }
+  if (argv[0] !== 'tail') return null
+
+  const parsed = parseHeadTailArgs(argv, TAIL_DEFAULT_LINES)
+  if (parsed === null) return null
+  return {
+    filePath: parsed.filePath,
+    startLine: undefined,
+    endLine: undefined,
+    tailLines: parsed.count,
+  }
+}
+
+/**
+ * Records files viewed via `cat` / `sed -n` / `head` / `tail` in
+ * readFileState, so Edit works on them without a separate Read call. Existing
+ * entries (from Read) win.
  */
 export async function recordFileViewsFromCommand(
   command: string,
@@ -152,7 +242,16 @@ export async function recordFileViewsFromCommand(
         let content: string
         let offset: number | undefined
         let limit: number | undefined
-        if (view.startLine === undefined) {
+        if (view.tailLines !== undefined) {
+          const lines = fileContent.split('\n')
+          if (lines.length > 0 && lines.at(-1) === '') lines.pop()
+          if (lines.length === 0) return
+          const count = Math.min(view.tailLines, lines.length)
+          const start = lines.length - count + 1
+          content = lines.slice(start - 1).join('\n')
+          offset = start
+          limit = count
+        } else if (view.startLine === undefined) {
           content = fileContent
         } else {
           const lines = fileContent.split('\n')
