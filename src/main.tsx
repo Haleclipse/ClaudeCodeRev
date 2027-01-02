@@ -7,7 +7,11 @@ import { registerMemorySummaryOnExit } from './utils/sdkMemoryTelemetry.js'
 //    key) in parallel — isRemoteManagedSettingsEligible() otherwise reads them
 //    sequentially via sync spawn inside applySafeConfigEnvironmentVariables()
 //    (~65ms on every macOS startup)
-import { profileCheckpoint, profileReport } from './utils/startupProfiler.js'
+import {
+  addStartupContext,
+  profileCheckpoint,
+  profileReport,
+} from './utils/startupProfiler.js'
 import { recordRemoteStartupPhase } from './utils/startup/remoteStartupTiming.js'
 
 // SECURITY: Prevent Windows from executing commands from current directory
@@ -2419,7 +2423,7 @@ async function run(): Promise<CommanderCommand> {
           let errors: ValidationError[] = []
 
           // First try to parse as JSON string
-          const parsedJson = safeParseJSON(configItem)
+          const parsedJson = safeParseJSON(configItem, false)
           if (parsedJson) {
             const result = parseMcpConfig({
               configObject: parsedJson,
@@ -3133,6 +3137,15 @@ async function run(): Promise<CommanderCommand> {
       let tools = startupLoad.tools
       let mainThreadAgentDefinition = startupLoad.mainThreadAgentDefinition
       const { commands, agentDefinitions, cliAgents } = startupLoad
+      addStartupContext({
+        tool_count: tools.length,
+        skill_count: count(commands, isSkillToolCommand),
+      })
+      void loadAllPluginsCacheOnly().then(
+        plugins =>
+          addStartupContext({ plugin_count: plugins.enabled.length }),
+        () => {},
+      )
       // A spawned teammate with a custom --agent-type runs that agent on its
       // main thread
       if (
@@ -3603,6 +3616,9 @@ async function run(): Promise<CommanderCommand> {
         }
       }
 
+      addStartupContext({
+        mcp_server_count: Object.keys(allMcpConfigs).length,
+      })
       profileCheckpoint('action_mcp_configs_loaded')
 
       // Prefetch MCP resources after trust dialog (this is where execution happens).
@@ -4074,12 +4090,10 @@ async function run(): Promise<CommanderCommand> {
           overlyBroadBashPermissions.map(p => p.sourceDisplay),
         ).join(', ')
         const n = displayList.length
-        initialNotifications.push({
-          key: 'overly-broad-bash-notification',
-          text: `${displays} allow ${plural(n, 'rule')} from ${sources} ${plural(n, 'was', 'were')} ignored \u2014 not available for Ants, please use auto-mode instead`,
-          color: 'warning',
-          priority: 'high',
-        })
+        logForDebugging(
+          `${displays} allow ${plural(n, 'rule')} from ${sources} ${plural(n, 'was', 'were')} ignored \u2014 not available for Ants, please use auto-mode instead`,
+          { level: 'warn' },
+        )
       }
 
       const effectiveToolPermissionContext = {
@@ -6054,7 +6068,12 @@ async function run(): Promise<CommanderCommand> {
           return
         }
       }
-      fleetGateRejected('claude agents')
+      fleetGateRejected(
+        'claude agents',
+        process.stdout.isTTY
+          ? undefined
+          : 'requires an interactive terminal (stdout is not a TTY) \u2014 open a new terminal and run it there',
+      )
     })
 
   program

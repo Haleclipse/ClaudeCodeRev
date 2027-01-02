@@ -86,8 +86,20 @@ if (SHOULD_PROFILE) {
   profileCheckpoint('profiler_initialized')
 }
 
+// When this module loaded, for the spawn-to-first-checkpoint time
+const moduleLoadedAt = SHOULD_PROFILE ? Date.now() : undefined
+
+// Fields other modules add to the startup perf event
+const startupContext: Record<string, number> = {}
+
 // Checkpoints recorded with `once`
 const onceCheckpoints = new Set<string>()
+
+/** Adds fields to the startup perf event, when this session is sampled */
+export function addStartupContext(context: Record<string, number>): void {
+  if (!STATSIG_LOGGING_SAMPLED) return
+  Object.assign(startupContext, context)
+}
 
 /**
  * Record a checkpoint with the given name, returning whether it was recorded.
@@ -267,6 +279,21 @@ export function logStartupPerf(
 
   // Add checkpoint count for debugging
   metadata.checkpoint_count = marks.length
+
+  const remoteSessionId = process.env.CLAUDE_CODE_REMOTE_SESSION_ID
+  if (remoteSessionId) {
+    metadata.ccr_session_id = remoteSessionId as unknown as number
+  }
+  const spawnedAt = Number.parseInt(
+    process.env.CCR_SPAWN_TIMESTAMP_MS ?? '',
+    10,
+  )
+  if (Number.isFinite(spawnedAt) && moduleLoadedAt !== undefined) {
+    metadata.spawn_to_first_checkpoint_ms = Math.round(
+      moduleLoadedAt - spawnedAt,
+    )
+  }
+  Object.assign(metadata, startupContext)
 
   logEvent(
     'tengu_startup_perf',
