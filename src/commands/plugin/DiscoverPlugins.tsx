@@ -56,6 +56,7 @@ import {
   buildPluginDetailsMenuOptions,
   extractGitHubRepo,
   type InstallablePlugin,
+  PluginInstallSummary,
   PluginLastUpdated,
 } from './pluginDetailsHelpers.js'
 import type { ViewState as ParentViewState } from './types.js'
@@ -691,6 +692,8 @@ export function DiscoverPlugins({
             </Box>
           )}
         </Box>
+
+        <PluginInstallSummary plugin={selectedPlugin} />
 
         <PluginTrustWarning />
 

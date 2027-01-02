@@ -54,6 +54,9 @@ const PluginCatalogEntrySchema = lazySchema(() =>
           commands: z.array(PluginComponentSchema()),
           agents: z.array(PluginComponentSchema()),
           skills: z.array(PluginComponentSchema()),
+          hooks: z.array(z.string()).optional(),
+          mcpServers: z.array(z.string()).optional(),
+          lspServers: z.array(z.string()).optional(),
         })
         .loose(),
       unique_installs: z.number().optional(),

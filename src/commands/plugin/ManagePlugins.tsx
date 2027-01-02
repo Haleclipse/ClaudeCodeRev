@@ -114,6 +114,7 @@ import {
 } from '../../utils/settings/settings.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import { plural } from '../../utils/stringUtils.js'
+import { componentRows } from './componentRows.js'
 import { formatErrorMessage, getErrorGuidance } from './PluginErrors.js'
 import { PluginOptionsDialog } from './PluginOptionsDialog.js'
 import { PluginOptionsFlow } from './PluginOptionsFlow.js'
@@ -247,15 +248,7 @@ function PluginComponentsDisplay({
     return null // Don't show loading state for cleaner UI
   }
 
-  const groups: [string, string[]][] = [
-    ['Commands', inventory.commands.map(c => c.name)],
-    ['Agents', inventory.agents.map(a => a.name)],
-    ['Skills', inventory.skills.map(s => s.name)],
-    ['Hooks', inventory.hooks],
-    ['MCP Servers', inventory.mcpServers],
-    ['LSP Servers', inventory.lspServers],
-  ]
-  const shownGroups = groups.filter(([, names]) => names.length > 0)
+  const shownGroups = componentRows(inventory)
 
   if (shownGroups.length === 0) {
     return null // No components defined

@@ -62,6 +62,7 @@ import {
   buildPluginDetailsMenuOptions,
   extractGitHubRepo,
   type InstallablePlugin,
+  PluginInstallSummary,
   PluginLastUpdated,
   PluginSelectionKeyHint,
 } from './pluginDetailsHelpers.js'
@@ -841,63 +842,7 @@ export function BrowseMarketplace({
           )}
         </Box>
 
-        {/* What will be installed */}
-        <Box flexDirection="column" marginBottom={1}>
-          <Text bold>Will install:</Text>
-          {selectedPlugin.entry.commands && (
-            <Text dimColor>
-              · Commands:{' '}
-              {Array.isArray(selectedPlugin.entry.commands)
-                ? selectedPlugin.entry.commands.join(', ')
-                : Object.keys(selectedPlugin.entry.commands).join(', ')}
-            </Text>
-          )}
-          {selectedPlugin.entry.agents && (
-            <Text dimColor>
-              · Agents:{' '}
-              {Array.isArray(selectedPlugin.entry.agents)
-                ? selectedPlugin.entry.agents.join(', ')
-                : Object.keys(selectedPlugin.entry.agents).join(', ')}
-            </Text>
-          )}
-          {selectedPlugin.entry.hooks && (
-            <Text dimColor>
-              · Hooks: {Object.keys(selectedPlugin.entry.hooks).join(', ')}
-            </Text>
-          )}
-          {selectedPlugin.entry.mcpServers && (
-            <Text dimColor>
-              · MCP Servers:{' '}
-              {Array.isArray(selectedPlugin.entry.mcpServers)
-                ? selectedPlugin.entry.mcpServers.join(', ')
-                : typeof selectedPlugin.entry.mcpServers === 'object'
-                  ? Object.keys(selectedPlugin.entry.mcpServers).join(', ')
-                  : 'configured'}
-            </Text>
-          )}
-          {!selectedPlugin.entry.commands &&
-            !selectedPlugin.entry.agents &&
-            !selectedPlugin.entry.hooks &&
-            !selectedPlugin.entry.mcpServers && (
-              <>
-                {typeof selectedPlugin.entry.source === 'object' ? (
-                  <Text dimColor>
-                    · Component summary not available for remote plugin
-                  </Text>
-                ) : (
-                  // TODO: Actually scan local plugin directories to show real components
-                  // This would require accessing the filesystem to check for:
-                  // - commands/ directory and list files
-                  // - agents/ directory and list files
-                  // - hooks/ directory and list files
-                  // - .mcp.json or mcp-servers.json files
-                  <Text dimColor>
-                    · Components will be discovered at installation
-                  </Text>
-                )}
-              </>
-            )}
-        </Box>
+        <PluginInstallSummary plugin={selectedPlugin} />
 
         <PluginContextCostSection pluginId={selectedPlugin.pluginId} />
 
