@@ -102,6 +102,40 @@ const GIT_AUTHOR_FILTER_FLAGS: Record<string, FlagArgType> = {
   '--grep': 'string',
 }
 
+// Format placeholders that make git verify a commit or tag signature: %G* and
+// %(signature...), each optionally padded (`%-G`, `%+G`, `% G`, `%(*signature`)
+const GIT_SIGNATURE_FORMAT_RE = /%[-+ ]?G|%\(\*?signature/
+
+// The word also covers --sort keys such as `signature` / `-signature:grade`
+function mentionsSignature(value: string): boolean {
+  return value.includes('signature')
+}
+
+/**
+ * True when a git argument could make git run a signature verification (an
+ * external program such as gpg): a signature placeholder anywhere, or a
+ * --format / --pretty / --sort value (`=` or separate) that is only known at
+ * runtime or names a signature.
+ */
+function gitSignatureFormatIsDangerous(args: string[]): boolean {
+  const isDangerousValue = (value: string) =>
+    containsAnyPlaceholder(value) ||
+    GIT_SIGNATURE_FORMAT_RE.test(value) ||
+    mentionsSignature(value)
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i]!
+    if (GIT_SIGNATURE_FORMAT_RE.test(token)) return true
+    for (const flag of ['--format', '--pretty', '--sort']) {
+      if (token === flag && i + 1 < args.length) {
+        if (isDangerousValue(args[i + 1]!)) return true
+      } else if (token.startsWith(`${flag}=`)) {
+        if (isDangerousValue(token.slice(flag.length + 1))) return true
+      }
+    }
+  }
+  return false
+}
+
 // ---------------------------------------------------------------------------
 // GIT_READ_ONLY_COMMANDS — complete map of all git subcommands
 // ---------------------------------------------------------------------------
@@ -224,6 +258,8 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       '--pickaxe-regex': 'none',
       '--pickaxe-all': 'none',
     },
+    additionalCommandIsDangerousCallback: (_rawCommand, args) =>
+      gitSignatureFormatIsDangerous(args),
   },
   'git show': {
     safeFlags: {
@@ -246,6 +282,8 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       '-m': 'none',
       '--quiet': 'none',
     },
+    additionalCommandIsDangerousCallback: (_rawCommand, args) =>
+      gitSignatureFormatIsDangerous(args),
   },
   'git shortlog': {
     safeFlags: {
@@ -268,6 +306,8 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       '--no-merges': 'none',
       '--author': 'string',
     },
+    additionalCommandIsDangerousCallback: (_rawCommand, args) =>
+      gitSignatureFormatIsDangerous(args),
   },
   'git reflog': {
     safeFlags: {
@@ -353,6 +393,7 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       _rawCommand: string,
       args: string[],
     ) => {
+      if (gitSignatureFormatIsDangerous(args)) return true
       let optionsEnded = false
       for (let i = 0; i < args.length; i++) {
         const token = args[i]
@@ -607,6 +648,8 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       '--source': 'none',
       '--graph': 'none',
     },
+    additionalCommandIsDangerousCallback: (_rawCommand, args) =>
+      gitSignatureFormatIsDangerous(args),
   },
   // git describe is read-only — describes commits relative to the most recent tag
   'git describe': {
@@ -660,6 +703,8 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       '--no-merged': 'string', // Only list refs NOT reachable from specified commit
       '--points-at': 'string', // Only list refs pointing at specified object
     },
+    additionalCommandIsDangerousCallback: (_rawCommand, args) =>
+      gitSignatureFormatIsDangerous(args),
   },
   // git grep is read-only — searches tracked files for patterns
   'git grep': {
@@ -779,6 +824,7 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       // Safe uses: `git tag` (list), `git tag -l pattern` (list filtered),
       // `git tag --contains <ref>` (list containing). A bare positional arg
       // without -l/--list is a tag name to CREATE — dangerous.
+      if (gitSignatureFormatIsDangerous(args)) return true
       const flagsWithArgs = new Set([
         '--contains',
         '--no-contains',
@@ -891,6 +937,7 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       // Block branch creation: "git branch <name>" or "git branch <name> <start-point>"
       // Only safe uses are: "git branch" (list), "git branch -flags" (list with options),
       // or "git branch --contains/--merged/etc <ref>" (filtering)
+      if (gitSignatureFormatIsDangerous(args)) return true
       // Flags that require an argument
       const flagsWithArgs = new Set([
         '--contains',
