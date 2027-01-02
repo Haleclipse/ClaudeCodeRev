@@ -504,6 +504,17 @@ export function toolMatchesName(
   return tool.name === name || (tool.aliases?.includes(name) ?? false)
 }
 
+// Returns the full list of built-in tools; registered by tools.ts
+let baseToolsAccessor: (() => Tools) | undefined
+
+export function registerBaseToolsAccessor(accessor: () => Tools): void {
+  baseToolsAccessor = accessor
+}
+
+export function getRegisteredBaseTools(): Tools | undefined {
+  return baseToolsAccessor?.()
+}
+
 // Per tool list: the name and alias lookup built for it, and whether it has been
 // searched before. A list is scanned on its first search and indexed on the next.
 const toolLookupsByList = new WeakMap<Tools, Map<string, Tool>>()

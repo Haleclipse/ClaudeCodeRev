@@ -12,6 +12,7 @@ import {
 } from '../../state/appStoreContext.js'
 import {
   findToolByName,
+  getRegisteredBaseTools,
   type Tool,
   type ToolProgressData,
   type Tools,
@@ -101,9 +102,20 @@ export function AssistantToolUseMessage({
   // this, ~50 bash messages × shell-quote-per-render pushed transition
   // render past the shimmer tick → abort → infinite retry (#21605).
   const parsed = useMemo(() => {
-    if (!tools) return null
+    if (!tools) return { notFound: 'no-tools' as const }
     const tool = findToolByName(tools, param.name)
-    if (!tool) return null
+    if (!tool) {
+      const isExpectedAbsent =
+        param.name.startsWith('mcp__') ||
+        param.name.startsWith('skill__') ||
+        param.name.startsWith('eval_registered__') ||
+        findToolByName(getRegisteredBaseTools() ?? [], param.name) !== undefined
+      return {
+        notFound: isExpectedAbsent
+          ? ('expected-absent' as const)
+          : ('unknown' as const),
+      }
+    }
     const input = tool.inputSchema.safeParse(param.input)
     const data = input.success ? input.data : undefined
     return {
@@ -116,17 +128,14 @@ export function AssistantToolUseMessage({
     }
   }, [tools, param])
 
-  if (!parsed) {
+  if ('notFound' in parsed) {
     // Guard against undefined tools (required prop) or unknown tool name.
-    // A missing MCP, skill or eval_registered tool only goes to the debug log.
-    if (!tools) {
+    // A missing MCP, skill, eval_registered or built-in tool only goes to the
+    // debug log.
+    if (parsed.notFound === 'no-tools') {
       logError(new Error(`Tools array is undefined for tool ${param.name}`))
-    } else if (
-      param.name.startsWith('mcp__') ||
-      param.name.startsWith('skill__') ||
-      param.name.startsWith('eval_registered__')
-    ) {
-      logForDebugging(`Tool ${param.name} not found (dynamic tool unavailable)`, {
+    } else if (parsed.notFound === 'expected-absent') {
+      logForDebugging(`Tool ${param.name} not found in render-time tools`, {
         level: 'error',
       })
     } else {
