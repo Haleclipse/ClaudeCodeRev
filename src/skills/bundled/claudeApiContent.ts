@@ -30,6 +30,7 @@ import sharedManagedAgentsMultiagent from './claude-api/shared/managed-agents-mu
 import sharedManagedAgentsOnboarding from './claude-api/shared/managed-agents-onboarding.md'
 import sharedManagedAgentsOutcomes from './claude-api/shared/managed-agents-outcomes.md'
 import sharedManagedAgentsOverview from './claude-api/shared/managed-agents-overview.md'
+import sharedManagedAgentsSelfHostedSandboxes from './claude-api/shared/managed-agents-self-hosted-sandboxes.md'
 import sharedManagedAgentsTools from './claude-api/shared/managed-agents-tools.md'
 import sharedManagedAgentsWebhooks from './claude-api/shared/managed-agents-webhooks.md'
 import sharedModelMigration from './claude-api/shared/model-migration.md'
@@ -90,6 +91,8 @@ export const SKILL_FILES: Record<string, string> = {
   'shared/managed-agents-onboarding.md': sharedManagedAgentsOnboarding,
   'shared/managed-agents-outcomes.md': sharedManagedAgentsOutcomes,
   'shared/managed-agents-overview.md': sharedManagedAgentsOverview,
+  'shared/managed-agents-self-hosted-sandboxes.md':
+    sharedManagedAgentsSelfHostedSandboxes,
   'shared/managed-agents-tools.md': sharedManagedAgentsTools,
   'shared/managed-agents-webhooks.md': sharedManagedAgentsWebhooks,
   'shared/model-migration.md': sharedModelMigration,
