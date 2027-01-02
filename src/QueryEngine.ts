@@ -1212,13 +1212,6 @@ export class QueryEngine {
         case 'compact_progress':
         case 'stream_mode':
         case 'response_length':
-        case 'interruptible_tool_in_progress':
-        case 'api_metrics':
-        case 'os_notification':
-        case 'open_message_selector':
-          continue
-        case 'command_lifecycle':
-          this.config.onCommandLifecycle?.(message.uuid, message.state)
           continue
         case 'tombstone': {
           // Tombstone messages are control signals for removing messages
@@ -1423,6 +1416,17 @@ export class QueryEngine {
         case 'set_in_progress_tool_use_ids':
           break
         case 'hint_clears':
+          break
+        case 'interruptible_tool_in_progress':
+          break
+        case 'api_metrics':
+          break
+        case 'os_notification':
+          break
+        case 'open_message_selector':
+          break
+        case 'command_lifecycle':
+          this.config.onCommandLifecycle?.(message.uuid, message.state)
           break
         case 'system': {
           // Snip boundary: replay on our store to remove zombie messages and

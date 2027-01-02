@@ -284,12 +284,13 @@ export class StreamingToolExecutor {
   }
 
   private updateInterruptibleState(tool: TrackedTool): void {
-    const executing = this.tools.filter(t => t.status === 'executing')
+    const executing = this.tools.filter(t => t.status === 'executing'),
+      inProgress =
+        executing.length > 0 &&
+        executing.every(t => this.getToolInterruptBehavior(t) === 'cancel')
     tool.pendingBridgeEvents.push({
       type: 'interruptible_tool_in_progress',
-      inProgress:
-        executing.length > 0 &&
-        executing.every(t => this.getToolInterruptBehavior(t) === 'cancel'),
+      inProgress,
     })
     if (this.progressAvailableResolve) {
       this.progressAvailableResolve()

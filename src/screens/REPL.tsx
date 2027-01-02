@@ -3741,6 +3741,7 @@ export function REPL({
       resetTerminalTitle,
       taskRegistry,
       onCompactEvent,
+      onResponseLength,
     ],
   )
 
@@ -3984,7 +3985,6 @@ export function REPL({
       setConversationId,
       resetTerminalTitle,
       setMessages,
-      terminal,
     ],
   )
 
@@ -7291,8 +7291,6 @@ export function REPL({
                         />
                       )}
                       {showIssueFlagBanner && <IssueFlagBanner />}
-                      {/* Gated; contents not visible. */}
-                      {null}
                       <PromptInput
                         debug={debug}
                         ideSelection={ideSelection}

@@ -32,6 +32,18 @@ function getEnvMaxTokens(): number | undefined {
   return undefined
 }
 
+export class MaxFileReadTokenExceededError extends Error {
+  constructor(
+    public tokenCount: number,
+    public maxTokens: number,
+  ) {
+    super(
+      `File content (${tokenCount} tokens) exceeds maximum allowed tokens (${maxTokens}). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.`,
+    )
+    this.name = 'MaxFileReadTokenExceededError'
+  }
+}
+
 export type FileReadingLimits = {
   maxTokens: number
   maxSizeBytes: number

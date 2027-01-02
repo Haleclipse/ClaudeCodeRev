@@ -88,6 +88,7 @@ import { getImageProcessor } from './imageProcessor.js'
 import {
   getDefaultFileReadingLimits,
   isTabReadSeparatorEnabled,
+  MaxFileReadTokenExceededError,
 } from './limits.js'
 import {
   DESCRIPTION,
@@ -174,18 +175,6 @@ function getAlternateScreenshotPath(filePath: string): string | undefined {
     `${currentSpace}${match[3]}${match[4]}`,
     `${alternateSpace}${match[3]}${match[4]}`,
   )
-}
-
-export class MaxFileReadTokenExceededError extends Error {
-  constructor(
-    public tokenCount: number,
-    public maxTokens: number,
-  ) {
-    super(
-      `File content (${tokenCount} tokens) exceeds maximum allowed tokens (${maxTokens}). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.`,
-    )
-    this.name = 'MaxFileReadTokenExceededError'
-  }
 }
 
 // Common image extensions
@@ -610,9 +599,11 @@ export const FileReadTool = buildTool({
       const newSkillDirs = await discoverSkillDirsForPaths([fullFilePath], cwd)
       if (newSkillDirs.length > 0) {
         // Store discovered dirs for attachment display
-        for (const dir of newSkillDirs) {
-          const triggers = context.dynamicSkillDirTriggers
-          if (triggers && !triggers.includes(dir)) triggers.push(dir)
+        const triggers = context.dynamicSkillDirTriggers
+        if (triggers) {
+          for (const dir of newSkillDirs) {
+            if (!triggers.includes(dir)) triggers.push(dir)
+          }
         }
         // Don't await - let skill loading happen in the background
         addSkillDirectories(newSkillDirs).catch(() => {})

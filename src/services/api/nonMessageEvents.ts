@@ -90,7 +90,7 @@ export function isControlEvent(
       return false
     default: {
       // Message['type'] also lists types that no stream yields
-      const _other: Message['type'] = event.type
+      const _other = event as { type: Message['type'] }
       return false
     }
   }

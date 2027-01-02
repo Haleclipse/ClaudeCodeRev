@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { APIUserAbortError } from '@anthropic-ai/sdk/error'
+import type { useNotifications } from '../../context/notifications.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import {
   getToolNameForPermissionCheck,
@@ -579,7 +580,7 @@ export const hasPermissionsToUseToolWithSink = async (
   context: Parameters<CanUseToolFn>[2],
   assistantMessage: Parameters<CanUseToolFn>[3],
   toolUseID: Parameters<CanUseToolFn>[4],
-  sink: undefined,
+  sink: ReturnType<typeof useNotifications>['addNotification'] | undefined,
   setClassifierApprovals?: SetClassifierApprovals,
 ): Promise<PermissionDecision> => {
   const result = await hasPermissionsToUseToolInner(tool, input, context, sink)
@@ -1384,7 +1385,7 @@ async function hasPermissionsToUseToolInner(
   tool: Tool,
   input: { [key: string]: unknown },
   context: ToolUseContext,
-  sink?: undefined,
+  sink?: ReturnType<typeof useNotifications>['addNotification'],
 ): Promise<PermissionDecision> {
   if (context.abortController.signal.aborted) {
     throw new AbortError()

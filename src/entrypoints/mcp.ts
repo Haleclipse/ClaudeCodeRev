@@ -16,6 +16,7 @@ import {
   getEmptyToolPermissionContext,
   type ToolUseContext,
 } from '../Tool.js'
+import { MaxFileReadTokenExceededError } from '../tools/FileReadTool/limits.js'
 import { getTools } from '../tools.js'
 import { createAbortController } from '../utils/abortController.js'
 import { NOOP_AGENT_LIFECYCLE } from '../utils/agentLifecycle.js'
@@ -184,8 +185,13 @@ export function createMCPServer(debug: boolean, verbose: boolean): Server {
         const parts =
           error instanceof Error ? getErrorParts(error) : [String(error)]
         const errorText = parts.filter(Boolean).join('\n').trim() || 'Error'
-        // An abort or a failed shell command is an expected tool outcome
-        if (error instanceof AbortError || error instanceof ShellError) {
+        // An abort, a failed shell command or a file over the read token budget
+        // is an expected tool outcome
+        if (
+          error instanceof AbortError ||
+          error instanceof ShellError ||
+          error instanceof MaxFileReadTokenExceededError
+        ) {
           logForDebugging(`MCP server tool call '${name}' failed: ${errorText}`, {
             level: 'error',
           })

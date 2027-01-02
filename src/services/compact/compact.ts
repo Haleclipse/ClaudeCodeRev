@@ -712,7 +712,11 @@ export async function compactConversation(
 
     // Clear the cache
     context.readFileState.clear()
-    clearLoadedNestedMemoryPaths(context)
+    if (context.loadedNestedMemoryPaths) {
+      for (const path of Object.keys(context.loadedNestedMemoryPaths)) {
+        delete context.loadedNestedMemoryPaths[path]
+      }
+    }
     resetMemorySelector(context.memorySelector)
 
     // Intentionally NOT resetting sentSkillNames: re-injecting the full
@@ -1179,7 +1183,11 @@ export async function partialCompactConversation(
     // Store the current file state before clearing
     const preCompactReadFileState = cacheToObject(context.readFileState)
     context.readFileState.clear()
-    clearLoadedNestedMemoryPaths(context)
+    if (context.loadedNestedMemoryPaths) {
+      for (const path of Object.keys(context.loadedNestedMemoryPaths)) {
+        delete context.loadedNestedMemoryPaths[path]
+      }
+    }
     resetMemorySelector(context.memorySelector)
     // Intentionally NOT resetting sentSkillNames — see compactConversation()
     // for rationale (~4K tokens saved per compact event).
@@ -1417,16 +1425,6 @@ export async function partialCompactConversation(
         ...(compactError && { compactError }),
       },
     })
-  }
-}
-
-/** Forgets the nested memory paths this session has loaded */
-function clearLoadedNestedMemoryPaths(context: ToolUseContext): void {
-  const loadedNestedMemoryPaths = context.loadedNestedMemoryPaths
-  if (loadedNestedMemoryPaths) {
-    for (const path of Object.keys(loadedNestedMemoryPaths)) {
-      delete loadedNestedMemoryPaths[path]
-    }
   }
 }
 

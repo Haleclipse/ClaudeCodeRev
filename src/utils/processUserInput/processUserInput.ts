@@ -579,7 +579,7 @@ async function processUserInputBase(
           [], // queuedCommands - handled by query.ts for mid-turn attachments
           messages,
           querySource,
-          { isRegularUserPrompt },
+          { isRegularUserPrompt, preExpansionInput },
         ),
       )
     : []

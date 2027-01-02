@@ -42,6 +42,7 @@ import {
 } from '../../Tool.js'
 import type { BashToolInput } from '../../tools/BashTool/BashTool.js'
 import { startSpeculativeClassifierCheck } from '../../tools/BashTool/bashPermissions.js'
+import { MaxFileReadTokenExceededError } from '../../tools/FileReadTool/limits.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import type {
@@ -2020,7 +2021,10 @@ async function checkPermissionsAndCallTool(
       logForDebugging(
         `${tool.name} tool error (${durationMs}ms): ${errorMsg.slice(0, 200)}`,
       )
-      if (!(error instanceof ShellError)) {
+      if (
+        !(error instanceof ShellError) &&
+        !(error instanceof MaxFileReadTokenExceededError)
+      ) {
         logError(error)
       }
       const { code, isSad } = getToolErrorCode(error)

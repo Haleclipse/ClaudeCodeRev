@@ -164,12 +164,12 @@ async function executeForkedSlashCommand(
     baseAgent,
     promptMessages,
   } = await prepareForkedCommandContext(command, args, context)
-  promptMessages.push(...hookMessages)
   // The command's allowed tools are a layer over the parent's
   const forkedLayers =
     contextLayers.length > 0
       ? [...(context.permissionLayers ?? []), ...contextLayers]
       : context.permissionLayers
+  promptMessages.push(...hookMessages)
 
   // Merge skill's effort into the agent definition so runAgent applies it
   const agentDefinition =

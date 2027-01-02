@@ -449,12 +449,11 @@ export const FileEditTool = buildTool({
       )
       if (newSkillDirs.length > 0) {
         // Store discovered dirs for attachment display
-        for (const dir of newSkillDirs) {
-          if (
-            dynamicSkillDirTriggers &&
-            !dynamicSkillDirTriggers.includes(dir)
-          ) {
-            dynamicSkillDirTriggers.push(dir)
+        if (dynamicSkillDirTriggers) {
+          for (const dir of newSkillDirs) {
+            if (!dynamicSkillDirTriggers.includes(dir)) {
+              dynamicSkillDirTriggers.push(dir)
+            }
           }
         }
         // Don't await - let skill loading happen in the background

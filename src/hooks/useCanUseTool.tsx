@@ -118,7 +118,7 @@ function useCanUseTool(
                 toolUseContext,
                 assistantMessage,
                 toolUseID,
-                undefined,
+                addNotification,
                 setClassifierApprovals,
               )
 

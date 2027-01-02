@@ -1563,7 +1563,7 @@ async function* queryLoop(
           swap,
           emittedEarlyCompactStart,
         } = yield* yieldCompactEvents(
-          context =>
+          (context, notify, emitResponseLength) =>
             takePrecomputedSwap({
               toolUseContext: context,
               messages: messagesForQuery,
@@ -1578,7 +1578,7 @@ async function* queryLoop(
           toolUseContext,
         )
         const compacted = yield* yieldCompactEvents(
-          context =>
+          (context, notify, emitResponseLength) =>
             tryReactiveCompact({
               hasAttempted: hasAttemptedReactiveCompact,
               querySource,

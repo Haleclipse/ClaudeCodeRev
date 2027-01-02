@@ -15,7 +15,6 @@ import {
 } from '../Tool.js'
 import {
   FileReadTool,
-  MaxFileReadTokenExceededError,
   type Output as FileReadToolOutput,
   readImageWithTokenBudget,
 } from '../tools/FileReadTool/FileReadTool.js'
@@ -137,7 +136,10 @@ import {
   MAX_LINES_TO_READ,
   FILE_READ_TOOL_NAME,
 } from 'src/tools/FileReadTool/prompt.js'
-import { getDefaultFileReadingLimits } from 'src/tools/FileReadTool/limits.js'
+import {
+  getDefaultFileReadingLimits,
+  MaxFileReadTokenExceededError,
+} from 'src/tools/FileReadTool/limits.js'
 import {
   cacheKeys,
   type FileStateCache,
@@ -834,6 +836,7 @@ export async function getAttachments(
     skipSkillDiscovery?: boolean
     planSlugSeed?: string
     isRegularUserPrompt?: boolean
+    preExpansionInput?: string
   },
 ): Promise<Attachment[]> {
   const imageLimits = getImageLimits(toolUseContext.options.mainLoopModel)
@@ -3186,6 +3189,7 @@ export async function* getAttachmentMessages(
     skipSkillDiscovery?: boolean
     planSlugSeed?: string
     isRegularUserPrompt?: boolean
+    preExpansionInput?: string
   },
 ): AsyncGenerator<AttachmentMessage, void> {
   // TODO: Compute this upstream
