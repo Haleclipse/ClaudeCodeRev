@@ -180,8 +180,18 @@ export function startPrecompute(params: {
   querySource: QuerySource
   messages: Message[]
   cacheSafeParams: CacheSafeParams
+  /** What armed the precompute */
+  armTrigger?: 'estimate' | 'api_response'
+  /** The response's input tokens less the estimate of them */
+  estimateGapTokens?: number
 }): boolean {
-  const { querySource, messages, cacheSafeParams } = params
+  const {
+    querySource,
+    messages,
+    cacheSafeParams,
+    armTrigger = 'estimate',
+    estimateGapTokens,
+  } = params
   const { toolUseContext } = cacheSafeParams
   const key = precomputeKey(toolUseContext.agentId)
   if (!isPrecomputedCompactEnabled()) return false
@@ -205,9 +215,12 @@ export function startPrecompute(params: {
     messageCount: messages.length,
     querySource: querySourceForEvent,
     precomputeAttemptNumber: attemptNumber,
+    armTrigger:
+      armTrigger as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...(estimateGapTokens !== undefined && { estimateGapTokens }),
   })
   logForDebugging(
-    `precomputed compact: started (${key}, ${messages.length} msgs, ~${preCompactTokens} tok, attempt ${attemptNumber})`,
+    `precomputed compact: started (${key}, ${messages.length} msgs, ~${preCompactTokens} tok, attempt ${attemptNumber}, trigger ${armTrigger})`,
   )
   const settled = (async () => {
     const hookResult = await executePreCompactHooks(

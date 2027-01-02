@@ -134,6 +134,8 @@ import { getImageLimits } from './utils/model/imageLimits.js'
 import {
   doesMostRecentAssistantMessageExceed200k,
   finalContextTokensFromLastResponse,
+  getTokenCountFromUsage,
+  getTokenUsage,
   tokenCountWithEstimation,
 } from './utils/tokens.js'
 import {
@@ -1265,6 +1267,53 @@ async function* queryLoop(
                 pendingCacheEdits.deletedToolIds,
                 [],
               )
+            }
+          }
+
+          // Weigh a precompute again with the usage the response reports
+          {
+            const lastAssistant = assistantMessages.at(-1)
+            const usage = lastAssistant
+              ? getTokenUsage(lastAssistant)
+              : undefined
+            if (usage) {
+              const contextTokens = getTokenCountFromUsage(usage)
+              if (
+                shouldStartPrecompute({
+                  compactionResult,
+                  consecutiveFailures,
+                  hasAttemptedReactiveCompact,
+                  lastTransitionReason: state.transition?.reason,
+                  isReactiveFallbackEnabled: isReactiveCompactAllowed(),
+                  isPreFirstCompactFork,
+                  contextTokens,
+                  model: toolUseContext.options.mainLoopModel,
+                  autoCompactWindow: toolUseContext.options.autoCompactWindow,
+                })
+              ) {
+                const inputTokens =
+                  usage.input_tokens +
+                  (usage.cache_creation_input_tokens ?? 0) +
+                  (usage.cache_read_input_tokens ?? 0)
+                const estimatedTokens =
+                  tokenCountWithEstimation(
+                    messagesForQuery,
+                    bytesPerTokenForModel(toolUseContext.options.mainLoopModel),
+                  ) - snipTokensFreed
+                startPrecompute({
+                  querySource,
+                  messages: [...messagesForQuery, ...assistantMessages],
+                  cacheSafeParams: {
+                    systemPrompt,
+                    userContext,
+                    systemContext,
+                    toolUseContext,
+                    forkContextMessages: messagesForQuery,
+                  },
+                  armTrigger: 'api_response',
+                  estimateGapTokens: inputTokens - estimatedTokens,
+                })
+              }
             }
           }
         } catch (innerError) {
