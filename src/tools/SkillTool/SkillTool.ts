@@ -1001,7 +1001,7 @@ const SAFE_SKILL_PROPERTIES = new Set([
   'context',
   'agent',
   'getPromptForCommand',
-  'frontmatterKeys',
+  'declaredFields',
   'createdBy',
   'fallback',
   'urlTemplate',
