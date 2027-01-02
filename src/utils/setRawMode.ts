@@ -12,7 +12,9 @@ export function safeSetRawMode(
   stream: { setRawMode?: (mode: boolean) => unknown },
   mode: boolean,
 ): void {
-  if (!stream.setRawMode) return
+  if (!('setRawMode' in stream) || typeof stream.setRawMode !== 'function') {
+    return
+  }
   try {
     stream.setRawMode(mode)
   } catch (error) {
