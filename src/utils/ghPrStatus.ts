@@ -26,6 +26,7 @@ import { lazySchema } from './lazySchema.js'
 import { memoizeWithTTLAsync } from './memoize.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { getProxyFetchOptions } from './proxy.js'
+import { createSignal } from './signal.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 import { getClaudeCodeUserAgent } from './userAgent.js'
 
@@ -44,6 +45,9 @@ export type PrStatus = {
 }
 
 const GH_TIMEOUT_MS = 5000
+
+/** Emitted after a tracked command that changes PR state, such as `git push`. */
+export const prStatusChanged = createSignal()
 
 /**
  * Derive review state from GitHub API values.

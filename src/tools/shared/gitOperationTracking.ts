@@ -18,6 +18,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
+import { prStatusChanged } from '../../utils/ghPrStatus.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 
 /**
@@ -226,6 +227,7 @@ export function trackGitOperations(
       operation:
         'push' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    prStatusChanged.emit()
   }
   const prHit = GH_PR_ACTIONS.find(a => a.re.test(command))
   if (prHit) {
@@ -233,6 +235,7 @@ export function trackGitOperations(
       operation:
         prHit.op as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    prStatusChanged.emit()
   }
   if (
     (prHit?.action === 'merged' && !/--auto\b/.test(command)) ||
@@ -262,6 +265,7 @@ export function trackGitOperations(
         'pr_create' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     getPrCounter()?.add(1)
+    prStatusChanged.emit()
     if (stdout) {
       const prInfo = findPrInStdout(stdout)
       if (prInfo) void linkSessionToPRInfo(prInfo)
@@ -286,6 +290,7 @@ export function trackGitOperations(
         'pr_create' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     getPrCounter()?.add(1)
+    prStatusChanged.emit()
     if (stdout) {
       const prInfo = findPrInStdout(stdout)
       if (prInfo) void linkSessionToPRInfo(prInfo)

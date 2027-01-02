@@ -3,10 +3,12 @@ import { getLastInteractionTime } from '../bootstrap/state.js'
 import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
 import { useClock } from '../ink.js'
 import { logFeatureSad } from '../services/analytics/featureHealth.js'
+import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/index.js'
 import {
   fetchBranchPrStatus,
   isPrStatusRestEnabled,
   type PrStatus,
+  prStatusChanged,
 } from '../utils/ghPrStatus.js'
 
 const POLL_INTERVAL_MS = 60_000
@@ -35,10 +37,10 @@ const BLURRED_MIN_INTERVAL_MS = 300_000
  * Polls PR review status while the session is active: every 60s with
  * `gh pr view`; with the REST API, less often the longer the user is idle, the
  * longer no PR has been found, and while unfocused, and again at once when
- * focus returns. When no interaction is detected for 60 minutes, the loop
- * stops — no timers remain. React re-runs the effect when isLoading changes
- * (turn starts/ends), restarting the loop. Effect setup schedules
- * the next poll relative to the last fetch time so turn boundaries
+ * focus returns or `prStatusChanged` fires. When no interaction is detected for
+ * 60 minutes, the loop stops — no timers remain. React re-runs the effect when
+ * isLoading changes (turn starts/ends), restarting the loop. Effect setup
+ * schedules the next poll relative to the last fetch time so turn boundaries
  * don't fetch more than once per interval. Disables permanently
  * if a fetch exceeds 4s.
  *
@@ -47,7 +49,7 @@ const BLURRED_MIN_INTERVAL_MS = 300_000
  */
 export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
   const [prStatus, setPrStatus] = useState<PrStatusState>(INITIAL_STATE)
-  // Bumped to restart the loop when focus returns
+  // Bumped to restart the loop when focus returns or PR state changes
   const [refreshNonce, setRefreshNonce] = useState(0)
   const timeoutRef = useRef<(() => void) | null>(null)
   const disabledRef = useRef(false)
@@ -68,6 +70,15 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
     lastFetchRef.current = 0
     setRefreshNonce(n => n + 1)
   }, [isFocused])
+
+  useEffect(() => {
+    return prStatusChanged.subscribe(() => {
+      if (disabledRef.current) return
+      emptyStreakRef.current = 0
+      lastFetchRef.current = 0
+      setRefreshNonce(n => n + 1)
+    })
+  }, [])
 
   useEffect(() => {
     if (!enabled) return
@@ -114,6 +125,7 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
 
       setPrStatus(prev => {
         if (
+          prev.lastUpdated > 0 &&
           prev.pr?.number === pr?.number &&
           prev.pr?.reviewState === pr?.reviewState &&
           prev.needsAuth === needsAuth
@@ -123,10 +135,14 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
         return { pr, needsAuth, lastUpdated: Date.now() }
       })
 
-      if (Date.now() - start > SLOW_GH_THRESHOLD_MS) {
+      const elapsedMs = Date.now() - start
+      if (elapsedMs > SLOW_GH_THRESHOLD_MS) {
         disabledRef.current = true
         if (isPrStatusRestEnabled()) {
-          logFeatureSad('github_pr_status_direct', 'slow_disabled')
+          logFeatureSad('github_pr_status_direct', 'slow_disabled', {
+            elapsed_ms:
+              elapsedMs as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
         }
         return
       }
