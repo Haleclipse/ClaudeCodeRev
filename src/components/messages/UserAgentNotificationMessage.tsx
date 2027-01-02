@@ -2,6 +2,7 @@ import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import * as React from 'react'
 import { BLACK_CIRCLE } from '../../constants/figures.js'
 import { Box, Text, type TextProps } from '../../ink.js'
+import { formatDuration } from '../../utils/format.js'
 import { extractTag } from '../../utils/messages.js'
 
 type Props = {
@@ -31,11 +32,17 @@ export function UserAgentNotificationMessage({
 
   const status = extractTag(text, 'status')
   const color = getStatusColor(status)
+  const durationMs = Number(extractTag(text, 'duration_ms'))
+  const durationSuffix =
+    Number.isFinite(durationMs) && durationMs > 0
+      ? ` · ${formatDuration(durationMs)}`
+      : null
 
   return (
     <Box marginTop={addMargin ? 1 : 0}>
       <Text>
         <Text color={color}>{BLACK_CIRCLE}</Text> {summary}
+        {durationSuffix && <Text dimColor>{durationSuffix}</Text>}
       </Text>
     </Box>
   )
