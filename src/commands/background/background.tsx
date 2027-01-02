@@ -20,12 +20,16 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { useAppState } from '../../state/appStoreContext.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import type {
   LocalJSXCommandCall,
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
-import type { PermissionMode } from '../../types/permissions.js'
+import type {
+  AdditionalWorkingDirectory,
+  PermissionMode,
+} from '../../types/permissions.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
 import type { EffortValue } from '../../utils/effort.js'
@@ -70,6 +74,8 @@ export async function spawnBackgroundFork(
   prompt: string | null,
   effort: EffortValue | undefined,
   permissionMode: PermissionMode,
+  /** Directories added with /add-dir are passed on to the fork. */
+  additionalWorkingDirectories: ReadonlyMap<string, AdditionalWorkingDirectory>,
   via: 'command' | 'left_arrow',
   messages: Message[],
   sessionId?: string,
@@ -81,6 +87,11 @@ export async function spawnBackgroundFork(
 > {
   const model = getMainLoopModelOverride()
   const effortLevel = typeof effort === 'string' ? effort : undefined
+  // Directories that come back from settings or the startup arguments are
+  // left out
+  const addedDirectories = Array.from(additionalWorkingDirectories.values())
+    .filter(directory => directory.source === 'session')
+    .map(directory => directory.path)
   const worktree = getCurrentWorktreeSession()
   const handsOffWorktree = Boolean(worktree && !worktree.enteredExisting)
   const sessionFile = getCurrentSessionFile()
@@ -90,6 +101,7 @@ export async function spawnBackgroundFork(
         ? ['--resume', sessionFile, '--fork-session']
         : []),
       ...getReplConfigArgv(),
+      ...addedDirectories.flatMap(path => ['--add-dir', path]),
       ...(model ? ['--model', model] : []),
       ...(effortLevel ? ['--effort', effortLevel] : []),
       ...(permissionMode !== 'default'
@@ -152,7 +164,8 @@ export async function spawnBackgroundFork(
 
 /**
  * The seed from the conversation, or null when the user has not sent a message
- * yet. `prompt` wins over the last user message as the intent.
+ * yet and there is no prompt. `prompt` wins over the last user message as the
+ * intent.
  */
 export function deriveBackgroundSeed(
   messages: Message[],
@@ -179,7 +192,7 @@ export function deriveBackgroundSeed(
     }
     if (hasUserMessage && intent && detail !== undefined) break
   }
-  if (!hasUserMessage) return null
+  if (!hasUserMessage && !prompt) return null
   const customTitle = getCurrentSessionTitle(getSessionId())
   const aiTitle = getCurrentSessionAiTitle(getSessionId())
   return {
@@ -188,6 +201,10 @@ export function deriveBackgroundSeed(
     nameSource: customTitle ? 'user' : aiTitle ? 'auto' : undefined,
     detail,
   }
+}
+
+function selectAdditionalWorkingDirectories(s: AppState) {
+  return s.toolPermissionContext.additionalWorkingDirectories
 }
 
 type Props = {
@@ -209,6 +226,9 @@ function BackgroundConfirm({
 }: Props): React.ReactNode {
   const effort = useAppState(s => s.effortValue)
   const permissionMode = useAppState(s => s.toolPermissionContext.mode)
+  const additionalWorkingDirectories = useAppState(
+    selectAdditionalWorkingDirectories,
+  )
   const tasks = useAppState(s => s.tasks)
   const inflight = summarizeBackgroundWork(tasks)
   const [confirmed, setConfirmed] = useState(inflight.count === 0)
@@ -223,6 +243,7 @@ function BackgroundConfirm({
         prompt,
         effort,
         permissionMode,
+        additionalWorkingDirectories,
         'command',
         messages,
       )
@@ -250,6 +271,7 @@ function BackgroundConfirm({
     confirmed,
     effort,
     permissionMode,
+    additionalWorkingDirectories,
     inflight.count,
     seed,
     onDone,

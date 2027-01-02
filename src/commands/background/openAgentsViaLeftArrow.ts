@@ -9,7 +9,10 @@ import { bridgeReattachEnv } from '../../jobs/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { Message } from '../../types/message.js'
-import type { PermissionMode } from '../../types/permissions.js'
+import type {
+  AdditionalWorkingDirectory,
+  PermissionMode,
+} from '../../types/permissions.js'
 import { logForDebugging } from '../../utils/debug.js'
 import type { EffortValue } from '../../utils/effort.js'
 import { logError } from '../../utils/log.js'
@@ -33,6 +36,7 @@ export async function openAgentsViaLeftArrow(
   messages: Message[],
   effort: EffortValue | undefined,
   permissionMode: PermissionMode,
+  additionalWorkingDirectories: ReadonlyMap<string, AdditionalWorkingDirectory>,
   defaultName: string | undefined,
 ): Promise<string | void> {
   logForDebugging('[PERF:bg-leftarrow-start]')
@@ -78,6 +82,7 @@ export async function openAgentsViaLeftArrow(
     null,
     effort,
     permissionMode,
+    additionalWorkingDirectories,
     'left_arrow',
     messages,
     sessionId,
