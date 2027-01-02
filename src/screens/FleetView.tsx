@@ -251,11 +251,11 @@ import { editPromptInEditor } from '../utils/promptEditor.js'
 import { getPrStatusPollIntervalMs } from '../utils/prStatusPollInterval.js'
 import { redact } from '../utils/redact.js'
 import { relaunchSession } from '../utils/relaunch.js'
+import { safeSetRawMode } from '../utils/setRawMode.js'
 import {
   canonicalizePath,
   getProjectDir,
 } from '../utils/sessionStoragePortable.js'
-import { safeSetRawMode } from '../utils/setRawMode.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import {
   countCharInString,

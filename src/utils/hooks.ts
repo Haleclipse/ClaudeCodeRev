@@ -19,6 +19,8 @@ import {
   modelSupportsEffort,
 } from './effort.js'
 import { getPlatform } from './platform.js'
+import { isFirstPartyProvider } from './model/providers.js'
+import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { findGitBashPath, windowsPathToPosixPath } from './windowsPaths.js'
 import { getCachedPowerShellPath } from './shell/powershellDetection.js'
 import { getDefaultShell } from './shell/shellToolUtils.js'
@@ -66,18 +68,11 @@ import {
   sanitizeToolNameForAnalytics,
 } from '../services/analytics/metadata.js'
 import { logOTelEvent } from './telemetry/events.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
-import {
-  getAnthropicApiKey,
-  getClaudeAIOAuthTokens,
-  isClaudeAISubscriber,
-} from './auth.js'
-import { isFirstPartyProvider } from './model/providers.js'
-import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { sleep } from './sleep.js'
 import { buildPluginAttributionFields } from './telemetry/pluginTelemetry.js'
 import { parsePluginIdentifier } from './plugins/pluginIdentifier.js'
 import { ALLOWED_OFFICIAL_MARKETPLACE_NAMES } from './plugins/schemas.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   startHookSpan,
   endHookSpan,
@@ -148,6 +143,11 @@ import {
   startHookProgressInterval,
 } from './hooks/hookEvents.js'
 import { createAttachmentMessage } from './attachments.js'
+import {
+  getAnthropicApiKey,
+  getClaudeAIOAuthTokens,
+  isClaudeAISubscriber,
+} from './auth.js'
 import { all } from './generators.js'
 import { findToolByName, type Tools, type ToolUseContext } from '../Tool.js'
 import { execPromptHook } from './hooks/execPromptHook.js'
@@ -294,6 +294,8 @@ function executeInBackground({
         exitCode: result.code,
         outcome: result.code === 0 ? 'success' : 'error',
       })
+      // Never assigned or read
+      let _syncOutput: HookJSONOutput | undefined
       // Metrics come from the first JSON line that is not an async response
       if (pluginId) {
         for (const line of stdout.split('\n')) {

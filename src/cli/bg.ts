@@ -72,10 +72,6 @@ import { markAgentsFleetUsed } from './fleetUsage.js'
 
 const BG_FLAGS = ['--bg', '--background']
 
-// What a session started with nothing to do is waiting for
-const IDLE_NEEDS = 'send a prompt to start'
-const IDLE_DETAIL = `(idle — ${IDLE_NEEDS})`
-
 type BgWorktree = {
   path: string
   branch?: string
@@ -135,6 +131,10 @@ function execLaunchSpec(command: string): { cmd: string; args: string[] } {
         }
       : { cmd: '/bin/sh', args: ['-c', command] }
 }
+
+// What a session started with nothing to do is waiting for
+const IDLE_NEEDS = 'send a prompt to start'
+const IDLE_DETAIL = `(idle — ${IDLE_NEEDS})`
 
 /** Create the job record of an interactive session before backgrounding it. */
 export async function preSeedReplBgJob(

@@ -295,8 +295,8 @@ import {
 } from './teammate.js'
 import { isInProcessTeammate } from './teammateContext.js'
 import { removeTeammateFromTeamFile } from './swarm/teamHelpers.js'
-import { getPermissionContext } from './contextLayers.js'
 import { unassignTeammateTasks } from './tasks.js'
+import { getPermissionContext } from './contextLayers.js'
 
 export const TODO_REMINDER_CONFIG = {
   TURNS_SINCE_WRITE: 10,

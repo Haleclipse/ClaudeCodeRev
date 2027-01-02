@@ -74,9 +74,6 @@ export type FleetViewAgent = ReturnType<typeof toFleetViewAgentEntry>
 
 export const FLEET_VIEW_DEFAULT_AGENT = toFleetViewAgentEntry(CLAUDE_AGENT)
 
-/** The template of a job that runs a shell command instead of an agent. */
-const EXEC_JOB_TEMPLATE = { name: 'exec', description: '' }
-
 /** The agents FleetView offers: custom ones, not built-in or plugin agents. */
 export async function listFleetViewAgents(
   cwd: string,
@@ -295,6 +292,9 @@ export async function dispatchFleetViewJob(
   else logFeatureOk('fleet_view_dispatch')
   return { ok: true, jobId: spawned.short, sessionId: newSessionId }
 }
+
+/** The template of a job that runs a shell command instead of an agent. */
+const EXEC_JOB_TEMPLATE = { name: 'exec', description: '' }
 
 /** Dispatch `command` as an exec job. */
 export async function dispatchExecJob(
