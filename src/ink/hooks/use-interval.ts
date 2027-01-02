@@ -1,8 +1,14 @@
-import { useContext, useEffect, useRef, useState } from 'react'
-import { ClockContext } from '../components/ClockContext.js'
+import { useContext, useMemo, useRef, useSyncExternalStore } from 'react'
+import {
+  ClockContext,
+  getNullSnapshot,
+  subscribeNothing,
+} from '../components/ClockContext.js'
+import { FRAME_INTERVAL_MS } from '../constants.js'
 
 /**
- * Returns the clock time, updating at the given interval.
+ * Returns the clock time, updating at the given interval: the time advances in
+ * whole frames of the interval, rounded up to frames (0 without a clock).
  * Subscribes as non-keepAlive — won't keep the clock alive on its own,
  * but updates whenever a keepAlive subscriber (e.g. the spinner)
  * is driving the clock.
@@ -12,25 +18,12 @@ import { ClockContext } from '../components/ClockContext.js'
  */
 export function useAnimationTimer(intervalMs: number): number {
   const clock = useContext(ClockContext)
-  const [time, setTime] = useState(() => clock?.now() ?? 0)
+  const step = Math.ceil(intervalMs / FRAME_INTERVAL_MS) * FRAME_INTERVAL_MS
 
-  useEffect(() => {
-    if (!clock) return
-
-    let lastUpdate = clock.now()
-
-    const onChange = (): void => {
-      const now = clock.now()
-      if (now - lastUpdate >= intervalMs) {
-        lastUpdate = now
-        setTime(now)
-      }
-    }
-
-    return clock.subscribeFollower(onChange)
-  }, [clock, intervalMs])
-
-  return time
+  return useSyncExternalStore(
+    clock ? clock.subscribeFollower : subscribeNothing,
+    () => (clock ? Math.floor(clock.now() / step) * step : 0),
+  )
 }
 
 /**
@@ -49,18 +42,29 @@ export function useInterval(
 
   const clock = useContext(ClockContext)
 
-  useEffect(() => {
-    if (!clock || intervalMs === null) return
-
-    let cancel: () => void
-    const tick = (): void => {
-      try {
-        callbackRef.current()
-      } finally {
-        cancel = clock.setTimeout(tick, intervalMs)
-      }
-    }
-    cancel = clock.setTimeout(tick, intervalMs)
-    return () => cancel()
-  }, [clock, intervalMs])
+  // The timers run while the store is subscribed
+  const subscribe = useMemo(
+    () =>
+      !clock || intervalMs === null
+        ? subscribeNothing
+        : (_onStoreChange: () => void) => {
+            let cancelled = false
+            let cancel: () => void
+            const tick = (): void => {
+              if (cancelled) return
+              try {
+                callbackRef.current()
+              } finally {
+                if (!cancelled) cancel = clock.setTimeout(tick, intervalMs)
+              }
+            }
+            cancel = clock.setTimeout(tick, intervalMs)
+            return () => {
+              cancelled = true
+              cancel()
+            }
+          },
+    [clock, intervalMs],
+  )
+  useSyncExternalStore(subscribe, getNullSnapshot)
 }

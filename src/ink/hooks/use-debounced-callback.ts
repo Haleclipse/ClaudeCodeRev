@@ -1,6 +1,13 @@
-import { useContext, useEffect, useMemo, useRef } from 'react'
+import {
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
 import {
   ClockContext,
+  getNullSnapshot,
   setCancellableTimeout,
 } from '../components/ClockContext.js'
 
@@ -18,7 +25,12 @@ export function useDebouncedCallback<A extends unknown[]>(
   callbackRef.current = callback
   const cancelRef = useRef<(() => void) | null>(null)
 
-  useEffect(() => () => cancelRef.current?.(), [])
+  // Unsubscribing, on unmount, cancels the pending call
+  const subscribe = useCallback(
+    (_onStoreChange: () => void) => () => cancelRef.current?.(),
+    [],
+  )
+  useSyncExternalStore(subscribe, getNullSnapshot)
 
   const schedule = clock?.setTimeout ?? setCancellableTimeout
   return useMemo(() => {

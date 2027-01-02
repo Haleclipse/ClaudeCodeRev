@@ -2,6 +2,7 @@ import { useContext, useRef, useSyncExternalStore } from 'react'
 import { ClockContext, subscribeNothing } from '../components/ClockContext.js'
 import { FRAME_INTERVAL_MS } from '../constants.js'
 import type { DOMElement } from '../dom.js'
+import { useTerminalFocusState } from './use-terminal-focus.js'
 import { useTerminalViewport } from './use-terminal-viewport.js'
 
 /**
@@ -32,8 +33,17 @@ export function useAnimationFrame(
   intervalMs: number | null = 16,
 ): [ref: (element: DOMElement | null) => void, time: number] {
   const clock = useContext(ClockContext)
-  const [viewportRef, { isVisible }] = useTerminalViewport()
-  const active = !!clock && isVisible && intervalMs !== null
+  const [viewportRef, { isVisible }, measureViewport] = useTerminalViewport()
+  // A change of the terminal focus state measures the element again right
+  // away, instead of waiting for the next layout
+  const focusState = useTerminalFocusState()
+  const focusStateRef = useRef(focusState)
+  let visible = isVisible
+  if (focusStateRef.current !== focusState) {
+    focusStateRef.current = focusState
+    visible = measureViewport()
+  }
+  const active = !!clock && visible && intervalMs !== null
   // The time advances in whole frames of the interval, rounded up to frames
   const step =
     intervalMs === null

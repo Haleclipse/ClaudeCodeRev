@@ -95,6 +95,9 @@ export const setCancellableTimeout: Clock['setTimeout'] = (fn, ms) => {
 /** A subscribe function that never notifies, for hooks that are not animating. */
 export const subscribeNothing = () => () => {}
 
+/** A snapshot that never changes, for stores used only for their subscription. */
+export const getNullSnapshot = () => null
+
 export const ClockContext = createContext<Clock | null>(null)
 
 const BLURRED_TICK_INTERVAL_MS = FRAME_INTERVAL_MS * 2

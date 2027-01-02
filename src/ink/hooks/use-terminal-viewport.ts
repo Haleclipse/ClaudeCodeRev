@@ -12,7 +12,7 @@ type ViewportEntry = {
 /**
  * Hook to detect if a component is within the terminal viewport.
  *
- * Returns a callback ref and a viewport entry object.
+ * Returns a callback ref, a viewport entry object and a measure function.
  * Attach the ref to the component you want to track.
  *
  * The entry is updated during the layout phase (useLayoutEffect) so callers
@@ -22,6 +22,9 @@ type ViewportEntry = {
  * This avoids infinite update loops when combined with other layout effects
  * that also call setState.
  *
+ * The measure function has a stable identity: it measures the element now,
+ * updates the entry and returns whether the element is visible.
+ *
  * @example
  * const [ref, entry] = useTerminalViewport()
  * return <Box ref={ref}><Animation enabled={entry.isVisible}>...</Animation></Box>
@@ -29,6 +32,7 @@ type ViewportEntry = {
 export function useTerminalViewport(): [
   ref: (element: DOMElement | null) => void,
   entry: ViewportEntry,
+  measure: () => boolean,
 ] {
   const terminalSize = useContext(TerminalSizeContext)
   const elementRef = useRef<DOMElement | null>(null)
@@ -38,15 +42,13 @@ export function useTerminalViewport(): [
     elementRef.current = el
   }, [])
 
-  // Runs on every render because yoga layout values can change
-  // without React being aware. Only updates the ref — no setState
-  // to avoid cascading re-renders during the commit phase.
-  // Walks the DOM ancestor chain fresh each time to avoid holding stale
-  // references after yoga tree rebuilds.
-  useLayoutEffect(() => {
+  // Only updates the ref — no setState to avoid cascading re-renders during
+  // the commit phase. Walks the DOM ancestor chain fresh each time to avoid
+  // holding stale references after yoga tree rebuilds.
+  function measureViewport(): boolean {
     const element = elementRef.current
     if (!element?.yogaNode || !terminalSize) {
-      return
+      return entryRef.current.isVisible
     }
 
     const height = element.yogaNode.getComputedHeight()
@@ -90,7 +92,17 @@ export function useTerminalViewport(): [
     if (visible !== entryRef.current.isVisible) {
       entryRef.current = { isVisible: visible }
     }
+    return visible
+  }
+  const measureRef = useRef(measureViewport)
+  measureRef.current = measureViewport
+  const measure = useCallback(() => measureRef.current(), [])
+
+  // Runs on every render because yoga layout values can change
+  // without React being aware.
+  useLayoutEffect(() => {
+    measureViewport()
   })
 
-  return [setElement, entryRef.current]
+  return [setElement, entryRef.current, measure]
 }

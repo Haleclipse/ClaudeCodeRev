@@ -771,7 +771,9 @@ function useDragToScroll(
   isActive: boolean,
   onScroll: Props['onScroll'],
 ): void {
-  const timerRef = useRef<NodeJS.Timeout | null>(null)
+  const clock = useClock()
+  // Cancels the pending autoscroll tick
+  const timerRef = useRef<(() => void) | null>(null)
   const dirRef = useRef<-1 | 0 | 1>(0) // -1 scrolling up, +1 down, 0 idle
   // Survives stop() — reset only on drag-finish. See check() for semantics.
   const lastScrolledDirRef = useRef<-1 | 0 | 1>(0)
@@ -787,17 +789,15 @@ function useDragToScroll(
 
     function stop(): void {
       dirRef.current = 0
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-        timerRef.current = null
-      }
+      timerRef.current?.()
+      timerRef.current = null
     }
 
     function tick(): void {
       const sel = selection.getState()
       const s = scrollRef.current
       const dir = dirRef.current
-      // dir === 0 defends against a stale interval (start() may have set one
+      // dir === 0 defends against a stale timer (start() may have set one
       // after the immediate tick already called stop() at a scroll boundary).
       // ticks cap defends against a lost release event (mouse released
       // outside terminal window) leaving isDragging stuck true.
@@ -813,8 +813,8 @@ function useDragToScroll(
       }
       // scrollBy accumulates into pendingScrollDelta; the screen buffer
       // doesn't update until the next render drains it. Skip this tick while
-      // the previous one is still pending; the 50ms interval will retry after
-      // Ink's 16ms render catches up.
+      // the previous one is still pending; the next tick, 50ms later, will retry
+      // after Ink's 16ms render catches up.
       if (s.getPendingDelta() !== 0) return
       if (dir < 0) {
         if (s.getScrollTop() <= 0) {
@@ -845,10 +845,16 @@ function useDragToScroll(
       ticksRef.current = 0
       tick()
       // tick() may have hit a scroll boundary and called stop() (dir reset to
-      // 0). Only start the interval if we're still going — otherwise the
-      // interval would run forever with dir === 0 doing nothing useful.
+      // 0). Only schedule the next ticks if we're still going — otherwise the
+      // timers would run forever with dir === 0 doing nothing useful.
       if (dirRef.current === dir) {
-        timerRef.current = setInterval(tick, AUTOSCROLL_INTERVAL_MS)
+        const next = (): void => {
+          tick()
+          if (dirRef.current !== 0) {
+            timerRef.current = clock.setTimeout(next, AUTOSCROLL_INTERVAL_MS)
+          }
+        }
+        timerRef.current = clock.setTimeout(next, AUTOSCROLL_INTERVAL_MS)
       }
     }
 
@@ -918,7 +924,7 @@ function useDragToScroll(
       stop()
       lastScrolledDirRef.current = 0
     }
-  }, [isActive, scrollRef, selection])
+  }, [clock, isActive, scrollRef, selection])
 }
 
 /**

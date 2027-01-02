@@ -1,8 +1,12 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import {
   ClockContext,
   setCancellableTimeout,
+  subscribeNothing,
 } from '../components/ClockContext.js'
+
+// The snapshot of the callback form, which reads no value
+const getFalseSnapshot = () => false
 
 /**
  * Timeout timed through the shared clock when there is one. A `null` delay
@@ -30,15 +34,29 @@ export function useTimeout(
   const resetKey = isCallback ? undefined : second
   const callbackRef = useRef(callback)
   callbackRef.current = callback
-  const [isElapsed, setIsElapsed] = useState(false)
+  const elapsedRef = useRef(false)
   const schedule = clock?.setTimeout ?? setCancellableTimeout
 
-  useEffect(() => {
-    if (ms === null) return
-    if (isCallback) return schedule(() => callbackRef.current?.(), ms)
-    setIsElapsed(false)
-    return schedule(() => setIsElapsed(true), ms)
-  }, [clock, ms, isCallback, resetKey, ...(deps ?? [])])
+  // Subscribing starts the timer; unsubscribing cancels it
+  const subscribe = useMemo(
+    () =>
+      ms === null
+        ? subscribeNothing
+        : (onStoreChange: () => void) => {
+            elapsedRef.current = false
+            onStoreChange()
+            return schedule(() => {
+              elapsedRef.current = true
+              if (isCallback) callbackRef.current?.()
+              else onStoreChange()
+            }, ms)
+          },
+    [schedule, ms, isCallback, resetKey, ...(deps ?? [])],
+  )
+  const isElapsed = useSyncExternalStore(
+    subscribe,
+    isCallback ? getFalseSnapshot : () => elapsedRef.current,
+  )
 
   if (!isCallback) return isElapsed
 }
