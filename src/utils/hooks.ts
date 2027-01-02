@@ -435,7 +435,7 @@ export function createBaseHookInput(
     }
   }
   const effort =
-    model && effortValue !== undefined && modelSupportsEffort(model)
+    model && agentInfo?.getAppState && modelSupportsEffort(model)
       ? { level: getDisplayedEffortLevel(model, effortValue) }
       : undefined
   return {
