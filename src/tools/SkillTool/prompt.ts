@@ -77,6 +77,11 @@ export function formatCommandsWithinBudget(
     return fullEntries.map(e => e.full).join('\n')
   }
 
+  logForDebugging(
+    `Skill listing over budget: ${commands.length} skills, ${fullTotal} chars > ${budget} budget — descriptions will be truncated. Run /doctor for details.`,
+    { level: 'warn' },
+  )
+
   // Partition into bundled / name-only (never truncated) and rest
   const bundledIndices = new Set<number>(nameOnlyIndices)
   const restCommands: Command[] = []
