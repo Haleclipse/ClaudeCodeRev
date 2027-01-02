@@ -51,6 +51,11 @@ export type Props = {
   initial: string | null
   sessionModel?: ModelSetting
   onSelect: (model: string | null, effort: EffortLevel | undefined) => void
+  /**
+   * When set, adds the "set as default for new sessions" key: it reports the
+   * highlighted model, then selects it.
+   */
+  onSetDefault?: (model: string | null) => void
   onCancel?: () => void
   isStandaloneCommand?: boolean
   showFastModeNotice?: boolean
@@ -73,6 +78,7 @@ export function ModelPicker({
   initial,
   sessionModel,
   onSelect,
+  onSetDefault,
   onCancel,
   isStandaloneCommand,
   showFastModeNotice,
@@ -218,6 +224,11 @@ export function ModelPicker({
     {
       'modelPicker:decreaseEffort': () => handleCycleEffort('left'),
       'modelPicker:increaseEffort': () => handleCycleEffort('right'),
+      'modelPicker:setAsDefault': () => {
+        if (!onSetDefault || focusedValue === undefined) return
+        onSetDefault(focusedValue === NO_PREFERENCE ? null : focusedValue)
+        handleSelect(focusedValue)
+      },
     },
     { context: 'ModelPicker' },
   )
@@ -272,7 +283,7 @@ export function ModelPicker({
           </Text>
           <Text dimColor>
             {headerText ??
-              'Switch between Claude models. Applies to this session and future Claude Code sessions. For other/previous model names, specify with --model.'}
+              'Switch between Claude models. Applies to this session only. For other/previous model names, specify with --model.'}
           </Text>
           {sessionModel && (
             <Text dimColor>
@@ -347,6 +358,12 @@ export function ModelPicker({
         <ExitHint>
           <Byline>
             <KeyboardShortcutHint chord="enter" action="confirm" />
+            {onSetDefault && (
+              <KeyboardShortcutHint
+                chord="d"
+                action="set as default for new sessions"
+              />
+            )}
             <ConfigurableShortcutHint
               action="select:cancel"
               context="Select"

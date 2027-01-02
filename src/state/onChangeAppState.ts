@@ -1,7 +1,4 @@
-import {
-  getIsRemoteMode,
-  setMainLoopModelOverride,
-} from '../bootstrap/state.js'
+import { setMainLoopModelOverride } from '../bootstrap/state.js'
 import { setRespawnFlag } from '../jobs/state.js'
 import { isBackgroundTask } from '../tasks/types.js'
 import {
@@ -30,10 +27,6 @@ import type {
   SessionState,
 } from '../utils/sessionState.js'
 import { setUserSetting } from '../utils/settings/configSettings.js'
-import {
-  getSettingsForSource,
-  updateSettingsForSource,
-} from '../utils/settings/settings.js'
 import type { AppState } from './AppStateStore.js'
 
 // Inverse of the push below — restore on worker restart.
@@ -155,26 +148,9 @@ export function onChangeAppState(
     })
   }
 
-  // mainLoopModel: persist the choice to user settings. A model set in project
-  // or local settings would win on the next start, so a different choice is
-  // also written to local settings; otherwise a local value is removed.
-  // Nothing is persisted in a --remote session.
+  // mainLoopModel: apply it to this session; settings are not written here
   if (newState.mainLoopModel !== oldState.mainLoopModel) {
     const model = newState.mainLoopModel
-    if (!getIsRemoteMode()) {
-      updateSettingsForSource('userSettings', { model: model ?? undefined })
-      const projectModel = getSettingsForSource('projectSettings')?.model
-      const localModel = getSettingsForSource('localSettings')?.model
-      if (
-        model !== null &&
-        (projectModel !== undefined || localModel !== undefined) &&
-        model !== projectModel
-      ) {
-        updateSettingsForSource('localSettings', { model })
-      } else if (localModel !== undefined) {
-        updateSettingsForSource('localSettings', { model: undefined })
-      }
-    }
     setMainLoopModelOverride(model)
     sessionState?.notifyMetadataChanged({
       model: model ?? getDefaultMainLoopModel(),

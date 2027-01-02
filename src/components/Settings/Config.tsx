@@ -408,6 +408,7 @@ export function Config({
       to_model:
         value as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    updateSettingsForSource('userSettings', { model: value ?? undefined })
     setAppState(prev => ({
       ...prev,
       mainLoopModel: value,
@@ -417,7 +418,7 @@ export function Config({
       const valStr =
         modelDisplayString(value) +
         (isBilledAsExtraUsage(value, false, isOpus1mMergeEnabled())
-          ? ' · Billed as extra usage'
+          ? ' · Draws from usage credits'
           : '')
       if ('model' in prev) {
         const { model, ...rest } = prev
@@ -1808,6 +1809,7 @@ export function Config({
       }),
       alwaysThinkingEnabled: iu?.alwaysThinkingEnabled,
       fastMode: iu?.fastMode,
+      model: iu?.model,
       promptSuggestionEnabled: iu?.promptSuggestionEnabled,
       awaySummaryEnabled: iu?.awaySummaryEnabled,
       autoUpdatesChannel: iu?.autoUpdatesChannel,

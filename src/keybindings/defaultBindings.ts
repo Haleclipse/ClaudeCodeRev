@@ -325,6 +325,7 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
     bindings: {
       left: 'modelPicker:decreaseEffort',
       right: 'modelPicker:increaseEffort',
+      d: 'modelPicker:setAsDefault',
     },
   },
   // Select component navigation (used by /model, /resume, permission prompts, etc.)

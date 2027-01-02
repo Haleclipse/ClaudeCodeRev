@@ -110,12 +110,12 @@ type State = {
   // Startup CLI arguments that /bg and left arrow on an empty prompt pass on
   // to the forked session
   replConfigArgv: string[]
-  initialMainLoopModel: ModelSetting
+  initialMainLoopModel: ModelSetting | undefined
   modelStrings: ModelStrings | null
   isInteractive: boolean
   attacherCaps: AttacherCaps | null
   hasStreamingInput: boolean
-  fridayFundayDisabledForSession: boolean
+  modelOverrideOptOutForSession: boolean
   kairosActive: boolean
   rendererMode: 'fullscreen' | 'default' | undefined
   // When true, ensureToolResultPairing throws on mismatch instead of
@@ -378,12 +378,12 @@ function getInitialState(): State {
     modelUsage: {},
     mainLoopModelOverride: undefined,
     replConfigArgv: [] as string[],
-    initialMainLoopModel: null,
+    initialMainLoopModel: undefined,
     modelStrings: null,
     isInteractive: false,
     attacherCaps: null,
     hasStreamingInput: false,
-    fridayFundayDisabledForSession: false,
+    modelOverrideOptOutForSession: false,
     kairosActive: false,
     rendererMode: undefined,
     strictToolResultPairing: false,
@@ -1004,7 +1004,7 @@ export function getMainLoopModelOverride(): ModelSetting | undefined {
   return STATE.mainLoopModelOverride
 }
 
-export function getInitialMainLoopModel(): ModelSetting {
+export function getInitialMainLoopModel(): ModelSetting | undefined {
   return STATE.initialMainLoopModel
 }
 
@@ -1269,12 +1269,12 @@ export function setAttacherCaps(caps: AttacherCaps | null): void {
   STATE.attacherCaps = caps
 }
 
-export function getFridayFundayDisabledForSession(): boolean {
-  return STATE.fridayFundayDisabledForSession
+export function getModelOverrideOptOutForSession(): boolean {
+  return STATE.modelOverrideOptOutForSession
 }
 
-export function setFridayFundayDisabledForSession(): void {
-  STATE.fridayFundayDisabledForSession = true
+export function setModelOverrideOptOutForSession(): void {
+  STATE.modelOverrideOptOutForSession = true
 }
 
 export function getHasStreamingInput(): boolean {

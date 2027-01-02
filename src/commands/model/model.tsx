@@ -1,6 +1,6 @@
 import chalk from 'chalk'
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   getIsRemoteMode,
   getTotalOutputTokens,
@@ -52,6 +52,7 @@ import {
 import {
   formatCurrentModelMessage,
   renderModelLabel,
+  setDefaultModel,
   setModelFromArg,
 } from './setModel.js'
 
@@ -77,6 +78,8 @@ function ModelPickerWrapper({
     effort: EffortLevel | undefined
     kind: 'model' | 'effort'
   } | null>(null)
+  // Set when the picker's "set as default" key saved the model being selected
+  const savedAsDefaultRef = useRef(false)
 
   function handleCancel(): void {
     logEvent('tengu_model_command_menu', {
@@ -154,7 +157,7 @@ function ModelPickerWrapper({
       })
     }
 
-    let message = `Set model to ${chalk.bold(renderModelLabel(model))}`
+    let message = `Set model to ${chalk.bold(renderModelLabel(model))}${savedAsDefaultRef.current ? ' and saved as default' : ' for this session'}`
     if (effort !== undefined) {
       message += ` with ${chalk.bold(effort)} effort`
     }
@@ -187,7 +190,7 @@ function ModelPickerWrapper({
         isOpus1mMergeEnabled(),
       )
     ) {
-      message += ` · Billed as extra usage`
+      message += ` · Draws from usage credits`
     }
 
     if (wasFastModeToggledOn === false) {
@@ -207,7 +210,10 @@ function ModelPickerWrapper({
         onConfirm={() =>
           applyModelSelection(pendingSwitch.model, pendingSwitch.effort)
         }
-        onCancel={() => setPendingSwitch(null)}
+        onCancel={() => {
+          setPendingSwitch(null)
+          savedAsDefaultRef.current = false
+        }}
       />
     )
   }
@@ -217,6 +223,10 @@ function ModelPickerWrapper({
       initial={mainLoopModel}
       sessionModel={mainLoopModelForSession}
       onSelect={handleSelect}
+      onSetDefault={m => {
+        setDefaultModel(m)
+        savedAsDefaultRef.current = true
+      }}
       onCancel={handleCancel}
       isStandaloneCommand
       skipSettingsWrite

@@ -24,11 +24,11 @@ import {
 } from '../../utils/model/model.js'
 import { isModelAllowed } from '../../utils/model/modelAllowlist.js'
 import { validateModel } from '../../utils/model/validateModel.js'
-import type { SettingSource } from '../../utils/settings/constants.js'
 import {
   getEffectiveSettingSource,
   getRelativeSettingsFilePathForSource,
   getSettingsForSource,
+  updateSettingsForSource,
 } from '../../utils/settings/settings.js'
 
 type SetAppState = (f: (prev: AppState) => AppState) => void
@@ -99,18 +99,13 @@ function applyModel(
   setAppState: SetAppState,
 ): string {
   const isFastMode = getAppState().fastMode
-  // Read the pin before the state change persists the new choice.
-  const pinSource = getEffectiveSettingSource('model')
-  const pinnedModel = pinSource
-    ? getSettingsForSource(pinSource)?.model
-    : undefined
   setAppState(prev => ({
     ...prev,
     mainLoopModel: model,
     mainLoopModelForSession: null,
   }))
   logFeatureOk('model_switch')
-  let message = `Set model to ${chalk.bold(renderModelLabel(model))}`
+  let message = `Set model to ${chalk.bold(renderModelLabel(model))} for this session`
 
   let wasFastModeToggledOn = undefined
   if (isFastModeEnabled()) {
@@ -135,7 +130,7 @@ function applyModel(
       isOpus1mMergeEnabled(),
     )
   ) {
-    message += ` · Billed as extra usage`
+    message += ` · Draws from usage credits`
   }
 
   if (wasFastModeToggledOn === false) {
@@ -143,44 +138,38 @@ function applyModel(
     message += ` · Fast mode OFF`
   }
 
-  message += getModelPinNote(model, pinSource, pinnedModel)
+  message += getModelPinNote(model)
   return message
 }
 
+/** Saves `model` as the user settings default (null removes the key). */
+export function setDefaultModel(model: string | null): void {
+  updateSettingsForSource('userSettings', { model: model ?? undefined })
+  logFeatureOk('model_set_default')
+}
+
 /**
- * Line appended to the confirmation when a settings file pins a model other
- * than the one just chosen.
+ * Line appended to the confirmation when a project, local or managed settings
+ * file pins a model other than the one just chosen.
  */
-function getModelPinNote(
-  model: string | null,
-  pinSource: SettingSource | null,
-  pinnedModel: string | undefined,
-): string {
-  if (pinnedModel === undefined || model === pinnedModel) return ''
-  const localPath = getRelativeSettingsFilePathForSource('localSettings')
-  switch (pinSource) {
-    case 'policySettings':
-      return chalk.dim(
-        `\n     Managed settings pin ${chalk.bold(renderModelSetting(pinnedModel))} \u2014 that applies on restart`,
-      )
-    case 'projectSettings':
-    case 'localSettings': {
-      const pinPath =
-        pinSource === 'localSettings'
-          ? localPath
-          : getRelativeSettingsFilePathForSource('projectSettings')
-      if (model !== null) {
-        return chalk.dim(
-          `\n     Also saved to ${localPath} to override the pin in ${pinPath}`,
-        )
-      }
-      return chalk.dim(
-        `\n     ${pinPath} pins ${chalk.bold(renderModelSetting(pinnedModel))} \u2014 that applies on restart`,
-      )
-    }
-    default:
-      return ''
+function getModelPinNote(model: string | null): string {
+  const pinSource = getEffectiveSettingSource('model')
+  if (
+    pinSource !== 'projectSettings' &&
+    pinSource !== 'localSettings' &&
+    pinSource !== 'policySettings'
+  ) {
+    return ''
   }
+  const pinnedModel = getSettingsForSource(pinSource)?.model
+  if (pinnedModel === undefined || model === pinnedModel) return ''
+  const pinLabel =
+    pinSource === 'policySettings'
+      ? 'Managed settings'
+      : getRelativeSettingsFilePathForSource(pinSource)
+  return chalk.dim(
+    `\n     ${pinLabel} pins ${chalk.bold(renderModelSetting(pinnedModel))} \u2014 that applies on restart`,
+  )
 }
 
 function isKnownAlias(model: string): boolean {
