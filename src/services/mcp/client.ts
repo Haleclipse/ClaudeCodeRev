@@ -4252,12 +4252,27 @@ export async function setupSdkMcpClients(
 
         // Get capabilities from the server
         const capabilities = client.getServerCapabilities()
+        const rawInstructions = client.getInstructions()
+        let instructions = rawInstructions
+        if (
+          rawInstructions &&
+          rawInstructions.length > MAX_MCP_DESCRIPTION_LENGTH
+        ) {
+          instructions =
+            rawInstructions.slice(0, MAX_MCP_DESCRIPTION_LENGTH) +
+            '… [truncated]'
+          logMCPDebug(
+            name,
+            `Server instructions truncated from ${rawInstructions.length} to ${MAX_MCP_DESCRIPTION_LENGTH} chars`,
+          )
+        }
 
         // Create the connected client object
         const connectedClient: MCPServerConnection = {
           type: 'connected',
           name,
           capabilities: capabilities || {},
+          instructions,
           client,
           config: { ...config, scope: 'dynamic' as const },
           cleanup: async () => {

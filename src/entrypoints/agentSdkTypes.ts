@@ -97,6 +97,8 @@ type CreateSdkMcpServerOptions = {
    * `_meta['anthropic/alwaysLoad']`.
    */
   alwaysLoad?: boolean
+  /** Server instructions reported to the client on initialize. */
+  instructions?: string
 }
 
 /**

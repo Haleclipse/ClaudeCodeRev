@@ -46,10 +46,15 @@ export function createSdkMcpServer(options: {
    * `_meta['anthropic/alwaysLoad']`.
    */
   alwaysLoad?: boolean
+  /** Server instructions reported to the client on initialize. */
+  instructions?: string
 }): McpSdkServerConfigWithInstance {
   const server = new McpServer(
     { name: options.name, version: options.version ?? '1.0.0' },
-    { capabilities: { tools: options.tools ? {} : undefined } },
+    {
+      capabilities: { tools: options.tools ? {} : undefined },
+      instructions: options.instructions,
+    },
   )
   if (options.tools) {
     options.tools.forEach(definition => {
