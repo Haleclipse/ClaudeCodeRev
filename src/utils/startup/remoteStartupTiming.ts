@@ -7,6 +7,7 @@ import { isEnvTruthy } from '../envUtils.js'
 type StartupPhase =
   | 'first_message_read_ms'
   | 'mcp_connect_ms'
+  | 'mcp_prewait_ms'
   | 'plugin_install_ms'
   | 'plugin_mcp_reconcile_ms'
   | 'skills_load_ms'

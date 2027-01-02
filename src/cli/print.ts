@@ -2390,6 +2390,11 @@ function runHeadlessStreaming(
     }
   }
 
+  // The MCP pre-wait for the first command starts now, so that it overlaps the
+  // rest of startup
+  const mcpClientCountAtStart = getAppState().mcp.clients.length
+  const mcpPrewait = waitForPendingMcpBeforeFirstCommand(getAppState)
+
   // Idle timeout management
   const idleTimeout = createIdleTimeoutManager(() => !running)
 
@@ -2654,7 +2659,21 @@ function runHeadlessStreaming(
           if (isFirstCommand) {
             isFirstCommand = false
             headlessProfilerCheckpoint('before_mcp_prewait')
-            await waitForPendingMcpBeforeFirstCommand(getAppState)
+            const prewaitStartedAt = performance.now()
+            // Wait again only for clients added since the early pre-wait
+            if (getAppState().mcp.clients.length > mcpClientCountAtStart) {
+              await waitForPendingMcpBeforeFirstCommand(
+                getAppState,
+                undefined,
+                mcpClientCountAtStart > 0,
+              )
+            } else {
+              await mcpPrewait
+            }
+            recordRemoteStartupPhase(
+              'mcp_prewait_ms',
+              performance.now() - prewaitStartedAt,
+            )
             headlessProfilerCheckpoint('after_mcp_prewait')
           }
 
@@ -4798,7 +4817,7 @@ function runHeadlessStreaming(
             if (incoming.model != null) {
               setMainLoopModelOverride(String(incoming.model))
             } else {
-              setMainLoopModelOverride(undefined)
+              setMainLoopModelOverride(null)
             }
           }
 
@@ -5512,11 +5531,12 @@ function runHeadlessStreaming(
 /**
  * Headless MCP pre-wait: when MCP servers are still pending, poll every 50 ms
  * until none of the waited-for clients is pending, for at most maxWaitMs, then
- * log tengu_headless_mcp_prewait.
+ * log tengu_headless_mcp_prewait unless skipEvent is set.
  */
 export async function waitForPendingMcpBeforeFirstCommand(
   getAppState: () => AppState,
   maxWaitMs = 2000,
+  skipEvent = false,
 ): Promise<void> {
   // remote_baku sessions wait for local servers only
   const localOnly = process.env.CLAUDE_CODE_ENTRYPOINT === 'remote_baku'
@@ -5538,6 +5558,7 @@ export async function waitForPendingMcpBeforeFirstCommand(
     if (!getAppState().mcp.clients.some(isWaitedFor)) break
     await sleep(50)
   }
+  if (skipEvent) return
   const mcpAfter = getAppState().mcp
   logEvent('tengu_headless_mcp_prewait', {
     localOnly,
