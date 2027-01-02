@@ -409,6 +409,7 @@ import {
   fileHistoryGetDiffStats,
 } from 'src/utils/fileHistory.js'
 import {
+  getTranscriptModel,
   restoreAgentFromSession,
   restoreSessionStateFromLog,
 } from 'src/utils/sessionRestore.js'
@@ -1030,6 +1031,16 @@ export async function runHeadless(
       // Re-persist agent setting so future resumes maintain the agent
       saveAgentSetting(restoredAgent.agentType)
     }
+  }
+
+  const transcriptModel = getTranscriptModel(initialMessages)
+  if (transcriptModel) {
+    setMainLoopModelOverride(transcriptModel)
+    setAppState(prev =>
+      prev.mainLoopModel === transcriptModel
+        ? prev
+        : { ...prev, mainLoopModel: transcriptModel },
+    )
   }
 
   // gracefulShutdownSync schedules an async shutdown and sets process.exitCode.

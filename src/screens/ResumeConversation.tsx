@@ -2,7 +2,11 @@ import { feature } from 'bun:bundle'
 import { dirname } from 'path'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTerminalSize } from 'src/hooks/useTerminalSize.js'
-import { getOriginalCwd, switchSession } from '../bootstrap/state.js'
+import {
+  getOriginalCwd,
+  setMainLoopModelOverride,
+  switchSession,
+} from '../bootstrap/state.js'
 import type { Command } from '../commands.js'
 import { EmptyState } from '../components/design-system/EmptyState.js'
 import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortcutHint.js'
@@ -49,6 +53,7 @@ import { logError } from '../utils/log.js'
 import { createSystemMessage } from '../utils/messages.js'
 import {
   computeStandaloneAgentContext,
+  getTranscriptModel,
   restoreAgentFromSession,
   restoreWorktreeForResume,
 } from '../utils/sessionRestore.js'
@@ -368,6 +373,16 @@ export function ResumeConversation({
         agentDefinitions,
       )
       setAppState(prev => ({ ...prev, agent: resolvedAgentDef?.agentType }))
+
+      const transcriptModel = getTranscriptModel(result.messages)
+      if (transcriptModel) {
+        setMainLoopModelOverride(transcriptModel)
+        setAppState(prev =>
+          prev.mainLoopModel === transcriptModel
+            ? prev
+            : { ...prev, mainLoopModel: transcriptModel },
+        )
+      }
 
       if (feature('COORDINATOR_MODE')) {
         /* eslint-disable @typescript-eslint/no-require-imports */
