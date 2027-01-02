@@ -264,7 +264,8 @@ const monitorToolBase = {
 
 export const MonitorTool = buildTool({
   ...monitorToolBase,
-  searchHint: 'stream events from a background script as live notifications',
+  searchHint:
+    'watch, monitor, or keep an eye on a process/log/command — stream each stdout line as a live notification',
   async description() {
     return MONITOR_TOOL_PROMPT + getMonitorToolPromptSuffix()
   },

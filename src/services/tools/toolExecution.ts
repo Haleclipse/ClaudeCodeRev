@@ -221,6 +221,9 @@ function getToolErrorCode(error: unknown): { code: string; isSad: boolean } {
   if (isFsInaccessible(error)) {
     return { code: 'tool_fs_error', isSad: true }
   }
+  if (error instanceof MaxFileReadTokenExceededError) {
+    return { code: 'tool_read_budget_exceeded', isSad: true }
+  }
   return { code: 'tool_call_threw', isSad: false }
 }
 
