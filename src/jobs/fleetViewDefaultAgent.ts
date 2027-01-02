@@ -54,6 +54,7 @@ import {
   createJobRecord,
   getJobDir,
   invalidateJobState,
+  isExecJob,
   isSettledJob,
   type JobState,
   readJobState,
@@ -72,6 +73,9 @@ function toFleetViewAgentEntry(agent: AgentDefinition) {
 export type FleetViewAgent = ReturnType<typeof toFleetViewAgentEntry>
 
 export const FLEET_VIEW_DEFAULT_AGENT = toFleetViewAgentEntry(CLAUDE_AGENT)
+
+/** The template of a job that runs a shell command instead of an agent. */
+const EXEC_JOB_TEMPLATE = { name: 'exec', description: '' }
 
 /** The agents FleetView offers: custom ones, not built-in or plugin agents. */
 export async function listFleetViewAgents(
@@ -280,12 +284,73 @@ export async function dispatchFleetViewJob(
     await stopJob(short).catch(() => {})
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
     invalidateJobState(jobDir)
-    logFeatureBad('fleet_view_dispatch', spawned.reason ?? 'spawn_failed')
+    ;(spawned.reason === 'gate_blocked' ? logFeatureSad : logFeatureBad)(
+      'fleet_view_dispatch',
+      spawned.reason ?? 'spawn_failed',
+    )
     return { ok: false, error: spawned.error, reason: spawned.reason }
   }
   logForDebugging('[PERF:bg-dispatch-end]')
   if (spawned.rescued) logFeatureSad('fleet_view_dispatch', 'rescued')
   else logFeatureOk('fleet_view_dispatch')
+  return { ok: true, jobId: spawned.short, sessionId: newSessionId }
+}
+
+/** Dispatch `command` as an exec job. */
+export async function dispatchExecJob(
+  command: string,
+  sessionId?: string,
+  cwd?: string,
+): Promise<DispatchResult> {
+  const newSessionId = sessionId ?? randomUUID(),
+    short = newSessionId.slice(0, 8),
+    jobCwd = cwd ?? getCwd(),
+    jobDir = getJobDir(short)
+  try {
+    await mkdir(jobDir, { recursive: true })
+    await writeJobState(
+      jobDir,
+      createJobRecord({
+        template: EXEC_JOB_TEMPLATE,
+        intent: command,
+        sessionId: newSessionId,
+        cwd: jobCwd,
+        originCwd: jobCwd,
+      }),
+    )
+  } catch (error) {
+    await rm(jobDir, { recursive: true, force: true }).catch(() => {})
+    invalidateJobState(jobDir)
+    logFeatureBad('fleet_view_dispatch', 'state_write_failed', {
+      errno: (getErrnoCode(error) ??
+        'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    return {
+      ok: false,
+      error: `Couldn't create the job — ${errorMessage(error)}`,
+    }
+  }
+  const spawned = await spawnBgSession(
+    [],
+    newSessionId,
+    'fleet',
+    jobCwd,
+    { intent: command, exec: command },
+  )
+  if (!spawned.ok) {
+    // A session already running under this id keeps its job
+    if (spawned.alive) {
+      logFeatureSad('fleet_view_dispatch', 'alive_collision')
+      return { ok: false, error: spawned.error }
+    }
+    // deleteJob keeps the directory of a job it cannot confirm stopped
+    await stopJob(short).catch(() => {})
+    await rm(jobDir, { recursive: true, force: true }).catch(() => {})
+    invalidateJobState(jobDir)
+    logFeatureBad('fleet_view_dispatch', spawned.reason ?? 'spawn_failed')
+    return { ok: false, error: spawned.error, reason: spawned.reason }
+  }
+  logFeatureOk('fleet_view_dispatch')
   return { ok: true, jobId: spawned.short, sessionId: newSessionId }
 }
 
@@ -347,7 +412,10 @@ export async function prewarmSpareSession(
       )
       if (!spawned.ok) {
         await deleteJob(short, { internal: true }).catch(() => {})
-        logFeatureBad('job_spare_ensure', spawned.reason ?? 'spawn_failed')
+        ;(spawned.reason === 'gate_blocked' ? logFeatureSad : logFeatureBad)(
+          'job_spare_ensure',
+          spawned.reason ?? 'spawn_failed',
+        )
         return
       }
       if (spareDisabled) {
@@ -528,6 +596,25 @@ export async function respawnJob(
       error: `Session ${short} is already running`,
     }
   }
+  // A finished exec job is not run again, only forced restarts run it
+  if (!opts?.force && isExecJob(state)) {
+    if (await isJobPresent(daemonShort)) {
+      return {
+        ok: false,
+        alive: true,
+        short: daemonShort,
+        state,
+        error: `Session ${short} has exited; attach shows the captured output`,
+      }
+    }
+    logFeatureSad('job_respawn', 'exec_output_expired')
+    return {
+      ok: false,
+      alive: false,
+      state,
+      error: 'Output no longer available — this shell command has exited',
+    }
+  }
   // A state passed by the caller may be behind the one on disk, which is read
   // again for what the restart takes from it
   if (opts?.knownState) invalidateJobState(jobDir)
@@ -564,18 +651,25 @@ export async function respawnJob(
   if (!hasConversation) {
     await rm(transcriptPath, { force: true }).catch(() => {})
   }
-  const templateArgs =
-      latest.respawnFlags.length > 0
+  // An exec job is rerun with its command
+  const execCommand =
+      state.template === 'exec' && state.respawnFlags.length === 0
+        ? state.intent
+        : undefined,
+    templateArgs = execCommand
+      ? []
+      : latest.respawnFlags.length > 0
         ? latest.respawnFlags
         : state.routine
           ? ['--routine', state.routine]
           : state.template !== 'bg'
             ? ['--agent', state.template]
             : [],
-    prompt =
-      opts?.initialPrompt ?? (hasConversation ? undefined : state.intent),
+    prompt = execCommand
+      ? undefined
+      : (opts?.initialPrompt ?? (hasConversation ? undefined : state.intent)),
     argv = [
-      ...(hasConversation ? ['--resume', sessionId] : []),
+      ...(hasConversation && !execCommand ? ['--resume', sessionId] : []),
       ...templateArgs,
       ...(prompt ? ['--', prompt] : []),
     ],
@@ -583,13 +677,23 @@ export async function respawnJob(
       latest.bridgeSessionId,
       latest.bridgeSessionSeq,
     ),
-    startedAt = Date.now()
+    startedAt = Date.now(),
+    extra =
+      execCommand || state.bgIsolation === 'none' || state.providerEnv
+        ? {
+            ...(execCommand && { intent: execCommand, exec: execCommand }),
+            ...(state.bgIsolation === 'none' && {
+              bgIsolation: 'none' as const,
+            }),
+            ...(state.providerEnv && { providerEnv: state.providerEnv }),
+          }
+        : undefined
   let spawned = await spawnBgSession(
     argv,
     sessionId,
     'fleet',
     state.cwd,
-    undefined,
+    extra,
     reattachEnv,
     short,
   )
@@ -609,7 +713,7 @@ export async function respawnJob(
       sessionId,
       'fleet',
       state.cwd,
-      undefined,
+      extra,
       reattachEnv,
       short,
     )
@@ -639,18 +743,19 @@ export async function respawnJob(
   }
   // A prompt to run puts the job back to work
   const base = prompt ? withPendingReply(current, prompt) : current
-  // A failed job starts over
-  const wasFailed = latest.state === 'failed'
+  // A failed or stopped job, or a rerun command, starts over
+  const startsOver =
+    latest.state === 'failed' || latest.state === 'stopped' || !!execCommand
   const respawned = {
     ...base,
     // As it was before the previous worker was stopped
-    state: wasFailed ? ('starting' as const) : latest.state,
+    state: startsOver ? ('starting' as const) : latest.state,
     // A bare resume keeps where it was, with nothing in flight
     ...(prompt
       ? { inFlight: undefined }
       : {
-          tempo: wasFailed ? ('idle' as const) : latest.tempo,
-          detail: wasFailed ? '' : latest.detail,
+          tempo: startsOver ? ('idle' as const) : latest.tempo,
+          detail: startsOver ? '' : latest.detail,
           inFlight: { tasks: 0, queued: 0, kinds: [] },
         }),
     ...(hasConversation ? {} : { firstTerminalAt: null }),
