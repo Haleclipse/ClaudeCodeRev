@@ -227,10 +227,11 @@ function FeedbackSurveyThanks({
   const isFeedbackCommandDisabled =
     isEnvTruthy(process.env.DISABLE_FEEDBACK_COMMAND) ||
     isEnvTruthy(process.env.DISABLE_BUG_COMMAND)
+  // A follow-up to /feedback is not offered while the command is disabled
+  const isFollowUpDisabled =
+    feedbackCommand === '/feedback' && isFeedbackCommandDisabled
   const showFollowUp = Boolean(
-    onRequestFeedback &&
-      response &&
-      !(feedbackCommand === '/feedback' && isFeedbackCommandDisabled),
+    onRequestFeedback && response && !isFollowUpDisabled,
   )
   const effortMetadata = useEffortLevelMetadata()
   const effortMetadataRef = useRef(effortMetadata)
