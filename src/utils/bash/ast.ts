@@ -1696,11 +1696,39 @@ function walkHerestringRedirect(
   return null
 }
 
-/**
- * Walk a `command` node and extract argv. Children appear in order:
- * [variable_assignment...] command_name [argument...] [file_redirect...]
- * Any child type not explicitly handled triggers too-complex.
- */
+/** Precommand words skipped before looking for a command that writes variables. */
+const ASSIGNING_COMMAND_PREFIXES = new Set([
+  'command',
+  'builtin',
+  'noglob',
+  'nocorrect',
+  'time',
+])
+
+/** Builtins whose `NAME=value` operands assign. */
+const ASSIGNING_DECLARATION_BUILTINS = new Set([
+  'declare',
+  'typeset',
+  'local',
+  'export',
+  'readonly',
+])
+
+/** Builtins before which a `VAR=value` prefix stays set after the command. */
+const ENV_KEEPING_BUILTINS = new Set([
+  ':',
+  'break',
+  'continue',
+  'return',
+  'exit',
+  'shift',
+  'times',
+  'set',
+  'export',
+  'readonly',
+  'unset',
+])
+
 /**
  * The names a simple command writes (`read`, `printf -v`, `getopts`, `set -A`,
  * `declare`-style assignments, an assignment without a command, …), after
@@ -1890,6 +1918,11 @@ function checkWrittenVariables(
   return null
 }
 
+/**
+ * Walk a `command` node and extract argv. Children appear in order:
+ * [variable_assignment...] command_name [argument...] [file_redirect...]
+ * Any child type not explicitly handled triggers too-complex.
+ */
 function walkCommand(
   node: Node,
   extraRedirects: Redirect[],
@@ -3274,39 +3307,6 @@ const SUBSCRIPT_EVAL_FLAGS: Record<string, Set<string>> = {
   // `: & wait -p 'a[$(id)]' %1` executes id.
   wait: new Set(['-p']),
 }
-
-/** Precommand words skipped before looking for a command that writes variables. */
-const ASSIGNING_COMMAND_PREFIXES = new Set([
-  'command',
-  'builtin',
-  'noglob',
-  'nocorrect',
-  'time',
-])
-
-/** Builtins whose `NAME=value` operands assign. */
-const ASSIGNING_DECLARATION_BUILTINS = new Set([
-  'declare',
-  'typeset',
-  'local',
-  'export',
-  'readonly',
-])
-
-/** Builtins before which a `VAR=value` prefix stays set after the command. */
-const ENV_KEEPING_BUILTINS = new Set([
-  ':',
-  'break',
-  'continue',
-  'return',
-  'exit',
-  'shift',
-  'times',
-  'set',
-  'export',
-  'readonly',
-  'unset',
-])
 
 /**
  * `[[ ARG1 OP ARG2 ]]` where OP is an arithmetic comparison. bash manual:
