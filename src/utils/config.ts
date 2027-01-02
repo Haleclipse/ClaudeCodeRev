@@ -103,10 +103,6 @@ export type ProjectConfig = {
   // last_session_version_base
   lastVersionBase?: string
   lastSessionId?: string
-  // Written by the REPL for the resume hint shown at startup
-  lastHintSessionId?: string
-  lastSessionFirstPrompt?: string
-  lastSessionModified?: number
   lastModelUsage?: Record<
     string,
     {
@@ -258,7 +254,6 @@ export type GlobalConfig = {
   hasResetAutoModeOptInForDefaultOffer?: boolean // ant-only: one-shot migration guard, re-prompts churned auto-mode users
   autoModeOptInDismissed?: boolean // "No, don't ask again" in the auto mode opt-in dialog
   pushNotifUpsellSeenCount?: number
-  warmResumeHintShown?: boolean
   oauthAccount?: AccountInfo
   iterm2KeyBindingInstalled?: boolean // Legacy - keeping for backward compatibility
   editorMode?: EditorMode
