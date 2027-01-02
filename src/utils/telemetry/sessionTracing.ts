@@ -289,9 +289,16 @@ export function runInInteractionSpan<T>(userPrompt: string, fn: () => T): T {
   }
 }
 
+/**
+ * The tool span in the current async context. An ended one still counts in a
+ * subagent or teammate context.
+ */
 function getCurrentToolSpan(): SpanContext | undefined {
   const fromContext = toolContext.getStore()
-  return fromContext && !fromContext.ended ? fromContext : undefined
+  if (!fromContext) return undefined
+  if (!fromContext.ended) return fromContext
+  if (getAgentContext()) return fromContext
+  return undefined
 }
 
 export function endInteractionSpan(): void {
@@ -648,6 +655,15 @@ export function startToolSpan(
     ? trace.setSpan(otelContext.active(), parentSpanCtx.span)
     : otelContext.active()
   const span = tracer.startSpan('claude_code.tool', { attributes }, ctx)
+
+  // Which subagent or teammate is calling
+  const agentContext = getAgentContext()
+  if (agentContext?.agentId) {
+    span.setAttribute('agent_id', agentContext.agentId)
+  }
+  if (agentContext?.parentAgentId) {
+    span.setAttribute('parent_agent_id', agentContext.parentAgentId)
+  }
 
   // Add experimental tool input attributes
   if (toolInput) {
