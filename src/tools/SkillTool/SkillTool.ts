@@ -528,6 +528,20 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       }
     }
 
+    if (
+      foundCommand.type === 'prompt' &&
+      foundCommand.context === 'fork' &&
+      context.options.spawnedBySkill === foundCommand.name
+    ) {
+      logFeatureBad('skill_invoke', 'skill_invoke_fork_recursion')
+      logEvent('tengu_skill_tool_fork_recursion_blocked', {})
+      return {
+        result: false,
+        message: `Skill ${normalizedCommandName} is already executing in this forked context — you are the subagent running it. Execute the instructions in the skill body directly instead of re-invoking the ${SKILL_TOOL_NAME} tool.`,
+        errorCode: 9,
+      }
+    }
+
     // Check if command has model invocation disabled
     if (
       foundCommand.disableModelInvocation &&
@@ -749,6 +763,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
 
     // Remove leading slash if present (for compatibility)
     const commandName = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed
+    const previousActiveSkill = context.options.activeSkill
     context.options.activeSkill = commandName
 
     // Remote canonical skill execution (ant-only experimental). Intercepts
@@ -775,15 +790,19 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
 
     // Check if skill should run as a forked sub-agent
     if (command?.type === 'prompt' && command.context === 'fork') {
-      return executeForkedSkill(
-        command,
-        commandName,
-        args,
-        context,
-        canUseTool,
-        parentMessage,
-        onProgress,
-      )
+      try {
+        return await executeForkedSkill(
+          command,
+          commandName,
+          args,
+          context,
+          canUseTool,
+          parentMessage,
+          onProgress,
+        )
+      } finally {
+        context.options.activeSkill = previousActiveSkill
+      }
     }
 
     // Process the skill with optional args
