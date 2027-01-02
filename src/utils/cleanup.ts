@@ -600,7 +600,8 @@ function cleanupOldShellSnapshots(): Promise<CleanupResult> {
 }
 
 // Reports, facets and session metadata under <config home>/usage-data past the
-// cutoff; directories are left in place
+// cutoff; emptied facets/ and session-meta/ directories are removed, the
+// usage-data directory itself is left in place
 async function cleanupInsightsCacheFiles(): Promise<CleanupResult> {
   const usageDir = join(getClaudeConfigHomeDir(), 'usage-data')
   const [reports, facets, sessionMeta] = await Promise.all([

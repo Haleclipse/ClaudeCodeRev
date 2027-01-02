@@ -11,7 +11,7 @@ type Props = {
 /**
  * In background sessions, report the pending requests for user input to
  * `needsInputSignal`, one slot per source. Tool permission requests are
- * reported by their queue (PermissionContext).
+ * reported by the dialog permission handler (dialogPermissionHandler).
  */
 export function useReportNeedsInput(props: Props): void {
   const { sandboxHost, elicitationServer, workerSandboxHost } = props

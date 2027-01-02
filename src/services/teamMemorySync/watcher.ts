@@ -495,7 +495,9 @@ export async function stopTeamMemoryWatcher(): Promise<void> {
     }
   }
   // Flush pending changes that were debounced but not yet pushed. Multiple
-  // stores are only pushed here, without a pull.
+  // stores are only pushed here, without a pull. Only a pending-push mark that
+  // no successful push has cleared is flushed: writes that arrive while a push
+  // is in progress are not flushed here once that push succeeds.
   if (hasPendingChanges && pushSuppressedReason === null) {
     try {
       if (multiStoreState) {

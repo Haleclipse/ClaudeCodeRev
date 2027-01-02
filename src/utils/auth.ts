@@ -1984,10 +1984,12 @@ export function isClaudeAISubscriber(): boolean {
 /**
  * Check if the current OAuth token has the user:profile scope.
  *
- * Real /login tokens always include this scope. Env-var and file-descriptor
- * tokens (service keys) hardcode scopes to ['user:inference'] only. Use this
- * to gate calls to profile-scoped endpoints so service key sessions don't
- * generate 403 storms against /api/oauth/profile, bootstrap, etc.
+ * Real /login tokens always include this scope. Env-var tokens (service keys)
+ * hardcode scopes to ['user:inference'] only; file-descriptor tokens use the
+ * scopes passed along with the token, and are inference-only when there are
+ * none. Use this to gate calls to profile-scoped endpoints so service key
+ * sessions don't generate 403 storms against /api/oauth/profile, bootstrap,
+ * etc.
  */
 export function hasProfileScope(): boolean {
   const scopes = getClaudeAIOAuthTokens()?.scopes
