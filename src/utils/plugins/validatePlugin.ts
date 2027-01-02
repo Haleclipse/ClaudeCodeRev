@@ -374,7 +374,8 @@ export async function validatePluginManifest(
         checkPathTraversal(skill, `skills[${i}]`, errors)
         if (skill.includes('..')) continue
         try {
-          if (!(await stat(path.resolve(pluginRoot, skill))).isDirectory()) {
+          const stats = await stat(path.resolve(pluginRoot, skill))
+          if (!stats.isDirectory()) {
             const parentDir = path.dirname(skill)
             const parentHint =
               path.basename(skill).toLowerCase() === 'skill.md' &&
@@ -646,11 +647,10 @@ export async function validateMarketplaceManifest(
           "source.source: 'unsupported' is a parse-time placeholder and cannot be authored",
       },
     )
-  const result = PluginMarketplaceSchema()
-    .extend({
-      plugins: z.array(entrySchema),
-    })
-    .safeParse(parsed)
+  const marketplaceSchema = PluginMarketplaceSchema().extend({
+    plugins: z.array(entrySchema),
+  })
+  const result = marketplaceSchema.safeParse(parsed)
 
   if (!result.success) {
     errors.push(...formatZodErrors(result.error))
